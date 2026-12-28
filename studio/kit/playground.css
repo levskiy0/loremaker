@@ -1,0 +1,40 @@
+.lp{
+  height:100dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:#181a20;
+  padding:0 clamp(24px,5vw,64px) 40px;
+}
+.lp-content{max-width:680px;margin-inline:auto}
+.lp :is(h1,h2,h3,p){margin:0;overflow-wrap:anywhere}
+.lp :is(.lp-bar,.lp-notice,.lp-heading,a,h3){display:flex;align-items:center;gap:10px}
+.lp-bar{height:78px;border-bottom:1px solid var(--lk-divider)}
+.lp-bar img{width:80px;filter:brightness(0) invert(1)}
+.lp h1{border-left:1px solid var(--lk-border);padding-left:13px;margin-left:3px;font-size:16px;font-weight:540}
+.lp a{
+  margin-left:auto;gap:6px;min-height:34px;color:var(--lk-secondary);
+  font-size:var(--lk-small);font-weight:510;text-decoration:none;border-radius:var(--lk-radius);
+}
+.lp a:hover{color:white}
+.lp a:focus-visible{outline:2px solid var(--lk-focus);outline-offset:3px}
+.lp-notice,.lp p{color:var(--lk-muted);font-size:var(--lk-small);line-height:1.55}
+.lp-notice{justify-content:space-between;margin:12px -10px 0 0}
+.lp-heading{justify-content:space-between;padding-block:32px 24px}
+.lp h2{font-size:26px;font-weight:640;letter-spacing:-.7px;line-height:1.22}
+.lp-heading p{color:var(--lk-secondary);font-size:14px;margin-top:8px}
+.lp .lk-primary{min-height:36px;padding-inline:14px;font-size:14px}
+.lp section{border-top:1px solid var(--lk-divider);padding:18px 0}
+.lp h3{font-size:16px;font-weight:570;letter-spacing:-.22px;margin-bottom:10px}
+.lp h3 svg{color:var(--lk-muted)}
+.lp .lk-field{grid-template-columns:minmax(0,27%) minmax(0,1fr);padding-block:8px}
+.lp .lk-weight{width:fit-content}
+.lp .lp-settings{color:var(--lk-accent);margin:5px 0 0 -10px}
+@media(min-width:960px){
+  body:has(dialog.lk-sheet[open]) .lp{padding-right:calc(456px + clamp(24px,5vw,64px));overflow:hidden}
+}
+@media(max-width:600px){
+  .lp{padding-inline:18px}
+  .lp-bar{height:64px}
+  .lp .lp-heading{flex-direction:column;align-items:start;gap:14px;padding-block:18px}
+  .lp section{padding-block:14px}
+  .lp .lk-field{grid-template-columns:minmax(0,28%) minmax(0,1fr);padding-block:6px}
+  .lp .lk-field:has(.lk-colors){grid-template-columns:minmax(0,1fr);gap:6px}
+  .lp .lk-label{gap:7px}
+}

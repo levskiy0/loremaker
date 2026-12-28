@@ -1,5 +1,7 @@
 # LORE editor controls
 
+Run `npm run home -- --no-open` and open the [interactive UI kit](http://localhost:4242/home/?kit). The **Capacity service** sheet opens immediately. Try a searchable picker, add a tag and choose **Save**. Changes appear in the controls behind the sheet. Choose **Edit entity** to reopen it or **Edit category attributes** to try the schema editor. **Reset demo** and reloading both restore the example. It lives in memory and never opens the project library or a folder.
+
 Use the same right-hand sheet for an entity, category or field. A category owns its definitions. An inherited row edits the original definition and returns to the selected child. Values already entered on an entity stay with that entity.
 
 ```text
@@ -64,10 +66,8 @@ Use [EntityDrawer](../editor/EntityDrawer.tsx) and [SchemaDrawer](../editor/Sche
 
 ## Inspect the live UI
 
-Run these commands from the repository root with local Chrome or set `CHROMIUM_PATH`. They build both bundles, run the corresponding browser tests with disposable projects and capture the real sheets at 390, 1024 and 1440 px.
+Run `npm run test:kit` from the repository root with local Chrome or set `CHROMIUM_PATH`. This builds both bundles and checks board hover, schema editing, entity editing and the interactive kit on temporary ports. To also capture the real controls at 390, 1024 and 1440 px, use the following command.
 
 ```sh
-npm run home:build
-LORE_EDITOR_SHOTS=.cache/editor node test/ui/editor.cjs
-LORE_SCHEMA_SHOTS=.cache/schema node test/ui/schema.cjs
+LORE_EDITOR_SHOTS=.cache/editor LORE_SCHEMA_SHOTS=.cache/schema LORE_KIT_SHOTS=.cache/kit npm run test:kit
 ```

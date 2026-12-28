@@ -17,6 +17,7 @@
     "preview": "node bin/lore.cjs preview",
     "mcp": "node bin/lore.cjs mcp",
     "test": "node --test prototype/project.test.js test/*.test.cjs",
+    "test:kit": "npm run home:build && node test/ui/hover.cjs && node test/ui/schema.cjs && node test/ui/editor.cjs && node test/ui/kit.cjs",
     "test:editor": "npm run home:build && node test/ui/editor.cjs",
     "test:board": "npm run home:build && node --test test/board.test.cjs && node test/ui/board.cjs",
     "bench:baseline": "node bench/baseline.cjs",

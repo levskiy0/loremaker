@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { Home } from './Home';
+import { Playground } from '../kit/Playground';
 import { drafts, type HomeAdapter, type Starter, type Summary } from './library';
 import './home.css';
 
@@ -53,6 +54,13 @@ type BrowserEditor = {
 };
 
 export function browser(element:HTMLElement, editor:BrowserEditor) {
+  if (new URLSearchParams(location.search).has('kit')) {
+    document.title = 'UI kit · LORE';
+    element.hidden = false;
+    createRoot(element).render(<Playground dialog={document.querySelector<HTMLDialogElement>('#dialog')!}/>);
+    return;
+  }
+
   const content = (model:Model)=>{
     const groups = model.groups.length, entities = model.objects.length;
     return {
