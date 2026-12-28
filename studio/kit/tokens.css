@@ -147,3 +147,16 @@ dialog.lk-sheet::backdrop{background:#0709106b;backdrop-filter:none}
   @keyframes lk-fade{from{opacity:0}}
 }
 @media(prefers-reduced-motion:reduce){.lk-kit{--lk-duration:0ms}}
+
+.lk-colors{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
+.lk-palette{display:flex;align-items:center;gap:2px;flex-wrap:wrap;margin-left:-4px}
+.lk-palette label{display:grid;place-items:center;position:relative;width:31px;height:34px}
+.lk-palette label span{display:grid;place-items:center;border-radius:50%;height:23px;width:23px;color:#141821}
+.lk-palette label .lucide{stroke-width:2.5}
+.lk-kit .lk-palette input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.lk-palette input:checked+span,.lk-palette input:hover+span{box-shadow:0 0 0 2px var(--lk-panel),0 0 0 3px #ffffff61}
+.lk-palette input:focus-visible+span{outline:2px solid var(--lk-focus);outline-offset:3px}
+.lk-hex{flex:1;min-width:94px;position:relative}
+.lk-hex .lk-input{font:13px ui-monospace,monospace;padding:6px 6px 6px 25px}
+.lk-hex .lk-swatch{position:absolute;left:9px;top:50%;transform:translateY(-50%);pointer-events:none}
+@media(max-width:420px){.lk-palette label{width:clamp(26px,calc((100vw - 154px)/8),31px)}}

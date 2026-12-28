@@ -3,7 +3,7 @@ import {
   ArrowRight, ChevronRight, CirclePlus, CornerLeftUp, FilePenLine, History, Layers3, Link2,
   Plus, SlidersHorizontal, Tags, Trash2
 } from 'lucide-react';
-import { Button, Combobox, Field, Pager, TagInput, Weight, pageSize, pageStart, type Option } from '../kit/Controls';
+import { Button, Combobox, Field, Pager, TagInput, Weight, numberError, pageSize, pageStart, type Option } from '../kit/Controls';
 import { Drawer } from '../kit/Overlays';
 import './editor.css';
 
@@ -25,10 +25,7 @@ export type EntityDrawerProps = {
 // Siblings can use the same key. Inherited fields keep the scope of the defining category.
 const scope = (f:Attribute)=>f.group+'/'+f.key;
 function validate(f:Attribute, value:string) {
-  if (!f.numeric || !value) return;
-  if (f.min && +value<+f.min) return 'Minimum is '+f.min+'.';
-  if (f.max && +value>+f.max) return 'Maximum is '+f.max+'.';
-  if (f.integer && !Number.isInteger(+value)) return 'Enter a whole number.';
+  if (f.numeric) return numberError(value,f.min,f.max,f.integer);
 }
 
 export function EntityDrawer({ title, create, initial, addRelation, categories, targets, fields,

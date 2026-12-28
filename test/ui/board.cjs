@@ -333,6 +333,7 @@ async function check(browser, width) {
     expect(await camera()).toEqual(categoryCamera);
     await ports.click(right);
     await item('Add subcategory').click();
+    await expect(combo('Parent')).toHaveText('Ports');
     await field('name').fill('Docks');
     await field('single').fill('Dock');
     await submit();

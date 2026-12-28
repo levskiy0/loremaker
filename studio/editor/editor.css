@@ -37,3 +37,23 @@
   .le-action{gap:4px}
   .le-action .lk-combo{gap:5px;padding-inline:7px}
 }
+
+.ls-category{border-bottom:1px solid var(--lk-divider);padding-block:19px 14px}
+.ls-actions{display:flex;gap:10px;flex-wrap:wrap;margin:7px -8px 0}
+.ls-actions .lk-button{color:var(--lk-accent);padding-inline:8px}
+.ls-heading{margin-top:16px}
+.ls-group h3,.ls-path{
+  display:flex;align-items:center;gap:9px;color:var(--lk-muted);font-size:var(--lk-small);font-weight:480;
+  letter-spacing:0;overflow-wrap:anywhere;margin:18px 0 6px;
+}
+.ls-path{margin:0 0 8px}
+.ls-group .ls-field{
+  padding:10px 8px;min-height:var(--lk-row);width:calc(100% + 16px);margin-inline:-8px;gap:10px;
+  color:var(--lk-muted);font-weight:450;
+}
+.ls-field span{color:var(--lk-text);text-align:left;margin-right:auto;overflow-wrap:anywhere;font-size:14px}
+.ls-field small{color:var(--lk-muted);flex:none}
+.ls-values,.ls-color{border-top:1px solid var(--lk-divider)}
+.ls-color{padding-top:14px}
+.ls-color .lk-field{grid-template-columns:minmax(0,1fr)}
+.ls-values .lk-tags{box-shadow:inset 0 0 0 1px var(--lk-border)}

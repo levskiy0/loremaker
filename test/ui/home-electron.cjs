@@ -167,6 +167,16 @@ async function run(){
     await expect(entity.getByRole('searchbox')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(category).toBeFocused();
+    const customize=entity.getByRole('button',{name:'Edit category attributes'});
+    await customize.click();
+    const schema=page.getByRole('dialog',{name:'Categories and attributes'});
+    await expect(schema.getByRole('combobox',{name:'Category'})).toHaveText('Tables');
+    await schema.getByRole('button',{name:'Add attribute'}).click();
+    await expect(page.getByRole('dialog').getByRole('combobox',{name:'Value type'})).toHaveText('Text');
+    await page.keyboard.press('Escape');
+    await expect(schema.getByRole('button',{name:'Add attribute'})).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(customize).toBeFocused();
     await entity.getByRole('textbox',{name:'Description'}).fill('One record per customer.');
     await entity.getByRole('button',{name:'Save',exact:true}).click();
     await expect(page.locator('#projectButton')).toHaveClass(/hasChanges/);

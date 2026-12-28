@@ -32,6 +32,7 @@ async function browserDraft(browser) {
     await expect(button(page, 'Create category')).toBeVisible();
     await projectAction(page, 'schema');
     await expect(dialog.getByRole('heading')).toHaveText('Create category');
+    await expect(dialog.locator('input[type=color]')).toHaveCount(1);
     await button(dialog, 'Cancel').click();
     await button(page,'Create category').click();
     await dialog.getByLabel('Name',{exact:true}).fill('Notes');
@@ -167,6 +168,7 @@ async function check(browser, width) {
     await item('Create category').click();
     await button(dialog, 'Cancel').click();
     await button(page, 'Create category').click();
+    await expect(dialog.getByRole('radiogroup',{name:'Color presets'})).toBeVisible();
     await field('name').fill('Ships');
     await field('single').fill('Ship');
     await submit();

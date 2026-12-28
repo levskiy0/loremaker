@@ -34,14 +34,14 @@ export function Field({ label, htmlFor, icon:Icon, error, children }:FieldProps)
 export type Option = { id:string, name:string, color?:string };
 type ComboProps = {
   label:string, value:string, options:Option[], onChange:(value:string)=>void,
-  placeholder?:string, disabled?:boolean, id?:string
+  placeholder?:string, disabled?:boolean, id?:string, initialFocus?:boolean
 };
 
 function Swatch({color}:{color?:string}) {
   return color ? <span className="lk-swatch" style={{backgroundColor:color}}/> : null;
 }
 
-export function Combobox({ id, label, value, options, onChange, placeholder='Choose…', disabled }:ComboProps) {
+export function Combobox({ id, label, value, options, onChange, placeholder='Choose…', disabled, initialFocus }:ComboProps) {
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open,setOpen] = useState(false);
@@ -66,7 +66,7 @@ export function Combobox({ id, label, value, options, onChange, placeholder='Cho
   }
   return <Popover.Root open={open} onOpenChange={toggle}>
     <Popover.Trigger asChild>
-      <button id={id} ref={trigger} type="button" className="lk-combo" role="combobox" disabled={disabled}
+      <button id={id} ref={trigger} data-initial-focus={initialFocus} type="button" className="lk-combo" role="combobox" disabled={disabled}
         aria-label={label} aria-expanded={open} aria-haspopup="listbox" aria-controls={open?listId:undefined}
         onKeyDown={event=>{
           const key = event.key;
@@ -120,25 +120,25 @@ export function Combobox({ id, label, value, options, onChange, placeholder='Cho
   </Popover.Root>;
 }
 
-type TagsProps = { value:string[], onChange:(value:string[])=>void, label?:string, id?:string };
-export function TagInput({ id, value, onChange, label='Tags' }:TagsProps) {
+type TagsProps = { value:string[], onChange:(value:string[])=>void, label?:string, id?:string, item?:'tag'|'option' };
+export function TagInput({ id, value, onChange, label='Tags', item='tag' }:TagsProps) {
   const [draft,setDraft] = useState('');
   const input = useRef<HTMLInputElement>(null);
   function commit(text:string) {
-    const added = text.split(',').map(s=>s.trim().replace(/^#+/,'')).filter(Boolean);
+    const added = text.split(',').map(s=>item==='tag'?s.trim().replace(/^#+/,''):s.trim()).filter(Boolean);
     if (added.length) onChange(Array.from(new Set([...value,...added])));
     setDraft('');
   }
   return <div className="lk-tags">
     {value.map(tag=><span key={tag} className="lk-tag">
       <span>{tag}</span>
-      <button type="button" aria-label={'Remove tag '+tag} onClick={()=>{
+      <button type="button" aria-label={'Remove '+item+' '+tag} onClick={()=>{
         onChange(value.filter(t=>t!==tag)); input.current?.focus();
       }}><X size={13}/></button>
     </span>)}
     <label className="lk-add-tag">
       {!draft && <Plus size={14}/>}
-      <input id={id} ref={input} aria-label={label} value={draft} placeholder="Add tag" autoComplete="off"
+      <input id={id} ref={input} aria-label={label} value={draft} placeholder={'Add '+item} autoComplete="off"
         onChange={e=>{
           const text = e.target.value;
           const last = text.lastIndexOf(',');
@@ -164,5 +164,37 @@ export function Weight({ value, onChange }:WeightProps) {
         <input type="radio" name={id} value={n} checked={value===n} onChange={()=>onChange(n)}/>
         <span>{n}</span>
       </label>)}
+  </div>;
+}
+
+export function numberError(value:string, min:string, max:string, integer:boolean) {
+  if (!value) return;
+  if (min && +value<+min) return 'Minimum is '+min+'.';
+  if (max && +value>+max) return 'Maximum is '+max+'.';
+  if (integer && !Number.isInteger(+value)) return 'Enter a whole number.';
+}
+
+const palette = [
+  ['Blue','#84c1f3'], ['Indigo','#96aaff'], ['Violet','#bea6f7'], ['Rose','#ed9dbb'],
+  ['Coral','#ef9489'], ['Amber','#efb467'], ['Green','#98ce93'], ['Teal','#70cabb']
+];
+export function ColorPicker({id,value,onChange}:{id:string,value:string,onChange:(value:string)=>void}) {
+  const name = useId();
+  const hex = value.toLowerCase();
+  const valid = /^#[0-9a-f]{6}$/.test(hex);
+  return <div className="lk-colors">
+    <div className="lk-palette" role="radiogroup" aria-label="Color presets">
+      {palette.map(([label,color])=><label key={color} title={label}>
+        <input type="radio" name={name} aria-label={label} value={color} checked={hex===color}
+          onChange={()=>onChange(color)}/>
+        <span style={{backgroundColor:color}}>{hex===color && <Check size={15}/>}</span>
+      </label>)}
+    </div>
+    <div className="lk-hex">
+      <span className="lk-swatch" style={{backgroundColor:valid?hex:undefined}}/>
+      <input id={id} className="lk-input" aria-label="Color" placeholder="#84c1f3" name="color" value={value}
+        spellCheck={false} autoComplete="off" aria-invalid={!valid} aria-describedby={!valid?id+'-error':undefined}
+        onChange={event=>onChange(event.target.value)}/>
+    </div>
   </div>;
 }

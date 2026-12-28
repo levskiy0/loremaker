@@ -1,28 +1,36 @@
-import { type ReactNode, type SubmitEventHandler } from 'react';
+import { useLayoutEffect, useRef, type ReactNode, type SubmitEventHandler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
-import { X, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, X, type LucideIcon } from 'lucide-react';
 import { Button } from './Controls';
 
 type DrawerProps = {
-  title:string, icon:LucideIcon, onClose:()=>void, onSubmit?:SubmitEventHandler<HTMLFormElement>,
+  title:string, icon:LucideIcon, onClose:()=>void, onBack?:()=>void, onSubmit?:SubmitEventHandler<HTMLFormElement>,
   action?:string, error?:string, disabled?:boolean, children:ReactNode
 };
 
-export function Drawer({ title, icon:Icon, onClose, onSubmit, action, error, disabled, children }:DrawerProps) {
-  return <form className="lk-kit lk-drawer" onSubmit={event=>{
+export function Drawer({ title, icon:Icon, onClose, onBack, onSubmit, action, error, disabled, children }:DrawerProps) {
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(()=>{
+    const dialog = form.current?.closest('dialog');
+    if (!dialog || !onBack) return;
+    const back = (event:Event)=>{event.preventDefault();onBack()};
+    dialog.addEventListener('cancel',back);
+    return ()=>dialog.removeEventListener('cancel',back);
+  },[onBack]);
+  return <form ref={form} className="lk-kit lk-drawer" onSubmit={event=>{
     event.preventDefault();
     onSubmit?.(event);
   }}>
     <header>
-      <Icon size={17}/>
+      {onBack ? <Button variant="icon" aria-label="Back" onClick={onBack}><ArrowLeft size={17}/></Button> : <Icon size={17}/>}
       <h2 id="dialogTitle">{title}</h2>
       <Button variant="icon" aria-label="Close" onClick={onClose}><X size={18}/></Button>
     </header>
     <div className="lk-body">{children}</div>
     {error && <div role="alert" className="lk-warning">{error}</div>}
     {action && <footer>
-      <Button onClick={onClose}>Cancel</Button>
+      <Button onClick={onBack ?? onClose}>Cancel</Button>
       <Button type="submit" variant="primary" disabled={disabled}>{action}</Button>
     </footer>}
   </form>;

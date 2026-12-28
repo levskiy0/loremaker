@@ -5,6 +5,7 @@ let world,graph,game,feedbackTimer;
 const by=Lore.byId;
 const option=(id,label,current)=>`<option value="${esc(id)}" ${current===id?'selected':''}>${esc(label)}</option>`;
 const optionsFor=(rows,current,blank='')=>(blank?option('',blank,current):'')+rows.map(r=>option(r.id,r.name,current)).join('');
+const categoryOptions=w=>w.groups.map(({id,color})=>({id,color,name:groupPath(w,id),ancestry:Lore.ancestry(w,id)}));
 const groupPath=(w,id)=>Lore.ancestry(w,id).map(k=>by(w.groups,k).name).join(' › ');
 const selectBox=(title,key,opts)=>`<label>${esc(title)}<select name="${key}">${opts}</select></label>`;
 const input=(title,key,value='',attrs='')=>`<label>${esc(title)}<input name="${key}" value="${esc(value)}" ${attrs}></label>`;
@@ -137,7 +138,11 @@ function boot(w,state={},trial){
   $('gameSetup').hidden=!w.objects.length;
   $('gameSetup').textContent=w.games.length?'Test character':'Enable game tools';
   $('gameSetup').onclick=setupGame;
-  $('schema').onclick=()=>w.groups.length?schema(graph.category()):addGroup('');
+  $('schema').onclick=()=>{
+    // Saving a definition rebuilds the board, including the button that opened the menu.
+    dialog.addEventListener('close',()=>{if(!dialog.open)$('projectButton')?.focus()},{once:true});
+    if(w.groups.length)schema(graph.category());else addGroup('');
+  };
   $('newEntity').hidden=!w.groups.length;
   $('newEntity').onclick=()=>editObject(null,graph.category());
 }
@@ -374,7 +379,7 @@ function fieldInput(w,o,f){
   const title=f.name+(f.unit?' · '+f.unit:'')+(f.max?' (to '+f.max+')':'');
   if(f.type==='ссылка')return selectBox(title,key,optionsFor(w.objects,explicit,hint));
   if(['вариант','да/нет'].includes(f.type)){
-    const list=f.type==='да/нет'?['да','нет']:Lore.tags(f.options);
+    const list=f.type==='да/нет'?['да','нет']:Lore.choices(f.options,explicit);
     return selectBox(title,key,option('',hint,explicit)+list.map(t=>option(t,f.type==='да/нет'?booleanLabel(t):t,explicit)).join(''));
   }
   const limits=f.type==='число'?`type="number" step="${+f.cost?1:'any'}" min="${esc(f.min)}" max="${esc(f.max)}"`:'';
@@ -412,9 +417,9 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
       const reference=f.type==='ссылка',boolean=f.type==='да/нет';
       const label=value=>boolean?booleanLabel(value):reference?by(w.objects,value).name:value;
       const hint=f.initial?'Default · '+label(f.initial):'Unset';
-      const options=reference?choices:boolean||f.type==='вариант'?
-        (boolean?['да','нет']:Lore.tags(f.options)).map(id=>({id,name:label(id)})):null;
       const value=original.includes(f.group)?explicit.get(f.key):'';
+      const options=reference?choices:boolean||f.type==='вариант'?
+        (boolean?['да','нет']:Lore.choices(f.options,value)).map(id=>({id,name:label(id)})):null;
       return {key:f.key,group:f.group,name:f.name+(f.unit?' · '+f.unit:''),hint,value:value??'',
         options:options&&[{id:'',name:hint},...options],numeric:f.type==='число',integer:!!+f.cost,min:f.min,max:f.max};
     });
@@ -423,7 +428,7 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
       initial:{name:o.name,group:o.group,parent:parent??o.parent??'',tags:Lore.tags(o.tags),
         description:o.description,history:o.history,relations},
       targets:choices.filter(t=>t.id!==o.id),fields,
-      categories:w.groups.map(({id,color})=>({id,color,name:groupPath(w,id),ancestry:Lore.ancestry(w,id)})),
+      categories:categoryOptions(w),
       onSave(draft,values){
         const v={name:draft.name.trim(),group:draft.group,parent:draft.parent,tags:draft.tags.join(', '),
           description:draft.description.trim(),history:draft.history.trim()};
@@ -432,7 +437,14 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
         catch(err){throw new Error(projectError(err),{cause:err})}
         dialog.close();graph.focus();
       },
-      onCustomize(id){dialog.close();schema(id)}
+      onCustomize(id){
+        dialog.close();
+        schema(id,()=>{
+          dialog.close();
+          editObject(index,group,{parent,location,relation:addRelation});
+          dialog.querySelector('.le-customize')?.focus();
+        });
+      }
     });
   }
   const form=modal(index===null?(parent?'Add child':'Create entity'):o.name,
@@ -487,7 +499,63 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
     schema(form.elements.group.value);
   };
 }
-function schema(id){
+const kinds=new Map([['Свойство','Property'],['Характеристика','Stat'],['Навык','Skill'],['Умение','Ability'],['Перк','Perk']]);
+
+function newAttribute(training){
+  return {name:'',kind:training?'Навык':'Свойство',type:training?'число':'текст',
+    min:training?'0':'',max:training?'3':'',initial:training?'0':'',cost:training?'1':'',
+    unit:'',rank:'',needs:'',description:'',options:'',ref:''};
+}
+function createCategory({name,single,color,parent},location){
+  const id=uid(world.groups,'group');
+  const state=location?{index:graph.current().index,board:graph.layout('category',id,location)}:undefined;
+  change(w=>w.groups.push({id,name,single,color,parent}),state);
+  return id;
+}
+function saveAttribute(group,key,v,training){
+  const next={...v,group,key};
+  if(v.type!=='число')for(const k of ['min','max','unit','cost','needs','rank'])next[k]='';
+  if(!next.needs)next.rank='';
+  if(v.type!=='вариант')next.options='';
+  change(copy=>{
+    const prior=copy.fields.find(a=>a.group===group&&a.key===key);
+    if(prior)Object.assign(prior,next);else copy.fields.push(next);
+  },training?{view:'skills',selected:key}:undefined,training||Lore.ancestry(world,by(world.objects,world.games[0]?.hero)?.group).includes(group));
+}
+function studioSchema(group,{create=false,location,training=false,field,onReturn}={}){
+  const studio=window.LoreHome||window.LoreEditor;
+  if(!studio?.showSchema)return false;
+  const types=Object.entries(fieldType);
+  const definition=f=>({...f,kind:kinds.get(f.kind)??f.kind,type:fieldType[f.type],options:Lore.choices(f.options)});
+  studio.showSchema(dialog,{
+    group,create,training,field:field?.key,onReturn,standalone:!!location||training,
+    blank:definition(newAttribute(training)),booleans:['да','нет'].map(id=>({id,name:booleanLabel(id)})),
+    types:types.map(([,name])=>name),kinds:[...kinds.values()],
+    read:()=>({
+      categories:categoryOptions(world),
+      articles:world.objects.map(({id,name})=>({id,name})),
+      fields:world.fields.map(definition)
+    }),
+    choices:(options,current)=>Lore.choices(options.join(', '),current),
+    onCreate:values=>createCategory(values,location),
+    onSave(group,key,values){
+      const prior=world.fields.find(f=>f.group===group&&f.key===key);
+      const kind=prior&&(kinds.get(prior.kind)??prior.kind)===values.kind?prior.kind:
+        [...kinds].find(([,name])=>name===values.kind)?.[0]??values.kind;
+      const options=prior&&JSON.stringify(Lore.choices(prior.options))===JSON.stringify(values.options)?
+        prior.options:values.options.join(', ');
+      const type=types.find(([,name])=>name===values.type)[0];
+      const id=key||uid(world.fields,'field','key');
+      saveAttribute(group,id,{...values,kind,type,options},training);
+      return id;
+    },
+    message:projectError,
+    onDone(){dialog.close();graph.focus()}
+  });
+  return true;
+}
+function schema(id,onReturn){
+  if(studioSchema(id,{onReturn}))return;
   const w=world,g=by(w.groups,id),fs=Lore.fields(w,id);
   const form=modal('Categories and attributes',
     groupSelect(id)+`<div class="bar"><button class="btn" type="button" id="addSub">＋ Subcategory</button>
@@ -505,23 +573,22 @@ function schema(id){
   }
 }
 function addGroup(parent,location){
+  if(studioSchema(parent,{create:true,location}))return;
   const p=by(world.groups,parent);
   const form=modal(p?'Add subcategory to “'+p.name+'”':'Create category',
     input('Name','name','','required')+input('Singular name','single','','required')+
     input('Color','color',p?.color||'#84c1f3','type="color"'),
     'Create',v=>{
-      const id=uid(world.groups,'group');
-      const state=location?{index:graph.current().index,board:graph.layout('category',id,location)}:undefined;
-      change(w=>w.groups.push({...v,id,parent}),state);
+      const id=createCategory({...v,parent},location);
       if(!location){schema(id);return false}
     });
   form.elements.name.focus();
 }
 function editField(group,f,training=false){
+  if(studioSchema(group,{training,field:f}))return;
   const w=world,keys=Lore.fields(w,group);
   const key=f?.key||uid(w.fields,'field','key');
-  const data=f||{kind:training?'Навык':'Свойство',type:training?'число':'текст',min:training?'0':'',max:training?'3':'',initial:training?'0':'',cost:training?'1':''};
-  const kinds=new Map([['Свойство','Property'],['Характеристика','Stat'],['Навык','Skill'],['Умение','Ability'],['Перк','Perk']]);
+  const data=f||newAttribute(training);
   const kind=kinds.get(data.kind)??data.kind;
   const dependencies=keys.filter(a=>a.key!==key&&+a.cost).map(a=>({id:a.key,name:a.name}));
   const form=modal(f?'Edit attribute':'New attribute',
@@ -538,15 +605,8 @@ function editField(group,f,training=false){
     ${area('Description','description',data.description||'')}
     <small>A blank default means “unknown”. A point cost enables upgrades for a numeric attribute.</small>`,
     'Save',v=>{
-      const next={...v,group,key};
-      next.kind=v.kind===kind?data.kind:[...kinds].find(([,name])=>name===v.kind)?.[0]??v.kind;
-      if(v.type!=='число')for(const k of ['min','max','unit','cost','needs','rank'])next[k]='';
-      if(!next.needs)next.rank='';
-      if(v.type!=='вариант')next.options='';
-      change(copy=>{
-        const prior=copy.fields.find(a=>a.group===group&&a.key===key);
-        if(prior)Object.assign(prior,next);else copy.fields.push(next);
-      },training?{view:'skills',selected:key}:undefined,training||Lore.ancestry(w,by(w.objects,w.games[0]?.hero)?.group).includes(group));
+      v.kind=v.kind===kind?data.kind:[...kinds].find(([,name])=>name===v.kind)?.[0]??v.kind;
+      saveAttribute(group,key,v,training);
       if(training)return;
       schema(group);return false;
     });

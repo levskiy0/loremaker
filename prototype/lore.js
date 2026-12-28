@@ -167,6 +167,12 @@ const Lore=(()=>{
   }
   const get=(w,o,f)=>w.values.find(v=>v.owner===o.id&&v.key===f.key)?.value??f.initial;
   const tags=s=>[...new Set(s.split(',').map(t=>t.trim().replace(/^#+/,'')).filter(Boolean))];
+  // Older v1 editors stripped leading hashes from selected choices as if they were tags.
+  function choices(s,selected=''){
+    const list=new Set(s.split(',').map(t=>t.trim()).filter(Boolean));
+    if(selected&&tags(s).includes(selected))list.add(selected);
+    return [...list];
+  }
   const numeric=s=>s!==''&&Number.isFinite(Number(s));
   const positive=s=>numeric(s)&&Number.isInteger(+s)&&+s>0;
   const identifier=s=>s!=='__proto__'&&s.length<=80&&/^[\p{L}\d_-]+$/u.test(s);
@@ -174,7 +180,7 @@ const Lore=(()=>{
   function checkValue(w,f,s){
     if(s==='')return;
     const ok=f.type==='число'?numeric(s)&&(f.min===''||+s>=+f.min)&&(f.max===''||+s<=+f.max)&&(!+f.cost||Number.isInteger(+s)):
-      f.type==='да/нет'?['да','нет'].includes(s):f.type==='вариант'?tags(f.options).includes(s):
+      f.type==='да/нет'?['да','нет'].includes(s):f.type==='вариант'?choices(f.options,s).includes(s):
       f.type==='ссылка'?byId(w.objects,s):true;
     check(ok,'Invalid value “'+s+'” for “'+f.name+'”.');
   }
@@ -222,7 +228,7 @@ const Lore=(()=>{
     for(const f of w.fields){
       check(byId(w.groups,f.group)&&f.name.trim()&&identifier(f.key)&&types.includes(f.type),'Check the definition of “'+f.name+'”.');
       check((!f.min||numeric(f.min))&&(!f.max||numeric(f.max))&&(!f.min||!f.max||+f.min<=+f.max),'Check the limits for “'+f.name+'”.');
-      check(f.type!=='вариант'||tags(f.options).length,'Enter choices for “'+f.name+'”.');
+      check(f.type!=='вариант'||choices(f.options).length,'Enter choices for “'+f.name+'”.');
       check(!f.cost||(+f.cost===0||positive(f.cost)&&f.type==='число'&&positive(f.max)&&numeric(f.initial)),'Upgrades require a numeric attribute, default value, cost and maximum rank.');
       if(f.ref)object(f.ref);
       if(f.needs){
@@ -268,6 +274,6 @@ const Lore=(()=>{
       }
     }
   }
-  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,byId,get,tags,types,numeric,columns};
+  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,byId,get,tags,choices,types,numeric,columns};
 })();
 if(typeof module!=='undefined')module.exports=Lore;

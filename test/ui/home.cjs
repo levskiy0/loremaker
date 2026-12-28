@@ -58,6 +58,7 @@ async function check(browser, url, width) {
     await expect(page.getByText('No recent projects')).toBeVisible();
     await create('Blank project', 'Supply chain');
     await page.locator('#emptyAction').click();
+    await expect(page.getByRole('dialog').getByRole('textbox',{name:'Color'})).toHaveValue(/^#[0-9a-f]{6}$/i);
     await page.locator('#dialog [name=name]').fill('Products');
     await page.locator('#dialog [name=single]').fill('Product');
     await page.locator('#dialog [type=submit]').click();

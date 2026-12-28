@@ -150,3 +150,18 @@ test('Открытие копии папки пропускает скрытые
   list.push(['categories/.draft/other.md',new File([files.get(key)],'other.md')]);
   assert.deepEqual(await ProjectFS.collect(list),files);
 });
+
+test('Choices preserve literal hashes and legacy v1 selections without changing tags',()=>{
+  const w=example();
+  w.fields.push({group:'items',key:'protocol',name:'Protocol',type:'вариант',kind:'Property',
+    unit:'',min:'',max:'',initial:'tcp',options:'#tcp, #udp',ref:'',cost:'',needs:'',rank:'',description:''});
+  w.values.push({owner:'key',key:'protocol',value:'tcp'},{owner:'saber',key:'protocol',value:'#udp'});
+  const saved=Lore.unpack(Lore.pack(w));
+  assert.deepEqual(saved.values.filter(v=>v.key==='protocol'),[
+    {owner:'key',key:'protocol',value:'tcp'},{owner:'saber',key:'protocol',value:'#udp'}
+  ]);
+  assert.equal(saved.fields.find(f=>f.key==='protocol').initial,'tcp');
+  assert.deepEqual(Lore.tags('#tcp, #udp'),['tcp','udp']);
+  w.values.at(-1).value='#other';
+  assert.throws(()=>Lore.pack(w),/Invalid value/);
+});
