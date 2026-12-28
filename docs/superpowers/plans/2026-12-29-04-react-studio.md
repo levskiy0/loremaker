@@ -115,11 +115,13 @@ Run `npm run studio:build && npx playwright test test/ui/empty.spec.ts`. Expect 
 
 - [ ] **Step 5:** Configure `test:browser` in `package.json` for the two disposable host fixtures in `playwright.config.ts` and `test/ui/session.ts`. Assert no network access except authenticated loopback.
 
-- [ ] **Step 6: Verify the behavior**
+- [ ] **Step 6:** Reuse `studio/home/Home.tsx` from plan 00 as the project entry for an ordinary launch, with the v2 session adapter. A direct selected path opens its editor immediately. From Home a new blank project creates only the manifest. Keep recent and starred metadata private to the host. Use the common project launcher instead of introducing a second project dashboard.
+
+- [ ] **Step 7: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/empty.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -- studio/index.html studio/main.tsx studio/host.ts studio/ProjectShell.tsx playwright.config.ts test/ui/session.ts core/preview.cjs desktop/main.cjs bin/lore.cjs package.json prototype/editor.js test/ui/empty.spec.ts
