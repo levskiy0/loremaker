@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Граф мира · Море стекла · LORE</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M10 10m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />  <path d="M21 21l-6 -6" /></symbol>
+<symbol id="i-chevron-right" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M9 6l6 6l-6 6" /></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 5l0 14" />  <path d="M5 12l14 0" /></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M5 12l14 0" /></symbol>
+<symbol id="i-focus-2" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <circle cx="12" cy="12" r=".5" fill="currentColor" />  <path d="M12 12m-7 0a7 7 0 1 0 14 0a7 7 0 1 0 -14 0" />  <path d="M12 3l0 2" />  <path d="M3 12l2 0" />  <path d="M12 19l0 2" />  <path d="M19 12l2 0" /></symbol>
+<symbol id="i-layout-sidebar-right" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M4 4m0 2a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />  <path d="M15 4l0 16" /></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M18 6l-12 12" />  <path d="M6 6l12 12" /></symbol>
+<symbol id="i-topology-star-3" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M10 19a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" />  <path d="M18 5a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" />  <path d="M10 5a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" />  <path d="M6 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" />  <path d="M18 19a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" />  <path d="M14 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" />  <path d="M22 12a2 2 0 1 0 -4 0a2 2 0 0 0 4 0z" />  <path d="M6 12h4" />  <path d="M14 12h4" />  <path d="M15 7l-2 3" />  <path d="M9 7l2 3" />  <path d="M11 14l-2 3" />  <path d="M13 14l2 3" /></symbol>
+<symbol id="i-arrow-right" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M5 12l14 0" />  <path d="M13 18l6 -6" />  <path d="M13 6l6 6" /></symbol>
+<symbol id="i-arrow-left" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M5 12l14 0" />  <path d="M5 12l6 6" />  <path d="M5 12l6 -6" /></symbol>
+<symbol id="i-adjustments-horizontal" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M14 6m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />  <path d="M4 6l8 0" />  <path d="M16 6l4 0" />  <path d="M8 12m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />  <path d="M4 12l2 0" />  <path d="M10 12l10 0" />  <path d="M17 18m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0" />  <path d="M4 18l11 0" />  <path d="M19 18l1 0" /></symbol>
+<symbol id="i-arrows-maximize" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M16 4l4 0l0 4" />  <path d="M14 10l6 -6" />  <path d="M8 20l-4 0l0 -4" />  <path d="M4 20l6 -6" />  <path d="M16 20l4 0l0 -4" />  <path d="M14 14l6 6" />  <path d="M8 4l-4 0l0 4" />  <path d="M4 4l6 6" /></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M5 12l5 5l10 -10" /></symbol>
+<symbol id="i-chevron-down" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M6 9l6 6l6 -6" /></symbol>
+<symbol id="i-list" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M9 6l11 0" />  <path d="M9 12l11 0" />  <path d="M9 18l11 0" />  <path d="M5 6l0 .01" />  <path d="M5 12l0 .01" />  <path d="M5 18l0 .01" /></symbol>
+<symbol id="i-eye" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />  <path d="M21 12c-2.4 4 -5.4 6 -9 6c-3.6 0 -6.6 -2 -9 -6c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6" /></symbol>
+<symbol id="i-eye-off" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M10.585 10.587a2 2 0 0 0 2.829 2.828" />  <path d="M16.681 16.673a8.717 8.717 0 0 1 -4.681 1.327c-3.6 0 -6.6 -2 -9 -6c1.272 -2.12 2.712 -3.678 4.32 -4.674m2.86 -1.146a9.055 9.055 0 0 1 1.82 -.18c3.6 0 6.6 2 9 6c-.666 1.11 -1.379 2.067 -2.138 2.87" />  <path d="M3 3l18 18" /></symbol>
+<symbol id="i-circle-dot" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" /></symbol>
+<symbol id="i-rotate" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+  <path d="M15 4.55a8 8 0 0 0 -6 14.9m0 -4.45v5h-5" />
+  <path d="M18.37 7.16l0 .01" />
+  <path d="M13 19.94l0 .01" />
+  <path d="M16.84 18.37l0 .01" />
+  <path d="M19.37 15.1l0 .01" />
+  <path d="M19.94 11l0 .01" /></symbol>
+<symbol id="i-pointer" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M7.904 17.563a1.2 1.2 0 0 0 2.228 .308l2.09 -3.093l4.907 4.907a1.067 1.067 0 0 0 1.509 0l1.047 -1.047a1.067 1.067 0 0 0 0 -1.509l-4.907 -4.907l3.113 -2.09a1.2 1.2 0 0 0 -.309 -2.228l-13.582 -3.904l3.904 13.563z" /></symbol>
+<symbol id="i-hand-stop" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M8 13v-7.5a1.5 1.5 0 0 1 3 0v6.5" />  <path d="M11 5.5v-2a1.5 1.5 0 1 1 3 0v8.5" />  <path d="M14 5.5a1.5 1.5 0 0 1 3 0v6.5" />  <path d="M17 7.5a1.5 1.5 0 0 1 3 0v8.5a6 6 0 0 1 -6 6h-2h.208a6 6 0 0 1 -5.012 -2.7a69.74 69.74 0 0 1 -.196 -.3c-.312 -.479 -1.407 -2.388 -3.286 -5.728a1.5 1.5 0 0 1 .536 -2.022a1.867 1.867 0 0 1 2.28 .28l1.47 1.47" /></symbol>
+<symbol id="i-tag" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M7.5 7.5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M3 6v5.172a2 2 0 0 0 .586 1.414l7.71 7.71a2.41 2.41 0 0 0 3.408 0l5.592 -5.592a2.41 2.41 0 0 0 0 -3.408l-7.71 -7.71a2 2 0 0 0 -1.414 -.586h-5.172a3 3 0 0 0 -3 3z" /></symbol>
+<symbol id="i-circles-relation" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M9.183 6.117a6 6 0 1 0 4.511 3.986" />  <path d="M14.813 17.883a6 6 0 1 0 -4.496 -3.954" /></symbol>
+<symbol id="i-grip-vertical" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M9 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M9 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M9 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M15 5m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M15 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M15 19m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" /></symbol>
+<symbol id="i-rosette" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M5 7.2a2.2 2.2 0 0 1 2.2 -2.2h1a2.2 2.2 0 0 0 1.55 -.64l.7 -.7a2.2 2.2 0 0 1 3.12 0l.7 .7c.412 .41 .97 .64 1.55 .64h1a2.2 2.2 0 0 1 2.2 2.2v1c0 .58 .23 1.138 .64 1.55l.7 .7a2.2 2.2 0 0 1 0 3.12l-.7 .7a2.2 2.2 0 0 0 -.64 1.55v1a2.2 2.2 0 0 1 -2.2 2.2h-1a2.2 2.2 0 0 0 -1.55 .64l-.7 .7a2.2 2.2 0 0 1 -3.12 0l-.7 -.7a2.2 2.2 0 0 0 -1.55 -.64h-1a2.2 2.2 0 0 1 -2.2 -2.2v-1a2.2 2.2 0 0 0 -.64 -1.55l-.7 -.7a2.2 2.2 0 0 1 0 -3.12l.7 -.7a2.2 2.2 0 0 0 .64 -1.55v-1" /></symbol>
+<symbol id="i-certificate" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M15 15m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" />  <path d="M13 17.5v4.5l2 -1.5l2 1.5v-4.5" />  <path d="M10 19h-5a2 2 0 0 1 -2 -2v-10c0 -1.1 .9 -2 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -1 1.73" />  <path d="M6 9l12 0" />  <path d="M6 12l3 0" />  <path d="M6 15l2 0" /></symbol>
+<symbol id="i-diamond" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M6 5h12l3 5l-8.5 9.5a.7 .7 0 0 1 -1 0l-8.5 -9.5l3 -5" />  <path d="M10 12l-2 -2.2l.6 -1" /></symbol>
+<symbol id="i-volume" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M15 8a5 5 0 0 1 0 8" />  <path d="M17.7 5a9 9 0 0 1 0 14" />  <path d="M6 15h-2a1 1 0 0 1 -1 -1v-4a1 1 0 0 1 1 -1h2l3.5 -4.5a.8 .8 0 0 1 1.5 .5v14a.8 .8 0 0 1 -1.5 .5l-3.5 -4.5" /></symbol>
+<symbol id="i-salt" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 13v.01" />  <path d="M10 16v.01" />  <path d="M14 16v.01" />  <path d="M7.5 8h9l-.281 -2.248a2 2 0 0 0 -1.985 -1.752h-4.468a2 2 0 0 0 -1.986 1.752l-.28 2.248z" />  <path d="M7.5 8l-1.612 9.671a2 2 0 0 0 1.973 2.329h8.278a2 2 0 0 0 1.973 -2.329l-1.612 -9.671" /></symbol>
+<symbol id="i-map" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M3 7l6 -3l6 3l6 -3v13l-6 3l-6 -3l-6 3v-13" />  <path d="M9 4v13" />  <path d="M15 7v13" /></symbol>
+<symbol id="i-hourglass" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M6.5 7h11" />  <path d="M6.5 17h11" />  <path d="M6 20v-2a6 6 0 1 1 12 0v2a1 1 0 0 1 -1 1h-10a1 1 0 0 1 -1 -1z" />  <path d="M6 4v2a6 6 0 1 0 12 0v-2a1 1 0 0 0 -1 -1h-10a1 1 0 0 0 -1 1z" /></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M10 5a2 2 0 1 1 4 0a7 7 0 0 1 4 6v3a4 4 0 0 0 2 3h-16a4 4 0 0 0 2 -3v-3a7 7 0 0 1 4 -6" />  <path d="M9 17v1a3 3 0 0 0 6 0v-1" /></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M9 11a3 3 0 1 0 6 0a3 3 0 0 0 -6 0" />  <path d="M17.657 16.657l-4.243 4.243a2 2 0 0 1 -2.827 0l-4.244 -4.243a8 8 0 1 1 11.314 0z" /></symbol>
+<symbol id="i-users" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M9 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />  <path d="M3 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" />  <path d="M16 3.13a4 4 0 0 1 0 7.75" />  <path d="M21 21v-2a4 4 0 0 0 -3 -3.85" /></symbol>
+<symbol id="i-sparkles" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M16 18a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm0 -12a2 2 0 0 1 2 2a2 2 0 0 1 2 -2a2 2 0 0 1 -2 -2a2 2 0 0 1 -2 2zm-7 12a6 6 0 0 1 6 -6a6 6 0 0 1 -6 -6a6 6 0 0 1 -6 6a6 6 0 0 1 6 6z" /></symbol>
+<symbol id="i-layers-intersect-2" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M8 4m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z" />  <path d="M4 8m0 2a2 2 0 0 1 2 -2h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2z" />  <path d="M9 15l6 -6" /></symbol>
+<symbol id="i-user" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M8 7a4 4 0 1 0 8 0a4 4 0 0 0 -8 0" />  <path d="M6 21v-2a4 4 0 0 1 4 -4h4a4 4 0 0 1 4 4v2" /></symbol>
+<symbol id="i-map-2" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 18.5l-3 -1.5l-6 3v-13l6 -3l6 3l6 -3v7.5" />  <path d="M9 4v13" />  <path d="M15 7v5.5" />  <path d="M21.121 20.121a3 3 0 1 0 -4.242 0c.418 .419 1.125 1.045 2.121 1.879c1.051 -.89 1.759 -1.516 2.121 -1.879z" />  <path d="M19 18v.01" /></symbol>
+<symbol id="i-checks" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+  <path d="M7 12l5 5l10 -10" />
+  <path d="M2 12l5 5m5 -5l5 -5" /></symbol>
+<symbol id="i-book-2" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+  <path d="M19 4v16h-12a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2h12z" />
+  <path d="M19 16h-12a2 2 0 0 0 -2 2" />
+  <path d="M9 8h6" /></symbol>
+<symbol id="i-filter" viewBox="0 0 24 24"><path stroke="none" d="M0 0h24v24H0z" fill="none"/>
+  <path d="M4 4h16v2.172a2 2 0 0 1 -.586 1.414l-4.414 4.414v7l-6 2v-8.5l-4.48 -4.928a2 2 0 0 1 -.52 -1.345v-2.227z" /></symbol>
+<!-- Icons by Tabler
+MIT License
+
+Copyright (c) 2020-2024 Paweł Kuna
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+ -->
+<symbol id="i-lock" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M5 13a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6z" />  <path d="M11 16a1 1 0 1 0 2 0a1 1 0 0 0 -2 0" />  <path d="M8 11v-4a4 4 0 1 1 8 0v4" /></symbol>
+<symbol id="i-player-play" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M7 4v16l13 -8z" /></symbol>
+<symbol id="i-sword" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M20 4v5l-9 7l-4 4l-3 -3l4 -4l7 -9z" />  <path d="M6.5 11.5l6 6" /></symbol>
+<symbol id="i-brain" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M15.5 13a3.5 3.5 0 0 0 -3.5 3.5v1a3.5 3.5 0 0 0 7 0v-1.8" />  <path d="M8.5 13a3.5 3.5 0 0 1 3.5 3.5v1a3.5 3.5 0 0 1 -7 0v-1.8" />  <path d="M17.5 16a3.5 3.5 0 0 0 0 -7h-.5" />  <path d="M19 9.3v-2.8a3.5 3.5 0 0 0 -7 0" />  <path d="M6.5 16a3.5 3.5 0 0 1 0 -7h.5" />  <path d="M5 9.3v-2.8a3.5 3.5 0 0 1 7 0v10" /></symbol>
+<symbol id="i-run" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M13 4m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0" />  <path d="M4 17l5 1l.75 -1.5" />  <path d="M15 21l0 -4l-4 -3l1 -6" />  <path d="M7 12l0 -3l5 -1l3 3l3 1" /></symbol>
+<symbol id="i-anchor" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 9v12m-8 -8a8 8 0 0 0 16 0m1 0h-2m-14 0h-2" />  <path d="M12 6m-3 0a3 3 0 1 0 6 0a3 3 0 1 0 -6 0" /></symbol>
+<symbol id="i-route" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M3 19a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />  <path d="M19 7a2 2 0 1 0 0 -4a2 2 0 0 0 0 4z" />  <path d="M11 19h5.5a3.5 3.5 0 0 0 0 -7h-8a3.5 3.5 0 0 1 0 -7h4.5" /></symbol>
+<symbol id="i-award" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 9m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0" />  <path d="M12 15l3.4 5.89l1.598 -3.233l3.598 .232l-3.4 -5.889" />  <path d="M6.802 12l-3.4 5.89l3.598 -.233l1.598 3.232l3.4 -5.889" /></symbol>
+<symbol id="i-flag" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M5 5a5 5 0 0 1 7 0a5 5 0 0 0 7 0v9a5 5 0 0 1 -7 0a5 5 0 0 0 -7 0v-9z" />  <path d="M5 21v-7" /></symbol>
+<symbol id="i-bolt" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M13 3l0 7l6 0l-8 11l0 -7l-6 0l8 -11" /></symbol>
+<symbol id="i-activity" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M3 12h4l3 8l4 -16l3 8h4" /></symbol>
+<symbol id="i-circle-check" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 12m-9 0a9 9 0 1 0 18 0a9 9 0 1 0 -18 0" />  <path d="M9 12l2 2l4 -4" /></symbol>
+<symbol id="i-edit" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M7 7h-1a2 2 0 0 0 -2 2v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2 -2v-1" />  <path d="M20.385 6.585a2.1 2.1 0 0 0 -2.97 -2.97l-8.415 8.385v3h3l8.385 -8.415z" />  <path d="M16 5l3 3" /></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M4 7l16 0" />  <path d="M10 11l0 6" />  <path d="M14 11l0 6" />  <path d="M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2 -2l1 -12" />  <path d="M9 7v-3a1 1 0 0 1 1 -1h4a1 1 0 0 1 1 1v3" /></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />  <path d="M13.5 6.5l4 4" /></symbol>
+<symbol id="i-shield" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /></symbol>
+  </svg>
+  <main>
+    <section class="stage" aria-label="Граф мира «Море стекла»">
+      <div id="viewport">
+        <div id="scene">
+          <svg id="edges" aria-hidden="true"></svg>
+          <div id="dots"></div>
+          <div id="heads"></div>
+          <div id="groupCounts"></div>
+        </div>
+      </div>
+      <div id="wiki" hidden>
+        <aside class="library">
+          <button id="toggleTree" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Категории<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+          <nav id="tree" aria-label="Статьи по категориям"></nav>
+        </aside>
+        <div id="reading"><article id="article"></article></div>
+      </div>
+      <section id="game" hidden aria-label="Игра"></section>
+      <header class="dock board">
+        <img class="logo" src="../brand/LORE.png" alt="LORE">
+        <i class="rule"></i>
+        <button id="projectButton" title="Файл и настройки" aria-expanded="false" aria-controls="projectMenu">
+          <span class="portrait" style="--x:66.6667%;--y:100%"></span>
+          <strong id="projectName">Море стекла</strong><svg class="icon"><use href="#i-chevron-down"/></svg>
+        </button>
+        <div class="popover" id="projectMenu" hidden>
+          <small id="folderStatus"></small>
+          <button id="openFile">Открыть папку… <kbd>⌘ O</kbd></button>
+          <button id="saveFile">Сохранить в папку <kbd>⌘ S</kbd></button>
+          <button id="saveAs">Сохранить в новую папку…</button>
+          <button id="source">Файлы проекта</button>
+          <button id="importCopy">Открыть копию папки…</button>
+          <button id="reloadProject" hidden>Перечитать с диска</button>
+          <button id="exportZip">Скачать ZIP</button>
+          <hr>
+          <button id="schema">Категории и атрибуты</button>
+          <button id="newEntity">Добавить объект</button>
+          <button id="gameSetup"></button>
+          <button id="newProject">Новый проект</button>
+          <button id="restoreDemo">Пример «Море стекла»</button>
+        </div>
+      </header>
+      <div class="dock layout" role="group" aria-label="Вид мира">
+        <button id="network" title="Показать связи объекта"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Граф</button>
+        <button id="questsMode"><svg class="icon"><use href="#i-map-2"/></svg>Квесты</button>
+        <button id="skillsMode"><svg class="icon"><use href="#i-sparkles"/></svg>Прокачка</button>
+        <button id="wikiMode"><svg class="icon" aria-hidden="true"><use href="#i-book-2"/></svg>Вики</button>
+      </div>
+      <div class="dock top-right">
+        <div class="search">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <input type="search" id="query" placeholder="Поиск по миру" aria-label="Поиск по миру" autocomplete="off">
+          <kbd>⌘ K</kbd>
+          <div id="matches" hidden></div>
+        </div>
+        <i class="rule"></i>
+        <button class="tool" id="details" aria-label="Свойства объекта" title="Свойства объекта"><svg class="icon" aria-hidden="true"><use href="#i-layout-sidebar-right"/></svg></button>
+      </div>
+      <div class="dock tools" role="group" aria-label="Инструменты">
+        <button class="tool" id="select" aria-label="Выбор" title="Выбрать и переместить узел (V)"><svg class="icon" aria-hidden="true"><use href="#i-pointer"/></svg></button>
+        <button class="tool" id="hand" aria-label="Рука" title="Двигать холст (H или удерживать пробел)"><svg class="icon" aria-hidden="true"><use href="#i-hand-stop"/></svg></button>
+        <i class="rule"></i>
+        <button class="tool" id="names" aria-label="Подписи" title="Названия узлов (L)"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg></button>
+        <button class="tool" id="settings" aria-label="Настройки графа" title="Настройки графа"><svg class="icon" aria-hidden="true"><use href="#i-adjustments-horizontal"/></svg></button>
+      </div>
+      <div class="dock options" id="options" hidden>
+        <strong>Вид графа</strong>
+        <label><input id="grid" type="checkbox" checked>Точечная сетка</label>
+        <label><input id="bridges" type="checkbox" checked>Между категориями</label>
+        <label><input id="verbs" type="checkbox" checked>Действия на стрелках</label>
+        <label for="weight">Минимальный вес <output id="minimum">2</output></label>
+        <input id="weight" type="range" min="1" max="5" value="2">
+        <small>Слабые связи можно раскрыть у самого узла.</small>
+      </div>
+      <div id="scope" class="dock" role="group" aria-label="Область графа">
+        <button id="returnNode" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>Назад</button>
+        <button id="overview"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Весь мир</button>
+        <button id="clusters" title="Показать категории и число связей между ними"><svg class="icon" aria-hidden="true"><use href="#i-circles-relation"/></svg>По категориям</button>
+        <i class="rule" id="scopeRule"></i>
+        <button id="depth" aria-label="Глубина графа" aria-haspopup="listbox" aria-controls="depthMenu" aria-expanded="false">
+          <span id="depthValue">2 шага</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+        </button>
+        <button id="toggleMinor" hidden></button>
+      </div>
+      <div class="popover" id="depthMenu" role="listbox" aria-label="Глубина графа" hidden>
+        <div class="menu-title" aria-hidden="true">Глубина графа</div>
+        <button type="button" role="option" tabindex="-1" data-depth="1">1 шаг<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" role="option" tabindex="-1" data-depth="2">2 шага<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" role="option" tabindex="-1" data-depth="3">3 шага<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+      </div>
+      <div class="totals" id="counts" aria-live="polite"></div>
+      <nav class="dock" id="types" aria-label="Фильтр категорий">
+        <button id="categoryButton" aria-expanded="false" aria-controls="categoryMenu" aria-haspopup="dialog">
+          <svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg>Категории <span id="categoryCount"></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+        </button>
+        <button id="clearFilter" aria-label="Показать все категории" title="Показать все категории" hidden><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        <div class="popover" id="categoryMenu" role="dialog" aria-label="Видимые категории" hidden>
+          <label class="filter-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="categoryQuery" type="search" placeholder="Найти категорию" aria-label="Найти категорию" autocomplete="off"></label>
+          <div class="filter-actions">
+            <button id="checkAll">Выбрать все</button>
+            <button id="uncheckAll">Снять все</button>
+          </div>
+          <div id="categoryList"></div>
+          <div id="noCategories" role="status" hidden>Категория не найдена</div>
+        </div>
+      </nav>
+      <div class="dock zoom">
+        <button class="tool" id="undoLayout" aria-label="Вернуть раскладку" title="Вернуть раскладку"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg></button>
+        <button class="tool" id="smaller" aria-label="Отдалить" title="Отдалить"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <button id="scale" title="Сбросить масштаб">100%</button>
+        <button class="tool" id="larger" aria-label="Приблизить" title="Приблизить"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <i class="rule"></i>
+        <button class="tool" id="fit" aria-label="Вписать граф" title="Вписать граф"><svg class="icon" aria-hidden="true"><use href="#i-arrows-maximize"/></svg></button>
+      </div>
+    </section>
+    <aside class="drawer" id="drawer" aria-label="Сведения об объекте" hidden>
+      <button class="tool" id="close" title="Закрыть панель" aria-label="Закрыть панель"><svg class="icon"><use href="#i-x"/></svg></button>
+      <div id="inspector"></div>
+    </aside>
+  </main>
+  <input type="file" id="fileInput" webkitdirectory multiple hidden>
+  <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+  <div id="feedback" role="status" hidden></div>
+  <script src="vendor/force.min.js"></script>
+  <script src="world.js"></script>
+  <script src="lore.js"></script>
+  <script src="folder.js"></script>
+  <script src="preview.js"></script>
+  <script src="game.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>
