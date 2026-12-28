@@ -19,6 +19,8 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
   const [page,setPage] = useState(0);
   const [expanded,expand] = useState<string>();
   const table = useRef<HTMLTableElement>(null);
+  const undo = useRef<HTMLButtonElement>(null);
+  const removing = useRef(false);
   const pending = useRef<string | void>(undefined);
   const offset = Math.min(page,pageStart(rows.length-1));
   const items = rows.slice(offset,offset+pageSize);
@@ -27,6 +29,13 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
   const span = fields.length+Number(!!onSelect)+Number(!!details.length);
   const checked = items.filter(row=>selected.includes(row.id));
   useLayoutEffect(()=>{
+    if (removing.current) {
+      removing.current = false;
+      if (!selected.length && document.activeElement===document.body) {
+        const first = table.current?.querySelector<HTMLElement>('tbody :is(input,button):enabled');
+        (undo.current && !undo.current.disabled ? undo.current : first ?? table.current)?.focus();
+      }
+    }
     if (pending.current) {
       const index = rows.findIndex(row=>row.id===pending.current);
       if (index<0) return;
@@ -50,14 +59,14 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
       {title}
       <span aria-live="polite">{selected.length?selected.length+' selected':rows.length+' '+label}</span>
       {onRemove && !!selected.length && <Button className="lk-remove" aria-label="Remove selected"
-        onClick={()=>onRemove(selected)}><Trash2 size={15}/>Remove</Button>}
-      {onUndo && <Button disabled={canUndo===false} aria-label="Undo" title="Undo" onClick={onUndo}>
+        onClick={()=>{removing.current=true;onRemove(selected)}}><Trash2 size={15}/>Remove</Button>}
+      {onUndo && <Button ref={undo} disabled={canUndo===false} aria-label="Undo" title="Undo" onClick={onUndo}>
         <Undo2 size={16}/>Undo</Button>}
       {onAdd && <Button variant="primary" onClick={()=>{pending.current=onAdd()}}>
         <Plus size={16}/>{addLabel}</Button>}
     </div>
     <div className="lk-grid-scroll">
-      <table ref={table} aria-label={label}>
+      <table ref={table} tabIndex={-1} aria-label={label}>
         <thead><tr>
           {onSelect && <th className="lk-select"><Checkbox label="Select page" hideLabel
             checked={!!items.length && checked.length===items.length} mixed={!!checked.length && checked.length<items.length}

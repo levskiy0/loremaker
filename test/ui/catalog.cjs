@@ -1,8 +1,42 @@
 // Run against a temporary Home server. Set LORE_CATALOG_SHOTS for visual review.
 const { chromium, expect } = require('playwright/test');
+const { build } = require('esbuild');
 const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
 const { home } = require('../../core/preview.cjs');
+
+// Exercise the exported control with host-provided steps outside the catalog fixtures.
+async function checkSteps(browser) {
+  const {outputFiles} = await build({
+    bundle:true,write:false,jsx:'automatic',loader:{'.css':'empty'},
+    stdin:{resolveDir:path.resolve(__dirname,'../../studio/kit'),loader:'tsx',contents:`
+      import { useState } from 'react';
+      import { createRoot } from 'react-dom/client';
+      import { NumberInput } from './Inputs';
+      function Example({step}) {
+        const [value,setValue] = useState('2');
+        return <NumberInput label={step} mode="integer" value={value} step={step} onChange={setValue}/>;
+      }
+      createRoot(document.body).render(<><Example step="1.0"/><Example step="0.5"/></>);
+    `}
+  });
+  const page = await browser.newPage();
+  try {
+    await page.addScriptTag({content:outputFiles[0].text});
+    const whole = page.getByRole('spinbutton',{name:'1.0'});
+    const fractional = page.getByRole('spinbutton',{name:'0.5'});
+    await whole.press('ArrowUp');
+    await fractional.press('ArrowDown');
+    expect([await whole.inputValue(),await fractional.inputValue()]).toEqual(['3','2']);
+    await page.getByRole('button',{name:'Decrease 1.0'}).click();
+    await expect(whole).toHaveValue('2');
+    await expect(page.getByRole('button',{name:'Increase 0.5'})).toBeDisabled();
+    await expect(page.getByRole('button',{name:'Decrease 0.5'})).toBeDisabled();
+    console.log('Integer steps normalize 1.0 and reject 0.5 by keyboard and button');
+  } finally {
+    await page.close();
+  }
+}
 
 async function check(browser,url,width) {
   const page = await browser.newPage({viewport:{width,height:width===1328?1345:844},reducedMotion:'reduce'});
@@ -88,15 +122,17 @@ async function check(browser,url,width) {
     await expect(input('Name for new_column')).toBeFocused();
     await check('Select new_column').check();
     await check('Select customer_id').check();
-    await button('Remove selected').click();
+    await button('Remove selected').press('Enter');
+    await expect(button('Undo')).toBeFocused();
     await expect(input('Name for new_column')).toHaveCount(0);
     await expect(input('Name for customer_id')).toHaveCount(0);
-    await button('Undo').click();
+    await page.keyboard.press('Enter');
     await expect(input('Name for new_column')).toBeVisible();
     await expect(input('Name for customer_id')).toBeVisible();
     await expect(check('Select customer_id')).toBeChecked();
     await check('Select page').check();
-    await button('Remove selected').click();
+    await button('Remove selected').press('Space');
+    await expect(button('Undo')).toBeFocused();
     await expect(table.getByRole('textbox')).toHaveCount(0);
     await expect(table).toContainText('No columns');
     await button('Undo').click();
@@ -133,6 +169,13 @@ async function check(browser,url,width) {
     await expect(button('Increase Decimal')).toBeDisabled();
     await draft(decimal,'10.00000000000000000001');
     await expect(decimal).toHaveAttribute('aria-invalid','true');
+    await expect(decimal).toHaveCSS('outline-style','solid');
+    await decimal.press('Tab');
+    await expect(decimal).toHaveAttribute('aria-invalid','true');
+    await expect(decimal).toHaveCSS('outline-style','none');
+    await page.keyboard.press('Shift+Tab');
+    await expect(decimal).toBeFocused();
+    await expect(decimal).toHaveCSS('outline-style','solid');
     await decimal.press('Escape');
     await expect(decimal).toHaveValue('9.99999999999999999999');
     await expect(input('Disabled')).toBeDisabled();
@@ -192,6 +235,7 @@ async function check(browser,url,width) {
   let browser;
   try {
     browser = await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'});
+    await checkSteps(browser);
     for (const width of [1328,390,1024]) await check(browser,app.url,width);
   } finally {
     await browser?.close();

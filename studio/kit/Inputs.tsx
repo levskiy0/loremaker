@@ -62,29 +62,29 @@ export function NumberInput({id,label,mode,value,onChange,min,max,disabled,place
   const [draft,setDraft] = useState<string>();
   const [error,setError] = useState<string>();
   const text = draft ?? value;
-  const number = text.replace(',','.').replace(/^\+/,'');
-  function validate() {
-    if (text==='') return;
-    if (mode==='integer' && !/^[+-]?\d+$/.test(text)) return 'Enter a whole number.';
-    if (!/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(text) || !Number.isFinite(Number(number))) return 'Enter a number.';
-    const places = Math.max(fractional(number),fractional(min ?? ''),fractional(max ?? ''));
-    if (min && scaled(number,places)<scaled(min,places)) return 'Minimum is '+min+'.';
-    if (max && scaled(number,places)>scaled(max,places)) return 'Maximum is '+max+'.';
+  const number = text.replace(',','.');
+  const increment = mode==='integer'?step.replace(/\.0+$/,''):step;
+  function validate(input=number) {
+    if (input==='') return;
+    if (mode==='integer' && !/^[+-]?\d+$/.test(input)) return 'Enter a whole number.';
+    if (!/^[+-]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(input) || !Number.isFinite(Number(input))) return 'Enter a number.';
+    const places = Math.max(fractional(input),fractional(min ?? ''),fractional(max ?? ''));
+    if (min && scaled(input,places)<scaled(min,places)) return 'Minimum is '+min+'.';
+    if (max && scaled(input,places)>scaled(max,places)) return 'Maximum is '+max+'.';
   }
   function reset() {
     setDraft(undefined);
     setError(undefined);
   }
   function candidate(direction:number) {
-    if (validate()) return;
-    const next = add(number || '0',step,direction);
-    const places = Math.max(fractional(next),fractional(min ?? ''),fractional(max ?? ''));
-    if ((!min || scaled(next,places)>=scaled(min,places)) && (!max || scaled(next,places)<=scaled(max,places))) return next;
+    if (validate() || !/^\+?(?:\d+(?:\.\d+)?|\.\d+)$/.test(increment) || Number(increment)<=0) return;
+    const next = add(number || '0',increment,direction);
+    if (!validate(next)) return next;
   }
   function commit(direction=0) {
     const message = validate();
     if (message) return setError(message);
-    const next = direction ? candidate(direction) : number;
+    const next = direction ? candidate(direction) : number.replace(/^\+/,'');
     if (next===undefined) return;
     if (next!==value) onChange(next);
     reset();
