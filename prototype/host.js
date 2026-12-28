@@ -101,8 +101,15 @@ function hostStatus(){
   desktop?.dirty(isDirty());
   $('reloadProject').hidden=!activeProject;
   $('reloadProject').onclick=async()=>{
+    if(writing||!activeProject)return;
     if(isDirty()&&!confirm('Reload the folder and discard local edits?'))return;
-    try{applySnapshot(await host.load(),true)}catch(err){fail(err)}
+    // Opening or saving replaces activeProject. Each applied edit replaces world.
+    const project=activeProject,draft=world;
+    const current=()=>project===activeProject&&draft===world&&!writing&&!dialog.open;
+    try{
+      const data=await host.load();
+      if(current())applySnapshot(data,true);
+    }catch(err){if(current())fail(err)}
   };
   for(const id of ['openFile','newProject','goHome','saveAs'])$(id).hidden=!desktop;
   $('importCopy').hidden=$('restoreDemo').hidden=true;

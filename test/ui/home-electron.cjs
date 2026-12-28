@@ -19,6 +19,16 @@ if(process.versions.electron){
   dialog.showMessageBoxSync=()=>globalThis.discard?1:0;
   dialog.showErrorBox=(_,message)=>{throw Error(message)};
   shell.openExternal=async()=>{};
+  // Hold a real disk read in the test process until the editor has moved on.
+  const storage=require('../../core/project.cjs');
+  const read=storage.readProject;
+  storage.readProject=async root=>{
+    const delay=globalThis.delayRead;
+    globalThis.delayRead=false;
+    const project=await read(root);
+    if(delay)await new Promise(resume=>{globalThis.resumeRead=resume});
+    return project;
+  };
   require('../../desktop/main.cjs');
 }else{
   run().catch(error=>{console.error(error);process.exitCode=1});
@@ -54,6 +64,19 @@ async function run(){
   async function action(id){
     await page.locator('#projectButton').click();
     await page.locator('#'+id).click();
+  }
+  async function delayedReload(){
+    await app.evaluate(()=>{globalThis.delayRead=true;globalThis.resumeRead=null});
+    await page.locator('#reloadProject').evaluate(button=>{
+      const reload=button.onclick;
+      button.onclick=()=>{window.reloaded=reload()};
+    });
+    await action('reloadProject');
+    await expect.poll(()=>app.evaluate(()=>!!globalThis.resumeRead)).toBe(true);
+    return async()=>{
+      await app.evaluate(()=>globalThis.resumeRead());
+      await page.evaluate(()=>window.reloaded);
+    };
   }
   async function home(){
     await page.locator('#goHome').click();
@@ -125,10 +148,19 @@ async function run(){
     await expect(page.getByRole('listitem').first()).toContainText('Sales');
     await row('Sales').click();
     await title('Sales');
+    const finishPrevious=await delayedReload();
     await home();
     await row('森 🌲').click();
     await title('森 🌲');
+    await finishPrevious();
+    expect(await page.locator('#projectName').textContent()).toBe('森 🌲');
+    expect((await page.evaluate(()=>loreDesktop.mcp())).mcpServers.lore.args.at(-1)).toBe(await fs.realpath(first));
+    const finishBeforeEdit=await delayedReload();
     await rename('Not saved');
+    await finishBeforeEdit();
+    expect(await page.locator('#projectName').textContent()).toBe('Not saved');
+    await expect(page.locator('#projectButton')).toHaveClass(/hasChanges/);
+    console.log('Delayed manual reloads preserve the current project and subsequent edits');
     await app.evaluate(()=>{globalThis.discard=true});
     await home();
     expect((await readProject(first)).model.title).toBe('森 🌲');
