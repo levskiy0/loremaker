@@ -152,6 +152,19 @@ async function check(browser,url,width) {
     await expect(button('Edit category attributes')).toBeFocused();
     await expect(number('Damage · HP')).toHaveValue('18');
     await expect(number('Damage · HP')).toHaveAttribute('placeholder','Default · 15');
+    for (const [action,value] of [['Add subcategory','16'],['Edit Damage','17']]) {
+      await button('Edit category attributes').click();
+      await damage.click();
+      await number('Default').fill(value);
+      await save.click();
+      await button(action).click();
+      await name.fill('Discard this draft');
+      await button('Close').click();
+      await expect(button('Edit category attributes')).toBeFocused();
+      await expect(name).toHaveValue('Sabre');
+      await expect(number('Damage · HP')).toHaveValue('18');
+      await expect(number('Damage · HP')).toHaveAttribute('placeholder','Default · '+value);
+    }
     await button('Cancel').click();
     await role(page,'button','Home').click();
     await page.reload();

@@ -75,7 +75,7 @@ export function SchemaDrawer(props:SchemaDrawerProps) {
     } catch (e) { setError(props.message(e)); }
   }
   const onBack = !standalone && category ? ()=>open({page:'list'},focus) : undefined;
-  const nav = {onBack,onClose,error,onEdit:()=>setError('')};
+  const nav = {onBack,onClose:onReturn ?? onClose,error,onEdit:()=>setError('')};
   if (screen.page==='category') return <CategoryEditor {...nav} parent={screen.parent} categories={categories}
     onCreate={values=>commit(()=>props.onCreate(values))}/>;
   if (screen.page==='attribute') {
@@ -86,7 +86,7 @@ export function SchemaDrawer(props:SchemaDrawerProps) {
       dependencies={dependencies} articles={articles} choices={props.choices} types={props.types} kinds={props.kinds} booleans={props.booleans}
       onSave={values=>commit(()=>props.onSave(origin.id,field?.key,values))}/>;
   }
-  return <Drawer title="Categories and attributes" icon={Layers3} onBack={onReturn} onClose={onReturn ?? onClose}>
+  return <Drawer title="Categories and attributes" icon={Layers3} onBack={onReturn} onClose={nav.onClose}>
     <div className="le-properties ls-category">
       <Field label="Category" icon={Layers3} htmlFor="schema-category">
         <Combobox id="schema-category" initialFocus label="Category" value={group} options={categories}
