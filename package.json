@@ -21,6 +21,7 @@
     "test:editor": "npm run home:build && node test/ui/editor.cjs",
     "test:board": "npm run home:build && node --test test/board.test.cjs && node test/ui/board.cjs",
     "bench:baseline": "node bench/baseline.cjs",
+    "bench:board": "npm run --silent home:build && node bench/board.cjs",
     "package": "npm run home:build && node desktop/package.cjs"
   },
   "engines": {

@@ -112,8 +112,38 @@ async function check(browser, url, model, width, reducedMotion) {
       await expect(hint).toBeVisible();
       await expect(hint).toHaveText('North Depot');
       await expect(hint).toHaveCSS('pointer-events', 'none');
+      // Keyboard focus takes over from the pointer, then gives the hint back on Tab.
+      await target.focus();
+      await page.keyboard.press('Tab');
+      await expect(depot).toBeFocused();
+      await expect(depot.locator('.name')).toBeVisible();
+      await expect(hint).toBeHidden();
+      // Changing label visibility while focused must not leave stale hint state.
+      await page.keyboard.press('l');
+      await page.keyboard.press('l');
+      await expect(depot.locator('.name')).toBeVisible();
+      await expect(hint).toBeHidden();
+      await page.keyboard.press('Tab');
+      await expect(depot.locator('.name')).toBeHidden();
+      await expect(hint).toBeVisible();
       await page.mouse.move(2, 240);
       await expect(hint).toBeHidden();
+
+      // Pan a hidden caption up against the viewport, including at a non-unit zoom.
+      await page.locator('#larger').click();
+      const port = await board.boundingBox(), point = await depot.boundingBox();
+      await page.mouse.move(point.x + point.width/2, point.y + point.height/2);
+      await page.mouse.down({button:'middle'});
+      await page.mouse.move(port.x + 8, port.y + 8);
+      await page.mouse.up({button:'middle'});
+      await page.mouse.move(port.x + 9, port.y + 9);
+      await expect(hint).toBeVisible();
+      const tip = await hint.boundingBox();
+      expect(tip.x).toBeGreaterThanOrEqual(port.x);
+      expect(tip.y).toBeGreaterThanOrEqual(port.y);
+      expect(tip.x + tip.width).toBeLessThanOrEqual(port.x + port.width);
+      expect(tip.y + tip.height).toBeLessThanOrEqual(port.y + port.height);
+      await page.locator('#scale').click();
     }
     await page.mouse.move(cx, cy);
     await page.mouse.down();
@@ -121,6 +151,15 @@ async function check(browser, url, model, width, reducedMotion) {
     const dragged = await target.boundingBox();
     expect(dragged.x - x).toBeCloseTo(28, 0);
     expect(dragged.y - y).toBeCloseTo(24, 0);
+    // The highlighted source line must move with the button all the way to its rim.
+    const starts = await board.locator('#edges line[opacity="0.92"]').evaluateAll(lines =>
+      lines.map(line => {
+        const point = new DOMPoint(line.x1.baseVal.value, line.y1.baseVal.value).matrixTransform(line.getScreenCTM());
+        return [point.x, point.y];
+      }));
+    const nearest = Math.min(...starts.map(([u,v]) =>
+      Math.hypot(u - dragged.x - dragged.width/2, v - dragged.y - dragged.height/2)));
+    expect(nearest).toBeCloseTo(dragged.width/2, 0);
     await page.mouse.up();
     expect(await selected.getAttribute('data-entity')).toBe(selectedBefore);
     expect(errors).toEqual([]);

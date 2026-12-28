@@ -32,3 +32,37 @@ Percentiles use nearest rank after discarding warmups. For 30 sorted samples
 they select the 15th, 29th and 30th values. A nonzero error count makes
 `ok` false. The baseline stops on the first read or edit error, including
 during warmup, and exits nonzero without publishing a row for that example.
+
+## Live board
+
+Run `npm run bench:board` at the repository root with local Chrome, or set
+`CHROMIUM_PATH` to a Chromium executable. The command builds the editor and
+prints one JSON row. Use `npm run home:build && node test/ui/board-performance.cjs`
+for the pass/fail check. This measures the current editor independently of the
+v2 release benchmark.
+
+Each run opens a disposable Markdown project on a temporary preview port in
+a fresh headless browser context. It uses normal motion at 1440 × 900. The
+overview contains 200 entities and 400 directed links. Playwright hit-tests
+an actual node, drags it for 7.5 seconds, releases it, then zooms in and out
+with the mouse wheel for the rest of the ten-second interval. The timing
+window excludes startup. No interaction frames are discarded.
+
+The JSON reports the machine and browser, visible node and edge counts,
+elapsed milliseconds, trusted pointer and wheel events, drag displacement
+in CSS pixels, maximum zoom as a percentage, frame counts, and nearest-rank
+p50, p95 and p99 frame intervals in milliseconds. The Long Tasks API supplies
+the count and maximum duration of main-thread stalls. The gate requires
+observations of both interactions, all nodes and links, no errors, p95 at
+most 25 ms and no task longer than 100 ms.
+
+### Reference run
+
+Measurements on Apple M3 Pro, Darwin 25.6.0, Node.js 26.14.0 and Chrome
+159.0.8154.113. Both runs showed all 200 nodes and 400 links during the drag
+and after zooming. Compare on the same machine with similar background load.
+
+| Build | Elapsed ms | Drag events | Wheel events | Frames | p50 ms | p95 ms | p99 ms | Longest task ms | Errors |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Before (`a1f10f7`) | 10032.9 | 236 | 47 | 374 | 33.3 | 33.4 | 33.5 | 0 | 0 |
+| With reused SVG lines and composited node movement | 10016.1 | 426 | 55 | 581 | 16.7 | 16.8 | 33.4 | 0 | 0 |

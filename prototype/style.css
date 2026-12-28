@@ -72,7 +72,8 @@ input{accent-color:#788dff;margin:0}
 .heading span{opacity:.82;font-size:12px;font-weight:500}
 .heading .icon{width:15px;opacity:.65}
 .heading:hover,.heading.held{background:#2b2f37}
-.node{display:grid;place-items:center;border-radius:50%;background:var(--bg)}
+.moving .node,.moving #scene{will-change:transform}
+.node{top:0;left:0;display:grid;place-items:center;border-radius:50%;background:var(--bg)}
 .node .portrait{width:100%;height:100%;border-radius:50%;box-shadow:0 0 0 1.5px var(--tint),0 0 0 4px var(--bg)}
 .plain{background:var(--tint);box-shadow:0 0 0 2px var(--bg)}
 .plain .icon{display:none}
@@ -85,7 +86,7 @@ input{accent-color:#788dff;margin:0}
 .node:active,.node.held,.heading:active{cursor:grabbing}
 .hand .node,.hand .heading{pointer-events:none}
 .name{display:none;position:absolute;top:50%;left:50%;padding:2px 5px;white-space:nowrap;background:#15171def;border-radius:4px;font-size:clamp(12px,1cqw,15px);color:#e2e6ee;font-weight:500;pointer-events:none}
-.node-hint{position:absolute;z-index:4;pointer-events:none;transform:translate(-50%,-100%);width:max-content;max-width:min(28ch,75%);overflow-wrap:anywhere;padding:4px 7px;border-radius:5px;background:#272c36;color:white;font-size:13px;box-shadow:0 2px 8px #0006}
+.node-hint{position:absolute;z-index:4;pointer-events:none;width:max-content;max-height:calc(100% - 8px);overflow:hidden;max-width:min(28ch,75%);overflow-wrap:anywhere;padding:4px 7px;border-radius:5px;background:#272c36;color:white;font-size:13px;box-shadow:0 2px 8px #0006}
 .named .name,.detail .name,.closeup .name,.node.near .name,.node:focus-visible .name,.node.main .name{display:block}
 .split:not(.closeup) .node:not(.main,.near,:focus-visible) .name,.no-names .node:not(.main,:focus-visible) .name{display:none}
 .main .name{font-size:clamp(14px,1.12cqw,17px);color:var(--tint);font-weight:620}
@@ -269,6 +270,7 @@ input{accent-color:#788dff;margin:0}
 .local .node.main .name{font-size:clamp(14px,1.18cqw,17px)}
 .local #edges text{font-size:clamp(11px,.9cqw,13px);font-weight:500;stroke-width:7}
 #viewport{background-image:radial-gradient(circle,#ffffff11 .8px,transparent 1px)}
+.node:focus-visible .name{display:block;visibility:visible!important;transform:translate(-50%,calc(50% + 7px))}
 .node.held{z-index:6;cursor:grabbing}
 @container(max-width:560px){
  #scope button{padding:0 7px}

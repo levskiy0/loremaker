@@ -113,7 +113,8 @@ const hint=document.createElement('span');
 hint.className='node-hint';
 hint.setAttribute('aria-hidden','true');
 hint.hidden=true;
-$('dots').append(hint);
+viewport.append(hint);
+const badges=points.map(el=>el.querySelector('.name'));
 
 const headings=categories.map(([name,,color],type)=>{
   const el=document.createElement('button');
@@ -396,10 +397,15 @@ function refresh(reset=true){
   arrange(!reset);
 }
 
+function stopSimulation(){
+  simulation?.stop();
+  viewport.classList.remove('moving');
+}
+
 // Particles use simulation coordinates. Zoom, camera position and panel size
 // do not change topology or restart the layout.
 function arrange(keep=false){
-  simulation?.stop();
+  stopSimulation();
   const w=viewport.clientWidth,h=viewport.clientHeight;
   if(wiki||!w||!h)return;
   const prior=keep&&base?.aggregate===aggregate?base:null;
@@ -465,8 +471,8 @@ function arrange(keep=false){
     .velocityDecay(.45).alphaDecay(.042).alphaMin(.003)
     .on('tick',()=>{
       if(!drag&&!pins.size&&zoom===1&&!dx&&!dy)fitSimulation(.085);
-      render();
-    }).on('end',()=>{if(!wiki&&!drag)render()});
+      render(true);
+    }).on('end',()=>viewport.classList.remove('moving'));
   // Draft remounts keep the board in place. The next drag still uses live forces.
   if(restoring&&restored){
     for(const p of particles)if(p.fx!=null){p.x=p.fx;p.y=p.fy}
@@ -476,7 +482,7 @@ function arrange(keep=false){
   }else{
     simulation.alpha(.43);
     if(reduceMotion.matches){simulation.tick(120);if(!pins.size)fitSimulation()}
-    else simulation.restart();
+    else{viewport.classList.add('moving');simulation.restart()}
   }
   render();
 }
@@ -536,29 +542,42 @@ function onResize(){
   base.w=w;base.h=h;fitSimulation();render();
 }
 
-function render(){
+function render(tick=false){
   if(wiki||!base)return;
   project();
   if(aggregate){hint.hidden=true;drawCategories();return}
   const {coords}=base;
-  const neighbors=new Set();
-  for(const [a,b] of edges){
-    if(a===focusId)neighbors.add(b);
-    if(b===focusId)neighbors.add(a);
-  }
-  const move=(el,x,y)=>{
+  const resize=base.nodeSize!==base.radius;
+  base.nodeSize=base.radius;
+  for(const [type,x,y] of base.heads){
+    const el=headings[type];
     el.style.left=x+'px';el.style.top=y+'px';
-  };
-  for(const [type,x,y] of base.heads)move(headings[type],x,y);
+  }
   for(const i of visible){
     const [x,y,r]=coords[i],el=points[i];
-    move(el,x,y);
-    el.style.width=el.style.height=r*2+'px';
-    el.classList.toggle('main',i===focusId);
-    el.classList.toggle('near',i!==focusId&&neighbors.has(i));
-    el.classList.toggle('past',past.has(i));
-    el.classList.toggle('prior',past.has(i)&&trail.some(step=>step.id===i));
-    el.classList.toggle('glyph',art(i)>=24&&i===focusId);
+    el.style.translate=x+'px '+y+'px';
+    if(resize)el.style.width=el.style.height=r*2+'px';
+  }
+  // Only view changes can alter the set of names or their measured size.
+  if(!tick){
+    const neighbors=new Set();
+    for(const [a,b] of edges){
+      if(a===focusId)neighbors.add(b);
+      if(b===focusId)neighbors.add(a);
+    }
+    for(const i of visible){
+      const el=points[i];
+      el.classList.toggle('main',i===focusId);
+      el.classList.toggle('near',i!==focusId&&neighbors.has(i));
+      el.classList.toggle('past',past.has(i));
+      el.classList.toggle('prior',past.has(i)&&trail.some(step=>step.id===i));
+      el.classList.toggle('glyph',art(i)>=24&&i===focusId);
+    }
+    base.names=visible.map(i=>{
+      const badge=badges[i];
+      return {i,badge,hw:badge.offsetWidth/2,hh:badge.offsetHeight/2};
+    }).filter(({hw})=>hw).sort((a,b)=>Number(b.i===focusId)-Number(a.i===focusId));
+    base.headingWidths=base.heads.map(([type])=>headings[type].offsetWidth/2);
   }
   base.occupied=placeNames();
   paintLinks();
@@ -568,54 +587,97 @@ function free(occupied,x,y,hw,hh){
   return !occupied.some(([a,b,rx,ry])=>Math.abs(a-x)<rx+hw&&Math.abs(b-y)<ry+hh);
 }
 
+// Keep a hidden caption inside the viewport, independent of the camera's zoom.
+function positionHint(){
+  // Focus, collision handling and responsive rules can each hide or reveal a name.
+  const name=hover!==null&&!drag&&!aggregate?getComputedStyle(badges[hover]):null;
+  hint.hidden=!name||(name.display!=='none'&&name.visibility==='visible');
+  if(hint.hidden)return;
+  const {w:width,h:height,coords}=base;
+  const [x,y,r]=coords[hover];
+  const cx=width/2+dx+(x-width/2)*zoom,cy=height/2+dy+(y-height/2)*zoom;
+  if(hint.textContent!==w.objects[hover].name)hint.textContent=w.objects[hover].name;
+  const hw=hint.offsetWidth/2,hh=hint.offsetHeight;
+  const gap=r*zoom+8;
+  const top=cy-gap-hh>=4?cy-gap-hh:cy+gap;
+  hint.style.left=Math.max(4,Math.min(width-hw*2-4,cx-hw))+'px';
+  hint.style.top=Math.max(4,Math.min(height-hh-4,top))+'px';
+}
+
+// Rebuild the SVG only when the displayed links or their emphasis change.
+function prepareLinks(){
+  const focus=hover??focusId,local=center!==null;
+  const lit=new Set([focus]),segments=[];
+  const normal=document.createDocumentFragment(),highlight=document.createDocumentFragment();
+  const svg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
+  const incident=hover===null?[]:eligibleLinks.filter(edge=>
+    (edge[0]===hover||edge[1]===hover)&&base.coords[edge[0]]&&base.coords[edge[1]]&&!edges.includes(edge));
+  const minimum=+$('weight').value;
+  for(const [a,b,relation,weight=1,ownership] of edges.concat(incident)){
+    const active=a===focus||b===focus,primary=a===focusId||b===focusId;
+    if(!local&&weight<minimum&&!active&&!primary)continue;
+    const neighbor=a===focus?b:a;
+    if(active)lit.add(neighbor);
+    const bridge=split&&typeOf(a)!==typeOf(b),old=past.has(a)||past.has(b);
+    const color=active?(old&&hover===null?'#b0b7c4':tint(neighbor)):old?'#848c99':'#a6b2c7';
+    const opacity=active?.92:hover!==null?.12:old?.24:bridge?.3:.47;
+    const width=active?1.1+weight*.15:.65+weight*.12;
+    const layer=active?highlight:normal,line=svg('line');
+    if(ownership)line.dataset.owner='true';
+    line.setAttribute('stroke',color);
+    line.setAttribute('stroke-width',width);
+    line.setAttribute('opacity',opacity);
+    layer.append(line);
+    const arrow=active||primary?svg('path'):null;
+    if(arrow){
+      arrow.setAttribute('d','M1 0L-6 -3.7L-5 0L-6 3.7Z');
+      arrow.setAttribute('fill',color);
+      arrow.setAttribute('opacity',opacity);
+      layer.append(arrow);
+    }
+    segments.push({a,b,line,arrow,primary,color,label:!relation&&!local?null:ownership?'owns':(relation||'link')+' · '+weight});
+  }
+  for(const i of visible)points[i].classList.toggle('faint',hover!==null&&!lit.has(i));
+  const labels=svg('g');
+  $('edges').replaceChildren(normal,highlight,labels);
+  base.links={focusId,hover,segments,labels};
+  const counter=plural(visible.length,'node','nodes')+'<i></i>'+plural(segments.length,'link','links');
+  if($('counts').innerHTML!==counter)$('counts').innerHTML=counter;
+}
+
 // Hover only repaints connections and emphasis. Node positions and captions belong to the selection.
 function paintLinks(){
   if(wiki||aggregate||!base)return;
-  hint.hidden=hover===null||!!drag||base.captioned.has(hover);
-  if(!hint.hidden){
-    const [x,y,r]=base.coords[hover];
-    hint.textContent=w.objects[hover].name;
-    hint.style.left=x+'px';
-    hint.style.top=y-r-8+'px';
-  }
-  const {w:boardWidth,coords}=base;
-  const local=center!==null;
-  const focus=hover??focusId;
-  const lit=new Set([focus]);
-  let lines='',highlight='',labels='';
+  positionHint();
+  if(!base.links||base.links.hover!==hover||base.links.focusId!==focusId)prepareLinks();
+  const {w:boardWidth,coords,links:{segments,labels}}=base;
+  const local=center!==null,verbs=$('verbs').checked&&boardWidth>=530;
   const descriptions=[],extra=[];
-  let total=0;
-  const incident=hover===null?[]:eligibleLinks.filter(edge=>
-    (edge[0]===hover||edge[1]===hover)&&coords[edge[0]]&&coords[edge[1]]&&!edges.includes(edge));
-  for(const [a,b,relation,weight=1,ownership] of edges.concat(incident)){
-    const [x,y,r]=coords[a],[u,v,t]=coords[b],active=a===focus||b===focus;
-    const primary=a===focusId||b===focusId;
-    if(!local&&weight<+$('weight').value&&!active&&!primary)continue;
-    if(active)lit.add(a===focus?b:a);
-    total++;
-    const internal=typeOf(a)===typeOf(b),bridge=split&&!internal;
-    const neighbor=a===focus?b:a;
-    const old=past.has(a)||past.has(b);
-    const color=active?(old&&hover===null?'#b0b7c4':tint(neighbor)):old?'#848c99':'#a6b2c7';
+  for(const {a,b,line,arrow,primary,label,color} of segments){
+    const [x,y,r]=coords[a],[u,v,t]=coords[b];
     const dist=Math.hypot(u-x,v-y);
-    if(dist<r+t+3)continue;
-    const angle=Math.atan2(v-y,u-x),cx=Math.cos(angle),cy=Math.sin(angle);
-    const arrow=active||primary;
+    const overlap=dist<r+t+3;
+    if(overlap||line.style.display){
+      line.style.display=overlap?'none':'';
+      if(arrow)arrow.style.display=line.style.display;
+      if(overlap)continue;
+    }
+    const cx=(u-x)/dist,cy=(v-y)/dist;
     const gap=arrow?9:1;
     const startX=x+r*cx,startY=y+r*cy;
     const X=u-(t+gap)*cx,Y=v-(t+gap)*cy;
-    const opacity=active?.92:hover!==null?.12:old?.24:bridge?.3:.47;
-    const width=active?1.1+weight*.15:.65+weight*.12;
-    let segment='<line '+(ownership?'data-owner="true" ':'')+'x1="'+startX+'" y1="'+startY+'" x2="'+X+'" y2="'+Y+'" stroke="'+color+'" stroke-width="'+width+'" opacity="'+opacity+'"/>';
-    if(arrow)segment+='<path d="M1 0L-6 -3.7L-5 0L-6 3.7Z" fill="'+color+'" opacity="'+opacity+'" transform="translate('+X+' '+Y+') rotate('+(angle*180/Math.PI)+') scale(1.2)"/>';
-    if(active)highlight+=segment;
-    else lines+=segment;
-    if(!arrow||!$('verbs').checked||(!relation&&!local)||boardWidth<530)continue;
-    if(dist-r-t>36)(primary?descriptions:extra).push([startX,startY,X,Y,ownership?'owns':(relation||'link')+' · '+weight,color]);
+    line.x1.baseVal.value=startX;
+    line.y1.baseVal.value=startY;
+    line.x2.baseVal.value=X;
+    line.y2.baseVal.value=Y;
+    if(!arrow)continue;
+    const angle=Math.atan2(v-y,u-x);
+    arrow.setAttribute('transform','translate('+X+' '+Y+') rotate('+(angle*180/Math.PI)+') scale(1.2)');
+    if(verbs&&label&&dist-r-t>36)(primary?descriptions:extra).push([startX,startY,X,Y,label,color]);
   }
-  for(const i of visible)points[i].classList.toggle('faint',hover!==null&&!lit.has(i));
   // Give selected actions first choice. Hover may add labels only in the remaining space.
   const occupied=base.occupied.slice();
+  let text='';
   for(const [x,y,u,v,label,color] of descriptions.concat(extra)){
     const half=label.length*(local?3.52:3.25)+4;
     const places=[[.5,0],[.38,0],[.62,0],[.28,0],[.72,0]];
@@ -624,31 +686,21 @@ function paintLinks(){
       const mx=x+(u-x)*portion,my=y+(v-y)*portion+lift;
       if(!free(occupied,mx,my,half,10)||mx<half||mx>boardWidth-half)continue;
       occupied.push([mx,my,half,10]);
-      labels+='<text x="'+mx+'" y="'+(my+4)+'" fill="'+color+'">'+label+'</text>';
+      text+='<text x="'+mx+'" y="'+(my+4)+'" fill="'+color+'">'+label+'</text>';
       break;
     }
   }
-  $('edges').innerHTML=lines+highlight+labels;
-  const counter=plural(visible.length,'node','nodes')+'<i></i>'+plural(total,'link','links');
-  if($('counts').innerHTML!==counter)$('counts').innerHTML=counter;
+  if(text||labels.firstChild)labels.innerHTML=text;
 }
 
 function placeNames(){
-  base.captioned=new Set();
   const {w,coords}=base;
   const occupied=visible.map(i=>{
     const [x,y,r]=coords[i];
     return [x,y,r+4,r+4];
   });
-  for(const [type] of base.heads){
-    const el=headings[type];
-    occupied.push([el.offsetLeft,el.offsetTop,el.offsetWidth/2,14]);
-  }
-  const badgeInfo=visible.map(i=>{
-    const badge=points[i].querySelector('.name');
-    return {i,badge,hw:badge.offsetWidth/2,hh:badge.offsetHeight/2};
-  }).filter(({hw})=>hw).sort((a,b)=>Number(b.i===focusId)-Number(a.i===focusId));
-  for(const {i,badge,hw,hh} of badgeInfo){
+  base.heads.forEach(([,x,y],i)=>occupied.push([x,y,base.headingWidths[i],14]));
+  for(const {i,badge,hw,hh} of base.names){
     const [x,y,r]=coords[i],gap=i===focusId?10:7;
     const v=r+gap+hh,u=r+gap+hw;
     const opts=[[0,v],[0,-v],[u,0],[-u,0],[u*.8,v*.9],[-u*.8,v*.9],[u*.8,-v*.9],[-u*.8,-v*.9],[-u,v*.6],[u,v*.6],[-u,-v*.6],[u,-v*.6]];
@@ -656,10 +708,7 @@ function placeNames(){
     const [sx,sy]=choice||opts[0];
     badge.style.visibility=choice||i===focusId?'visible':'hidden';
     badge.style.transform='translate(calc(-50% + '+sx+'px),calc(-50% + '+sy+'px))';
-    if(choice||i===focusId){
-      base.captioned.add(i);
-      occupied.push([x+sx,y+sy,hw,hh]);
-    }
+    if(choice||i===focusId)occupied.push([x+sx,y+sy,hw,hh]);
   }
   return occupied;
 }
@@ -778,6 +827,7 @@ function choose(i,locate=false){
 }
 points.forEach((el,i)=>{
   el.onclick=e=>{if(!e.detail||(!moved&&!hand&&!space&&e.button===0))choose(i)};
+  el.onfocus=el.onblur=()=>{if(hover===i)positionHint()};
   el.onpointerenter=e=>{if(e.pointerType==='mouse'&&!e.buttons&&!hand&&!space){hover=i;paintLinks()}};
   el.onpointerleave=()=>{if(!drag&&hover!==null){hover=null;paintLinks()}};
 });
@@ -857,6 +907,7 @@ function restoreTool(){space=false;selectTool(hand)}
 listen(document,'keyup',e=>{if(e.code==='Space')restoreTool()});
 listen(window,'blur',restoreTool);
 function transform(repaint=true){
+  if(repaint&&!hint.hidden)positionHint();
   $('scene').style.transform='translate('+dx+'px,'+dy+'px) scale('+zoom+')';
   $('scale').textContent=Math.round(zoom*100)+'%';
   viewport.style.backgroundSize=(22*zoom)+'px '+(22*zoom)+'px';
@@ -966,18 +1017,19 @@ viewport.addEventListener('pointermove',e=>{
   if(!moved&&Math.hypot(mx,my)<4)return;
   if(!moved&&entries.length){
     hover=id>=0?id:null;
+    viewport.classList.add('moving');
     simulation.alpha(.32).alphaTarget(.34).restart();
     $('undoLayout').hidden=false;
     target.classList.add('held');
   }
   moved=true;
   if(!entries.length){dx=drag.dx+mx;dy=drag.dy+my;transform();return}
+  // D3 projects the latest pointer coordinates once per animation frame.
   for(const entry of entries){
     const {p}=entry;
     p.x=p.fx=entry.x+mx/(zoom*base.k);
     p.y=p.fy=entry.y+my/(zoom*base.k);
   }
-  render();
 });
 function release(e){
   if(!drag||drag.pointer!==e.pointerId)return;
@@ -1028,7 +1080,7 @@ function setWiki(open){
   viewport.closest('.stage').classList.toggle('reading',wiki);
   pressed('wikiMode',wiki);
   if(!open)return;
-  simulation?.stop();panel(false);options(false);
+  stopSimulation();panel(false);options(false);
   pressed('network',false);pressed('clusters',false);
   readArticle(focusId);
 }
@@ -1099,9 +1151,9 @@ return {
     const target=aggregate?headings[groupIndex.get(saved.focus)]:points[focusId];
     target?.focus({preventScroll:true});
   },
-  dispose(){observer.disconnect();simulation?.stop();lifetime.abort()},
+  dispose(){observer.disconnect();stopSimulation();lifetime.abort()},
   reading:setWiki,
-  pause(){board.close();simulation?.stop();panel(false);options(false);closeMenu()},
+  pause(){board.close();stopSimulation();panel(false);options(false);closeMenu()},
   tag(t){$('query').value='#'+t;$('query').focus();search()}
 };
 }
