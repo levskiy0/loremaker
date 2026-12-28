@@ -13,6 +13,7 @@
     "preview": "node bin/lore.cjs preview",
     "mcp": "node bin/lore.cjs mcp",
     "test": "node --test prototype/project.test.js test/*.test.cjs",
+    "bench:baseline": "node bench/baseline.cjs",
     "package": "node desktop/package.cjs"
   },
   "engines": {
