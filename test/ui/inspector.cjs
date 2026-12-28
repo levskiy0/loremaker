@@ -143,9 +143,35 @@ async function architecture(browser,url) {
     await expect(panel.getByRole('button',{name:/Capacity service/})).toContainText('checks availability');
     await expect(panel.getByRole('button',{name:/Seat ledger/})).toContainText('reserves a seat');
     await shot(page,'architecture');
+    const follow = async name=>{
+      await panel.getByRole('button',{name:new RegExp(name)}).click();
+      await expect(role(panel,'heading',name)).toBeVisible();
+    };
+    const back = page.locator('#returnNode');
+    await follow('Capacity service');
+    await follow('Seat ledger');
+    await follow('Booking API');
+    await expect(back).toBeHidden();
+    await button(panel,'Edit').click();
+    await expect(role(page.getByRole('dialog'),'textbox','Name')).toHaveValue('Booking API');
+    await page.keyboard.press('Escape');
+
+    await follow('Capacity service');
+    await follow('Seat ledger');
+    await back.click();
+    await expect(role(panel,'heading','Capacity service')).toBeVisible();
+    await back.click();
+    await expect(role(panel,'heading','Booking API')).toBeVisible();
+
+    // A context-menu preview can have a different inspector target than the graph center.
+    await button(page.locator('#viewport'),'Capacity service').click({button:'right'});
+    await role(page,'menuitem','View').click();
+    await expect(role(panel,'heading','Capacity service')).toBeVisible();
+    await follow('Seat ledger');
+    await follow('Booking API');
     await page.locator('#goHome').click();
     await expect(button(page,'Database')).toBeVisible();
-    console.log('Architecture relations and return to the library passed');
+    console.log('Architecture cycle, edit target, Back, contextual selection and return to the library passed');
   } finally { await page.close(); }
 }
 

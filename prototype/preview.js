@@ -293,16 +293,18 @@ function inspect(i){
     trail=[];grouped=false;
   }else if(center!==i){
     const prior=trail.findIndex(step=>step.id===i);
-    if(prior>=0){goBack(prior);return}
+    if(prior>=0){goBack(prior,i);return}
     trail.push({id:center,expanded,visible,edges,focus:focusId,zoom,dx,dy,depth});
   }
   center=focusId=i;expanded=false;
   refresh(!keep);
 }
-function goBack(){
-  const step=trail.pop();
+function goBack(position=trail.length-1,requested){
+  const step=trail[position];
   if(!step)return;
-  center=step.id;focusId=step.focus;expanded=step.expanded;
+  trail.length=position;
+  // A link targets the clicked entity. Back restores the previous inspector selection.
+  center=step.id;focusId=requested??step.focus;expanded=step.expanded;
   if(center===null&&!selected.length)selected=all;
   depth=step.depth;
   zoom=step.zoom;dx=step.dx;dy=step.dy;
