@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Граф мира · Море стекла · LORE</title>
   <link rel="stylesheet" href="style.css">
@@ -132,6 +133,8 @@ SOFTWARE.
           <button id="openFile">Открыть папку… <kbd>⌘ O</kbd></button>
           <button id="saveFile">Сохранить в папку <kbd>⌘ S</kbd></button>
           <button id="saveAs">Сохранить в новую папку…</button>
+          <button id="openBrowser" hidden>Открыть в браузере</button>
+          <button id="mcpConfig" hidden>Подключить MCP</button>
           <button id="source">Файлы проекта</button>
           <button id="importCopy">Открыть копию папки…</button>
           <button id="reloadProject" hidden>Перечитать с диска</button>
@@ -231,6 +234,7 @@ SOFTWARE.
   <script src="folder.js"></script>
   <script src="preview.js"></script>
   <script src="game.js"></script>
+  <script src="host.js"></script>
   <script src="editor.js"></script>
 </body>
 </html>

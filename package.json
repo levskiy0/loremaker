@@ -1,0 +1,33 @@
+{
+  "name": "loremaker",
+  "version": "0.1.0",
+  "productName": "LORE",
+  "description": "Local Markdown projects for modelling, planning and exploring complex systems",
+  "private": true,
+  "main": "desktop/main.cjs",
+  "bin": {
+    "lore": "bin/lore.cjs"
+  },
+  "scripts": {
+    "start": "electron .",
+    "preview": "node bin/lore.cjs preview",
+    "mcp": "node bin/lore.cjs mcp",
+    "test": "node --test prototype/project.test.js test/*.test.cjs",
+    "package": "node desktop/package.cjs"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.8.2"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/levskiy0/loremaker.git"
+  }
+}

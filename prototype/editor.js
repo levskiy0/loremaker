@@ -39,6 +39,7 @@ function modal(title,html,action,submit,wide=false){
   return form;
 }
 function cache(){
+  if(host){hostStatus();return}
   try{
     const link=folder?{name:folder.dir.name,raw:[...folder.raw]}:resume;
     localStorage.setItem(storageKey,JSON.stringify({files:[...Lore.pack(world)],link}));
@@ -114,6 +115,7 @@ document.addEventListener('click',e=>{
 });
 let folder=null,resume=null,writing=false;
 function fileStatus(){
+  if(host){hostStatus();return}
   let message='Черновик в браузере';
   if(folder){
     const diff=ProjectFS.plan(folder.base,Lore.pack(world));
@@ -175,7 +177,7 @@ function replaceProject(w,link=null){
   modal('Открыть «'+w.title+'»?',`<p>${w.objects.length} объектов · ${w.links.length} связей · ${w.quests.length} квестов</p>
     <p>Проект заменит «${esc(world.title)}» в этом браузере. Пробное прохождение сбросится.</p>
     <button type="button" class="btn" id="backup">Скачать архив текущего проекта</button>`,'Открыть',()=>{
-      folder=link;resume=null;boot(w);cache();
+      activeProject=null;folder=link;resume=null;boot(w);cache();
     });
   $('backup').onclick=download;
 }
@@ -183,10 +185,15 @@ function fail(err){
   if(err.name==='AbortError')return;
   modal('Работа с папкой',`<p>${esc(err.message)}</p><p>Текущий черновик остаётся в редакторе.</p><div class="bar">
     <button class="btn" type="button" id="fallback">Открыть копию папки</button><button class="btn" type="button" id="backup">Скачать ZIP</button></div>`);
+  $('fallback').hidden=!!host;
   $('backup').onclick=download;$('fallback').onclick=()=>$('fileInput').click();
 }
 async function openFolder(){
   if(writing)return;
+  if(desktop){
+    try{const data=await desktop.open();if(data)applySnapshot(data)}catch(err){fail(err)}
+    return;
+  }
   if(!window.showDirectoryPicker)return $('fileInput').click();
   try{
     const dir=await window.showDirectoryPicker({mode:'read'});
@@ -202,6 +209,7 @@ $('fileInput').onchange=async e=>{
   }catch(e){fail(e)}
 };
 async function saveFolder(as=false){
+  if(host)return saveHosted(as);
   if(writing)return;
   if(!window.showDirectoryPicker){
     modal('Сохранить папку',`<p>Браузер не поддерживает прямую запись в каталог. Скачай ZIP и распакуй его в пустую папку. Внутри будут отдельные Markdown-файлы.</p>`,'Скачать ZIP',download);
@@ -240,9 +248,10 @@ async function saveFolder(as=false){
 document.addEventListener('keydown',e=>{
   if(dialog.open)return;
   if(e.key==='Escape'&&!$('projectMenu').hidden){e.stopImmediatePropagation();menu(false);$('projectButton').focus()}
-  if(!(e.ctrlKey||e.metaKey)||!['KeyS','KeyO'].includes(e.code))return;
+  if(desktop||!(e.ctrlKey||e.metaKey)||!['KeyS','KeyO'].includes(e.code))return;
+  if(host&&e.code==='KeyO')return;
   e.preventDefault();menu(false);
-  if(e.code==='KeyS')saveFolder(e.shiftKey);else openFolder();
+  if(e.code==='KeyS')saveFolder(!host&&e.shiftKey);else openFolder();
 },true);
 
 function newProject(){
@@ -426,6 +435,7 @@ function editField(group,f,training=false){
   form.elements.type.onchange=update;update();
 }
 function start(){
+  if(host)return startHosted();
   let saved;
   try{
     const raw=localStorage.getItem(storageKey);
