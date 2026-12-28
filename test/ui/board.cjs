@@ -4,7 +4,55 @@ const { mkdtemp, cp, rm } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { preview } = require('../../core/preview.cjs');
-const { readProject } = require('../../core/project.cjs');
+const { readProject, writeProject } = require('../../core/project.cjs');
+const Lore = require('../../prototype/lore.js');
+
+async function separated(a, b) {
+  const A = await a.boundingBox(), B = await b.boundingBox();
+  const dx = A.x - B.x + (A.width - B.width) / 2;
+  const dy = A.y - B.y + (A.height - B.height) / 2;
+  expect(Math.hypot(dx, dy)).toBeGreaterThan((A.width + B.width) / 2);
+}
+
+async function checkHiddenPins(browser) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'lore-hidden-pins-'));
+  let app, page;
+  try {
+    const files = Lore.pack({
+      title:'Hidden placements',
+      groups:[{ id:'root', name:'Notes', single:'Note', color:'#80c9b7' }],
+      objects:[{ id:'first', group:'root', name:'Center' }],
+      fields:[], values:[], links:[], games:[], quests:[], scenes:[], choices:[]
+    });
+    await writeProject(root, { files:[...files] }, true);
+    app = await preview(root);
+    page = await browser.newPage({ viewport:{ width:1024, height:844 }, reducedMotion:'reduce' });
+    await page.goto(app.url, { waitUntil:'domcontentloaded' });
+    const node = name => page.locator('#viewport').getByRole('button', { name, exact:true });
+    async function create(name) {
+      await page.getByRole('button', { name:'Create', exact:true }).click();
+      await page.getByRole('menuitem', { name:'Create entity' }).click();
+      await page.locator('dialog [name=name]').fill(name);
+      await page.locator('dialog [type=submit]').click();
+      await expect(node(name)).toBeVisible();
+    }
+    await expect(node('Center')).toBeVisible();
+    await create('A');
+    await node('Center').click();
+    await page.locator('#close').click();
+    await expect(node('A')).toBeHidden();
+    await create('B');
+    await page.locator('#overview').click();
+    await expect(node('A')).toBeVisible();
+    await expect(node('B')).toBeVisible();
+    await separated(node('A'), node('B'));
+    console.log('Hidden placements passed at 1024 px');
+  } finally {
+    await page?.close();
+    await app?.close();
+    await rm(root, { recursive:true, force:true });
+  }
+}
 
 async function check(browser, width) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lore-board-'));
@@ -248,19 +296,13 @@ async function check(browser, width) {
     await position(node('East'), 164, 199);
     await position(node('West'), 236, 199);
 
-    const separated = async (a, b) => {
-      const A = await node(a).boundingBox(), B = await node(b).boundingBox();
-      const dx = A.x - B.x + (A.width - B.width) / 2;
-      const dy = A.y - B.y + (A.height - B.height) / 2;
-      expect(Math.hypot(dx, dy)).toBeGreaterThan((A.width + B.width) / 2);
-    };
     for (const name of ['Automatic A', 'Automatic B']) {
       await button('Create').click();
       await item('Create entity').click();
       await field('name').fill(name);
       await submit();
     }
-    await separated('Automatic A', 'Automatic B');
+    await separated(node('Automatic A'), node('Automatic B'));
 
     await page.mouse.move(anchorX, anchorY);
     await page.mouse.wheel(0, -800);
@@ -272,10 +314,10 @@ async function check(browser, width) {
       await item('Add child').click();
       await field('name').fill(name);
       await submit();
-      await separated(first.name, name);
+      await separated(node(first.name), node(name));
       await expect(node(name)).toBeInViewport();
     }
-    await separated('Child A', 'Child B');
+    await separated(node('Child A'), node('Child B'));
     await expect(ownership).toHaveCount(previous + 2);
 
     // Reveal a weak edge, follow it to a node that also has a strong edge, then remount.
@@ -315,6 +357,7 @@ async function check(browser, width) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ?
     { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' });
   try {
+    await checkHiddenPins(browser);
     for (const width of [390, 1024, 1440]) await check(browser, width);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

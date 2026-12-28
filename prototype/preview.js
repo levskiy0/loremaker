@@ -820,10 +820,11 @@ function freeSpot(x,y,category){
     obstacles.push([w/2+dx+(u-w/2)*zoom,h/2+dy+(v-h/2)*zoom,r*zoom]);
   }
   base.coords.forEach(([u,v,r])=>add(u,v,r));
-  if(category!==aggregate){
-    for(const [key,{fx,fy}] of pins){
-      if(key.startsWith(category?'category/':'entity/'))add(originX(w)+(fx-cx)*k,originY(h)+(fy-cy)*k,radius/zoom);
-    }
+  // A filtered neighborhood can hide earlier placements in the same graph.
+  const shown=new Set(base.particles.map(p=>keyOf(p.id)));
+  for(const [key,{fx,fy}] of pins){
+    if(shown.has(key)||!key.startsWith(pinKey(category,'')))continue;
+    add(originX(w)+(fx-cx)*k,originY(h)+(fy-cy)*k,radius/zoom);
   }
   let best=[w/2,h/2],clearance=-Infinity;
   const inset=radius+6;
