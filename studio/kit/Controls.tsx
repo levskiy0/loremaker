@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type Rea
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, Plus, Search, X, type LucideIcon } from 'lucide-react';
 import './tokens.css';
+import './patterns.css';
 
 type ButtonProps = ComponentProps<'button'> & { variant?:'primary'|'secondary'|'ghost'|'icon' };
 export function Button({ variant='ghost', className='', ...props }:ButtonProps) {
@@ -10,13 +11,14 @@ export function Button({ variant='ghost', className='', ...props }:ButtonProps) 
 
 export const pageSize = 50;
 export const pageStart = (index:number)=>Math.floor(Math.max(index,0)/pageSize)*pageSize;
-type PagerProps = { offset:number, total:number, onChange:(offset:number)=>void, label?:string };
-export function Pager({ offset, total, onChange, label }:PagerProps) {
-  if (total<=pageSize) return null;
+type PagerProps = { offset:number, total:number, onChange:(offset:number)=>void, label?:string, size?:number };
+export function Pager({ offset, total, onChange, label, size=pageSize }:PagerProps) {
+  const step = Math.min(100,Math.max(1,Math.trunc(size)));
+  if (total<=step) return null;
   return <div className="lk-pages">
-    <Button disabled={!offset} aria-label={label && 'Previous '+label} onClick={()=>onChange(offset-pageSize)}>Previous</Button>
-    <span aria-live="polite">{offset+1}–{Math.min(offset+pageSize,total)} of {total}</span>
-    <Button disabled={offset+pageSize>=total} aria-label={label && 'Next '+label} onClick={()=>onChange(offset+pageSize)}>Next</Button>
+    <Button disabled={!offset} aria-label={label && 'Previous '+label} onClick={()=>onChange(Math.max(0,offset-step))}>Previous</Button>
+    <span aria-live="polite">{offset+1}–{Math.min(offset+step,total)} of {total}</span>
+    <Button disabled={offset+step>=total} aria-label={label && 'Next '+label} onClick={()=>onChange(offset+step)}>Next</Button>
   </div>;
 }
 
@@ -33,21 +35,27 @@ export function Field({ label, htmlFor, icon:Icon, error, children }:FieldProps)
 
 export type Option = { id:string, name:string, color?:string };
 type ComboProps = {
-  label:string, value:string, options:Option[], onChange:(value:string)=>void,
+  label:string, options:Option[],
   placeholder?:string, disabled?:boolean, id?:string, initialFocus?:boolean
-};
+} & (
+  | { multiple?:false, value:string, onChange:(value:string)=>void }
+  | { multiple:true, value:string[], onChange:(value:string[])=>void }
+);
 
 function Swatch({color}:{color?:string}) {
   return color ? <span className="lk-swatch" style={{backgroundColor:color}}/> : null;
 }
 
-export function Combobox({ id, label, value, options, onChange, placeholder='Choose…', disabled, initialFocus }:ComboProps) {
+export function Combobox(props:ComboProps) {
+  const {id,label,options,placeholder='Choose…',disabled,initialFocus} = props;
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open,setOpen] = useState(false);
   const [search,setSearch] = useState('');
   const [cursor,setCursor] = useState(0);
-  const selected = options.find(item=>item.id===value);
+  const isSelected = (id:string)=>props.multiple?props.value.includes(id):id===props.value;
+  const selected = options.find(item=>isSelected(item.id));
+  const display = props.multiple?options.filter(item=>isSelected(item.id)).map(item=>item.name).join(', '):selected?.name;
   const query = search.trim().toLowerCase();
   const results = open ? options.filter(item=>item.name.toLowerCase().includes(query)) : [];
   const offset = pageStart(cursor);
@@ -61,10 +69,14 @@ export function Combobox({ id, label, value, options, onChange, placeholder='Cho
     setCursor(text || !selected ? 0 : options.indexOf(selected));
   }
   function choose(item:Option) {
-    onChange(item.id);
+    if (props.multiple) {
+      props.onChange(isSelected(item.id)?props.value.filter(id=>id!==item.id):[...props.value,item.id]);
+      return;
+    }
+    props.onChange(item.id);
     setOpen(false);
   }
-  return <Popover.Root open={open} onOpenChange={toggle}>
+  const picker = <Popover.Root open={open} onOpenChange={toggle}>
     <Popover.Trigger asChild>
       <button id={id} ref={trigger} data-initial-focus={initialFocus} type="button" className="lk-combo" role="combobox" disabled={disabled}
         aria-label={label} aria-expanded={open} aria-haspopup="listbox" aria-controls={open?listId:undefined}
@@ -77,7 +89,7 @@ export function Combobox({ id, label, value, options, onChange, placeholder='Cho
           }
         }}>
         <Swatch color={selected?.color}/>
-        <span className="lk-current" data-empty={!value}>{selected?.name ?? placeholder}</span>
+        <span className="lk-current" data-empty={!props.value.length}>{display || placeholder}</span>
         <ChevronDown size={14}/>
       </button>
     </Popover.Trigger>
@@ -103,14 +115,14 @@ export function Combobox({ id, label, value, options, onChange, placeholder='Cho
               }
             }}/>
         </div>
-        <div id={listId} role="listbox" aria-label={label} className="lk-options">
+        <div id={listId} role="listbox" aria-multiselectable={props.multiple} aria-label={label} className="lk-options">
           {results.slice(offset,offset+pageSize).map((item,i)=>
             <div role="option" key={item.id} id={listId+'-'+(offset+i)}
-              aria-selected={value===item.id} aria-posinset={offset+i+1} aria-setsize={results.length}
+              aria-selected={isSelected(item.id)} aria-posinset={offset+i+1} aria-setsize={results.length}
               data-active={offset+i===cursor} onPointerMove={()=>setCursor(offset+i)}
               onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>
               <Swatch color={item.color}/><span>{item.name}</span>
-              {value===item.id && <Check size={16}/>}
+              {isSelected(item.id) && <Check size={16}/>}
             </div>)}
         </div>
         {!results.length && <div className="lk-empty" role="status">No matches</div>}
@@ -118,6 +130,12 @@ export function Combobox({ id, label, value, options, onChange, placeholder='Cho
       </Popover.Content>
     </Popover.Portal>}
   </Popover.Root>;
+  if (!props.multiple) return picker;
+  return <div className="lk-multiple">
+    {picker}
+    <Button variant="icon" aria-label={'Clear '+label} disabled={disabled || !props.value.length}
+      onClick={()=>{props.onChange([]);trigger.current?.focus()}}><X size={15}/></Button>
+  </div>;
 }
 
 type TagsProps = { value:string[], onChange:(value:string[])=>void, label?:string, id?:string, item?:'tag'|'option' };

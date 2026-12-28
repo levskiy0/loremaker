@@ -6,10 +6,28 @@ Edit the **orders** table with Enter to apply, Tab to continue and Escape to can
 
 The [entity editor](http://localhost:4242/home/?kit=entity) opens the **Capacity service** sheet. Try a searchable picker, add a tag and choose **Save**. Changes appear in the controls behind the sheet. Choose **Edit entity** to reopen it or **Edit category attributes** to try the schema editor. The [inspector](http://localhost:4242/home/?kit=inspector) opens a temporary database. Follow a relation and open its target in the Wiki.
 
+## Try the component families
+
+On phones and tablets, open **Menu** to search. Search also understands individual control names such as `float`, `multiselect`, `tooltip`, `tree`, `modal` and `toast`. A modal keeps its own keyboard focus.
+
+| Search for | What to try |
+|---|---|
+| Prefix | Clear the required file name or enter a slash to see validation. Change the date, time and slider to update the summary. |
+| Multiselect | Choose several reviewers with Enter. Press Enter again to remove a choice, Escape to return, or **Clear Reviewers** to start over. |
+| Split | Add a note from a template using the arrow beside **Add note**. Use Right to open a submenu and Left or Escape to return. Sort the notes and switch between List and Grid. |
+| Tree | Use Up and Down to move between folders, Left and Right to collapse or expand, and Enter to select. Navigate back with the breadcrumb or switch tabs with the arrow keys. |
+| Modal | Open the drawer and edit the title and stage. Escape closes the picker first, then discards the draft. Save to update the preview. Cancel or confirm the archive action. |
+| Toast | Pick a feedback state and show its message as a dismissible toast. Loading previews a skeleton and progress bar for three seconds, then returns to Ready. |
+
 ## Controlled examples
 
 - [Grid](Grid.tsx) renders typed rows with stable IDs, selection and 50 rows per page. Supply columns with render functions. In compact mode the fields marked `detail` move to an expandable row. Selection, removal, addition and undo are optional callbacks. Return the new row ID from `onAdd` to focus its name.
 - [ColumnGrid](ColumnGrid.tsx) supplies database cells. Its host owns the rows, selection, targets and transaction history. Pass unavailable field names in `hidden`. `validateColumn` rejects blank and duplicate names. `onEdit(id, patch)` accepts a change synchronously or returns a message for the cell. The key and reference target ID can change independently.
+- [Combobox](Controls.tsx) accepts a single ID. Pass `multiple` with an array of stable IDs for searchable multiple selection. The caller owns the selection even while the menu stays open.
+- [RadioGroup](Inputs.tsx) uses the same native keyboard behavior for standard and `segmented` options. `AffixedInput` takes a prefix and suffix around a native input. Keep its accessible label and validation on the input.
+- [Tabs, Tree and Breadcrumb](Patterns.tsx) accept selected IDs and change callbacks. Tree also takes expanded IDs. Pair them with `Pager` for compact views. The default page size is 50 and the maximum is 100.
+- [SplitButton](Patterns.tsx) accepts a primary action and commands. Supply `run` for an action or `items` for a submenu. See [Examples](Examples.tsx) for tooltip buttons, popovers and toasts.
+- [Modal and Confirmation](Overlays.tsx) use native dialogs inside the caller’s React tree. Mount them when open. Unmount them on cancellation or completion to return focus to the invoking control.
 - [NumberInput](Inputs.tsx) takes a committed string, `integer` or `decimal` mode and decimal strings for bounds and step. Enter or blur commits a valid draft, including an empty string to clear it. Both decimal separators are accepted. Escape restores the last committed value. The steppers and arrow keys use exact decimal increments.
 
 Use the same right-hand sheet for an entity, category or field. A category owns its definitions. An inherited row edits the original definition and returns to the selected child. Values already entered on an entity stay with that entity.
@@ -76,8 +94,8 @@ Use [EntityDrawer](../editor/EntityDrawer.tsx) and [SchemaDrawer](../editor/Sche
 
 ## Inspect the live UI
 
-Run `npm run test:kit` from the repository root with local Chrome or set `CHROMIUM_PATH`. This builds both bundles and checks board hover, schema editing, entity editing, the inspector and the interactive catalog on temporary ports. To also capture screenshots at mobile, tablet and desktop widths, use the following command.
+Run `npm run test:kit` from the repository root with local Chrome or set `CHROMIUM_PATH`. This builds both bundles and checks board hover, schema editing, entity editing, the inspector and all interactive catalog families on temporary ports. To also capture screenshots at mobile, tablet and desktop widths, use the following command.
 
 ```sh
-LORE_CATALOG_SHOTS=.cache/catalog LORE_EDITOR_SHOTS=.cache/editor LORE_SCHEMA_SHOTS=.cache/schema LORE_KIT_SHOTS=.cache/kit npm run test:kit
+LORE_PATTERN_SHOTS=.cache/patterns LORE_CATALOG_SHOTS=.cache/catalog LORE_EDITOR_SHOTS=.cache/editor LORE_SCHEMA_SHOTS=.cache/schema LORE_KIT_SHOTS=.cache/kit npm run test:kit
 ```

@@ -6,6 +6,7 @@ import {
 import { Button } from './Controls';
 import { Checkbox, NumberInput, RadioGroup, Switch } from './Inputs';
 import { ColumnGrid, type Column } from './ColumnGrid';
+import { Examples, patterns } from './Examples';
 import './catalog.css';
 
 const examples = [
@@ -18,7 +19,8 @@ const sections = [
   {id:'text',name:'Text fields',icon:TextCursorInput,keywords:'textarea multiline disabled'},
   {id:'radios',name:'Radio group',icon:CircleDot,keywords:'selection single'},
   {id:'checkboxes',name:'Checkboxes',icon:CheckSquare,keywords:'mixed indeterminate permissions'},
-  {id:'switches',name:'Switches',icon:ToggleRight,keywords:'toggle notifications'}
+  {id:'switches',name:'Switches',icon:ToggleRight,keywords:'toggle notifications'},
+  ...patterns
 ];
 const targets = [{id:'users-id',name:'users.id'},{id:'accounts-id',name:'accounts.id'},{id:'products-id',name:'products.id'}];
 const orders:Column[] = [
@@ -31,9 +33,9 @@ const orders:Column[] = [
 ];
 
 function useNarrow() {
-  const [narrow,setNarrow] = useState(()=>matchMedia('(max-width: 760px)').matches);
+  const [narrow,setNarrow] = useState(()=>matchMedia('(max-width: 950px)').matches);
   useEffect(()=>{
-    const query = matchMedia('(max-width: 760px)');
+    const query = matchMedia('(max-width: 950px)');
     const update = ()=>setNarrow(query.matches);
     query.addEventListener('change',update);
     return ()=>query.removeEventListener('change',update);
@@ -136,11 +138,13 @@ export function Catalog() {
   const narrow = useNarrow();
   const [open,setOpen] = useState(false);
   const [search,setSearch] = useState('');
-  const [active,setActive] = useState('table');
+  const [destination,setDestination] = useState<{id:string}>();
+  const active = destination?.id ?? 'table';
   const [version,setVersion] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const firstMatch = useRef<HTMLAnchorElement>(null);
   const menu = useRef<HTMLButtonElement>(null);
+  const rail = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const word = search.trim().toLowerCase();
   const matches = sections.filter(item=>(item.name+' '+item.keywords).toLowerCase().includes(word));
@@ -148,18 +152,24 @@ export function Catalog() {
   function jump(id:string) {
     setSearch('');
     setOpen(false);
-    setActive(id);
-    requestAnimationFrame(()=>{
-      const target = document.getElementById(id);
-      target?.focus({preventScroll:true});
-      target?.scrollIntoView({block:'start'});
-    });
+    setDestination({id});
   }
   useLayoutEffect(()=>{
-    if (open && narrow) input.current?.focus();
-  },[open,narrow]);
+    if (!destination) return;
+    // Wait for the narrow menu to release its inert content, then focus once.
+    const target = document.getElementById(destination.id);
+    target?.focus({preventScroll:true});
+    target?.scrollIntoView({block:'start'});
+  },[destination]);
+  useLayoutEffect(()=>{
+    if (open && narrow && !search) input.current?.focus();
+    if (!search && (!narrow || open)) {
+      rail.current?.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
+    }
+  },[open,narrow,active,search]);
   useEffect(()=>{
     function shortcut(event:KeyboardEvent) {
+      if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='k') {
         event.preventDefault();
         if (narrow) setOpen(true);
@@ -208,11 +218,16 @@ export function Catalog() {
         {search?<Button variant="icon" aria-label="Clear search" onClick={()=>{setSearch('');input.current?.focus()}}>
           <X size={15}/></Button>:<kbd>{navigator.platform.includes('Mac')?'⌘ K':'Ctrl K'}</kbd>}
       </div>
-      <nav aria-label="Catalog">
+      <nav ref={rail} aria-label="Catalog">
         {!!matches.length && <h3>Components</h3>}
         {matches.map(({id,name,icon:Icon},i)=><a href={'#'+id} key={id} ref={i===0?firstMatch:undefined}
           aria-current={active===id?'location':undefined}
-          onClick={()=>jump(id)}><Icon size={17}/>{name}</a>)}
+          onClick={event=>{
+            if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            event.preventDefault();
+            if (location.hash!=='#'+id) history.pushState(null,'','#'+id);
+            jump(id);
+          }}><Icon size={17}/>{name}</a>)}
         {!!demos.length && <h3>Examples</h3>}
         {demos.map(({href,name,icon:Icon})=><a key={href} href={href}>
           <Icon size={17}/>{name}<ArrowUpRight size={14}/>
@@ -231,13 +246,14 @@ export function Catalog() {
             setVersion(version+1);
             setSearch('');
             content.current?.scrollTo(0,0);
-            setActive('table');
+            setDestination(undefined);
             history.replaceState(null,'',location.pathname+location.search);
           }}><RotateCcw size={15}/>{!narrow && 'Reset examples'}</Button>
         </div>
         <div key={version}>
           <TableExample compact={narrow}/>
           <div className="lc-columns"><Fields/><Choices/></div>
+          <Examples/>
         </div>
       </div>
     </div>

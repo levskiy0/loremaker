@@ -13,11 +13,12 @@ async function checkSteps(browser) {
       import { useState } from 'react';
       import { createRoot } from 'react-dom/client';
       import { NumberInput } from './Inputs';
-      function Example({step}) {
+      function Example({step,mode="integer"}) {
         const [value,setValue] = useState('2');
-        return <NumberInput label={step} mode="integer" value={value} step={step} onChange={setValue}/>;
+        return <NumberInput label={step} mode={mode} value={value} step={step} onChange={setValue}/>;
       }
-      createRoot(document.body).render(<><Example step="1.0"/><Example step="0.5"/></>);
+      createRoot(document.body).render(<><Example step="1.0"/><Example step="0.5"/>
+        <Example mode="decimal" step={'0.'+'0'.repeat(323)+'1'}/></>);
     `}
   });
   const page = await browser.newPage();
@@ -33,6 +34,10 @@ async function checkSteps(browser) {
     await expect(page.getByRole('button',{name:'Increase 0.5'})).toBeDisabled();
     await expect(page.getByRole('button',{name:'Decrease 0.5'})).toBeDisabled();
     console.log('Integer steps normalize 1.0 and reject 0.5 by keyboard and button');
+    const tiny = page.getByRole('spinbutton',{name:'0.'+'0'.repeat(323)+'1'});
+    await tiny.press('ArrowUp');
+    expect(await tiny.inputValue()).toBe('2.'+'0'.repeat(323)+'1');
+    console.log('Positive decimal steps smaller than the floating-point range remain usable');
   } finally {
     await page.close();
   }

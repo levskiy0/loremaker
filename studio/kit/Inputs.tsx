@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { Check, Minus, Plus } from 'lucide-react';
 import { Button, type Option } from './Controls';
 
@@ -23,15 +23,24 @@ export function Checkbox(props:BooleanProps & {mixed?:boolean}) {
 export function Switch(props:BooleanProps) {
   return <Toggle {...props} kind="switch"/>;
 }
-export function RadioGroup({label,options,value,onChange}:{
-  label:string, options:(Option & {disabled?:boolean})[], value:string, onChange:(id:string)=>void
+export function RadioGroup({label,options,value,onChange,segmented}:{
+  label:string, options:(Option & {disabled?:boolean})[], segmented?:boolean, value:string, onChange:(id:string)=>void
 }) {
   const group = useId();
-  return <div className="lk-radios" role="radiogroup" aria-label={label}>
+  return <div className={segmented?"lk-radios lk-segmented":"lk-radios"} role="radiogroup" aria-label={label}>
     {options.map(item=><label className="lk-toggle lk-radio" key={item.id}>
       <input type="radio" name={group} checked={item.id===value} disabled={item.disabled}
         onChange={()=>onChange(item.id)}/><span aria-hidden="true"/>{item.name}
     </label>)}
+  </div>;
+}
+
+type AffixProps = Omit<ComponentProps<'input'>,'prefix'> & {prefix?:ReactNode,suffix?:ReactNode};
+export function AffixedInput({prefix,suffix,...props}:AffixProps) {
+  return <div className="lk-affixed">
+    {prefix && <span>{prefix}</span>}
+    <input type="text" {...props}/>
+    {suffix && <span>{suffix}</span>}
   </div>;
 }
 
@@ -77,7 +86,7 @@ export function NumberInput({id,label,mode,value,onChange,min,max,disabled,place
     setError(undefined);
   }
   function candidate(direction:number) {
-    if (validate() || !/^\+?(?:\d+(?:\.\d+)?|\.\d+)$/.test(increment) || Number(increment)<=0) return;
+    if (validate() || !/^\+?(?:\d+(?:\.\d+)?|\.\d+)$/.test(increment) || scaled(increment,fractional(increment))<=0n) return;
     const next = add(number || '0',increment,direction);
     if (!validate(next)) return next;
   }

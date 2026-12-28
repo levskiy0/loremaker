@@ -53,3 +53,30 @@ export function showDrawer(dialog:HTMLDialogElement, children:ReactNode) {
   if (!dialog.open) dialog.showModal();
   container.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
 }
+
+// Mount inside the caller's React tree when no editor host owns the dialog.
+export function Modal({label,sheet,onClose,children}:{
+  label:string, sheet?:boolean, onClose:()=>void, children:ReactNode
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(()=>{
+    const dialog = ref.current!;
+    dialog.showModal();
+    dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
+    return ()=>dialog.close();
+  },[]);
+  return <dialog aria-label={label} ref={ref} className={sheet?'lk-sheet':'lk-kit lk-modal'}
+    onCancel={event=>{event.preventDefault();onClose()}}>{children}</dialog>;
+}
+
+export function Confirmation({title,action,onCancel,onConfirm,children}:{
+  title:string, action:string, onCancel:()=>void, onConfirm:()=>void, children:ReactNode
+}) {
+  return <Modal label={title} onClose={onCancel}>
+    <div className="lk-confirm"><h2>{title}</h2>{children}</div>
+    <footer>
+      <Button data-initial-focus onClick={onCancel}>Cancel</Button>
+      <Button variant="primary" onClick={onConfirm}>{action}</Button>
+    </footer>
+  </Modal>;
+}
