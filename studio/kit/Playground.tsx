@@ -131,8 +131,8 @@ export function Playground({dialog}:{dialog:HTMLDialogElement}) {
     <div className="lp-content">
       <header className="lp-bar">
         <img src="../brand/LORE.png" alt="LORE"/>
-        <h1>UI kit</h1>
-        <a href="./"><ArrowLeft size={15}/>Home</a>
+        <a href="?kit"><ArrowLeft size={15}/>Catalog</a>
+        <a href="./">Home</a>
       </header>
       <div className="lp-notice">
         <span>Temporary example. Reload to discard changes.</span>

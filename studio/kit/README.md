@@ -1,6 +1,16 @@
 # LORE editor controls
 
-Run `npm run home -- --no-open` and open the [interactive UI kit](http://localhost:4242/home/?kit). The **Capacity service** sheet opens immediately. Try a searchable picker, add a tag and choose **Save**. Changes appear in the controls behind the sheet. Choose **Edit entity** to reopen it or **Edit category attributes** to try the schema editor. **Reset demo** and reloading both restore the example. It lives in memory and never opens the project library or a folder.
+Run `npm run home -- --no-open` and open the [interactive UI kit](http://localhost:4242/home/?kit). The same catalog opens at `?kit=overview`. Press Cmd K or Ctrl K to find a component. Enter opens the first match. The examples live in memory and never open the project library or a folder. **Reset examples** or a reload restores the initial controls.
+
+Edit the **orders** table with Enter to apply, Tab to continue and Escape to cancel. Select rows to remove them. **Undo** restores the previous data and selection. On narrow screens use the details button at the end of a row to edit its key, nullability, default and reference.
+
+The [entity editor](http://localhost:4242/home/?kit=entity) opens the **Capacity service** sheet. Try a searchable picker, add a tag and choose **Save**. Changes appear in the controls behind the sheet. Choose **Edit entity** to reopen it or **Edit category attributes** to try the schema editor. The [inspector](http://localhost:4242/home/?kit=inspector) opens a temporary database. Follow a relation and open its target in the Wiki.
+
+## Controlled examples
+
+- [Grid](Grid.tsx) renders typed rows with stable IDs, selection and 50 rows per page. Supply columns with render functions. In compact mode the fields marked `detail` move to an expandable row. Selection, removal, addition and undo are optional callbacks. Return the new row ID from `onAdd` to focus its name.
+- [ColumnGrid](ColumnGrid.tsx) supplies database cells. Its host owns the rows, selection, targets and transaction history. Pass unavailable field names in `hidden`. `validateColumn` rejects blank and duplicate names. `onEdit(id, patch)` accepts a change synchronously or returns a message for the cell. The key and reference target ID can change independently.
+- [NumberInput](Inputs.tsx) takes a committed string, `integer` or `decimal` mode and decimal strings for bounds and step. Enter or blur commits a valid draft, including an empty string to clear it. Both decimal separators are accepted. Escape restores the last committed value. The steppers and arrow keys use exact decimal increments.
 
 Use the same right-hand sheet for an entity, category or field. A category owns its definitions. An inherited row edits the original definition and returns to the selected child. Values already entered on an entity stay with that entity.
 
@@ -66,8 +76,8 @@ Use [EntityDrawer](../editor/EntityDrawer.tsx) and [SchemaDrawer](../editor/Sche
 
 ## Inspect the live UI
 
-Run `npm run test:kit` from the repository root with local Chrome or set `CHROMIUM_PATH`. This builds both bundles and checks board hover, schema editing, entity editing and the interactive kit on temporary ports. To also capture the real controls at 390, 1024 and 1440 px, use the following command.
+Run `npm run test:kit` from the repository root with local Chrome or set `CHROMIUM_PATH`. This builds both bundles and checks board hover, schema editing, entity editing, the inspector and the interactive catalog on temporary ports. To also capture screenshots at mobile, tablet and desktop widths, use the following command.
 
 ```sh
-LORE_EDITOR_SHOTS=.cache/editor LORE_SCHEMA_SHOTS=.cache/schema LORE_KIT_SHOTS=.cache/kit npm run test:kit
+LORE_CATALOG_SHOTS=.cache/catalog LORE_EDITOR_SHOTS=.cache/editor LORE_SCHEMA_SHOTS=.cache/schema LORE_KIT_SHOTS=.cache/kit npm run test:kit
 ```

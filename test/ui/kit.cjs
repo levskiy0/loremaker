@@ -34,7 +34,7 @@ async function check(browser,url,width) {
     await expect(drawer.getByRole('button',{name:/^Remove tag /})).toHaveCount(2);
   }
   try {
-    await page.goto(url+'?kit');
+    await page.goto(url+'?kit=entity');
     await original();
     await expect(text('Name')).toBeFocused();
     await expect(button('Save')).toBeInViewport();
