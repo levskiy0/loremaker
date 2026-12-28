@@ -102,7 +102,8 @@ function change(fn,state,reset=false){
   fn(next);
   const clean=Lore.unpack(Lore.pack(next));
   const trial=reset?null:game.trial;
-  boot(clean,state||game.state()||graph.current(),trial);cache();
+  const view=state||game.state()||graph.current();
+  boot(clean,{...view,board:view.board??graph.layout()},trial);cache();
 }
 function menu(open){
   $('projectMenu').hidden=!open;

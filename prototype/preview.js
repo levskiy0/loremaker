@@ -22,6 +22,8 @@ const links=w.links.map(l=>[index.get(l.from),index.get(l.to),esc(l.verb),+l.wei
 for(const [child,o] of w.objects.entries()){
   if(o.parent)links.push([index.get(o.parent),child,'owns',5,true]);
 }
+// A draft remount rebuilds link arrays. Use stable endpoints and relation data across mounts.
+const edgeKey=([a,b,...data])=>JSON.stringify([w.objects[a].id,w.objects[b].id,...data]);
 const prose=s=>esc(s).replace(/\[\[([\p{L}\d_-]+)\]\]/gu,(match,id)=>index.has(id)?ref(index.get(id)):match);
 const facts=w.objects.map(o=>[prose(o.description),Lore.fields(w,o.group).flatMap(f=>{
   const val=Lore.get(w,o,f);
@@ -61,7 +63,9 @@ let groupHover=-1;
 let depth=restored?.depth??2;
 if(restored){
   expanded=restored.expanded;
-  trail=restored.trail;
+  trail=restored.trail.map(step=>({...step,
+    edges:links.filter(edge=>step.edges.has(edgeKey(edge)))
+  }));
   $('weight').value=$('minimum').value=restored.weight;
   $('bridges').checked=restored.bridges;
   $('verbs').checked=restored.verbs;
@@ -330,7 +334,7 @@ function refresh(reset=true){
         (edges.includes(edge)||edge[3]>=+$('weight').value));
     }
   }
-  if(!visible.includes(focusId))focusId=mainIds[selected[0]];
+  if(!visible.includes(focusId))focusId=center??visible[0];
   viewport.closest('.stage').classList.toggle('aggregate',aggregate);
   $('nodeActions').hidden=aggregate;
   if(aggregate)panel(false);
@@ -695,6 +699,7 @@ function choose(i,locate=false){
   if(i!==center||locate){
     inspect(i);
   }else{
+    focusId=i;
     expanded=true;
     refresh(false);
     panel(true);
@@ -806,15 +811,50 @@ $('scale').onclick=resetView;
 $('fit').onclick=()=>{resetView();fitSimulation();render()};
 $('undoLayout').onclick=()=>{pins.clear();resetView();$('undoLayout').hidden=true;arrange()};
 
+// Search in screen space so the gap includes the zoomed arrowhead and both node radii.
+function freeSpot(x,y,category){
+  const {w,h,cx,cy,k}=base;
+  const radius=Math.max(4,base.radius*(category?1:13/32))*zoom;
+  const obstacles=[];
+  function add(u,v,r){
+    obstacles.push([w/2+dx+(u-w/2)*zoom,h/2+dy+(v-h/2)*zoom,r*zoom]);
+  }
+  base.coords.forEach(([u,v,r])=>add(u,v,r));
+  if(category!==aggregate){
+    for(const [key,{fx,fy}] of pins){
+      if(key.startsWith(category?'category/':'entity/'))add(originX(w)+(fx-cx)*k,originY(h)+(fy-cy)*k,radius/zoom);
+    }
+  }
+  let best=[w/2,h/2],clearance=-Infinity;
+  const inset=radius+6;
+  x=Math.max(inset,Math.min(w-inset,x));y=Math.max(inset,Math.min(h-inset,y));
+  for(let distance=0;distance<Math.hypot(w,h);distance+=24){
+    const count=distance?Math.ceil(distance/4):1;
+    for(let i=0;i<count;i++){
+      const angle=2*Math.PI*i/count;
+      const u=x+distance*Math.cos(angle),v=y+distance*Math.sin(angle);
+      if(u<inset||u>w-inset||v<inset||v>h-inset)continue;
+      let gap=Infinity;
+      for(const [a,b,r] of obstacles){
+        gap=Math.min(gap,Math.hypot(a-u,b-v)-r-radius);
+        if(gap<=clearance)break;
+      }
+      if(gap>Math.max(24,14*zoom))return [u,v];
+      if(gap>clearance){best=[u,v];clearance=gap}
+    }
+  }
+  return best;
+}
 // Invert both the CSS camera transform and simulation projection before opening a form.
-function place(x,y){
+function place(x,y,automatic=false,category=false){
   onResize();
+  if(automatic)[x,y]=freeSpot(x,y,category);
   const {w,h,cx,cy,k}=base;
   const fx=cx+((x-w/2-dx)/zoom+w/2-originX(w))/k;
   const fy=cy+((y-h/2-dy)/zoom+h/2-originY(h))/k;
   return {fx,fy};
 }
-function layout(kind,id,location){
+function layout(kind=aggregate?'category':'entity',id,location){
   const nextPins=new Map(pins);
   if(location)nextPins.set(pinKey(kind==='category',id),location);
   const {w,h,cx,cy,k}=base;
@@ -822,7 +862,8 @@ function layout(kind,id,location){
   return {pins:nextPins,positions,w,h,cx,cy,k,zoom,dx,dy,focus:id,
     aggregate:kind==='category',center:kind==='category'||aggregate?null:center,
     scope:kind==='entity'&&!aggregate?{
-      grouped,selected:selected.map(t=>roots[t].id),visible,depth,expanded,trail,
+      grouped,selected:selected.map(t=>roots[t].id),visible,depth,expanded,
+      trail:trail.map(step=>({...step,edges:new Set(step.edges.map(edgeKey))})),
       weight:$('weight').value,bridges:$('bridges').checked,verbs:$('verbs').checked,
       grid:$('grid').checked,names:!$('scene').classList.contains('no-names')
     }:null};

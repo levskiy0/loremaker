@@ -11,7 +11,7 @@ function mountBoard({viewport,listen,selected,place,view,objects,groups}){
     if(prior.hasAttribute('aria-expanded'))prior.setAttribute('aria-expanded','false');
     if(restore)prior.focus({preventScroll:true});
   }
-  function open(source,x,y,anchor=source){
+  function open(source,x,y,anchor=source,automatic=false){
     close();
     if(!$('drawer').hidden&&getComputedStyle($('drawer')).position==='absolute')$('close').click();
     trigger=source;
@@ -20,17 +20,18 @@ function mountBoard({viewport,listen,selected,place,view,objects,groups}){
     const title=entity?.name??group?.name??'Create';
     const bounds=viewport.getBoundingClientRect();
     const fromTool=source===create||source===nodeActions;
-    // Leave the source node visible when adding a child next to it.
-    const beside=(value,span)=>Math.max(38,Math.min(value+(value>span/2?-98:98),span-38));
-    const location=entity||group?place(beside(x,bounds.width),y):place(x,y);
+    // An explicit canvas click is exact. Toolbar, keyboard and child actions need free space.
+    const anchorX=x,anchorY=y;
+    const exact=automatic||entity||group?null:place(x,y);
+    const location=category=>exact??place(anchorX,anchorY,true,category);
     const actions=entity?[
       ['eye','View',()=>view(+i)],
       ['pencil','Edit',()=>editObject(+i)],
-      ['plus','Add child',()=>editObject(null,entity.group,{parent:entity.id,location})],
+      ['plus','Add child',()=>editObject(null,entity.group,{parent:entity.id,location:location(false)})],
       ['circles-relation','Add relation',()=>editObject(+i,null,{relation:true}),objects.length<2]
     ]:[
-      ['circle-dot','Create entity',()=>editObject(null,group?.id??objects[selected().dataset.entity].group,{location})],
-      ['layers-intersect-2',group?'Add subcategory':'Create category',()=>addGroup(group?.id??'',location)]
+      ['circle-dot','Create entity',()=>editObject(null,group?.id??objects[selected().dataset.entity].group,{location:location(false)})],
+      ['layers-intersect-2',group?'Add subcategory':'Create category',()=>addGroup(group?.id??'',location(true))]
     ];
     popup.setAttribute('aria-label',title);
     popup.innerHTML='<div class="menu-title" aria-hidden="true">'+esc(title)+'</div>';
@@ -65,7 +66,7 @@ function mountBoard({viewport,listen,selected,place,view,objects,groups}){
     const anchor=source===nodeActions?selected():source===create?viewport:source;
     const rect=anchor.getBoundingClientRect(),b=viewport.getBoundingClientRect();
     if(trigger===source)return close(true);
-    open(source,rect.left-b.left+rect.width/2,rect.top-b.top+rect.height/2,anchor);
+    open(source,rect.left-b.left+rect.width/2,rect.top-b.top+rect.height/2,anchor,true);
   }
   create.onclick=()=>invoke(create);
   nodeActions.onclick=()=>invoke(nodeActions);

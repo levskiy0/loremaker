@@ -79,6 +79,18 @@ async function check(browser, width) {
     await item('View').click();
     await expect(page.locator('#inspector h2')).toHaveText(target.name);
     await page.locator('#close').click();
+    await node(first.name).click();
+    await expect(page.locator('#inspector h2')).toHaveText(first.name);
+    await page.locator('#close').click();
+    await node(target.name).click(right);
+    await item('View').click();
+    await page.locator('#categoryButton').click();
+    await page.locator('#uncheckAll').press('Enter');
+    await expect(page.locator('#inspector h2')).toHaveText(first.name);
+    await expect(board.locator('.node:visible')).toHaveCount(1);
+    await page.locator('#checkAll').press('Enter');
+    await escape();
+    await page.locator('#close').click();
     await node(target.name).focus();
     await page.keyboard.press('Shift+F10');
     await expect(item('Edit')).toBeVisible();
@@ -224,6 +236,71 @@ async function check(browser, width) {
     await position(node('East'), 164, 199);
     await position(node('West'), 236, 199);
     await expect(node('Nested')).toBeVisible();
+
+    // A same-project schema edit should not dislodge session placements.
+    await page.locator('#projectButton').click();
+    await page.locator('#schema').click();
+    await page.locator('#addField').click();
+    await field('name').fill('Board note');
+    await dialog.locator('[type=submit]').click();
+    await expect(page.locator('#addField')).toBeVisible();
+    await escape();
+    await position(node('East'), 164, 199);
+    await position(node('West'), 236, 199);
+
+    const separated = async (a, b) => {
+      const A = await node(a).boundingBox(), B = await node(b).boundingBox();
+      const dx = A.x - B.x + (A.width - B.width) / 2;
+      const dy = A.y - B.y + (A.height - B.height) / 2;
+      expect(Math.hypot(dx, dy)).toBeGreaterThan((A.width + B.width) / 2);
+    };
+    for (const name of ['Automatic A', 'Automatic B']) {
+      await button('Create').click();
+      await item('Create entity').click();
+      await field('name').fill(name);
+      await submit();
+    }
+    await separated('Automatic A', 'Automatic B');
+
+    await page.mouse.move(anchorX, anchorY);
+    await page.mouse.wheel(0, -800);
+    await expect(page.locator('#scale')).toHaveText('350%');
+    const ownership = board.locator('line[data-owner]');
+    const previous = await ownership.count();
+    for (const name of ['Child A', 'Child B']) {
+      await node(first.name).press('Shift+F10');
+      await item('Add child').click();
+      await field('name').fill(name);
+      await submit();
+      await separated(first.name, name);
+      await expect(node(name)).toBeInViewport();
+    }
+    await separated('Child A', 'Child B');
+    await expect(ownership).toHaveCount(previous + 2);
+
+    // Reveal a weak edge, follow it to a node that also has a strong edge, then remount.
+    await page.locator('#network').click();
+    await page.locator('#query').fill(first.name);
+    await page.locator('#query').press('Enter');
+    await node(first.name).press('Shift+F10');
+    await item('Edit').click();
+    const weak = dialog.locator('.relation').filter({ has:page.locator('option[value=director]:checked') });
+    await weak.locator('input[name^=weight]').fill('1');
+    await submit();
+    await page.locator('#network').click();
+    await page.locator('#toggleMinor').click();
+    const director = initial.model.objects.find(o => o.id === 'director');
+    await node(director.name).click();
+    await page.mouse.move(6, 210);
+    await expect(page.locator('#toggleMinor')).toBeHidden();
+    const lines = board.locator('#edges line');
+    const beforeChild = await lines.count();
+    await node(director.name).press('Shift+F10');
+    await item('Add child').click();
+    await field('name').fill('With weak history');
+    await submit();
+    await expect(page.locator('#toggleMinor')).toBeHidden();
+    await expect(lines).toHaveCount(beforeChild + 1);
     expect(writes).toHaveLength(1);
     expect(errors).toEqual([]);
     console.log('Board passed at ' + width + ' px');
