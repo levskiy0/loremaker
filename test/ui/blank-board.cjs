@@ -38,6 +38,56 @@ async function browserDraft(browser) {
   } finally { await page.close(); }
 }
 
+async function checkErrors(browser) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'lore-draft-errors-'));
+  const manifest = name => '<!-- LORE 1 · project -->\n# ' + name + '\n';
+  const project = path.join(root, 'project.md');
+  let app, page;
+  try {
+    await writeFile(project, manifest('Original'));
+    app = await preview(root);
+    page = await browser.newPage();
+    page.setDefaultTimeout(4000);
+    await page.goto(app.url, { waitUntil:'domcontentloaded' });
+    const dialog = page.locator('#dialog');
+    const markdown = dialog.getByLabel('Markdown');
+    await button(page, 'Create category').click();
+    await dialog.locator('[name=name]').fill('Ships');
+    await dialog.locator('[name=single]').fill('Ship');
+    await button(dialog, 'Create').click();
+    await projectAction(page, 'source');
+    await dialog.locator('#paths').getByRole('button', { name:/Ships/ }).click();
+    const cycle = [
+      '', '## Атрибуты', '',
+      '| Ключ | Название | Раздел | Тип | Ед. | Мин. | Макс. | По умолчанию | Варианты | Статья | Цена | Требует | Ранг | Описание |',
+      '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+      '| speed | Speed | Property | число | | 0 | 10 | 0 | | | 1 | range | 1 | |',
+      '| range | Range | Property | число | | 0 | 10 | 0 | | | 1 | speed | 1 | |'
+    ].join('\n');
+    await markdown.fill(await markdown.inputValue() + cycle);
+    await button(dialog, 'Apply').click();
+    const cycleError = await dialog.getByRole('alert').innerText();
+    await button(dialog, 'Cancel').click();
+    await writeFile(project, manifest('External change'));
+    await projectAction(page, 'saveFile');
+    await expect(dialog).toHaveAccessibleName('Project folder');
+    const conflict = await dialog.locator('p').first().innerText();
+    expect({ cycleError, conflict }).toEqual({
+      cycleError:expect.stringMatching(/dependency cycle.*speed/i),
+      conflict:expect.stringMatching(/changed on disk.*reload/i)
+    });
+    expect((await readProject(root)).model.title).toBe('External change');
+    await button(dialog, 'Close').click();
+    await expect(page.locator('#projectButton')).toHaveClass(/hasChanges/);
+    await expect(page.locator('#viewport .heading')).toContainText('Ships');
+    console.log('Cyclic attributes and stale saves preserve the draft and report errors in English');
+  } finally {
+    await page?.close();
+    await app?.close();
+    await rm(root, { recursive:true, force:true });
+  }
+}
+
 async function check(browser, width) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lore-blank-'));
   let app, page;
@@ -141,6 +191,7 @@ async function check(browser, width) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ?
     { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' });
   try {
+    await checkErrors(browser);
     await browserDraft(browser);
     for (const width of [390, 1024, 1440]) await check(browser, width);
   } finally { await browser.close(); }

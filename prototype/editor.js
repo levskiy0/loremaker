@@ -35,7 +35,7 @@ function modal(title,html,action,submit,wide=false){
       }
     }catch(err){
       const error=dialog.querySelector('.error');
-      error.textContent=err.message;error.hidden=false;
+      error.textContent=projectError(err);error.hidden=false;
     }
   };
   if(!dialog.open)dialog.showModal();
@@ -192,7 +192,7 @@ function replaceProject(w,link=null){
 }
 function fail(err){
   if(err.name==='AbortError')return;
-  modal('Project folder',`<p>${esc(err.message)}</p><p>Your current draft will stay in the editor.</p><div class="bar">
+  modal('Project folder',`<p>${esc(projectError(err))}</p><p>Your current draft will stay in the editor.</p><div class="bar">
     <button class="btn" type="button" id="fallback">Open a folder copy</button><button class="btn" type="button" id="backup">Download ZIP</button></div>`);
   $('fallback').hidden=!!host;
   $('backup').onclick=download;$('fallback').onclick=()=>$('fileInput').click();

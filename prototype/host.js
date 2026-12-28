@@ -1,4 +1,19 @@
 // Desktop IPC and authenticated loopback preview share the same renderer.
+// Translate known v1 diagnostics at display time. Keep host responses and authored names intact.
+function projectError(error){
+  const message=error.message.replace(/^Error invoking remote method 'project:[^']+': Error: /,'');
+  return message
+    .replace(/^Цикл или неизвестная категория «(.+)»\.$/,'Category cycle at “$1”.')
+    .replace(/^Цикл зависимостей у «(.+)»\.$/,'Dependency cycle at “$1”.')
+    .replace(/^Проект изменён на диске\. Сохрани локальную копию или перечитай проект\.$/,
+      'The project changed on disk. Save a copy or reload the folder.')
+    .replace(/^(.+) уже изменён на диске\. Сохрани копию и открой папку заново\.$/,
+      '$1 changed on disk. Save a copy and reopen the folder.')
+    .replace(/^В папке изменён (.+)\. Сохрани копию или перечитай проект\.$/,
+      '$1 changed on disk. Save a copy or reload the folder.')
+    .replace(/^На диске исчез (.+)\. Сохрани проект в новую папку\.$/,
+      '$1 was removed from disk. Save the project to a new folder.');
+}
 function connectPreview(){
   if(location.protocol!=='http:'||location.hostname!=='127.0.0.1'||location.pathname!=='/studio/')return null;
   const key='lore-preview';
@@ -123,14 +138,14 @@ async function startHosted(){
       if(original!==activeProject||data.revision===original.revision||writing||dialog.open)return;
       if(isDirty()){warn('External changes detected. Save a copy or reload the folder.');return}
       applySnapshot(data,true);notice('Reloaded changes from disk');
-    }catch(err){warn(err.message)}
+    }catch(err){warn(projectError(err))}
     finally{refreshing=false}
   }
   try{applySnapshot(await host.load())}
   catch(err){
     if(desktop){boot(Starters.create('Untitled project'));fail(err)}
     else{
-      document.querySelector('main').textContent='LORE · '+err.message+' Open the original link from your terminal.';
+      document.querySelector('main').textContent='LORE · '+projectError(err)+' Open the original link from your terminal.';
       return;
     }
   }
