@@ -189,6 +189,9 @@ async function training(browser) {
     ].map(f=>({kind:'Свойство',unit:'',max:'',options:'',ref:'',cost:'',needs:'',rank:'',description:'',...f}));
     model.fields.push({...model.fields[0],key:'protocol',name:'Protocol',type:'вариант',kind:'Network',
       min:'',initial:'tcp',options:'#tcp, #udp'});
+    const duration = {...model.fields[0],key:'duration',name:'Duration',type:'текст',
+      unit:'hours',initial:'two',options:'legacy',max:'9',cost:'0',rank:'3'};
+    model.fields.push(duration,{...duration,key:'approval',name:'Approved'});
     model.values.push({owner:'tess',key:'protocol',value:'tcp'});
     model.games = [{hero:'tess',level:'level'}];
     await writeProject(root,{files:[...Lore.pack(model)]},true);
@@ -207,7 +210,15 @@ async function training(browser) {
     await expect(button('Remove option #tcp')).toBeVisible();
     await text('Description').fill('Legacy protocol');
     await button('Save').click();
+    await button('Edit Duration').click();
+    await text('Description').fill('Estimated duration');
+    await button('Save').click();
+    await button('Edit Approved').click();
+    await choose('Value type','Yes / No');
+    await choose('Default','Yes');
+    await button('Save').click();
     await button('Back').click();
+    await expect(text('Duration · hours')).toBeVisible();
     await expect(combo('Protocol')).toHaveText('tcp');
     await button('Save').click();
     await page.locator('#skillsMode').click();
@@ -259,6 +270,9 @@ async function training(browser) {
     await page.locator('#saveFile').click();
     await expect(page.locator('#projectButton')).not.toHaveClass(/hasChanges/);
     const saved = (await readProject(root)).model;
+    expect(saved.fields.find(f=>f.key==='duration')).toEqual({...duration,description:'Estimated duration'});
+    expect(saved.fields.find(f=>f.key==='approval')).toMatchObject({type:'да/нет',initial:'да',
+      unit:'',min:'',max:'',cost:'',options:'',needs:'',rank:''});
     expect(saved.fields.find(f=>f.key==='protocol')).toMatchObject({initial:'tcp',options:'#tcp, #udp',
       kind:'Network',description:'Legacy protocol'});
     expect(saved.values).toContainEqual({owner:'tess',key:'protocol',value:'tcp'});

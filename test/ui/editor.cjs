@@ -161,6 +161,11 @@ async function scoped(browser) {
     model.fields.push({...model.fields[0],group:'tables',name:'Count',type:'число',min:'0',max:'4',initial:'1'});
     model.fields.push({...model.fields[0],group:'index',key:'rank',name:'Rank',type:'число',
       min:'0.5',max:'4',cost:'1',initial:'1'});
+    model.fields.push({...model.fields[0],group:'index',key:'score',name:'Score',type:'число',initial:'1'});
+    model.values.push({owner:'users-id',key:'score',value:'+2'});
+    for (let i=0;i<48;i++) {
+      model.fields.push({...model.fields[0],group:'index',key:'note'+i,name:'Note '+i});
+    }
     for (let i=0;i<51;i++) {
       model.objects.push({id:'note'+i,group:'tables',name:'Record '+i});
       model.links.push({from:'users-id',to:'note'+i,verb:'mentions',weight:'2'});
@@ -216,7 +221,18 @@ async function scoped(browser) {
     await rank.fill('2.5');
     await expect(drawer.getByRole('alert')).toContainText(/whole number/i);
     await expect(button(drawer,'Save')).toBeDisabled();
+    await button(drawer,'Next attributes').click();
+    await expect(rank).toHaveCount(0);
+    await expect(button(drawer,'Save')).toBeDisabled();
+    const warning = drawer.getByRole('alert');
+    await expect(warning).toContainText(/rank.*whole number/i);
+    await role(drawer,'textbox','Note 47').focus();
+    await expect(warning).toBeInViewport();
+    await warning.getByRole('button',{name:/page 1/i}).press('Enter');
+    await expect(rank).toBeFocused();
     await rank.fill('2');
+    await expect(warning).toHaveCount(0);
+    await expect(role(drawer,'spinbutton','Score')).toHaveValue('2');
     await expect(button(drawer,'Save')).toBeEnabled();
     expect(await rank.evaluate(input=>input.validity.stepMismatch)).toBe(false);
     await button(drawer, 'Save').click();
@@ -230,7 +246,8 @@ async function scoped(browser) {
     expect(saved.links.filter(l=>l.from==='users-id').at(-1).to).toBe('note49');
     expect(saved.values).toEqual([
       {owner:'users-id',key:'sqlType',value:'INT64'},
-      {owner:'users-id',key:'rank',value:'2'}
+      {owner:'users-id',key:'rank',value:'2'},
+      {owner:'users-id',key:'score',value:'+2'}
     ]);
     expect(saved.objects.find(o=>o.id==='users-id')).toMatchObject({group:'index',art:'4',parent:'users'});
     expect(await page.evaluate(()=>typeof window.LoreHome)).toBe('undefined');

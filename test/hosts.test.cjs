@@ -27,7 +27,7 @@ test('Desktop storage creates an independent project, rejects stale writes and p
   w.model.objects[0].name='New title';
   const saved=await writeProject(root,payload(w));
   assert.equal(saved.model.objects[0].name,'New title');
-  await assert.rejects(writeProject(root,stale),/изменён/);
+  await assert.rejects(writeProject(root,stale),{code:'PROJECT_CONFLICT',message:/изменён/});
   assert.equal(await fs.readFile(path.join(root,'categories/items/notes.md'),'utf8'),'# Another note');
   assert.equal(await fs.readFile(path.join(root,'notes.md'),'utf8'),'# Private note');
   await assert.rejects(writeProject(root,payload(saved),true),/пустую/);

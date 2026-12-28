@@ -6,7 +6,7 @@ import { Button } from './Controls';
 
 type DrawerProps = {
   title:string, icon:LucideIcon, onClose:()=>void, onBack?:()=>void, onSubmit?:SubmitEventHandler<HTMLFormElement>,
-  action?:string, error?:string, disabled?:boolean, children:ReactNode
+  action?:string, error?:ReactNode, disabled?:boolean, children:ReactNode
 };
 
 export function Drawer({ title, icon:Icon, onClose, onBack, onSubmit, action, error, disabled, children }:DrawerProps) {

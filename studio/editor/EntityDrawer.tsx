@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight, ChevronRight, CirclePlus, CornerLeftUp, FilePenLine, History, Layers3, Link2,
   Plus, SlidersHorizontal, Tags, Trash2
@@ -39,6 +39,11 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
   const [links,setLinks] = useState(()=>initial.relations.map((l,id)=>({...l,id})));
   const nextId = useRef(links.length);
   const [fieldOffset,setFieldOffset] = useState(0);
+  const focusField = useRef('');
+  useLayoutEffect(()=>{
+    if (focusField.current) document.getElementById(focusField.current)?.focus();
+    focusField.current = '';
+  },[fieldOffset]);
   const [linkOffset,setLinkOffset] = useState(addRelation ? pageStart(links.length-1) : 0);
   const category = categories.find(c=>c.id===draft.group)!;
   const active = category.ancestry.flatMap(id=>fields.filter(f=>f.group===id));
@@ -46,7 +51,17 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
   const value = (f:Attribute)=>values[scope(f)]===undefined ? f.value : values[scope(f)]??'';
   const issue = (f:Attribute)=>values[scope(f)]===null ? 'Enter a number.' : validate(f,value(f));
   const nameError = editedName && !draft.name.trim() ? 'Enter a name.' : '';
-  const invalid = !draft.name.trim() || active.some(issue);
+  const hiddenIndex = active.findIndex((f,i)=>pageStart(i)!==fieldOffset && issue(f));
+  const hiddenField = active[hiddenIndex];
+  const invalid = !draft.name.trim() || !!hiddenField || visibleFields.some(issue);
+  const warning = hiddenField ? <>
+    {error && <div>{error}</div>}
+    {hiddenField.name} · {issue(hiddenField)}{' '}
+    <Button className="le-jump" onClick={()=>{
+      focusField.current = 'attribute-'+scope(hiddenField);
+      setFieldOffset(pageStart(hiddenIndex));
+    }}>Go to page {Math.floor(hiddenIndex/pageSize)+1}</Button>
+  </> : error;
   const current = ()=>({...draft,relations:links.map(({verb,to,weight})=>({verb,to,weight}))});
   function update(patch:Partial<Draft>) {
     setDraft({...draft,...patch});
@@ -72,7 +87,7 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
     }
   }
   return <Drawer title={title} icon={create?CirclePlus:FilePenLine} action={create?'Create':'Save'}
-    disabled={invalid} error={error} onSubmit={submit} onClose={onClose}>
+    disabled={invalid} error={warning} onSubmit={submit} onClose={onClose}>
     <div className="le-intro">
       <input className="le-name" name="name" aria-label="Name" placeholder="Entity name" autoComplete="off"
         required aria-invalid={!!nameError} data-initial-focus={!addRelation || undefined}

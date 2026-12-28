@@ -13,6 +13,7 @@
 .le-properties>.lk-field+.lk-field{border-top:1px solid #ffffff09}
 .le-properties>.lk-field .lk-combo:not(:focus,[aria-expanded=true]){box-shadow:none}
 .lk-kit .le-customize{margin:8px 0 0 -8px;padding:0 8px;font-weight:480;color:var(--lk-accent);gap:9px}
+.lk-kit .le-jump{color:var(--lk-accent);text-decoration:underline;text-underline-offset:3px;padding:0 5px}
 .le-attributes{margin-top:14px}
 .le-attributes h3{display:flex;align-items:baseline;gap:9px;color:var(--lk-text);font-size:14px;overflow-wrap:anywhere}
 .le-attributes h3 span{color:var(--lk-muted);font-size:12px;font-weight:450}

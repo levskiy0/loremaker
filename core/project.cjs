@@ -7,7 +7,11 @@ const { plan } = require('../prototype/folder.js');
 
 function fail(message) { throw new Error(message); }
 class PartialRollbackError extends Error {}
-const conflict = () => fail('Проект изменён на диске. Сохрани локальную копию или перечитай проект.');
+function conflict() {
+  const error = new Error('Проект изменён на диске. Сохрани локальную копию или перечитай проект.');
+  error.code = 'PROJECT_CONFLICT';
+  throw error;
+}
 async function stat(file) {
   try { return await fs.lstat(file); }
   catch (error) { if (error.code !== 'ENOENT') throw error; }

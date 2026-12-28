@@ -44,10 +44,54 @@ async function checkZoomSwitch(browser) {
     await expect(page.locator('#viewport .node:visible')).toHaveAccessibleName('Booking API');
     expect(errors).toEqual([]);
     console.log('Markdown reordering keeps the focused neighborhood and filters');
+    const board = page.locator('#viewport');
+    await board.getByRole('button',{name:'Booking API'}).click({button:'right'});
+    await page.getByRole('menuitem',{name:'Edit',exact:true}).click();
+    await page.getByRole('textbox',{name:'Description'}).fill('Revised description');
+    await page.locator('dialog [type=submit]').click();
+    await expect(page.locator('dialog')).toBeHidden();
+    await expect(page.locator('#categoryCount')).toHaveText('0 / 2');
+    await expect(board.locator('.node:visible')).toHaveCount(1);
+    await expect(board.locator('.node:visible')).toHaveAccessibleName('Booking API');
+    expect(errors).toEqual([]);
+    console.log('Editing the focus leaves explicitly cleared categories hidden');
   } finally {
     await page?.close();
     await app?.close();
     await rm(root, { recursive:true, force:true });
+  }
+}
+
+async function checkRootRefresh(browser) {
+  const root = await mkdtemp(path.join(os.tmpdir(),'lore-roots-'));
+  let app,page;
+  try {
+    const model = Starters.create('Services','architecture');
+    model.groups.push({id:'jobs',name:'Jobs',single:'Job',color:'#96aaff'});
+    const original = await writeProject(root,{files:[...Lore.pack(model)]},true);
+    app = await preview(root);
+    page = await browser.newPage({reducedMotion:'reduce'});
+    await page.goto(app.url,{waitUntil:'domcontentloaded'});
+    const board = page.locator('#viewport');
+    const node = name=>board.getByRole('button',{name,exact:true});
+    await page.locator('#overview').click();
+    await expect(page.locator('#categoryCount')).toHaveText('2 / 2');
+    model.objects.push({id:'export',group:'jobs',name:'Export',art:'26'},
+      {id:'owner',group:'jobs',name:'Owner',art:'4'});
+    await writeProject(root,{files:[...Lore.pack(model)],revision:original.revision});
+    await expect(board.locator('.node')).toHaveCount(5);
+    await expect(page.locator('#categoryCount')).toHaveText('3 / 3');
+    await expect(board.locator('.node:visible')).toHaveCount(5);
+    await expect(node('Export').locator('use')).toHaveAttribute('href','#i-rosette');
+    await expect(node('Owner').locator('.portrait')).toBeVisible();
+    await expect(node('Booking API').locator('use')).toHaveAttribute('href','#i-circle-dot');
+    await page.locator('#clusters').click();
+    await expect(board.locator('.heading use[href="#i-layers-intersect-2"]')).toHaveCount(3);
+    console.log('Overview includes newly populated roots and shows neutral icons or authored artwork');
+  } finally {
+    await page?.close();
+    await app?.close();
+    await rm(root,{recursive:true,force:true});
   }
 }
 
@@ -454,6 +498,7 @@ async function check(browser, width) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ?
     { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' });
   try {
+    await checkRootRefresh(browser);
     await checkZoomSwitch(browser);
     await checkHiddenPins(browser);
     for (const width of [390, 1024, 1440]) await check(browser, width);

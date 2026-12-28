@@ -373,8 +373,11 @@ function groupSelect(group){
 }
 const fieldType={'число':'Number','текст':'Text','да/нет':'Yes / No','вариант':'Choice','ссылка':'Reference'};
 const booleanLabel=value=>value==='да'?'Yes':value==='нет'?'No':'Unset';
-function fieldInput(w,o,f){
-  const key='v-'+f.key,explicit=w.values.find(v=>v.owner===o.id&&v.key===f.key)?.value??'';
+// Markdown accepts numeric forms (e.g. +2) that a native number input silently empties.
+// Keep HTML-compatible decimals verbatim, including precision beyond a JS number.
+const numberInput=value=>!value||/^-?(?:\d+|\d*\.\d+)(?:e[+-]?\d+)?$/i.test(value)?value:String(+value);
+function fieldInput(w,f,explicit){
+  const key='v-'+f.key;
   const hint=f.initial?'Default · '+(f.type==='ссылка'?by(w.objects,f.initial).name:f.type==='да/нет'?booleanLabel(f.initial):f.initial):'Unset';
   const title=f.name+(f.unit?' · '+f.unit:'')+(f.max?' (to '+f.max+')':'');
   if(f.type==='ссылка')return selectBox(title,key,optionsFor(w.objects,explicit,hint));
@@ -382,13 +385,19 @@ function fieldInput(w,o,f){
     const list=f.type==='да/нет'?['да','нет']:Lore.choices(f.options,explicit);
     return selectBox(title,key,option('',hint,explicit)+list.map(t=>option(t,f.type==='да/нет'?booleanLabel(t):t,explicit)).join(''));
   }
-  const limits=f.type==='число'?`type="number" step="${+f.cost?1:'any'}" min="${esc(f.min)}" max="${esc(f.max)}"`:'';
+  const limits=f.type==='число'?`type="number" step="any" min="${esc(numberInput(f.min))}" max="${esc(numberInput(f.max))}"`:'';
   return input(title,key,explicit,`${limits} placeholder="${esc(hint)}"`);
 }
 function editObject(index,group,{parent,location,relation:addRelation}={}){
   const w=world;
   const o=w.objects[index]||{id:uid(w.objects,'obj'),group,name:'',tags:'',art:'',description:'',history:''};
   const targets=w.objects.filter(a=>a.id!==o.id);
+  const explicit=new Map(w.values.filter(v=>v.owner===o.id).map(v=>[v.key,v.value]));
+  const original=Lore.ancestry(w,o.group);
+  function fieldValue(f){
+    const value=original.includes(f.group)?explicit.get(f.key)??'':'';
+    return f.type==='число'?numberInput(value):value;
+  }
   function apply(v,relations){
     const nextIndex=index??w.objects.length;
     const state=graph.current();
@@ -402,26 +411,29 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
       const lost=next.values.filter(t=>t.owner===o.id&&!fs.some(f=>f.key===t.key&&Lore.fields(w,o.group).some(old=>old.key===t.key&&old.group===f.group)));
       if(lost.length)throw new Error('The new category lacks some populated fields. Clear these values in the old category first.');
       next.values=next.values.filter(t=>t.owner!==o.id);
-      for(const f of fs)if(v['v-'+f.key])next.values.push({owner:o.id,key:f.key,value:v['v-'+f.key]});
+      for(const f of fs){
+        const entered=v['v-'+f.key],raw=explicit.get(f.key);
+        if(!entered)continue;
+        const value=f.type==='число'&&entered===numberInput(raw)?raw:entered;
+        next.values.push({owner:o.id,key:f.key,value});
+      }
     },{...state,index:nextIndex,board:graph.layout('entity',o.id,location)},o.id===w.games[0]?.hero);
   }
   const studio=window.LoreHome||window.LoreEditor;
   if(studio?.showEntity){
     const colors=new Map(w.groups.map(g=>[g.id,g.color]));
     const choices=w.objects.map(({id,name,group})=>({id,name,color:colors.get(group)}));
-    const explicit=new Map(w.values.filter(v=>v.owner===o.id).map(v=>[v.key,v.value]));
     const relations=w.links.filter(l=>l.from===o.id).map(({verb,to,weight})=>({verb,to,weight}));
     if(addRelation&&targets.length)relations.push({verb:'',to:targets[0].id,weight:'2'});
-    const original=Lore.ancestry(w,o.group);
     const fields=w.fields.map(f=>{
       const reference=f.type==='ссылка',boolean=f.type==='да/нет';
       const label=value=>boolean?booleanLabel(value):reference?by(w.objects,value).name:value;
       const hint=f.initial?'Default · '+label(f.initial):'Unset';
-      const value=original.includes(f.group)?explicit.get(f.key):'';
+      const value=fieldValue(f);
       const options=reference?choices:boolean||f.type==='вариант'?
         (boolean?['да','нет']:Lore.choices(f.options,value)).map(id=>({id,name:label(id)})):null;
-      return {key:f.key,group:f.group,name:f.name+(f.unit?' · '+f.unit:''),hint,value:value??'',
-        options:options&&[{id:'',name:hint},...options],numeric:f.type==='число',integer:!!+f.cost,min:f.min,max:f.max};
+      return {key:f.key,group:f.group,name:f.name+(f.unit?' · '+f.unit:''),hint,value,
+        options:options&&[{id:'',name:hint},...options],numeric:f.type==='число',integer:!!+f.cost,min:numberInput(f.min),max:numberInput(f.max)};
     });
     return studio.showEntity(dialog,{
       title:index===null?(parent?'Add child':'Create entity'):'Edit entity',create:index===null,addRelation,
@@ -482,7 +494,7 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
     for(const el of $('values').querySelectorAll('[name]'))draft.set(el.dataset.scope+'/'+el.name,el.value);
     $('values').innerHTML=Lore.ancestry(w,id).map(g=>{
       const fs=w.fields.filter(f=>f.group===g);
-      return fs.length?`<h3>${esc(by(w.groups,g).name)} ${g!==id?'· inherited':''}</h3><div class="two" data-scope="${g}">${fs.map(f=>fieldInput(w,{...o,id:Lore.ancestry(w,o.group).includes(g)?o.id:''},f)).join('')}</div>`:'';
+      return fs.length?`<h3>${esc(by(w.groups,g).name)} ${g!==id?'· inherited':''}</h3><div class="two" data-scope="${g}">${fs.map(f=>fieldInput(w,f,fieldValue(f))).join('')}</div>`:'';
     }).join('');
     for(const el of $('values').querySelectorAll('[name]')){
       el.dataset.scope=el.closest('[data-scope]').dataset.scope;
@@ -514,11 +526,14 @@ function createCategory({name,single,color,parent},location){
 }
 function saveAttribute(group,key,v,training){
   const next={...v,group,key};
-  if(v.type!=='число')for(const k of ['min','max','unit','cost','needs','rank'])next[k]='';
-  if(!next.needs)next.rank='';
-  if(v.type!=='вариант')next.options='';
   change(copy=>{
     const prior=copy.fields.find(a=>a.group===group&&a.key===key);
+    // Hidden v1 columns can contain authored metadata, including units on Text fields.
+    const same=prior?.type===v.type;
+    if(v.type!=='число'){
+      for(const k of ['min','max','unit','cost','needs','rank'])next[k]=same?prior[k]:'';
+    }else if(!next.needs)next.rank=same&&!prior.needs?prior.rank:'';
+    if(v.type!=='вариант')next.options=same?prior.options:'';
     if(prior)Object.assign(prior,next);else copy.fields.push(next);
   },training?{view:'skills',selected:key}:undefined,training||Lore.ancestry(world,by(world.objects,world.games[0]?.hero)?.group).includes(group));
 }
@@ -613,6 +628,7 @@ function editField(group,f,training=false){
   function update(){
     const t=form.elements.type.value,def=t===data.type?data.initial:'',title='Default';
     $('numeric').hidden=t!=='число';$('variants').hidden=t!=='вариант';
+    for(const control of $('numeric').querySelectorAll('input,select'))control.disabled=$('numeric').hidden;
     $('initial').innerHTML=t==='да/нет'?selectBox(title,'initial',['','да','нет'].map(a=>option(a,booleanLabel(a),def)).join('')):
       t==='ссылка'?selectBox(title,'initial',optionsFor(w.objects,def,'Unset')):input(title,'initial',def);
   }

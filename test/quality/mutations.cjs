@@ -48,7 +48,10 @@ const mutations = [
         const first = await writeProject(root,{files:[...Lore.pack(Starters.create('First'))]},true);
         const stale = snapshot(first);
         await writeProject(root,{...stale,files:[...Lore.pack(Starters.create('Latest'))]});
-        await assert.rejects(writeProject(root,stale),expectedError(/изменён/),message);
+        await assert.rejects(writeProject(root,stale),error=>{
+          if (error.code!=='PROJECT_CONFLICT') throw error;
+          return true;
+        },message);
         assert.equal((await readProject(root)).model.title,'Latest');
       } finally {
         await fs.rm(root,{recursive:true,force:true});

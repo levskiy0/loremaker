@@ -44,6 +44,7 @@ function actions(i){
 const typeOf=i=>nodes[i][1];
 const all=roots.map((_,i)=>i), ids=nodes.map((_,i)=>i);
 const symbols={26:'rosette',29:'certificate',36:'diamond',41:'volume',46:'salt',51:'map',62:'hourglass',63:'bell',69:'map-2'};
+const entityIcon=i=>portrait(i)||icon(symbols[art(i)]||'circle-dot');
 const mainIds=roots.map((_,t)=>nodes.findIndex(n=>n[1]===t));
 const empty=!ids.length;
 let selected=all, grouped=empty||!!saved?.aggregate, split=false;
@@ -54,7 +55,7 @@ let restoring=!!saved;
 const restored=empty?null:saved?.scope;
 if(restored){
   grouped=restored.grouped;
-  selected=all.filter(t=>restored.selected.includes(roots[t].id)||(saved.focus&&t===typeOf(start)));
+  if(!restored.allSelected)selected=all.filter(t=>restored.selected.includes(roots[t].id));
   if(center===null&&!selected.length)selected=all;
 }
 const pins=saved?.pins??new Map();
@@ -104,7 +105,7 @@ const points=nodes.map(([name,type,x,y,d,named],i)=>{
   el.setAttribute('aria-keyshortcuts','Shift+F10');
   el.className='node'+(art(i)>=24?' plain':'')+(named?' named':'');
   el.style.setProperty('--tint',tint(i));
-  el.innerHTML=(portrait(i)||icon(symbols[art(i)]||['user','diamond','map-pin','users','sparkles'][type]||'circle-dot'))+'<span class="name">'+name+'</span>';
+  el.innerHTML=entityIcon(i)+'<span class="name">'+name+'</span>';
   $('dots').append(el);
   return el;
 });
@@ -345,7 +346,7 @@ function refresh(reset=true){
   board.close();
   hover=null;groupHover=-1;past=new Set();levels=new Map();minorCount=0;
   // Keep the focus visible even when its category is hidden.
-  const eligible=i=>i===center||selected.includes(typeOf(i));
+  const eligible=i=>i===center||selected.includes(typeOf(i))||(restoring&&saved.focus===entityId(i));
   visible=ids.filter(eligible);
   eligibleLinks=links.filter(([a,b])=>eligible(a)&&eligible(b)&&
     ($('bridges').checked||typeOf(a)===typeOf(b)));
@@ -357,7 +358,7 @@ function refresh(reset=true){
     neighborhood();
     // Keep the current neighborhood while authoring, including unlinked new entities.
     if(restoring&&restored){
-      visible=[...new Set([...visible,...surviving(restored.visible),focusId])];
+      visible=[...new Set([...visible,...surviving(restored.visible).filter(eligible),focusId])];
       const shown=new Set(visible);
       edges=eligibleLinks.filter(edge=>shown.has(edge[0])&&shown.has(edge[1])&&
         (edges.includes(edge)||edge[3]>=+$('weight').value));
@@ -743,7 +744,7 @@ function drawCategories(){
     if(!el.classList.contains('cluster')){
       el.classList.add('cluster');
       const n=ids.filter(i=>groupOf(i)===t).length;
-      el.innerHTML=icon(['users','diamond','map-pin','rosette','sparkles'][t]||'circle-dot')+
+      el.innerHTML=icon('layers-intersect-2')+
         '<span>'+categories[t][0]+' <small>'+n+'</small></span>';
     }
     el.hidden=false;
@@ -985,7 +986,8 @@ function layout(kind=aggregate?'category':'entity',id,location){
   return {pins:nextPins,positions,w,h,cx,cy,k,zoom,dx,dy,focus:id,
     aggregate:kind==='category',center:kind==='category'||aggregate?null:entityId(center),
     scope:kind==='entity'&&!aggregate?{
-      grouped,selected:selected.map(t=>roots[t].id),visible:visible.map(entityId),depth,expanded,
+      grouped,allSelected:selected.length===all.length,selected:selected.map(t=>roots[t].id),
+      visible:visible.map(entityId),depth,expanded,
       trail:trail.map(step=>({...step,id:entityId(step.id),focus:entityId(step.focus),
         visible:step.visible.map(entityId),edges:new Set(step.edges.map(edgeKey))})),
       weight:$('weight').value,bridges:$('bridges').checked,verbs:$('verbs').checked,
@@ -1070,7 +1072,7 @@ function addGroup(group,container){
   box.innerHTML='<summary>'+icon('chevron-right')+'<i></i>'+esc(group.name)+'<small>'+w.objects.filter(o=>Lore.ancestry(w,o.group).includes(group.id)).length+'</small></summary>';
   container.append(box);treeRows.set(group.id,box);
   for(const sub of w.groups.filter(g=>g.parent===group.id))addGroup(sub,box);
-  box.insertAdjacentHTML('beforeend',items.map(i=>'<button data-index="'+i+'">'+(portrait(i)||icon(symbols[art(i)]||'circle-dot'))+nodes[i][0]+'</button>').join(''));
+  box.insertAdjacentHTML('beforeend',items.map(i=>'<button data-index="'+i+'">'+entityIcon(i)+nodes[i][0]+'</button>').join(''));
 }
 for(const root of w.groups.filter(g=>!g.parent))addGroup(root,$('tree'));
 function setWiki(open){

@@ -5,6 +5,8 @@ const path = require('node:path');
 const os = require('node:os');
 const { preview } = require('../../core/preview.cjs');
 const { readProject } = require('../../core/project.cjs');
+const Lore = require('../../prototype/lore.js');
+const Starters = require('../../prototype/starters.js');
 
 const button = (scope, name) => scope.getByRole('button', { name, exact:true });
 async function projectAction(page, id) {
@@ -47,6 +49,49 @@ async function browserDraft(browser) {
     await expect(button(page.locator('#viewport'),'Direct file')).toBeVisible();
     expect(errors).toEqual([]);
     console.log('Standalone blank draft and named project passed');
+  } finally { await page.close(); }
+}
+
+async function directNumbers(browser) {
+  const page = await browser.newPage({reducedMotion:'reduce'});
+  page.setDefaultTimeout(4000);
+  try {
+    const model = Starters.create('Ranks','architecture');
+    const field = {group:'services',type:'число',kind:'Property',unit:'',min:'0.5',max:'5',
+      options:'',initial:'1',cost:'1',needs:'',rank:'',ref:'',description:''};
+    model.fields.push({...field,key:'score',name:'Score',cost:''},{...field,key:'rank',name:'Rank'});
+    model.values.push({owner:'booking',key:'score',value:'+2'},{owner:'booking',key:'rank',value:'2'});
+    await page.goto(pathToFileURL(path.resolve(__dirname,'../../prototype/index.html')).href);
+    await page.evaluate(files=>localStorage.setItem('lore.folders.v1',JSON.stringify({files})),[...Lore.pack(model)]);
+    await page.reload();
+    const dialog = page.getByRole('dialog');
+    const edit = async ()=>{
+      await button(page.locator('#viewport'),'Booking API').click({button:'right'});
+      await page.getByRole('menuitem',{name:'Edit',exact:true}).click();
+    };
+    const saved = async ()=>Lore.unpack(new Map(await page.evaluate(()=>JSON.parse(localStorage.getItem('lore.folders.v1')).files)));
+    await edit();
+    const score = dialog.getByRole('spinbutton',{name:/Score/});
+    const rank = dialog.getByRole('spinbutton',{name:/Rank/});
+    expect({score:await score.inputValue(),rankValid:await rank.evaluate(el=>el.validity.valid)})
+      .toEqual({score:'2',rankValid:true});
+    await dialog.getByLabel('Description').fill('Only the description changed.');
+    await button(dialog,'Save').click();
+    await expect(dialog).toBeHidden();
+    const result = await saved();
+    expect(result.objects[0].description).toBe('Only the description changed.');
+    expect(result.values).toEqual(model.values);
+    await page.reload();
+    await edit();
+    await rank.fill('2.5');
+    await button(dialog,'Save').click();
+    await expect(dialog.getByRole('alert')).toContainText(/invalid value.*Rank/i);
+    await rank.fill('3');
+    await score.clear();
+    await button(dialog,'Save').click();
+    await expect(dialog).toBeHidden();
+    expect((await saved()).values).toEqual([{owner:'booking',key:'rank',value:'3'}]);
+    console.log('Direct file keeps explicit numeric spelling and validates integer ranks with fractional minima');
   } finally { await page.close(); }
 }
 
@@ -224,6 +269,7 @@ async function check(browser, width) {
   try {
     await checkErrors(browser);
     await browserDraft(browser);
+    await directNumbers(browser);
     for (const width of [390, 1024, 1440]) await check(browser, width);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
