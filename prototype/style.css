@@ -73,20 +73,21 @@ input{accent-color:#788dff;margin:0}
 .heading .icon{width:15px;opacity:.65}
 .heading:hover,.heading.held{background:#2b2f37}
 .node{display:grid;place-items:center;border-radius:50%;background:var(--bg)}
-.node .portrait{width:100%;height:100%;border-radius:50%;box-shadow:0 0 0 1.5px var(--tint),0 0 0 4px var(--bg);transition:transform .14s}
+.node .portrait{width:100%;height:100%;border-radius:50%;box-shadow:0 0 0 1.5px var(--tint),0 0 0 4px var(--bg)}
 .plain{background:var(--tint);box-shadow:0 0 0 2px var(--bg)}
 .plain .icon{display:none}
 .plain::before{content:"";position:absolute;inset:-6px;border-radius:50%}
 .detail .plain{color:var(--tint);background:color-mix(in srgb,var(--tint) 12%,var(--bg));border:1px solid var(--tint)}
 .detail .plain .icon{display:block;width:60%;height:60%}
-.node.main,.node:hover,.node.held{z-index:2}
-.node:hover .portrait,.node.held .portrait{transform:scale(1.07)}
+.node.main,.node.held{z-index:2}
+.node:hover:not(.main):after,.node.held:not(.main):after{content:"";position:absolute;inset:-4px;border:1px solid var(--tint);border-radius:50%;pointer-events:none}
 .node.main:after{content:"";position:absolute;inset:-6px;border:1.5px solid var(--tint);border-radius:50%;box-shadow:0 0 20px color-mix(in srgb,var(--tint) 19%,transparent)}
 .node:active,.node.held,.heading:active{cursor:grabbing}
 .hand .node,.hand .heading{pointer-events:none}
 .name{display:none;position:absolute;top:50%;left:50%;padding:2px 5px;white-space:nowrap;background:#15171def;border-radius:4px;font-size:clamp(12px,1cqw,15px);color:#e2e6ee;font-weight:500;pointer-events:none}
-.named .name,.detail .name,.closeup .name,.node.near .name,.node:hover .name,.node:focus-visible .name,.node.main .name{display:block}
-.split:not(.closeup) .node:not(.main,.near,:hover,:focus-visible) .name,.no-names .node:not(.main,:hover,:focus-visible) .name{display:none}
+.node-hint{position:absolute;z-index:4;pointer-events:none;transform:translate(-50%,-100%);width:max-content;max-width:min(28ch,75%);overflow-wrap:anywhere;padding:4px 7px;border-radius:5px;background:#272c36;color:white;font-size:13px;box-shadow:0 2px 8px #0006}
+.named .name,.detail .name,.closeup .name,.node.near .name,.node:focus-visible .name,.node.main .name{display:block}
+.split:not(.closeup) .node:not(.main,.near,:focus-visible) .name,.no-names .node:not(.main,:focus-visible) .name{display:none}
 .main .name{font-size:clamp(14px,1.12cqw,17px);color:var(--tint);font-weight:620}
 .near .name{font-weight:550;color:white}
 .drawer{background:#1a1c1f;padding:22px;border-left:1px solid var(--line);overflow:auto;position:relative}
@@ -154,7 +155,7 @@ input{accent-color:#788dff;margin:0}
  .heading{font-size:11px;gap:4px;padding-inline:3px}
  .heading .icon{display:none}
  #scope{top:107px}
- .node:not(.main,:hover) .name{display:none}
+ .node:not(.main) .name{display:none}
  .node.main .name{font-size:11px}
 }
 @container(max-width:363px){.board .rule,.board h1{display:none}.totals{display:none}}
@@ -247,7 +248,7 @@ input{accent-color:#788dff;margin:0}
 .past.prior{opacity:.78}
 .node.past:is(:hover,:focus-visible){opacity:1}
 .past.prior .name{display:block}
-.local .past:not(.near,.prior,:hover,:focus-visible) .name{display:none}
+.local .past:not(.near,.prior,:focus-visible) .name{display:none}
 .local .past .name{font-size:12px;color:#c7cbd3}
 .local .past.prior .name{display:block}
 .local .past.prior:hover{filter:none}
@@ -263,7 +264,7 @@ input{accent-color:#788dff;margin:0}
 .node .portrait{box-shadow:0 0 0 1px var(--tint),0 0 0 2px var(--bg)}
 .node.glyph{color:var(--tint);background:color-mix(in srgb,var(--tint) 12%,var(--bg));border:1px solid var(--tint)}
 .node.glyph .icon{display:block;width:58%;height:58%}
-.local:not(.closeup) .node:not(.main,.near,.prior,:hover,:focus-visible) .name{display:none}
+.local:not(.closeup) .node:not(.main,.near,.prior,:focus-visible) .name{display:none}
 .local .node .name{font-size:clamp(11px,.95cqw,14px)}
 .local .node.main .name{font-size:clamp(14px,1.18cqw,17px)}
 .local #edges text{font-size:clamp(11px,.9cqw,13px);font-weight:500;stroke-width:7}

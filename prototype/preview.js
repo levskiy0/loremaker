@@ -109,6 +109,12 @@ const points=nodes.map(([name,type,x,y,d,named],i)=>{
   return el;
 });
 
+const hint=document.createElement('span');
+hint.className='node-hint';
+hint.setAttribute('aria-hidden','true');
+hint.hidden=true;
+$('dots').append(hint);
+
 const headings=categories.map(([name,,color],type)=>{
   const el=document.createElement('button');
   el.className='heading';
@@ -122,8 +128,8 @@ const headings=categories.map(([name,,color],type)=>{
     if(!roots[type]){board.invoke(el);return}
     selected=[type];grouped=false;refresh();
   };
-  el.onpointerenter=()=>{if(aggregate&&!drag){groupHover=type;render()}};
-  el.onpointerleave=()=>{if(aggregate&&!drag){groupHover=-1;render()}};
+  el.onpointerenter=()=>{if(aggregate&&!drag){groupHover=type;paintCategoryLinks()}};
+  el.onpointerleave=()=>{if(aggregate&&!drag){groupHover=-1;paintCategoryLinks()}};
   $('heads').append(el);
   return el;
 });
@@ -533,11 +539,13 @@ function onResize(){
 function render(){
   if(wiki||!base)return;
   project();
-  if(aggregate){drawCategories(groupHover);return}
-  const local=center!==null;
-  const {w,h,coords}=base;
-  const focus=hover??focusId;
-  const lit=new Set([focus]);
+  if(aggregate){hint.hidden=true;drawCategories();return}
+  const {coords}=base;
+  const neighbors=new Set();
+  for(const [a,b] of edges){
+    if(a===focusId)neighbors.add(b);
+    if(b===focusId)neighbors.add(a);
+  }
   const move=(el,x,y)=>{
     el.style.left=x+'px';el.style.top=y+'px';
   };
@@ -546,19 +554,43 @@ function render(){
     const [x,y,r]=coords[i],el=points[i];
     move(el,x,y);
     el.style.width=el.style.height=r*2+'px';
-    el.classList.toggle('main',i===focus);
+    el.classList.toggle('main',i===focusId);
+    el.classList.toggle('near',i!==focusId&&neighbors.has(i));
     el.classList.toggle('past',past.has(i));
     el.classList.toggle('prior',past.has(i)&&trail.some(step=>step.id===i));
     el.classList.toggle('glyph',art(i)>=24&&i===focusId);
   }
+  base.occupied=placeNames();
+  paintLinks();
+}
+
+function free(occupied,x,y,hw,hh){
+  return !occupied.some(([a,b,rx,ry])=>Math.abs(a-x)<rx+hw&&Math.abs(b-y)<ry+hh);
+}
+
+// Hover only repaints connections and emphasis. Node positions and captions belong to the selection.
+function paintLinks(){
+  if(wiki||aggregate||!base)return;
+  hint.hidden=hover===null||!!drag||base.captioned.has(hover);
+  if(!hint.hidden){
+    const [x,y,r]=base.coords[hover];
+    hint.textContent=w.objects[hover].name;
+    hint.style.left=x+'px';
+    hint.style.top=y-r-8+'px';
+  }
+  const {w:boardWidth,coords}=base;
+  const local=center!==null;
+  const focus=hover??focusId;
+  const lit=new Set([focus]);
   let lines='',highlight='',labels='';
-  const descriptions=[];
+  const descriptions=[],extra=[];
   let total=0;
   const incident=hover===null?[]:eligibleLinks.filter(edge=>
     (edge[0]===hover||edge[1]===hover)&&coords[edge[0]]&&coords[edge[1]]&&!edges.includes(edge));
   for(const [a,b,relation,weight=1,ownership] of edges.concat(incident)){
     const [x,y,r]=coords[a],[u,v,t]=coords[b],active=a===focus||b===focus;
-    if(!local&&weight<+$('weight').value&&!active)continue;
+    const primary=a===focusId||b===focusId;
+    if(!local&&weight<+$('weight').value&&!active&&!primary)continue;
     if(active)lit.add(a===focus?b:a);
     total++;
     const internal=typeOf(a)===typeOf(b),bridge=split&&!internal;
@@ -568,7 +600,7 @@ function render(){
     const dist=Math.hypot(u-x,v-y);
     if(dist<r+t+3)continue;
     const angle=Math.atan2(v-y,u-x),cx=Math.cos(angle),cy=Math.sin(angle);
-    const arrow=active;
+    const arrow=active||primary;
     const gap=arrow?9:1;
     const startX=x+r*cx,startY=y+r*cy;
     const X=u-(t+gap)*cx,Y=v-(t+gap)*cy;
@@ -576,46 +608,21 @@ function render(){
     const width=active?1.1+weight*.15:.65+weight*.12;
     let segment='<line '+(ownership?'data-owner="true" ':'')+'x1="'+startX+'" y1="'+startY+'" x2="'+X+'" y2="'+Y+'" stroke="'+color+'" stroke-width="'+width+'" opacity="'+opacity+'"/>';
     if(arrow)segment+='<path d="M1 0L-6 -3.7L-5 0L-6 3.7Z" fill="'+color+'" opacity="'+opacity+'" transform="translate('+X+' '+Y+') rotate('+(angle*180/Math.PI)+') scale(1.2)"/>';
-    if(!active){lines+=segment;continue}
-    highlight+=segment;
-    if(!$('verbs').checked||(!relation&&!local)||w<530)continue;
-    if(dist-r-t>36)descriptions.push([startX,startY,X,Y,ownership?'owns':(relation||'link')+' · '+weight,color]);
+    if(active)highlight+=segment;
+    else lines+=segment;
+    if(!arrow||!$('verbs').checked||(!relation&&!local)||boardWidth<530)continue;
+    if(dist-r-t>36)(primary?descriptions:extra).push([startX,startY,X,Y,ownership?'owns':(relation||'link')+' · '+weight,color]);
   }
-  for(const i of visible){
-    points[i].classList.toggle('near',lit.has(i)&&i!==focus);
-    points[i].classList.toggle('faint',hover!==null&&!lit.has(i));
-  }
-  // Prioritize node names. Look for space on the arrow for its action label.
-  const occupied=visible.map(i=>{
-    const [x,y,r]=coords[i];
-    return [x,y,r+4,r+4];
-  });
-  for(const [type] of base.heads){
-    const el=headings[type];
-    occupied.push([el.offsetLeft,el.offsetTop,el.offsetWidth/2,14]);
-  }
-  const free=(x,y,hw,hh)=>!occupied.some(([a,b,rx,ry])=>Math.abs(a-x)<rx+hw&&Math.abs(b-y)<ry+hh);
-  const badgeInfo=visible.map(i=>{
-    const badge=points[i].querySelector('.name');
-    return {i,badge,hw:badge.offsetWidth/2,hh:badge.offsetHeight/2};
-  }).filter(({hw})=>hw).sort((a,b)=>Number(b.i===focus)-Number(a.i===focus));
-  for(const {i,badge,hw,hh} of badgeInfo){
-    const [x,y,r]=coords[i],gap=i===focus?10:7;
-    const v=r+gap+hh,u=r+gap+hw;
-    const opts=[[0,v],[0,-v],[u,0],[-u,0],[u*.8,v*.9],[-u*.8,v*.9],[u*.8,-v*.9],[-u*.8,-v*.9],[-u,v*.6],[u,v*.6],[-u,-v*.6],[u,-v*.6]];
-    const choice=opts.find(([sx,sy])=>x+sx>=hw&&x+sx<=w-hw&&free(x+sx,y+sy,hw,hh));
-    const [sx,sy]=choice||opts[0];
-    badge.style.visibility=choice||i===focus?'visible':'hidden';
-    badge.style.transform='translate(calc(-50% + '+sx+'px),calc(-50% + '+sy+'px))';
-    if(choice||i===focus)occupied.push([x+sx,y+sy,hw,hh]);
-  }
-  for(const [x,y,u,v,label,color] of descriptions){
+  for(const i of visible)points[i].classList.toggle('faint',hover!==null&&!lit.has(i));
+  // Give selected actions first choice. Hover may add labels only in the remaining space.
+  const occupied=base.occupied.slice();
+  for(const [x,y,u,v,label,color] of descriptions.concat(extra)){
     const half=label.length*(local?3.52:3.25)+4;
     const places=[[.5,0],[.38,0],[.62,0],[.28,0],[.72,0]];
     if(local)places.push([.5,-11],[.5,11]);
     for(const [portion,lift] of places){
       const mx=x+(u-x)*portion,my=y+(v-y)*portion+lift;
-      if(!free(mx,my,half,10)||mx<half||mx>w-half)continue;
+      if(!free(occupied,mx,my,half,10)||mx<half||mx>boardWidth-half)continue;
       occupied.push([mx,my,half,10]);
       labels+='<text x="'+mx+'" y="'+(my+4)+'" fill="'+color+'">'+label+'</text>';
       break;
@@ -624,6 +631,37 @@ function render(){
   $('edges').innerHTML=lines+highlight+labels;
   const counter=plural(visible.length,'node','nodes')+'<i></i>'+plural(total,'link','links');
   if($('counts').innerHTML!==counter)$('counts').innerHTML=counter;
+}
+
+function placeNames(){
+  base.captioned=new Set();
+  const {w,coords}=base;
+  const occupied=visible.map(i=>{
+    const [x,y,r]=coords[i];
+    return [x,y,r+4,r+4];
+  });
+  for(const [type] of base.heads){
+    const el=headings[type];
+    occupied.push([el.offsetLeft,el.offsetTop,el.offsetWidth/2,14]);
+  }
+  const badgeInfo=visible.map(i=>{
+    const badge=points[i].querySelector('.name');
+    return {i,badge,hw:badge.offsetWidth/2,hh:badge.offsetHeight/2};
+  }).filter(({hw})=>hw).sort((a,b)=>Number(b.i===focusId)-Number(a.i===focusId));
+  for(const {i,badge,hw,hh} of badgeInfo){
+    const [x,y,r]=coords[i],gap=i===focusId?10:7;
+    const v=r+gap+hh,u=r+gap+hw;
+    const opts=[[0,v],[0,-v],[u,0],[-u,0],[u*.8,v*.9],[-u*.8,v*.9],[u*.8,-v*.9],[-u*.8,-v*.9],[-u,v*.6],[u,v*.6],[-u,-v*.6],[u,-v*.6]];
+    const choice=opts.find(([sx,sy])=>x+sx>=hw&&x+sx<=w-hw&&free(occupied,x+sx,y+sy,hw,hh));
+    const [sx,sy]=choice||opts[0];
+    badge.style.visibility=choice||i===focusId?'visible':'hidden';
+    badge.style.transform='translate(calc(-50% + '+sx+'px),calc(-50% + '+sy+'px))';
+    if(choice||i===focusId){
+      base.captioned.add(i);
+      occupied.push([x+sx,y+sy,hw,hh]);
+    }
+  }
+  return occupied;
 }
 
 // One edge per pair of categories. Count source records in both directions.
@@ -648,8 +686,8 @@ for(const [key,n] of pairCounts){
   $('groupCounts').append(label);
   pairs.push({a,b,n,label});
 }
-function drawCategories(focus=-1){
-  const w=viewport.clientWidth,h=viewport.clientHeight,r=base.radius;
+function drawCategories(){
+  const r=base.radius;
   const boxes=[];
   const coords=headings.map((el,t)=>{
     const [x,y]=base.coords[t];
@@ -665,12 +703,8 @@ function drawCategories(focus=-1){
     return [x,y];
   });
   $('groupCounts').hidden=false;
-  let lines='';
-  for(const {a,b,n,label} of pairs){
-    const [x,y]=coords[a],[u,v]=coords[b],hit=focus===a||focus===b;
-    const color=hit?categories[focus][2]:'#8793a8';
-    const opacity=focus<0?.66:hit?1:.16;
-    lines+='<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+color+'" stroke-width="'+(.7+n*.047+(hit?.65:0))+'" opacity="'+opacity+'"/>';
+  for(const {a,b,label} of pairs){
+    const [x,y]=coords[a],[u,v]=coords[b];
     let best=Infinity,bx,by;
     for(const f of [.5,.36,.64,.28,.72,.43,.57]){
       const px=x+f*(u-x),py=y+f*(v-y);
@@ -685,11 +719,23 @@ function drawCategories(focus=-1){
       if(penalty<best){best=penalty;bx=px;by=py}
     }
     boxes.push([bx,by,18,13]);
-    Object.assign(label.style,{left:bx+'px',top:by+'px',opacity:focus<0||hit?1:.34,color:hit?color:''});
+    Object.assign(label.style,{left:bx+'px',top:by+'px'});
   }
-  $('edges').innerHTML=lines;
+  paintCategoryLinks();
   const total=pairs.reduce((n,edge)=>n+edge.n,0);
   $('counts').innerHTML=plural(groups.length,'category','categories')+'<i></i>'+plural(total,'link','links')+' between categories';
+}
+function paintCategoryLinks(){
+  const {coords}=base,focus=groupHover;
+  let lines='';
+  for(const {a,b,n,label} of pairs){
+    const [x,y]=coords[a],[u,v]=coords[b],hit=focus===a||focus===b;
+    const color=hit?categories[focus][2]:'#8793a8';
+    const opacity=focus<0?.66:hit?1:.16;
+    lines+='<line x1="'+x+'" y1="'+y+'" x2="'+u+'" y2="'+v+'" stroke="'+color+'" stroke-width="'+(.7+n*.047+(hit?.65:0))+'" opacity="'+opacity+'"/>';
+    Object.assign(label.style,{opacity:focus<0||hit?1:.34,color:hit?color:''});
+  }
+  $('edges').innerHTML=lines;
 }
 function thumbnail(i){
   return portrait(i)||'<span class="mark" style="--tint:'+tint(i)+'"></span>';
@@ -732,8 +778,8 @@ function choose(i,locate=false){
 }
 points.forEach((el,i)=>{
   el.onclick=e=>{if(!e.detail||(!moved&&!hand&&!space&&e.button===0))choose(i)};
-  el.onpointerenter=e=>{if(e.pointerType==='mouse'&&!e.buttons&&!hand&&!space){hover=i;render()}};
-  el.onpointerleave=()=>{if(!drag&&hover!==null){hover=null;render()}};
+  el.onpointerenter=e=>{if(e.pointerType==='mouse'&&!e.buttons&&!hand&&!space){hover=i;paintLinks()}};
+  el.onpointerleave=()=>{if(!drag&&hover!==null){hover=null;paintLinks()}};
 });
 $('inspector').onclick=e=>{
   const row=e.target.closest('[data-index]');
