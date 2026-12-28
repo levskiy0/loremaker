@@ -84,6 +84,7 @@ async function leaveDraft(){
   }finally{main.inert=writing=false}
 }
 function cache(){
+  if(librarySession?.temporary)return;
   if(librarySession){saveDraft();return}
   if(host){hostStatus();return}
   try{
@@ -131,6 +132,10 @@ function boot(w,state={},trial){
   if(librarySession){
     $('goHome').hidden=false;
     $('goHome').onclick=leaveDraft;
+    if(librarySession.temporary){
+      $('goHome').title='Back to UI kit';
+      for(const id of ['saveFile','saveAs','exportZip'])$(id).hidden=true;
+    }
     for(const id of ['newProject','openFile','restoreDemo','importCopy'])$(id).hidden=true;
   }
   fileStatus();
@@ -175,7 +180,7 @@ document.addEventListener('click',e=>{
 let folder=null,resume=null,writing=false;
 function fileStatus(){
   if(host){hostStatus();return}
-  let message='Browser draft';
+  let message=librarySession?.temporary?'Temporary example':'Browser draft';
   if(folder){
     const diff=ProjectFS.plan(folder.base,Lore.pack(world));
     const n=diff.write.length+diff.remove.length;
@@ -282,6 +287,7 @@ $('fileInput').onchange=async e=>{
   try{replaceProject(await readCopy(list))}catch(e){fail(e)}
 };
 async function saveFolder(as=false){
+  if(librarySession?.temporary)return;
   if(host)return saveHosted(as);
   if(writing)return;
   if(!window.showDirectoryPicker){
@@ -661,6 +667,10 @@ function start(){
     });
     return LoreHome.browser($('home'),{
       starters:Starters,codec:Lore,importCopy,
+      example(model,selected,leave){
+        librarySession={temporary:true,leave,queue:Promise.resolve()};
+        boot(model,{index:model.objects.findIndex(o=>o.id===selected),drawer:true});
+      },
       edit(model,save,leave){
         librarySession={save,leave,queue:Promise.resolve(),pending:false,failed:false};
         boot(model);graph.focus();

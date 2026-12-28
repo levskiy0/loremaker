@@ -50,11 +50,19 @@ type BrowserEditor = {
   starters:{list:Starter[], create:(name:string, starter:string)=>Model};
   codec:{pack:(model:Model)=>Map<string,string>, unpack:(files:Map<string,string>)=>Model};
   importCopy:()=>Promise<Model | null>;
+  example:(model:Model, selected:string, leave:()=>void)=>void;
   edit:(model:Model, save:(model:Model)=>Promise<void>, leave:()=>void)=>void;
 };
 
 export function browser(element:HTMLElement, editor:BrowserEditor) {
-  if (new URLSearchParams(location.search).has('kit')) {
+  const kit = new URLSearchParams(location.search).get('kit');
+  if (kit==='inspector') {
+    const model = editor.starters.create('Temporary database','database');
+    element.hidden = true;
+    editor.example(model,'orders-user',()=>location.replace('?kit'));
+    return;
+  }
+  if (kit!==null) {
     document.title = 'UI kit · LORE';
     element.hidden = false;
     createRoot(element).render(<Playground dialog={document.querySelector<HTMLDialogElement>('#dialog')!}/>);
@@ -103,4 +111,4 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
   showHome();
 }
 
-export { showEntity, showSchema } from '../editor/main';
+export { mountInspector, showEntity, showSchema } from '../editor/main';

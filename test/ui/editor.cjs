@@ -112,7 +112,7 @@ async function check(browser, url, width) {
     const node = button(page.locator('#viewport'), 'Seat capacity');
     await node.click();
     await page.locator('#details').click();
-    const inspector = button(page.locator('#inspector'), 'Attributes and tags');
+    const inspector = button(page.locator('#inspector'), 'Edit');
     await inspector.click();
     await expect(name).toHaveValue('Seat capacity');
     await expect(role(drawer, 'textbox', 'Action')).toHaveCount(1);

@@ -34,10 +34,11 @@ const facts=w.objects.map(o=>[prose(o.description),Lore.fields(w,o.group).flatMa
   const value=f.type==='ссылка'?ref(index.get(val)):esc(f.type==='да/нет'?booleanLabel(val):val)+(f.unit?' '+esc(f.unit):'')+(f.max?' of '+esc(f.max):'');
   return [[esc(f.name),value]];
 }),prose(o.history)]);
+const questsFor=o=>w.quests.filter(q=>q.giver===o.id||w.scenes.some(s=>s.quest===q.id&&s.ref===o.id));
 function actions(i){
   const o=w.objects[i];
   const tags=Lore.tags(o.tags).map(t=>'<button data-tag="'+esc(t)+'">#'+esc(t)+'</button>').join('');
-  const used=w.quests.filter(q=>q.giver===o.id||w.scenes.some(s=>s.quest===q.id&&s.ref===o.id));
+  const used=questsFor(o);
   return '<div class="object-tools"><button data-edit="'+i+'">'+icon('adjustments-horizontal')+'Attributes and tags</button>'+tags+'</div>'+
     (used.length?'<div class="used">In quests '+used.map(q=>'<button data-quest="'+q.id+'">'+esc(q.name)+'</button>').join(' · ')+'</div>':'');
 }
@@ -790,11 +791,64 @@ function paintCategoryLinks(){
 function thumbnail(i){
   return portrait(i)||'<span class="mark" style="--tint:'+tint(i)+'"></span>';
 }
+const studio=window.LoreHome||window.LoreEditor;
+const inspector=studio?.mountInspector?.($('inspector'));
+if(inspector){
+  $('close').remove();
+  $('drawer').classList.add('li-ready');
+}
+const containers=new Set(w.objects.map(o=>o.parent));
+function target(id){
+  const i=index.get(id),o=w.objects[i];
+  const group=groups[groupOf(i)];
+  return {id,name:o.name,category:group.single,color:group.color,parent:o.parent,
+    container:containers.has(id),portrait:art(i)<24?art(i):undefined,symbol:symbols[art(i)]};
+}
+function richText(text){
+  return (text||'').split(/(\[\[[\p{L}\d_-]+\]\])/gu).map((part,i)=>{
+    if(i%2===0)return part;
+    const id=part.slice(2,-2);
+    return index.has(id)?target(id):part;
+  }).filter(Boolean);
+}
+function inspectorData(i){
+  const o=w.objects[i],parents=[];
+  for(let parent=o.parent;parent;parent=w.objects[index.get(parent)].parent)parents.unshift(target(parent));
+  const fields=Lore.fields(w,o.group).flatMap(f=>{
+    const raw=Lore.get(w,o,f);
+    if(raw==='')return [];
+    const kind={'ссылка':'reference','да/нет':'boolean','вариант':'choice','число':'number'}[f.type]||'text';
+    const value=kind==='reference'?target(raw):(kind==='boolean'?booleanLabel(raw):raw)+
+      (f.unit?' '+f.unit:'')+(f.max?' of '+f.max:'');
+    return [{key:f.key,name:f.name,kind,value}];
+  });
+  const outgoing=[],incoming=[],shown=new Set(edges);
+  w.links.forEach(({from,to,verb,weight},n)=>{
+    if(from!==o.id&&to!==o.id)return;
+    const out=from===o.id;
+    (out?outgoing:incoming).push({target:target(out?to:from),verb,weight:+weight,visible:shown.has(links[n])});
+  });
+  for(const rows of [outgoing,incoming])rows.sort((a,b)=>Number(b.visible)-Number(a.visible));
+  return {entity:target(o.id),tags:Lore.tags(o.tags),description:richText(o.description),
+    history:richText(o.history),parents,fields,outgoing,incoming,
+    children:w.objects.filter(child=>child.parent===o.id).map(child=>target(child.id)),
+    quests:questsFor(o).map(({id,name})=>({id,name})),
+    onEdit:()=>editObject(i),onWiki:()=>setWiki(true),onClose:dismissInspector,
+    onSelect:id=>choose(index.get(id),true),onTag:t=>graph.tag(t),onQuest:id=>showGame('quests',id)};
+}
+function dismissInspector(){
+  panel(false);
+  $('details').focus({preventScroll:true});
+}
 function panel(open){
   if(empty)open=false;
   $('details').setAttribute('aria-expanded',open);
   $('drawer').hidden=!open;
   if(!open)return;
+  if(inspector){
+    inspector.render(inspectorData(focusId));
+    return;
+  }
   const [title,type]=nodes[focusId], [description,fields=[],history]=facts[focusId]||[];
   const related=links.filter(([a,b])=>a===focusId||b===focusId)
     .sort((a,b)=>Number(edges.includes(b))-Number(edges.includes(a)));
@@ -836,7 +890,7 @@ $('inspector').onclick=e=>{
   const row=e.target.closest('[data-index]');
   if(row)choose(+row.dataset.index,true);
 };
-$('close').onclick=()=>panel(false);
+if(!inspector)$('close').onclick=()=>panel(false);
 $('details').onclick=()=>panel($('drawer').hidden);
 function local(){
   if(center===null)inspect(focusId);
@@ -859,6 +913,10 @@ $('grid').onchange=()=>viewport.classList.toggle('bare',!$('grid').checked);
 $('verbs').onchange=()=>render();
 $('weight').oninput=()=>{$('minimum').value=$('weight').value;expanded=false;refresh(false)};
 $('bridges').onchange=()=>refresh(false);
+function focusSearch(){
+  if(matchMedia('(max-width:979px)').matches)panel(false);
+  $('query').focus();
+}
 function search(){
   const q=$('query').value.trim().toLowerCase();
   const found=nodes.map(([name,type],i)=>({name,type,i})).filter(({i})=>{
@@ -888,7 +946,7 @@ listen(document,'keydown',e=>{
   if(e.key==='Escape'){
     if(!$('matches').hidden)$('matches').hidden=true;
     else if(!$('options').hidden)options(false);
-    else if(!$('drawer').hidden)panel(false);
+    else if(!$('drawer').hidden)dismissInspector();
     else if(wiki)return;
     else if(trail.length)$('returnNode').click();
     else if(center!==null)local();
@@ -896,7 +954,7 @@ listen(document,'keydown',e=>{
     else selectTool(false);
   }
   if(e.key==='Enter'&&e.target===$('query')&&!$('matches').hidden)$('matches').querySelector('button')?.click();
-  if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){e.preventDefault();$('query').focus()}
+  if((e.ctrlKey||e.metaKey)&&e.code==='KeyK'){e.preventDefault();focusSearch()}
   if(wiki||e.target.matches('input,select,textarea')||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
   if(e.code==='Space'&&!e.target.closest('button:focus-visible')){e.preventDefault();space=true;selectTool(hand)}
   if(e.code==='KeyV')selectTool(false);
@@ -1153,9 +1211,9 @@ return {
     const target=aggregate?headings[groupIndex.get(saved.focus)]:points[focusId];
     target?.focus({preventScroll:true});
   },
-  dispose(){observer.disconnect();stopSimulation();lifetime.abort()},
+  dispose(){inspector?.dispose();observer.disconnect();stopSimulation();lifetime.abort()},
   reading:setWiki,
   pause(){board.close();stopSimulation();panel(false);options(false);closeMenu()},
-  tag(t){$('query').value='#'+t;$('query').focus();search()}
+  tag(t){$('query').value='#'+t;focusSearch();search()}
 };
 }
