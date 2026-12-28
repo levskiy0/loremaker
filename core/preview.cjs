@@ -6,7 +6,7 @@ const path = require('node:path');
 const { readProject, writeProject, snapshot } = require('./project.cjs');
 
 const assets = new Map(['index.html','style.css','editor.css','vendor/force.min.js','folder.js',
-  'lore.js','world.js','board.js','preview.js','game.js','host.js','editor.js','sea.png'].map(name =>
+  'lore.js','starters.js','world.js','board.js','preview.js','game.js','host.js','editor.js','sea.png'].map(name =>
   ['/studio/' + name, 'prototype/' + name]));
 assets.set('/studio/', 'prototype/index.html');
 assets.set('/brand/LORE.png', 'brand/LORE.png');
@@ -18,7 +18,7 @@ async function receive(request) {
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 20000000) throw Error('Слишком большой запрос.');
+    if (size > 20000000) throw Error('Request too large.');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -66,7 +66,7 @@ async function preview(input, port = 0) {
         response.writeHead(200, { 'Content-Type':mime[path.extname(file)] });
         return response.end(bytes);
       }
-      if (request.headers.authorization !== 'Bearer ' + token) return send(403, {error:'Открой ссылку, которую выдал LORE.'});
+      if (request.headers.authorization !== 'Bearer ' + token) return send(403, {error:'Open the preview link provided by LORE.'});
       if (route === '/api/project' && request.method === 'GET') return send(200, snapshot(await readProject(root)));
       if (route === '/api/project' && request.method === 'POST' &&
           request.headers['content-type'] === 'application/json' && request.headers.origin === origin) {

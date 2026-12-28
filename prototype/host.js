@@ -47,7 +47,7 @@ function applySnapshot(data,preserve=false){
   let state={};
   if(preserve&&world){
     const old=graph.current();
-    const target=world.objects[old.index].id;
+    const target=world.objects[old.index]?.id;
     state={...old,index:Math.max(0,next.objects.findIndex(o=>o.id===target))};
     const tab=game.state();
     if(tab&&next.games.length){
@@ -128,7 +128,7 @@ async function startHosted(){
   }
   try{applySnapshot(await host.load())}
   catch(err){
-    if(desktop){boot(exampleWorld());fail(err)}
+    if(desktop){boot(Starters.create('Untitled project'));fail(err)}
     else{
       document.querySelector('main').textContent='LORE · '+err.message+' Open the original link from your terminal.';
       return;

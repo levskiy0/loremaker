@@ -42,7 +42,10 @@ const typeOf=i=>nodes[i][1];
 const all=roots.map((_,i)=>i), ids=nodes.map((_,i)=>i);
 const symbols={26:'rosette',29:'certificate',36:'diamond',41:'volume',46:'salt',51:'map',62:'hourglass',63:'bell',69:'map-2'};
 const mainIds=roots.map((_,t)=>nodes.findIndex(n=>n[1]===t));
-let selected=all, grouped=saved?.aggregate??false, split=false, focusId=start, center=saved?saved.center:start;
+const empty=!ids.length;
+let selected=all, grouped=empty||!!saved?.aggregate, split=false;
+let focusId=empty?null:start, center=empty?null:saved?saved.center:start;
+const category=()=>w.objects[focusId]?.group??(groupIndex.has(saved?.focus)?saved.focus:groups[0]?.id);
 let restoring=!!saved;
 const restored=saved?.scope;
 if(restored){
@@ -58,6 +61,14 @@ let past=new Set(),visible=[],edges=[],base,zoom=1,dx=0,dy=0;
 if(saved)({zoom,dx,dy}=saved);
 let hand=false,space=false,drag=null,moved=false,hover=null;
 const viewport=$('viewport');
+if(empty){
+  viewport.closest('.stage').classList.add('empty');
+  $('emptyBoard').hidden=false;
+  $('emptyBoard').classList.toggle('withCategories',!!groups.length);
+  $('emptyHint').textContent=groups.length?'Add the first entity to your board.':'Start with a category to organize your entities.';
+  $('emptyAction').innerHTML=icon('plus')+(groups.length?'Create entity':'Create category');
+  for(const id of ['wikiMode','scope','types','details'])$(id).hidden=true;
+}
 let simulation=null, levels=new Map(), eligibleLinks=[], minorCount=0;
 let groupHover=-1;
 let depth=restored?.depth??2;
@@ -243,7 +254,7 @@ function updateFilters(){
 }
 function mode(view){
   setWiki(false);
-  grouped=view==='categories';
+  grouped=empty||view==='categories';
   center=view==='object'?focusId:null;
   if(grouped||!selected.length)selected=all;
   trail=[];expanded=false;
@@ -334,7 +345,7 @@ function refresh(reset=true){
         (edges.includes(edge)||edge[3]>=+$('weight').value));
     }
   }
-  if(!visible.includes(focusId))focusId=center??visible[0];
+  if(!empty&&!visible.includes(focusId))focusId=center??visible[0];
   viewport.closest('.stage').classList.toggle('aggregate',aggregate);
   $('nodeActions').hidden=aggregate;
   if(aggregate)panel(false);
@@ -345,7 +356,7 @@ function refresh(reset=true){
   pressed('wikiMode',wiki);
   $('scopeRule').hidden=$('depth').hidden=!local;
   $('returnNode').hidden=local&&!trail.length;
-  $('returnNode').title=trail.length?'Previous step':'Back to object “'+w.objects[focusId].name+'”';
+  if(!empty)$('returnNode').title=trail.length?'Previous step':'Back to object “'+w.objects[focusId].name+'”';
   $('toggleMinor').hidden=!minorCount;
   if(minorCount)$('toggleMinor').innerHTML=icon(expanded?'minus':'plus')+
     (expanded?'Hide weak links':'Show '+plural(minorCount,'link','links'));
@@ -405,6 +416,7 @@ function arrange(keep=false){
   const byId=new Map(particles.map(p=>[p.id,p]));
   base={aggregate,particles,byId,coords:[],heads:[],w,h,
     k:prior?.k||1,cx:prior?.cx||0,cy:prior?.cy||0};
+  if(!particles.length){render();return}
   const aspect=Math.max(.68,Math.min(2.15,w/h));
   const scale=aggregate?1.2:1;
   // Place nodes around the perimeter of dense category graphs.
@@ -471,7 +483,7 @@ function clearArrows(particles,springs){
   };
 }
 function fitSimulation(blend=1){
-  if(!base)return;
+  if(!base?.particles.length)return;
   const {w,h,particles}=base;
   const x=particles.map(p=>p.x),y=particles.map(p=>p.y);
   const x0=Math.min(...x),x1=Math.max(...x),y0=Math.min(...y),y1=Math.max(...y);
@@ -671,6 +683,7 @@ function thumbnail(i){
   return portrait(i)||'<span class="mark" style="--tint:'+tint(i)+'"></span>';
 }
 function panel(open){
+  if(empty)open=false;
   $('details').setAttribute('aria-expanded',open);
   $('drawer').hidden=!open;
   if(!open)return;
@@ -870,7 +883,7 @@ function layout(kind=aggregate?'category':'entity',id,location){
     }:null};
 }
 const board=mountBoard({
-  viewport,listen,objects:w.objects,groups,place,
+  viewport,listen,objects:w.objects,groups,place,category,
   selected:()=>points[focusId],
   view(i){focusId=i;hover=null;render();panel(true)}
 });
@@ -1021,7 +1034,7 @@ const observer=new ResizeObserver(onResize);
 observer.observe(viewport);
 return {
   current:()=>({index:focusId,wiki,drawer:!$('drawer').hidden}),
-  layout,
+  layout,category,
   focus(){
     if(!saved?.focus||wiki)return;
     const target=aggregate?headings[groupIndex.get(saved.focus)]:points[focusId];

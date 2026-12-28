@@ -57,7 +57,8 @@ function boot(w,state={},trial){
   document.title=world.title+' · LORE';
   $('projectName').textContent=world.title;
   document.querySelector('.stage').setAttribute('aria-label',world.title);
-  $('drawer').hidden=!state.drawer;
+  $('projectButton').querySelector('.portrait').hidden=!w.games.length;
+  $('drawer').hidden=!state.drawer||!w.objects.length;
   graph=mountGraph(w,state.index??0,state.board);
   game=createGame(w,trial);
   function exitGame(){
@@ -73,7 +74,7 @@ function boot(w,state={},trial){
     $(id).onclick=()=>showGame(id==='questsMode'?'quests':'skills');
   }
   if(state.view)showGame(state.view,state.quest,state.selected);
-  else if(state.wiki)$('wikiMode').click();
+  else if(state.wiki&&w.objects.length)$('wikiMode').click();
   $('projectButton').onclick=()=>menu($('projectMenu').hidden);
   $('projectMenu').onclick=()=>menu(false);
   $('newProject').onclick=newProject;
@@ -87,10 +88,12 @@ function boot(w,state={},trial){
   $('importCopy').hidden=!window.showDirectoryPicker;
   fileStatus();
   $('source').onclick=source;
+  $('gameSetup').hidden=!w.objects.length;
   $('gameSetup').textContent=w.games.length?'Test character':'Enable game tools';
   $('gameSetup').onclick=setupGame;
-  $('schema').onclick=()=>schema(w.objects[graph.current().index].group);
-  $('newEntity').onclick=()=>editObject(null,w.objects[graph.current().index].group);
+  $('schema').onclick=()=>w.groups.length?schema(graph.category()):addGroup('');
+  $('newEntity').hidden=!w.groups.length;
+  $('newEntity').onclick=()=>editObject(null,graph.category());
 }
 function showGame(view,quest='',selected=''){
   graph.reading(false);graph.pause();
@@ -145,7 +148,8 @@ function download(){
 }
 function source(){
   const files=Lore.pack(world),paths=[...files.keys()].sort();
-  let selected=Lore.objectPath(world,world.objects[graph.current().index]);
+  const current=world.objects[graph.current().index];
+  let selected=current?Lore.objectPath(world,current):'project.md';
   const page=game.state();
   if(page?.view==='skills')selected=Lore.categoryDir(world,by(world.objects,world.games[0].hero).group)+'/category.md';
   if(page?.view==='quests'&&page.quest)selected='quests/'+page.quest+'/steps/'+page.selected+'.md';
@@ -179,8 +183,8 @@ function source(){
   $('findFile').oninput=list;open();
 }
 function replaceProject(w,link=null){
-  modal('Open “'+w.title+'”?',`<p>${w.objects.length} objects · ${w.links.length} links · ${w.quests.length} quests</p>
-    <p>This project will replace “${esc(world.title)}” in this browser. Playtest progress will reset.</p>
+  modal('Open “'+w.title+'”?',`<p>${w.groups.length} categories · ${w.objects.length} entities · ${w.links.length} links</p>
+    <p>This project will replace “${esc(world.title)}” in this window.</p>
     <button type="button" class="btn" id="backup">Download current project as a ZIP</button>`,'Open',()=>{
       activeProject=null;folder=link;resume=null;boot(w);cache();
     });
@@ -260,16 +264,10 @@ document.addEventListener('keydown',e=>{
 },true);
 
 function newProject(){
-  modal('New project',input('Name','title','','required')+
-    input('First category','group','Documents','required')+input('Singular name','single','Document','required')+
-    input('First object','name','','required')+'<small>This project will open without game tools.</small>',
-    'Next',v=>{
-      const w=exampleWorld();
-      for(const key in w)if(Array.isArray(w[key]))w[key]=[];
-      w.title=v.title;w.groups=[{id:'root',name:v.group,parent:'',single:v.single,color:'#80c9b7'}];
-      w.objects=[{id:'first',group:'root',name:v.name,description:'',tags:'',history:'',art:''}];
-      replaceProject(Lore.unpack(Lore.pack(w)));return false;
-    });
+  const form=modal('New project',input('Project name','title','','required'),'Next',v=>{
+    replaceProject(Starters.create(v.title));return false;
+  });
+  form.elements.title.focus();
 }
 function setupGame(){
   const game=world.games[0],initial=game?.hero||world.objects[graph.current().index].id;
@@ -461,7 +459,7 @@ function start(){
       const snapshot=JSON.parse(raw);
       saved=Lore.unpack(new Map(snapshot.files||snapshot));resume=snapshot.link||null;
     }
-  }catch{notice('Could not read the browser draft. Opened the example.')}
-  boot(saved||exampleWorld());
+  }catch{notice('Could not read the browser draft. Opened a blank project.')}
+  boot(saved||Starters.create('Untitled project'));
 }
 start();

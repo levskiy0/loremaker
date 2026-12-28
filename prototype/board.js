@@ -1,5 +1,5 @@
 // The menu owns focus and action targets. The graph owns gestures and projection.
-function mountBoard({viewport,listen,selected,place,view,objects,groups}){
+function mountBoard({viewport,listen,selected,place,view,objects,groups,category}){
   const popup=$('boardMenu'),create=$('create'),nodeActions=$('nodeActions');
   let trigger=null;
 
@@ -23,14 +23,14 @@ function mountBoard({viewport,listen,selected,place,view,objects,groups}){
     // An explicit canvas click is exact. Toolbar, keyboard and child actions need free space.
     const anchorX=x,anchorY=y;
     const exact=automatic||entity||group?null:place(x,y);
-    const location=category=>exact??place(anchorX,anchorY,true,category);
+    const location=isCategory=>exact??place(anchorX,anchorY,true,isCategory);
     const actions=entity?[
       ['eye','View',()=>view(+i)],
       ['pencil','Edit',()=>editObject(+i)],
       ['plus','Add child',()=>editObject(null,entity.group,{parent:entity.id,location:location(false)})],
       ['circles-relation','Add relation',()=>editObject(+i,null,{relation:true}),objects.length<2]
     ]:[
-      ['circle-dot','Create entity',()=>editObject(null,group?.id??objects[selected().dataset.entity].group,{location:location(false)})],
+      ...(groups.length?[['circle-dot','Create entity',()=>editObject(null,group?.id??category(),{location:location(false)})]]:[]),
       ['layers-intersect-2',group?'Add subcategory':'Create category',()=>addGroup(group?.id??'',location(true))]
     ];
     popup.setAttribute('aria-label',title);
@@ -68,6 +68,11 @@ function mountBoard({viewport,listen,selected,place,view,objects,groups}){
     if(trigger===source)return close(true);
     open(source,rect.left-b.left+rect.width/2,rect.top-b.top+rect.height/2,anchor,true);
   }
+  $('emptyAction').onclick=()=>{
+    const location=place(viewport.clientWidth/2,viewport.clientHeight/2);
+    if(groups.length)editObject(null,category(),{location});
+    else addGroup('',location);
+  };
   create.onclick=()=>invoke(create);
   nodeActions.onclick=()=>invoke(nodeActions);
   viewport.addEventListener('contextmenu',e=>e.preventDefault());

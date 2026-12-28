@@ -1,4 +1,4 @@
-// Один файл на сущность. Путь определяет ID и владельца. Имена можно менять.
+// One file per entity. Paths carry stable IDs independently of display names.
 const Lore=(()=>{
   const tables={
     fields:['Атрибуты','key name kind type unit min max initial options ref cost needs rank description','Ключ|Название|Раздел|Тип|Ед.|Мин.|Макс.|По умолчанию|Варианты|Статья|Цена|Требует|Ранг|Описание'],
@@ -43,7 +43,7 @@ const Lore=(()=>{
     validate(w);
     const files=new Map();
     function put(path,content){
-      check(!files.has(path),'Повтор пути '+path);files.set(path,content);
+      check(!files.has(path),'Duplicate path '+path);files.set(path,content);
     }
     put('project.md',documentOf('project',{name:w.title,...w.games[0]}));
     w.groups.forEach((g,i)=>put(categoryDir(w,g.id)+'/category.md',documentOf('group',g,{fields:w.fields.filter(f=>f.group===g.id)},i+1)));
@@ -62,35 +62,35 @@ const Lore=(()=>{
   function table(t,lines){
     const keys=columns(t);
     const rows=lines.map(s=>s.trim()).filter(Boolean).map(s=>{
-      check(s.startsWith('|')&&s.endsWith('|'),'Ожидается строка таблицы «'+tables[t][0]+'».');
+      check(s.startsWith('|')&&s.endsWith('|'),'Expected a table row in '+t+'.');
       const a=s.slice(1,-1).replaceAll('\\|','&#124;').split('|').map(decode);
-      check(a.length===keys.length,'В таблице «'+tables[t][0]+'» нужно '+keys.length+' столбцов.');
+      check(a.length===keys.length,'The '+t+' table requires '+keys.length+' columns.');
       return a;
     });
-    check(rows[0]?.join('|')===tables[t][2]&&rows[1]?.every(c=>/^:?-{3,}:?$/.test(c)),'Неверная шапка «'+tables[t][0]+'».');
+    check(rows[0]?.join('|')===tables[t][2]&&rows[1]?.every(c=>/^:?-{3,}:?$/.test(c)),'Invalid header in the '+t+' table.');
     return rows.slice(2).map(a=>Object.fromEntries(keys.map((k,i)=>[k,a[i]])));
   }
   function readDocument(type,raw){
     const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/);
-    check(lines[0]==='<!-- LORE 1 · '+type+' -->'&&lines[1]?.startsWith('# '),'Проверь версию, вид документа и заголовок.');
+    check(lines[0]==='<!-- LORE 1 · '+type+' -->'&&lines[1]?.startsWith('# '),'Check the document version, type and title.');
     const item={name:decode(lines[1].slice(2))},parts={},seen=new Set();
     for(const key in props[type])if(key!=='parent')item[key]='';
     let section,order=Infinity;
     for(const s of lines.slice(2)){
       if(s.startsWith('## ')){
         section=sections[type].find(k=>(labels[k]||tables[k][0])===s.slice(3).trim());
-        check(section&&!parts[section],'Неизвестный или повторный раздел «'+s+'».');
+        check(section&&!parts[section],'Unknown or duplicate section “'+s+'”.');
         parts[section]=[];
       }else if(section)parts[section].push(s);
       else if(s.trim()){
         const m=s.match(/^- ([^:]+):\s*(.*)$/);
-        check(m&&!seen.has(m[1]),'Неизвестная или повторная строка «'+s+'».');
+        check(m&&!seen.has(m[1]),'Unknown or duplicate line “'+s+'”.');
         seen.add(m[1]);
         if(m[1]==='Порядок'){
-          check(positive(m[2]),'Некорректный порядок.');order=+m[2];continue;
+          check(positive(m[2]),'Invalid position.');order=+m[2];continue;
         }
         const key=Object.keys(props[type]).find(k=>props[type][k]===m[1]);
-        check(key,'Неизвестное свойство «'+m[1]+'».');item[key]=decode(m[2]);
+        check(key,'Unknown property “'+m[1]+'”.');item[key]=decode(m[2]);
       }
     }
     for(const key of sections[type]){
@@ -101,7 +101,7 @@ const Lore=(()=>{
     return {item,parts,order};
   }
   function unpack(files){
-    check(files.has('project.md'),'В корне папки нужен project.md с заголовком LORE 1.');
+    check(files.has('project.md'),'The project folder needs a project.md with a LORE 1 header.');
     const w={groups:[],objects:[],fields:[],values:[],links:[],games:[],quests:[],scenes:[],choices:[]};
     const order=new Map(),expected=new Set(),paths=new Set();
     let size=0;
@@ -109,17 +109,17 @@ const Lore=(()=>{
       if(path!=='project.md'&&!raw.replace(/^\uFEFF/,'').startsWith('<!-- LORE '))continue;
       try{
         size+=raw.length;
-        check(size<=4_000_000&&raw.length<=500000,'Превышен лимит размера проекта или документа.');
+        check(size<=4_000_000&&raw.length<=500000,'The project or document exceeds the size limit.');
         const dirs=path.split('/'),file=dirs.pop(),root=dirs.shift();
-        check(file.endsWith('.md')&&dirs.every(identifier),'Неверный путь.');
+        check(file.endsWith('.md')&&dirs.every(identifier),'Invalid path.');
         const stem=file.slice(0,-3),group=dirs.at(-1);
         const type=path==='project.md'?'project':
           root==='categories'&&dirs.length&&stem==='category'&&!dirs.includes('objects')?'group':
           root==='categories'&&dirs.length>=2&&group==='objects'?'object':
           root==='quests'&&dirs.length===1&&stem==='quest'?'quest':
           root==='quests'&&dirs.length===2&&group==='steps'?'scene':'';
-        check(type,'Путь не соответствует формату проекта.');
-        check(!paths.has(path.toLowerCase()),'Конфликт регистра имён файлов.');paths.add(path.toLowerCase());
+        check(type,'Unexpected path for a project document.');
+        check(!paths.has(path.toLowerCase()),'File names cannot differ only by case.');paths.add(path.toLowerCase());
         const {item,parts,order:i}=readDocument(type,raw);
         order.set(item,i);
         if(type==='project'){
@@ -145,8 +145,8 @@ const Lore=(()=>{
       rows.sort((a,b)=>order.get(a)-order.get(b)||a.id.localeCompare(b.id));
     }
     validate(w);
-    for(const o of w.objects)check(expected.has(objectPath(w,o)),'Неверная ветвь у «'+o.name+'».');
-    for(const g of w.groups)check(expected.has(categoryDir(w,g.id)+'/category.md'),'Неверная ветвь категории «'+g.name+'».');
+    for(const o of w.objects)check(expected.has(objectPath(w,o)),'Invalid category path for “'+o.name+'”.');
+    for(const g of w.groups)check(expected.has(categoryDir(w,g.id)+'/category.md'),'Invalid path for category “'+g.name+'”.');
     return w;
   }
   const byId=(rows,id)=>rows.find(r=>r.id===id);
@@ -154,12 +154,13 @@ const Lore=(()=>{
   function ancestry(w,id){
     const path=[];
     while(id){
-      check(!path.includes(id)&&byId(w.groups,id),'Цикл или неизвестная категория «'+id+'».');
+      check(byId(w.groups,id),'Unknown category “'+id+'”.');
+      check(!path.includes(id),'Цикл или неизвестная категория «'+id+'».');
       path.unshift(id);id=parent(w,id);
     }
     return path;
   }
-  // Ключ локален для ветви. Две соседние категории могут независимо определить «заряд».
+  // A key is scoped to a branch. Sibling categories can define the same key independently.
   function fields(w,group){
     return ancestry(w,group).flatMap(id=>w.fields.filter(f=>f.group===id));
   }
@@ -174,7 +175,7 @@ const Lore=(()=>{
     const ok=f.type==='число'?numeric(s)&&(f.min===''||+s>=+f.min)&&(f.max===''||+s<=+f.max)&&(!+f.cost||Number.isInteger(+s)):
       f.type==='да/нет'?['да','нет'].includes(s):f.type==='вариант'?tags(f.options).includes(s):
       f.type==='ссылка'?byId(w.objects,s):true;
-    check(ok,'Проверь «'+f.name+'». Недопустимое значение «'+s+'».');
+    check(ok,'Invalid value “'+s+'” for “'+f.name+'”.');
   }
   function acyclic(rows,id,next){
     const lookup=new Map(rows.map(row=>[row[id],row])),verified=new Set();
@@ -189,43 +190,43 @@ const Lore=(()=>{
         if(!cursor[next])break;
         const k=cursor[next];
         cursor=lookup.get(k);
-        check(cursor,next==='parent'?'Unknown parent entity “'+k+'”.':'Неизвестная зависимость «'+k+'».');
+        check(cursor,next==='parent'?'Unknown parent entity “'+k+'”.':'Unknown dependency “'+k+'”.');
       }
       for(const key of seen)verified.add(key);
     }
   }
   function validate(w){
-    check(w.title.trim()&&w.objects.length&&w.groups.length,'Нужны название, категория и хотя бы один объект.');
-    check(w.objects.length<=1500&&w.groups.length<=200&&w.links.length<=8000&&w.fields.length<=600&&w.scenes.length<=1000,'Мир слишком велик для прототипа.');
+    check(typeof w.title==='string'&&w.title.trim(),'Enter a project name.');
+    check(w.objects.length<=1500&&w.groups.length<=200&&w.links.length<=8000&&w.fields.length<=600&&w.scenes.length<=1000,'This project exceeds the editor limits.');
     for(const table of [w.groups,w.objects,w.quests,w.scenes]){
       const ids=new Set();
       for(const r of table){
-        check(identifier(r.id)&&r.name.trim()&&!ids.has(r.id),'Проверь имя и уникальность ID «'+r.id+'».');
+        check(identifier(r.id)&&r.name.trim()&&!ids.has(r.id),'Enter a name and a unique ID for “'+r.id+'”.');
         ids.add(r.id);
       }
     }
-    const object=id=>check(byId(w.objects,id),'Не найден объект «'+id+'».');
+    const object=id=>check(byId(w.objects,id),'Unknown entity “'+id+'”.');
     for(const g of w.groups){
       ancestry(w,g.id);
-      check(g.id!=='objects'&&/^#[0-9a-f]{6}$/i.test(g.color)&&g.single,'Цвет и форма названия категории «'+g.name+'» обязательны.');
+      check(g.id!=='objects'&&/^#[0-9a-f]{6}$/i.test(g.color)&&g.single,'Choose a color and singular name for “'+g.name+'”.');
       const fs=fields(w,g.id);
-      check(new Set(fs.map(f=>f.key)).size===fs.length&&new Set(fs.map(f=>f.name.toLowerCase())).size===fs.length,'Повтор атрибута в ветви «'+g.name+'».');
+      check(new Set(fs.map(f=>f.key)).size===fs.length&&new Set(fs.map(f=>f.name.toLowerCase())).size===fs.length,'Duplicate attribute in the “'+g.name+'” branch.');
       acyclic(fs,'key','needs');
     }
     acyclic(w.objects,'id','parent');
     for(const o of w.objects){
-      check(byId(w.groups,o.group),'У «'+o.name+'» неизвестная категория.');
-      check(!o.art||(/^\d+$/.test(o.art)&&+o.art<72),'Неверный номер портрета.');
+      check(byId(w.groups,o.group),'Unknown category for “'+o.name+'”.');
+      check(!o.art||(/^\d+$/.test(o.art)&&+o.art<72),'Invalid portrait number.');
     }
     for(const f of w.fields){
-      check(byId(w.groups,f.group)&&f.name.trim()&&identifier(f.key)&&types.includes(f.type),'Проверь определение атрибута «'+f.name+'».');
-      check((!f.min||numeric(f.min))&&(!f.max||numeric(f.max))&&(!f.min||!f.max||+f.min<=+f.max),'Проверь границы «'+f.name+'».');
-      check(f.type!=='вариант'||tags(f.options).length,'Нужны варианты для «'+f.name+'».');
-      check(!f.cost||(+f.cost===0||positive(f.cost)&&f.type==='число'&&positive(f.max)&&numeric(f.initial)),'Для прокачки нужны число, начальное значение, цена и максимальный ранг.');
+      check(byId(w.groups,f.group)&&f.name.trim()&&identifier(f.key)&&types.includes(f.type),'Check the definition of “'+f.name+'”.');
+      check((!f.min||numeric(f.min))&&(!f.max||numeric(f.max))&&(!f.min||!f.max||+f.min<=+f.max),'Check the limits for “'+f.name+'”.');
+      check(f.type!=='вариант'||tags(f.options).length,'Enter choices for “'+f.name+'”.');
+      check(!f.cost||(+f.cost===0||positive(f.cost)&&f.type==='число'&&positive(f.max)&&numeric(f.initial)),'Upgrades require a numeric attribute, default value, cost and maximum rank.');
       if(f.ref)object(f.ref);
       if(f.needs){
         const p=fields(w,f.group).find(a=>a.key===f.needs);
-        check(p&&+p.cost&&positive(f.rank)&&+p.max>=+f.rank,'Недоступное требование у «'+f.name+'».');
+        check(p&&+p.cost&&positive(f.rank)&&+p.max>=+f.rank,'Invalid requirement for “'+f.name+'”.');
       }
       checkValue(w,f,f.initial);
     }
@@ -234,19 +235,19 @@ const Lore=(()=>{
       object(v.owner);
       const f=fields(w,byId(w.objects,v.owner).group).find(a=>a.key===v.key);
       const id=v.owner+'/'+v.key;
-      check(f&&!used.has(id)&&v.value!=='','Проверь значение и область атрибута «'+id+'».');
+      check(f&&!used.has(id)&&v.value!=='','Check the value and scope of “'+id+'”.');
       used.add(id);checkValue(w,f,v.value);
     }
     for(const l of w.links){
       object(l.from);object(l.to);
-      check(positive(l.weight)&&+l.weight<=5&&l.from!==l.to,'Связь должна вести к другому объекту и иметь вес от 1 до 5.');
+      check(positive(l.weight)&&+l.weight<=5&&l.from!==l.to,'A relation must target another entity and have a weight between 1 and 5.');
     }
-    check(w.games.length<=1&&(!w.quests.length||w.games.length),'Для заданий укажи персонажа в project.md.');
-    if(!w.games.length){check(!w.scenes.length&&!w.choices.length,'Этапы без заданий.');return}
+    check(w.games.length<=1&&(!w.quests.length||w.games.length),'Quests need a single character in project.md.');
+    if(!w.games.length){check(!w.scenes.length&&!w.choices.length,'Steps require a quest.');return}
     const game=w.games[0];object(game.hero);
     const fs=fields(w,byId(w.objects,game.hero).group);
     const level=fs.find(f=>f.key===game.level);
-    check(level?.type==='число'&&!+level.cost&&positive(get(w,byId(w.objects,game.hero),level)),'Укажи числовой уровень персонажа от 1.');
+    check(level?.type==='число'&&!+level.cost&&positive(get(w,byId(w.objects,game.hero),level)),'Character level must be a positive integer.');
     acyclic(w.quests,'id','prev');
     for(const q of w.quests){
       if(q.giver)object(q.giver);

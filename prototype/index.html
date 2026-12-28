@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Project graph · Sea of Glass · LORE</title>
+  <title>LORE</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="editor.css">
 </head>
@@ -104,7 +104,7 @@ SOFTWARE.
 <symbol id="i-shield" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /></symbol>
   </svg>
   <main>
-    <section class="stage" aria-label="Project graph “Sea of Glass”">
+    <section class="stage" aria-label="Project graph">
       <div id="viewport" tabindex="0" role="group" aria-label="Graph canvas" aria-keyshortcuts="Shift+F10">
         <div id="scene">
           <svg id="edges" aria-hidden="true"></svg>
@@ -112,6 +112,10 @@ SOFTWARE.
           <div id="heads"></div>
           <div id="groupCounts"></div>
         </div>
+      </div>
+      <div id="emptyBoard" hidden>
+        <p id="emptyHint"></p>
+        <button class="btn primary" id="emptyAction"></button>
       </div>
       <div id="wiki" hidden>
         <aside class="library">
@@ -125,8 +129,8 @@ SOFTWARE.
         <img class="logo" src="../brand/LORE.png" alt="LORE">
         <i class="rule"></i>
         <button id="projectButton" title="File and settings" aria-expanded="false" aria-controls="projectMenu">
-          <span class="portrait" style="--x:66.6667%;--y:100%"></span>
-          <strong id="projectName">Sea of Glass</strong><svg class="icon"><use href="#i-chevron-down"/></svg>
+          <span class="portrait" hidden style="--x:66.6667%;--y:100%"></span>
+          <strong id="projectName"></strong><svg class="icon"><use href="#i-chevron-down"/></svg>
         </button>
         <div class="popover" id="projectMenu" hidden>
           <small id="folderStatus"></small>
@@ -149,8 +153,8 @@ SOFTWARE.
       </header>
       <div class="dock layout" role="group" aria-label="Project view">
         <button id="network" title="Show object links"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Graph</button>
-        <button id="questsMode"><svg class="icon"><use href="#i-map-2"/></svg>Quests</button>
-        <button id="skillsMode"><svg class="icon"><use href="#i-sparkles"/></svg>Progression</button>
+        <button id="questsMode" hidden><svg class="icon"><use href="#i-map-2"/></svg>Quests</button>
+        <button id="skillsMode" hidden><svg class="icon"><use href="#i-sparkles"/></svg>Progression</button>
         <button id="wikiMode"><svg class="icon" aria-hidden="true"><use href="#i-book-2"/></svg>Wiki</button>
       </div>
       <div class="dock top-right">
@@ -240,6 +244,7 @@ SOFTWARE.
   <script src="vendor/force.min.js"></script>
   <script src="world.js"></script>
   <script src="lore.js"></script>
+  <script src="starters.js"></script>
   <script src="folder.js"></script>
   <script src="board.js"></script>
   <script src="preview.js"></script>
