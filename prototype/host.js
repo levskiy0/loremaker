@@ -75,6 +75,22 @@ function applySnapshot(data,preserve=false){
   lastWarning='';
   boot(next,state);
 }
+function showDesktopHome(){
+  LoreHome.desktop($('home'),desktop,Starters.list,data=>{
+    applySnapshot(data);graph.focus();
+  },projectError);
+}
+async function leaveProject(){
+  if(writing||!activeProject)return;
+  const main=document.querySelector('main');
+  writing=main.inert=true;
+  try{
+    if(!await desktop.home())return;
+    disposeProject();
+    showDesktopHome();
+  }catch(error){fail(error)}
+  finally{main.inert=writing=false}
+}
 function hostStatus(){
   if(!host)return;
   const diff=pendingFiles();
@@ -88,8 +104,9 @@ function hostStatus(){
     if(isDirty()&&!confirm('Reload the folder and discard local edits?'))return;
     try{applySnapshot(await host.load(),true)}catch(err){fail(err)}
   };
-  for(const id of ['openFile','newProject','restoreDemo','saveAs'])$(id).hidden=!desktop;
-  $('importCopy').hidden=true;
+  for(const id of ['openFile','newProject','goHome','saveAs'])$(id).hidden=!desktop;
+  $('importCopy').hidden=$('restoreDemo').hidden=true;
+  if(desktop)$('goHome').onclick=$('newProject').onclick=leaveProject;
   $('openBrowser').hidden=$('mcpConfig').hidden=!desktop||!activeProject;
   $('openBrowser').onclick=async()=>{
     try{
@@ -127,6 +144,16 @@ async function saveHosted(as){
   }catch(err){fail(err);return false}
   finally{writing=main.inert=false}
 }
+// Load the local bundle only in Electron. Direct files and scoped previews need no build.
+async function loadDesktopHome(){
+  const css=document.createElement('link'),script=document.createElement('script');
+  css.rel='stylesheet';css.href='build/home.css';
+  script.src='build/home.js';
+  await Promise.all([css,script].map(asset=>new Promise((resolve,reject)=>{
+    asset.onload=resolve;asset.onerror=reject;
+    document.head.append(asset);
+  })));
+}
 async function startHosted(){
   function warn(msg){
     if(lastWarning!==msg){lastWarning=msg;notice(msg)}
@@ -143,9 +170,22 @@ async function startHosted(){
     }catch(err){warn(projectError(err))}
     finally{refreshing=false}
   }
-  try{applySnapshot(await host.load())}
+  const main=document.querySelector('main');
+  if(desktop){
+    main.hidden=true;
+    try{await loadDesktopHome()}
+    catch{
+      main.textContent='LORE Home could not load. Run npm run home:build and restart.';
+      main.hidden=false;return;
+    }
+  }
+  try{
+    const data=await host.load();
+    if(desktop&&!data)showDesktopHome();
+    else applySnapshot(data);
+  }
   catch(err){
-    if(desktop){boot(Starters.create('Untitled project'));fail(err)}
+    if(desktop){showDesktopHome();notice(projectError(err))}
     else{
       document.querySelector('main').textContent='LORE · '+projectError(err)+' Open the original link from your terminal.';
       return;
@@ -154,6 +194,10 @@ async function startHosted(){
   host.onChange(refresh);
   document.addEventListener('visibilitychange',refresh);
   dialog.addEventListener('close',refresh);
-  if(desktop)desktop.onCommand(id=>{if(!dialog.open&&!writing&&!$(id)?.hidden)$(id)?.click()});
+  if(desktop)desktop.onCommand(id=>{
+    if(writing||document.querySelector('dialog[open]'))return;
+    if(world){if(!$(id)?.hidden)$(id)?.click()}
+    else if(id==='openFile')$('home').querySelector('.lh-head .lh-action')?.click();
+  });
   else window.addEventListener('beforeunload',e=>{if(isDirty()){e.preventDefault();e.returnValue=true}});
 }

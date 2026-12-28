@@ -13,7 +13,8 @@ async function build(){
       preEmbedProvisioningProfile:false,continueOnError:false,
       // An ad hoc build has no Team ID for hardened library validation.
       optionsForFile:()=>({hardenedRuntime:false,entitlements:[]})}:undefined,
-    ignore:[/^\/(?:test|dist|\.git|LORE\.pdf)(\/|$)/, /^\/sketches\/(?!atlas\.png$)/, /^\/prototype\/.+\.test\.js$/]
+    ignore:[/^\/(?:test|test-results|playwright-report|dist|\.git|\.superpowers|\.cache|\.env|LORE\.pdf)(\/|$)/,
+      /^\/sketches\/(?!atlas\.png$)/, /^\/prototype\/.+\.test\.js$/]
   });
   for(const dir of dirs){
     if(mac){

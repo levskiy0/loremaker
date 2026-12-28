@@ -10,6 +10,39 @@ export function mount(element:HTMLElement, adapter:HomeAdapter) {
   return ()=>root.unmount();
 }
 
+type Snapshot = {name:string, revision:string, files:[string,string][]};
+type DesktopHost = Pick<HomeAdapter,'list'|'star'> & {
+  open:()=>Promise<Snapshot|null>;
+  openRecent:(id:string)=>Promise<Snapshot|null>;
+  create:(name:string, starter:string)=>Promise<Snapshot|null>;
+};
+
+export function desktop(element:HTMLElement, host:DesktopHost, starters:Starter[],
+  edit:(snapshot:Snapshot)=>void, message:(error:unknown)=>string) {
+  document.title = 'Home · LORE';
+  element.hidden = false;
+  async function invoke<T>(result:Promise<T>) {
+    try {return await result;}
+    catch (error) {throw new Error(message(error),{cause:error});}
+  }
+  async function open(result:Promise<Snapshot|null>) {
+    const snapshot = await invoke(result);
+    if (!snapshot) return;
+    unmount();
+    element.hidden = true;
+    edit(snapshot);
+  }
+  const unmount = mount(element,{
+    starters,
+    location:'This computer',
+    list:()=>invoke(host.list()),
+    star:(id,value)=>invoke(host.star(id,value)),
+    open:id=>open(host.openRecent(id)),
+    create:(name,starter)=>open(host.create(name,starter)),
+    importFolder:()=>open(host.open())
+  });
+}
+
 // The Home component and its host adapter are independent of the v1 editor.
 type Model = {title:string, objects:unknown[], groups:unknown[]};
 type BrowserEditor = {

@@ -1,10 +1,20 @@
 # LORE Home
 
-Use Node.js 22.18 or later. Install the pinned dependencies with `npm ci`, then run `npm run home`. With the dependencies installed, the build and launcher work offline. To print the URL without opening a tab, run `npm run home -- --no-open`.
+Use Node.js 22.18 or later and install the pinned dependencies with `npm ci`. Once installed, Home builds and runs offline.
+
+## Desktop folders
+
+Run `npm start` to open Home or `npm start -- --project /path/to/project` to open a graph directly. The start and package commands build the same local Home assets.
+
+- **Blank project** and the four starters ask for a name and an empty folder. A blank project starts with just `project.md`. **Open folder** opens an existing project in place.
+- Save with ⌘ S or Ctrl S. **Save to a new folder** writes a separate copy and switches to it. **Open in browser** starts a preview for the current folder. Returning Home or switching folders stops that preview. **Connect MCP** provides configuration for the saved files in the active folder.
+- Use the arrow beside the editor logo or **Project → Home** to return. Cancel the discard prompt to keep editing. The desktop profile stores recent folder paths, names, stars and timestamps in `recent-projects.json`. Home receives project summaries and opaque IDs. On upgrade the previous last folder appears in the list. If a folder has moved, choose **Open folder** to select its new location.
+
+## Browser drafts
+
+Run `npm run home` for a standalone browser library. To print the URL without opening a tab, run `npm run home -- --no-open`.
 
 The library uses [localhost on port 4242](http://localhost:4242/home/). The server binds IPv4 loopback and serves only the launcher and its static assets. An occupied port causes startup to fail. To deliberately select another origin, build with `npm run home:build` and run `node bin/lore.cjs home --port 4243 --no-open`.
-
-## Projects and recovery
 
 - Choose **Blank project** or one of the four starters, enter a name and select **Create project**. Each creation has its own ID, even if names match. Use the arrow beside the editor logo to return Home. Search with ⌘ K or Ctrl K.
 - **Open folder** imports a copy of the selected v1 Markdown project. The browser stores no folder grant. To export your edits, open the project menu and choose **Save to folder** in a supported browser or **Download ZIP**. Choose an empty folder for a new export. The folder connection ends when you leave the editor.
@@ -16,4 +26,4 @@ The library uses [localhost on port 4242](http://localhost:4242/home/). The serv
 
 `npm run home:build` type-checks the source and bundles production assets under the ignored `prototype/build/` directory. Hosts can load `home.css` and `home.js` via local script and link tags, including on file URLs. Call `LoreHome.mount(element, adapter)` to render the library. It returns an unmount callback. The `HomeAdapter` contract in [library.ts](./library.ts) supplies metadata, starters, location and actions. A host opens the editor on successful creation, folder selection or project selection. Rejected promises show errors in Home. The browser-specific v1 bridge lives in [main.tsx](./main.tsx).
 
-Run `npm run test:home` with Chrome installed or set `CHROMIUM_PATH` to a local Chromium executable. The tests use temporary loopback ports and isolated browser contexts. Run `npm test` for the full Node suite.
+Run `npm run test:desktop` for Electron with temporary folders, a disposable profile and native dialogs stubbed inside the test process. Run `npm run test:home` with Chrome installed or set `CHROMIUM_PATH` to a local Chromium executable. The browser tests use temporary loopback ports and isolated contexts. Run `npm test` for the full Node suite.

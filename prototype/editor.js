@@ -62,6 +62,14 @@ function saveDraft(){
   });
   return session.queue;
 }
+function disposeProject(){
+  graph.dispose();game.dispose();dialog.replaceChildren();
+  world=graph=game=folder=resume=librarySession=activeProject=null;
+  clearTimeout(feedbackTimer);
+  $('feedback').hidden=true;
+  const empty=template.cloneNode(true);
+  empty.hidden=true;document.querySelector('main').replaceWith(empty);
+}
 async function leaveDraft(){
   if(writing||!librarySession)return;
   const session=librarySession, main=document.querySelector('main');
@@ -70,12 +78,7 @@ async function leaveDraft(){
     if(session.failed&&!session.pending)saveDraft();
     await session.queue;
     if(session.failed)return;
-    graph.dispose();game.dispose();dialog.replaceChildren();
-    world=graph=game=folder=resume=librarySession=null;
-    clearTimeout(feedbackTimer);
-    $('feedback').hidden=true;
-    const empty=template.cloneNode(true);
-    empty.hidden=true;main.replaceWith(empty);
+    disposeProject();
     session.leave();
   }finally{main.inert=writing=false}
 }
@@ -243,7 +246,10 @@ function fail(err){
 async function openFolder(){
   if(writing||librarySession)return;
   if(desktop){
+    const main=document.querySelector('main');
+    writing=main.inert=true;
     try{const data=await desktop.open();if(data)applySnapshot(data)}catch(err){fail(err)}
+    finally{main.inert=writing=false}
     return;
   }
   if(!window.showDirectoryPicker)return $('fileInput').click();

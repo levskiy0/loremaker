@@ -2,13 +2,13 @@
 
 **Local-first visual editor for complex systems.** Model a world, map a workflow, or trace dependencies with an AI agent. Open the same Markdown folder in Electron, in your browser, or through the read-only MCP server.
 
-**LORE** помогает разобраться в связях между объектами и спланировать изменения. Граф показывает окружение объекта, Вики — его содержание. Категории задают собственные атрибуты, подкатегории наследуют их, теги объединяют объекты из разных ветвей.
+Explore an entity’s relationships in Graph and read its details in Wiki. Categories define attributes, subcategories inherit them, and tags connect entities across branches.
 
-[Руководство](prototype/README.md) · [Файловый формат](prototype/FORMAT.md) · [Архитектура](architecture.md) · [MCP](#mcp)
+[Home and recovery](studio/home/README.md) · [Guide](prototype/README.md) · [File format](prototype/FORMAT.md) · [Architecture](architecture.md) · [MCP](#mcp)
 
-## Быстрый старт
+## Quick start
 
-Понадобятся Node.js 22.18+ и npm. Запусти команды из корня репозитория.
+Use Node.js 22.18 or later and npm.
 
 ```sh
 git clone https://github.com/levskiy0/loremaker.git
@@ -17,24 +17,28 @@ npm ci
 npm start
 ```
 
-При первом запуске Electron создаст рабочую копию «Моря стекла» в каталоге данных приложения. Чтобы открыть другой проект, выбери его папку через меню с названием проекта. В корне должен лежать `project.md`. В меню также есть **Новый проект**, **Сохранить в новую папку** и **Открыть в браузере**.
+Electron opens Home. Choose **Blank project** or a starter, name it and select an empty folder. **Open folder** opens an existing project with `project.md` at its root. Save edits with ⌘ S or Ctrl S. Use the arrow beside the logo to return Home. To go directly to a graph, run `npm start -- --project /path/to/project`.
 
-## Браузер
+## Browser
+
+Run `npm run home` for the standalone [browser library](http://localhost:4242/home/). It stores drafts in IndexedDB in the current browser profile. **Open folder** imports a copy. Use **Save to folder** or **Download ZIP** to export it.
+
+For a browser editor connected to one folder on disk, run one preview per project.
 
 ```sh
 npm run preview -- examples/sea-of-glass
 npm run preview -- examples/approval --no-open --port 4000
 ```
 
-Запускай одну команду на проект. Первая откроет вкладку, вторая выведет локальный адрес с ключом доступа. Сохраняй ссылку в пределах своей машины. Сервер слушает только `127.0.0.1` и работает до **Ctrl+C**. Для интеграций есть флаг `--json`. Без аргумента открывается проект в текущем каталоге, а если в нём нет `project.md`, откроется игровой пример.
+The first command opens a tab. The second prints a private access URL. Keep it on your machine. The server listens on `127.0.0.1` until you press Ctrl C. Use `--json` for integrations. Without a path, preview uses the current project or falls back to the game example.
 
-**Сохранение в preview изменяет выбранную папку.** Для экспериментов сделай копию примера. Новые данные с диска появляются в чистом окне автоматически. Если в окне есть локальные изменения, LORE предупредит о конфликте. В этом случае можно скачать ZIP своего варианта и перечитать файлы с диска. Несохранённый черновик и пробное прохождение не передаются в другое окно.
+**Saving in preview writes to the selected folder.** Copy an example before experimenting. A clean window reloads disk changes automatically. If there are unsaved edits, LORE warns you so you can download a ZIP before reloading. Draft edits and playtests stay in their own window.
 
-Для запуска без Node.js можно открыть [prototype/index.html](prototype/index.html) с диска. В этом режиме выбор папок зависит от возможностей браузера, а локальный сервер не требуется.
+You can also open [prototype/index.html](prototype/index.html) directly without Node.js or a server. This standalone editor keeps a separate draft. Folder access depends on browser support.
 
 ## MCP
 
-MCP-сервер запускается локально по stdio и читает одну папку. В Electron открой меню проекта → **Подключить MCP** и скопируй готовый JSON для своего клиента. Сервер продолжит работать с закрытым окном редактора. Для запуска из исходников подойдёт такая конфигурация с абсолютными путями к CLI и проекту.
+The local stdio server reads one folder. In Electron, open the project menu and choose **Connect MCP** to copy the JSON for your client. You can close the editor after connecting. To run from source, use absolute paths to the CLI and project.
 
 ```json
 {
