@@ -269,8 +269,11 @@ async function saveFolder(as=false){
     modal('Save folder',`<p>Your browser cannot write directly to folders. Download ZIP and extract it to an empty folder. The archive contains individual Markdown-files.</p>`,'Download ZIP',download);
     return;
   }
+  const owner=librarySession,main=document.querySelector('main'),snapshot=world;
+  const current=()=>main.isConnected&&owner===librarySession&&snapshot===world;
+  // Reserve the editor for the entire export, including the picker and confirmation.
+  writing=main.inert=true;
   try{
-    const started=librarySession;
     const link=!as&&folder?folder:{dir:await window.showDirectoryPicker({mode:'readwrite'}),raw:new Map(),base:new Map()};
     let reconnect=false;
     if(link!==folder){
@@ -281,27 +284,31 @@ async function saveFolder(as=false){
         break;
       }
     }
-    if(started!==librarySession)return;
-    const next=Lore.pack(world),{write,remove}=ProjectFS.plan(link.base,next);
-
-    async function commit(){
-      writing=true;document.querySelector('main').inert=true;
-      try{
-        if(link.dir.requestPermission&&await link.dir.requestPermission({mode:'readwrite'})!=='granted')throw Error('No write access to this folder.');
-        const raw=await ProjectFS.save(link.dir,link.raw,link.base,next);
-        folder={dir:link.dir,raw,base:next};resume=null;
-        if(!librarySession)cache();
-        fileStatus();
-        notice('Files saved — '+write.length+' · '+link.dir.name);
-      }catch(e){fail(e)}
-      finally{writing=false;document.querySelector('main').inert=false}
+    if(!current())return;
+    const next=Lore.pack(snapshot),{write,remove}=ProjectFS.plan(link.base,next);
+    if(remove.length||reconnect){
+      const confirmed=await new Promise(resolve=>{
+        let accepted=false;
+        const accept=()=>{accepted=true};
+        if(remove.length){
+          modal('Move files',`<p>After saving the new files, LORE will remove the previous versions at the old paths.</p>${remove.map(p=>'<small>'+esc(p)+'</small>').join('')}`,'Move',accept);
+        }else{
+          modal('Reconnect folder?', '<p>'+esc(link.dir.name)+' · files to write after comparing with the previous version — '+write.length+'.</p>', 'Connect and save',accept);
+        }
+        dialog.addEventListener('close',()=>resolve(accepted),{once:true});
+      });
+      if(!confirmed||!current())return;
     }
-    if(remove.length){
-      modal('Move files',`<p>After saving the new files, LORE will remove the previous versions at the old paths.</p>${remove.map(p=>'<small>'+esc(p)+'</small>').join('')}`,'Move',()=>{commit()});
-    }else if(reconnect){
-      modal('Reconnect folder?', '<p>'+esc(link.dir.name)+' · files to write after comparing with the previous version — '+write.length+'.</p>', 'Connect and save',()=>{commit()});
-    }else await commit();
-  }catch(e){fail(e)}
+    if(link.dir.requestPermission&&await link.dir.requestPermission({mode:'readwrite'})!=='granted')throw Error('No write access to this folder.');
+    if(!current())return;
+    const raw=await ProjectFS.save(link.dir,link.raw,link.base,next);
+    if(!current())return;
+    folder={dir:link.dir,raw,base:next};resume=null;
+    if(!owner)cache();
+    fileStatus();
+    notice('Files saved — '+write.length+' · '+link.dir.name);
+  }catch(e){if(current())fail(e)}
+  finally{main.inert=writing=false}
 }
 document.addEventListener('keydown',e=>{
   if(!world||dialog.open||writing)return;
@@ -510,6 +517,9 @@ function importCopy(){
       resolve(list.length?readCopy(list):null);
     },{signal:listeners.signal});
     picker.click();
+  }).catch(error=>{
+    if(error.name==='AbortError')return null;
+    throw new Error(projectError(error),{cause:error});
   });
 }
 function start(){

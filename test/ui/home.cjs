@@ -38,7 +38,15 @@ async function check(browser, url, width) {
     await expect(page.getByText('No recent projects')).toBeVisible();
     await expect(page.getByRole('listitem')).toHaveCount(0);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-    if (!isMobile) {
+    if (isMobile) {
+      await button('Open navigation').click();
+      await expect(button('Close navigation')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(button('Open navigation')).toBeFocused();
+      await button('Open navigation').click();
+      await button('Close navigation').click();
+      await expect(button('Open navigation')).toBeFocused();
+    } else {
       await button('New project').click();
       await page.locator('.lh-create').getByRole('button', {name:'Architecture'}).click();
       await button('Cancel').click();
@@ -172,6 +180,98 @@ async function concurrentDrafts(browser, url) {
   } finally {await context.close();}
 }
 
+async function exportOwnership(browser, url) {
+  const page = await browser.newPage();
+  const create = async name=>{
+    await page.getByRole('button', {name:'Blank project'}).click();
+    await page.getByLabel('Project name').fill(name);
+    await page.getByRole('button', {name:'Create project'}).click();
+    await expect(page.locator('#projectName')).toHaveText(name);
+  };
+  try {
+    await page.goto(url);
+    await page.evaluate(async()=>{
+      // Keep actual reads and writes in this disposable browser context.
+      const root = await navigator.storage.getDirectory();
+      const first = await root.getDirectoryHandle('first',{create:true});
+      const second = await root.getDirectoryHandle('second',{create:true});
+      const values = first.values.bind(first);
+      const paused = new Promise(resolve=>{window.resumeExport=resolve;});
+      first.values = async function* () {
+        window.enumerating = true;
+        await paused;
+        yield* values();
+      };
+      window.picks = 0;
+      window.showDirectoryPicker = async()=>{
+        window.picks++;
+        if (window.picks===1) throw new DOMException('Cancelled','AbortError');
+        return window.picks===2?first:second;
+      };
+      window.contents = async dir=>{
+        const file = await dir.getFileHandle('project.md');
+        return (await file.getFile()).text();
+      };
+      window.firstFolder = first;
+      window.secondFolder = second;
+    });
+    await create('Alpha');
+    await page.locator('#projectButton').click();
+    await page.locator('#saveAs').click();
+    await expect(page.locator('main')).toHaveJSProperty('inert',false);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.locator('#projectButton').click();
+    await page.locator('#saveAs').click();
+    await page.waitForFunction(()=>window.enumerating);
+    // Exercise the handler guards too, even while the editor is inert.
+    await page.evaluate(()=>{
+      document.getElementById('saveFile').click();
+      document.getElementById('goHome').click();
+    });
+    expect(await page.evaluate(()=>window.picks)).toBe(2);
+    await expect(page.locator('main')).toHaveJSProperty('inert',true);
+    await expect(page.locator('#projectName')).toHaveText('Alpha');
+    await page.evaluate(()=>window.resumeExport());
+    await expect(page.locator('#folderStatus')).toContainText('first');
+    await page.locator('#goHome').click();
+    await create('Beta');
+    await page.locator('#projectButton').click();
+    await expect(page.locator('#folderStatus')).toContainText('Browser draft');
+    await page.locator('#saveFile').click();
+    await expect(page.locator('#folderStatus')).toContainText('second');
+    expect(await page.evaluate(()=>window.contents(window.firstFolder))).toContain('# Alpha');
+    expect(await page.evaluate(()=>window.contents(window.secondFolder))).toContain('# Beta');
+    console.log('Picker cancellation, overlapping exports and folder ownership passed');
+  } finally {await page.close();}
+}
+
+async function importErrors(browser, url) {
+  const page = await browser.newPage();
+  try {
+    await page.goto(url);
+    for (const [kind,error] of [['large',/too large/i],['duplicate',/duplicate.*project\.md/i]]) {
+      // Native pickers cannot select duplicate paths. Supply real files to the import callback.
+      await page.evaluate(kind=>{
+        HTMLInputElement.prototype.click=function(){
+          const transfer = new DataTransfer();
+          for (let i=0;i<(kind==='large'?1:2);i++) {
+            const contents = kind==='large'?new Uint8Array(2000001):'<!-- LORE 1 · project -->\n# First\n';
+            const file = new File([contents],'project.md');
+            Object.defineProperty(file,'webkitRelativePath',{value:'folder/project.md'});
+            transfer.items.add(file);
+          }
+          Object.defineProperty(this,'files',{configurable:true,value:transfer.files});
+          this.dispatchEvent(new Event('change'));
+        };
+      },kind);
+      await page.getByRole('button',{name:'Open folder'}).click();
+      await expect(page.getByRole('alert')).toContainText(error);
+      await expect(page.getByRole('listitem')).toHaveCount(0);
+    }
+    console.log('Import errors use English and keep the library intact');
+  } finally {await page.close();}
+}
+
 async function isolated(browser) {
   const app = await preview(example);
   const page = await browser.newPage();
@@ -201,7 +301,9 @@ async function isolated(browser) {
   let browser;
   try {
     browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' });
-    for (const width of [1440,1024,390]) await check(browser, app.url, width);
+    await exportOwnership(browser, app.url);
+    await importErrors(browser, app.url);
+    for (const width of [390,1024,1440]) await check(browser, app.url, width);
     await failedSave(browser, app.url);
     await concurrentDrafts(browser,app.url);
     await isolated(browser);

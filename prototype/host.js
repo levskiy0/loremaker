@@ -3,6 +3,8 @@
 function projectError(error){
   const message=error.message.replace(/^Error invoking remote method 'project:[^']+': Error: /,'');
   return message
+    .replace(/^Проект слишком большой\.$/,'The selected project is too large to import.')
+    .replace(/^Повтор пути (.+)$/,'Duplicate project file path “$1”.')
     .replace(/^Цикл или неизвестная категория «(.+)»\.$/,'Category cycle at “$1”.')
     .replace(/^Цикл зависимостей у «(.+)»\.$/,'Dependency cycle at “$1”.')
     .replace(/^Проект изменён на диске\. Сохрани локальную копию или перечитай проект\.$/,

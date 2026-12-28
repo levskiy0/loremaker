@@ -79,6 +79,7 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
   const [mobile,setMobile] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
   const launcher = useRef<HTMLButtonElement>(null);
+  const restoreLauncher = useRef(false);
   const plus = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -97,6 +98,19 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
       }
     } finally {setBusy(false);}
   }
+
+  function dismissNavigation() {
+    restoreLauncher.current = true;
+    setMenu(false);
+    setMobile(false);
+  }
+
+  useLayoutEffect(()=>{
+    if (!mobile&&restoreLauncher.current) {
+      restoreLauncher.current = false;
+      launcher.current?.focus();
+    }
+  },[mobile]);
 
   function navigate(next:Section) {
     setMenu(false);setMobile(false);setPage(0);setSection(next);setQuery('');
@@ -130,7 +144,7 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
       }
       if (event.key==='Escape') {
         if (menu) {setMenu(false);plus.current?.focus();}
-        else if (mobile) {setMobile(false);launcher.current?.focus();}
+        else if (mobile) dismissNavigation();
         else if (section==='Search') navigate('Home');
       }
     }
@@ -171,7 +185,7 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
   const open = (id:string)=>run(()=>adapter.open(id));
   const importFolder = ()=>{setMenu(false);setMobile(false);run(()=>adapter.importFolder());};
   return <div className="lh" aria-busy={busy||loading}>
-    {mobile&&<div className="lh-scrim" onClick={()=>{setMobile(false);setMenu(false);launcher.current?.focus();}}/>}
+    {mobile&&<div className="lh-scrim" onClick={dismissNavigation}/>}
     <aside className="lh-sidebar" data-open={mobile} ref={sidebar} aria-label="Project navigation">
       <div className="lh-brand">
         <img src="../brand/LORE.png" alt="LORE"/>
@@ -183,7 +197,7 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
             <button onClick={importFolder}><FolderOpen size={16}/>Open folder</button>
           </div>}
         </div>
-        <button className="lh-icon lh-mobile" aria-label="Close navigation" onClick={()=>{setMobile(false);launcher.current?.focus();}}><X/></button>
+        <button className="lh-icon lh-mobile" aria-label="Close navigation" onClick={dismissNavigation}><X/></button>
       </div>
       <nav>
         {Object.entries(sections).map(([name,Icon])=><button key={name} aria-label={name}
