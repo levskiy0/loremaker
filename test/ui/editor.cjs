@@ -159,6 +159,8 @@ async function scoped(browser) {
     model.objects[2].art = '4';
     model.values.push({owner:'users-id',key:'sqlType',value:'INT'});
     model.fields.push({...model.fields[0],group:'tables',name:'Count',type:'число',min:'0',max:'4',initial:'1'});
+    model.fields.push({...model.fields[0],group:'index',key:'rank',name:'Rank',type:'число',
+      min:'0.5',max:'4',cost:'1',initial:'1'});
     for (let i=0;i<51;i++) {
       model.objects.push({id:'note'+i,group:'tables',name:'Record '+i});
       model.links.push({from:'users-id',to:'note'+i,verb:'mentions',weight:'2'});
@@ -210,6 +212,13 @@ async function scoped(browser) {
     await expect(sql).toHaveValue('INT64');
     await select('Columns › Indexed');
     await expect(sql).toHaveValue('INT64');
+    const rank = role(drawer,'spinbutton','Rank');
+    await rank.fill('2.5');
+    await expect(drawer.getByRole('alert')).toContainText(/whole number/i);
+    await expect(button(drawer,'Save')).toBeDisabled();
+    await rank.fill('2');
+    await expect(button(drawer,'Save')).toBeEnabled();
+    expect(await rank.evaluate(input=>input.validity.stepMismatch)).toBe(false);
     await button(drawer, 'Save').click();
     await expect(drawer).toBeHidden();
     expect((await readProject(root)).model.values[0].value).toBe('INT');
@@ -219,7 +228,10 @@ async function scoped(browser) {
     const saved = (await readProject(root)).model;
     expect(saved.links.filter(l=>l.from==='users-id')).toHaveLength(51);
     expect(saved.links.filter(l=>l.from==='users-id').at(-1).to).toBe('note49');
-    expect(saved.values).toEqual([{owner:'users-id',key:'sqlType',value:'INT64'}]);
+    expect(saved.values).toEqual([
+      {owner:'users-id',key:'sqlType',value:'INT64'},
+      {owner:'users-id',key:'rank',value:'2'}
+    ]);
     expect(saved.objects.find(o=>o.id==='users-id')).toMatchObject({group:'index',art:'4',parent:'users'});
     expect(await page.evaluate(()=>typeof window.LoreHome)).toBe('undefined');
     console.log('Scoped preview, inherited values, drafts by branch and explicit saves passed');

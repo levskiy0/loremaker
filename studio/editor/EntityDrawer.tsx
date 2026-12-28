@@ -112,7 +112,7 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
             return <Field key={scope(f)} htmlFor={inputId} label={f.name} error={error}>
               {f.options ? <Combobox id={inputId} label={f.name} value={value(f)} options={f.options} onChange={change}/> :
                 <input id={inputId} className="lk-input" type={f.numeric?'number':'text'} placeholder={f.hint}
-                  min={f.min || undefined} max={f.max || undefined} step={f.integer?1:'any'}
+                  min={f.min || undefined} max={f.max || undefined} step="any"
                   aria-invalid={!!error} aria-describedby={error?inputId+"-error":undefined} aria-label={f.name} value={value(f)}
                   onInput={e=>change(e.currentTarget.validity.badInput?null:e.currentTarget.value)}/>}
             </Field>;
