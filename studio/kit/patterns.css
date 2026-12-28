@@ -42,6 +42,7 @@
 .lk-tree .lucide{color:var(--lk-accent)}
 .lk-crumbs{flex-wrap:wrap;gap:3px;font-size:var(--lk-small);min-height:36px;overflow-wrap:anywhere}
 .lk-crumbs>span{gap:4px}
+.lk-crumbs [aria-current]:focus-visible{outline:2px solid var(--lk-focus);outline-offset:3px;border-radius:3px}
 .lk-crumbs svg{color:var(--lk-muted)}
 .lk-crumbs .lk-button{min-height:26px;padding-inline:4px;color:var(--lk-accent)}
 .lk-tabs{border-bottom:1px solid var(--lk-divider);gap:6px;padding-inline:9px}

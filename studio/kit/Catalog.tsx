@@ -162,7 +162,12 @@ export function Catalog() {
     target?.scrollIntoView({block:'start'});
   },[destination]);
   useLayoutEffect(()=>{
-    if (open && narrow && !search) input.current?.focus();
+    if (open && narrow) {
+      input.current?.focus();
+      input.current?.select();
+    }
+  },[open,narrow]);
+  useLayoutEffect(()=>{
     if (!search && (!narrow || open)) {
       rail.current?.querySelector('[aria-current]')?.scrollIntoView({block:'nearest'});
     }
@@ -172,21 +177,21 @@ export function Catalog() {
       if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==='k') {
         event.preventDefault();
-        if (narrow) setOpen(true);
-        input.current?.select();
+        if (narrow && !open) setOpen(true);
+        else input.current?.select();
       }
     }
+    window.addEventListener('keydown',shortcut);
+    return ()=>window.removeEventListener('keydown',shortcut);
+  },[narrow,open]);
+  useEffect(()=>{
     function hash() {
       const id = location.hash.slice(1);
       if (sections.some(item=>item.id===id)) jump(id);
     }
     hash();
-    window.addEventListener('keydown',shortcut);
     window.addEventListener('hashchange',hash);
-    return ()=>{
-      window.removeEventListener('keydown',shortcut);
-      window.removeEventListener('hashchange',hash);
-    };
+    return ()=>window.removeEventListener('hashchange',hash);
   },[narrow]);
   function close() {
     setOpen(false);

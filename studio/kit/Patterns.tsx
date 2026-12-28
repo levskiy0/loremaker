@@ -32,11 +32,17 @@ export function Tabs({label,tabs,value,onChange,children}:{
 }
 
 export function Breadcrumb({path,onChange}:{path:Option[], onChange:(id:string)=>void}) {
+  const requested = useRef<string | null>(null);
+  const current = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(()=>{
+    if (requested.current===path.at(-1)?.id) current.current?.focus();
+    requested.current = null;
+  },[path]);
   return <nav className="lk-crumbs" aria-label="Breadcrumb">
     {path.map((item,i)=><span key={item.id}>
       {i>0 && <ChevronRight size={14}/>}
-      {i===path.length-1?<span aria-current="page">{item.name}</span>:
-        <Button onClick={()=>onChange(item.id)}>{item.name}</Button>}
+      {i===path.length-1?<span ref={current} tabIndex={-1} aria-current="page">{item.name}</span>:
+        <Button onClick={()=>{requested.current=item.id;onChange(item.id)}}>{item.name}</Button>}
     </span>)}
   </nav>;
 }
