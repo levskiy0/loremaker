@@ -203,11 +203,13 @@ Run `npm run studio:build && npx playwright test test/ui/author.spec.ts`. Expect
 
 - [ ] **Step 5:** Mount Graph, Table, Wiki, global search and drawer in `studio/ProjectShell.tsx`. Subscribe to deltas, refresh clean IDs and show conflicts for dirty ones. Catalog the inspector, tag picker and error states.
 
-- [ ] **Step 6: Verify the behavior**
+- [ ] **Step 6:** Expose a visible `+ Create` button and context actions for the selected entity. Use the board actions from plan 00 task 3, surface accessible alternatives in the list and author empty projects without a placeholder.
+
+- [ ] **Step 7: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/author.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -- studio/entities/Inspector.tsx studio/entities/Fields.tsx studio/entities/Wiki.tsx studio/entities/Table.tsx studio/entities/Drafts.ts studio/views/Neighborhood.tsx studio/ProjectShell.tsx studio/kit/Kit.stories.tsx test/ui/author.spec.ts

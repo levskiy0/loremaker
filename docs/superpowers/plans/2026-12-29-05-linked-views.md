@@ -243,11 +243,13 @@ Run `npm run studio:build && npx playwright test test/ui/network.spec.ts`. Expec
 
 - [ ] **Step 5:** Connect the S5 selection, filters, expansion, muted trail and back-stack rules through `Neighborhood.tsx` and the shell. Dispose workers, listeners and image resources on view change.
 
-- [ ] **Step 6: Verify the behavior**
+- [ ] **Step 6:** Carry the board interaction contract from plan 00 task 3 into both graph renderers. Test right-click, right-drag pan, keyboard invocation, view/edit/add child/add relation on a nonselected target, and creation at a transformed pointer position. Persist manual placement per sheet.
+
+- [ ] **Step 7: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/network.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -- studio/views/Network.tsx studio/views/layout.worker.ts studio/views/Scene.tsx studio/views/Neighborhood.tsx studio/ProjectShell.tsx package.json package-lock.json test/ui/network.spec.ts
