@@ -199,7 +199,48 @@ git add -- studio/kit/Playground.tsx studio/kit/playground.css studio/home/main.
 git commit -m "Expose the editor UI kit as a local interactive example" -- studio/kit/Playground.tsx studio/kit/playground.css studio/home/main.tsx studio/kit/README.md package.json test/ui/kit.cjs
 ```
 
-### Task 5: Protect the live kit and board with behavioral regressions and mutation testing
+### Task 5: Keep the active board responsive while dragging and zooming
+
+**Files:**
+- Create: `bench/board.cjs`
+- Modify: `prototype/preview.js`, `prototype/style.css`, `package.json`, `bench/README.md`, `test/ui/hover.cjs`
+- Test: `test/ui/board-performance.cjs`
+
+**Interfaces:**
+- Consumes: Measured production board. In local Chrome the 10 s test with 200 nodes and 400 edges peaked at 33.4 ms p95, with 1,246 layouts for 430 sampled frames.
+- Produces: `npm run bench:board` reports live frame percentiles, fixture size, long tasks, interactions and errors for a ten-second real gesture. A rerunnable performance check gates the live board.
+
+- [ ] **Step 1: Write the failing test**
+
+Use 1440×900 and real trusted input in a fresh browser context. Force 200 nodes and 400 visible edges, verify the drag really moves the node, confirm zoom also changes. Keep all geometry and hover behavior. Check p95 ≤ 25 ms and no long task > 100 ms on the reference machine. Fail on user-visible errors and missing observations.
+
+```js
+assert.equal(result.nodes,200)
+assert.equal(result.edges,400)
+assert.ok(result.frameP95<=25)
+assert.ok(result.longestTaskMs<=100)
+```
+
+- [ ] **Step 2: Verify the failure**
+
+Run `npm run home:build && node test/ui/board-performance.cjs && node test/ui/hover.cjs && node test/ui/board.cjs`. Expect FAIL because pointermove and force ticks schedule duplicate expensive renders and SVG updates.
+
+- [ ] **Step 3:** Profile the actual render path. Remove redundant work when dragging, coalesce paints, avoid replacing all DOM on a frame and reduce sync layout. Preserve physics, straight lines, labels, hover, zoom anchoring and pointer accuracy. Keep DOM semantics, keyboard and reduced motion. Don’t drop data or stop interactions to meet the gate. Keep screenshot and earlier tests accurate.
+
+- [ ] **Step 4:** Clamp hidden-node hints at boundaries and avoid double hints during focus-visible transitions from task 1. Add focused assertions. Document environment and retain real output. Keep the v2 release benchmark separate.
+
+- [ ] **Step 5: Verify the behavior**
+
+Run `npm run home:build && node test/ui/board-performance.cjs && node test/ui/hover.cjs && node test/ui/board.cjs`. Expect PASS for every named case, with no skipped assertions.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -- bench/board.cjs prototype/preview.js prototype/style.css package.json bench/README.md test/ui/hover.cjs test/ui/board-performance.cjs
+git commit -m "Reduce graph layout and edge paint work during direct manipulation" -- bench/board.cjs prototype/preview.js prototype/style.css package.json bench/README.md test/ui/hover.cjs test/ui/board-performance.cjs
+```
+
+### Task 6: Protect the live kit and board with behavioral regressions and mutation testing
 
 **Files:**
 - Create: `test/quality/mutate.cjs`, `test/quality/mutations.cjs`, `test/quality/screenshots.cjs`, `test/quality/baselines`, `test/quality/README.md`
@@ -244,4 +285,4 @@ git commit -m "Guard live interactions with mutation and screenshot checks" -- t
 
 ## Exit check
 
-Run the full browser, Electron and Node suites and inspect the built UI on the local Home server. Run `npm run test:mutations`, `npm run test:visual` and record a verified unchanged originals pass and killed mutants.
+Run the full browser, Electron and Node suites and inspect the built UI on the local Home server. Run `npm run test:mutations`, `npm run test:visual` and record a verified unchanged originals pass and killed mutants. Run `npm run bench:board` on the production assets.

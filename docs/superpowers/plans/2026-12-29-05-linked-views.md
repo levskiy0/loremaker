@@ -171,8 +171,8 @@ git commit -m "Separate node appearance from data identity" -- studio/views/regi
 ### Task 4: Attach edges to paged children
 
 **Files:**
-- Create: `studio/views/Rows.tsx`, `studio/views/anchors.ts`
-- Modify: `studio/views/Projection.ts`, `core/query/page.cjs`, `core/session.cjs`
+- Create: `studio/views/Rows.tsx`, `studio/views/anchors.ts`, `studio/views/EditableRows.tsx`
+- Modify: `studio/views/Projection.ts`, `core/query/page.cjs`, `core/session.cjs`, `studio/entities/Presentation.tsx`, `studio/entities/Table.tsx`
 - Test: `test/ui/row-anchors.spec.ts`
 
 **Interfaces:**
@@ -181,7 +181,7 @@ git commit -m "Separate node appearance from data identity" -- studio/views/regi
 
 - [ ] **Step 1: Write the failing test**
 
-Name the case `row 4999 in a 5000-child container`. Open the S2 M fixture, scroll away, collapse both test containers, reopen, sort and jump to the endpoint by ID. F4.
+Name the case `row 4999 in a 5000-child container`. Open the S2 M fixture, scroll away, collapse both test containers, reopen, sort and jump to the endpoint by ID. F4. Edit the selected child in the compact grid and confirm it in Wiki and the original Markdown, cancel another edit, then create a validation or revision conflict on a different row. Check FK identity after rename, reorder, undo and reopen.
 
 ```js
 expect(await rows.count()).toBeLessThanOrEqual(50)
@@ -199,15 +199,17 @@ Run `npm run studio:build && npx playwright test test/ui/row-anchors.spec.ts`. E
 
 - [ ] **Step 4:** Render one 50-row window in `Rows.tsx`. In `anchors.ts` and `Projection.ts` use stable refs, explicit header/top/bottom proxies, disambiguated counts and a jump-to-row command. Never attach to a DOM row index. Support the same Row renderer for columns, team members and spaceship components. Define visible cells from the sheet rule. A row has its own entity ID. Do not infer a relation from proximity.
 
-- [ ] **Step 5: Verify the behavior**
+- [ ] **Step 5:** Reuse pending patches and the v2 editable grid in the right panel and Wiki. Let the author insert a row and change a child field inline with click or Enter, Tab or Shift+Tab between cells, Enter to commit, Escape to cancel and a visible rollback action. Validate with a message attached to the cell. Keep an invalid or stale edit recoverable without corrupting the record. Offer a compact row detail on small screens. Keep the row keyed by reference during sort, paging and focus changes.
+
+- [ ] **Step 6: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/row-anchors.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add -- studio/views/Rows.tsx studio/views/anchors.ts studio/views/Projection.ts core/query/page.cjs core/session.cjs test/ui/row-anchors.spec.ts
-git commit -m "Keep real endpoints through table paging and collapse" -- studio/views/Rows.tsx studio/views/anchors.ts studio/views/Projection.ts core/query/page.cjs core/session.cjs test/ui/row-anchors.spec.ts
+git add -- studio/views/Rows.tsx studio/views/anchors.ts studio/views/EditableRows.tsx studio/views/Projection.ts core/query/page.cjs core/session.cjs studio/entities/Presentation.tsx studio/entities/Table.tsx test/ui/row-anchors.spec.ts
+git commit -m "Keep real endpoints through table paging and collapse" -- studio/views/Rows.tsx studio/views/anchors.ts studio/views/EditableRows.tsx studio/views/Projection.ts core/query/page.cjs core/session.cjs studio/entities/Presentation.tsx studio/entities/Table.tsx test/ui/row-anchors.spec.ts
 ```
 
 ### Task 5: Render and explore a bounded scene

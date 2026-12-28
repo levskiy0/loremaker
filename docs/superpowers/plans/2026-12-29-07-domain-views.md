@@ -100,7 +100,7 @@ git commit -m "Install declarative project templates without duplication" -- cor
 
 - [ ] **Step 1: Write the failing test**
 
-Name the case `same primitives across project types`. Build a database, two tables and two distinct id rows. Link user_id to users.id, collapse and jump back. Open an infrastructure sheet with the same service, apply a local Docker icon and follow a control to a column. Show the same key on two chapter sheets. F2. From the operation list open GET, then POST. Inspect the POST request and 201 and 409 response JSON and trace a returned field into a column and its FK. Switch to deployment, follow a pipeline failure to its recovery steps. Check keyboard navigation at 390 and 1440 px.
+Name the case `same primitives across project types`. Build a database, two tables and two distinct id rows. Link user_id to users.id, collapse and jump back. Open an infrastructure sheet with the same service, apply a local Docker icon and follow a control to a column. Show the same key on two chapter sheets. F2. From the operation list open GET, then POST. Inspect the POST request and 201 and 409 response JSON and trace a returned field into a column and its FK. Switch to deployment, follow a pipeline failure to its recovery steps. Check keyboard navigation at 390 and 1440 px. Add a column directly in the table, edit its type and nullability by keyboard, then rename a referenced column, follow the FK and confirm the target in both views after reload.
 
 ```js
 expect(saved.source.id).toBe('col-orders-user')
@@ -128,11 +128,13 @@ Run `npm run studio:build && npx playwright test test/ui/technical-sheets.spec.t
 
 - [ ] **Step 8:** S8 specifies compact inspector and Wiki variants. Implement both. The graph node, panel and Wiki must resolve the same operation or column. Preserve the selected method, status, row and return path across views. Favor small semantic tables and clear groupings over raw serialized records. Test a partially documented endpoint, a table with hundreds of columns and two columns named id.
 
-- [ ] **Step 9: Verify the behavior**
+- [ ] **Step 9:** Bind the shared editable grid to the columns of a selected table. Show name, SQL type and key flags in the right panel. Expose nullability, default, FK destination and notes without replacing the entire grid. A full-width Wiki table exposes all fields and a keyboard-accessible Add column row. Commit changes against stable column IDs and preserve column relationships.
+
+- [ ] **Step 10: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/technical-sheets.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 10: Commit**
+- [ ] **Step 11: Commit**
 
 ```bash
 git add -- templates/database.md templates/software.md templates/book.md studio/views/Endpoint.tsx studio/views/Endpoint.css studio/views/Projection.ts studio/ProjectShell.tsx studio/entities/Presentation.tsx studio/views/registry.ts test/ui/technical-sheets.spec.ts
