@@ -180,3 +180,45 @@ dialog .error{color:#ffa799;background:#4f2b2b55;padding:10px 22px;max-height:90
 #addLink:disabled{opacity:.5}
 #projectButton.hasChanges::after{content:"";width:7px;height:7px;border-radius:50%;background:#efc479}
 #mcpText{font:12px/1.55 ui-monospace,monospace;white-space:pre}
+
+/* Graph creation and context actions */
+@media(min-width:980px){.drawer{position:relative;box-shadow:none}}
+.stage:is(.reading,.playing) :is(#author,#boardMenu){display:none}
+#author{left:16px;top:78px;padding:3px;gap:2px}
+#author button{height:30px;font-size:12px;padding-inline:10px;gap:5px}
+#author .icon{width:15px;height:15px}
+#author #create{color:white;background:#445ce0;font-weight:600}
+#author #create:is(:hover,[aria-expanded=true]){background:#536cf0}
+#nodeActions[aria-expanded=true]{background:#384361;color:#e1e8ff}
+#nodeActions .icon{color:#a8b0c3}
+#viewport:focus-visible{outline:2px solid #849aff;outline-offset:-3px}
+#boardMenu{width:min(216px,calc(100cqw - 12px));max-height:calc(100dvh - 12px);overflow:auto;overscroll-behavior:contain;z-index:16}
+#boardMenu .menu-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-bottom:1px solid #393e49;margin:0 4px 5px;padding:6px 6px 10px}
+#boardMenu hr{border:0;border-top:1px solid #393e49;margin:5px 4px}
+#boardMenu button{display:flex;align-items:center;padding:0 10px;width:100%;gap:10px;height:35px;border-radius:6px;font-weight:500;text-align:left}
+#boardMenu button .icon{width:17px;height:17px;color:#b1c2ff}
+#boardMenu button:enabled:is(:hover,:focus-visible){background:#384361;color:white}
+#boardMenu button:disabled{opacity:.45;cursor:default}
+@container(max-width:950px){
+  #author{top:auto;bottom:77px;left:16px}
+}
+@container(max-width:739px){
+  #author{left:auto;right:8px;bottom:10px}
+  #author button{padding-inline:7px}
+  #types{bottom:10px;padding:3px}
+  #types #categoryButton{height:30px;padding-inline:7px;gap:5px;font-size:12px}
+  #categoryButton .icon:first-child{display:none}
+  #categoryCount{padding-inline:4px}
+  .aggregate .totals{bottom:23px;left:10px}
+}
+@container(max-width:399px){
+  #types:has(#clearFilter:not([hidden])) #categoryCount{display:none}
+}
+@container(max-width:380px){
+  #author #nodeActions{font-size:0;gap:0;width:30px}
+  #author #nodeActions .icon{width:17px;height:17px}
+}
+@media(max-width:480px){
+  .relation{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) 50px 28px}
+  .relation .tool{width:28px}
+}

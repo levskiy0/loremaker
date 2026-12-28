@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>Граф мира · Море стекла · LORE</title>
+  <title>Project graph · Sea of Glass · LORE</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="editor.css">
 </head>
@@ -104,8 +104,8 @@ SOFTWARE.
 <symbol id="i-shield" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /></symbol>
   </svg>
   <main>
-    <section class="stage" aria-label="Граф мира «Море стекла»">
-      <div id="viewport">
+    <section class="stage" aria-label="Project graph “Sea of Glass”">
+      <div id="viewport" tabindex="0" role="group" aria-label="Graph canvas" aria-keyshortcuts="Shift+F10">
         <div id="scene">
           <svg id="edges" aria-hidden="true"></svg>
           <div id="dots"></div>
@@ -115,113 +115,122 @@ SOFTWARE.
       </div>
       <div id="wiki" hidden>
         <aside class="library">
-          <button id="toggleTree" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Категории<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
-          <nav id="tree" aria-label="Статьи по категориям"></nav>
+          <button id="toggleTree" aria-expanded="true"><svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>Categories<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg></button>
+          <nav id="tree" aria-label="Articles by category"></nav>
         </aside>
         <div id="reading"><article id="article"></article></div>
       </div>
-      <section id="game" hidden aria-label="Игра"></section>
+      <section id="game" hidden aria-label="Game"></section>
       <header class="dock board">
         <img class="logo" src="../brand/LORE.png" alt="LORE">
         <i class="rule"></i>
-        <button id="projectButton" title="Файл и настройки" aria-expanded="false" aria-controls="projectMenu">
+        <button id="projectButton" title="File and settings" aria-expanded="false" aria-controls="projectMenu">
           <span class="portrait" style="--x:66.6667%;--y:100%"></span>
-          <strong id="projectName">Море стекла</strong><svg class="icon"><use href="#i-chevron-down"/></svg>
+          <strong id="projectName">Sea of Glass</strong><svg class="icon"><use href="#i-chevron-down"/></svg>
         </button>
         <div class="popover" id="projectMenu" hidden>
           <small id="folderStatus"></small>
-          <button id="openFile">Открыть папку… <kbd>⌘ O</kbd></button>
-          <button id="saveFile">Сохранить в папку <kbd>⌘ S</kbd></button>
-          <button id="saveAs">Сохранить в новую папку…</button>
-          <button id="openBrowser" hidden>Открыть в браузере</button>
-          <button id="mcpConfig" hidden>Подключить MCP</button>
-          <button id="source">Файлы проекта</button>
-          <button id="importCopy">Открыть копию папки…</button>
-          <button id="reloadProject" hidden>Перечитать с диска</button>
-          <button id="exportZip">Скачать ZIP</button>
+          <button id="openFile">Open folder… <kbd>⌘ O</kbd></button>
+          <button id="saveFile">Save to folder <kbd>⌘ S</kbd></button>
+          <button id="saveAs">Save to a new folder…</button>
+          <button id="openBrowser" hidden>Open in browser</button>
+          <button id="mcpConfig" hidden>Connect MCP</button>
+          <button id="source">Project files</button>
+          <button id="importCopy">Open a folder copy…</button>
+          <button id="reloadProject" hidden>Reload from disk</button>
+          <button id="exportZip">Download ZIP</button>
           <hr>
-          <button id="schema">Категории и атрибуты</button>
-          <button id="newEntity">Добавить объект</button>
+          <button id="schema">Categories and attributes</button>
+          <button id="newEntity">Create entity</button>
           <button id="gameSetup"></button>
-          <button id="newProject">Новый проект</button>
-          <button id="restoreDemo">Пример «Море стекла»</button>
+          <button id="newProject">New project</button>
+          <button id="restoreDemo">Example “Sea of Glass”</button>
         </div>
       </header>
-      <div class="dock layout" role="group" aria-label="Вид мира">
-        <button id="network" title="Показать связи объекта"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Граф</button>
-        <button id="questsMode"><svg class="icon"><use href="#i-map-2"/></svg>Квесты</button>
-        <button id="skillsMode"><svg class="icon"><use href="#i-sparkles"/></svg>Прокачка</button>
-        <button id="wikiMode"><svg class="icon" aria-hidden="true"><use href="#i-book-2"/></svg>Вики</button>
+      <div class="dock layout" role="group" aria-label="Project view">
+        <button id="network" title="Show object links"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Graph</button>
+        <button id="questsMode"><svg class="icon"><use href="#i-map-2"/></svg>Quests</button>
+        <button id="skillsMode"><svg class="icon"><use href="#i-sparkles"/></svg>Progression</button>
+        <button id="wikiMode"><svg class="icon" aria-hidden="true"><use href="#i-book-2"/></svg>Wiki</button>
       </div>
       <div class="dock top-right">
         <div class="search">
           <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
-          <input type="search" id="query" placeholder="Поиск по миру" aria-label="Поиск по миру" autocomplete="off">
+          <input type="search" id="query" placeholder="Search project" aria-label="Search project" autocomplete="off">
           <kbd>⌘ K</kbd>
           <div id="matches" hidden></div>
         </div>
         <i class="rule"></i>
-        <button class="tool" id="details" aria-label="Свойства объекта" title="Свойства объекта"><svg class="icon" aria-hidden="true"><use href="#i-layout-sidebar-right"/></svg></button>
+        <button class="tool" id="details" aria-label="Object properties" title="Object properties"><svg class="icon" aria-hidden="true"><use href="#i-layout-sidebar-right"/></svg></button>
       </div>
-      <div class="dock tools" role="group" aria-label="Инструменты">
-        <button class="tool" id="select" aria-label="Выбор" title="Выбрать и переместить узел (V)"><svg class="icon" aria-hidden="true"><use href="#i-pointer"/></svg></button>
-        <button class="tool" id="hand" aria-label="Рука" title="Двигать холст (H или удерживать пробел)"><svg class="icon" aria-hidden="true"><use href="#i-hand-stop"/></svg></button>
+      <div class="dock" id="author" role="group" aria-label="Graph actions">
+        <button id="create" aria-haspopup="menu" aria-expanded="false" aria-controls="boardMenu" title="Create here or right-click the canvas">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Create
+        </button>
+        <button id="nodeActions" aria-haspopup="menu" aria-expanded="false" aria-controls="boardMenu" title="Selected node actions (Shift + F10)">
+          Node actions<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+        </button>
+      </div>
+      <div class="popover" id="boardMenu" role="menu" hidden></div>
+      <div class="dock tools" role="group" aria-label="Tools">
+        <button class="tool" id="select" aria-label="Select" title="Select and move a node (V)"><svg class="icon" aria-hidden="true"><use href="#i-pointer"/></svg></button>
+        <button class="tool" id="hand" aria-label="Hand" title="Pan canvas (H or hold Space)"><svg class="icon" aria-hidden="true"><use href="#i-hand-stop"/></svg></button>
         <i class="rule"></i>
-        <button class="tool" id="names" aria-label="Подписи" title="Названия узлов (L)"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg></button>
-        <button class="tool" id="settings" aria-label="Настройки графа" title="Настройки графа"><svg class="icon" aria-hidden="true"><use href="#i-adjustments-horizontal"/></svg></button>
+        <button class="tool" id="names" aria-label="Labels" title="Node names (L)"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg></button>
+        <button class="tool" id="settings" aria-label="Graph settings" title="Graph settings"><svg class="icon" aria-hidden="true"><use href="#i-adjustments-horizontal"/></svg></button>
       </div>
       <div class="dock options" id="options" hidden>
-        <strong>Вид графа</strong>
-        <label><input id="grid" type="checkbox" checked>Точечная сетка</label>
-        <label><input id="bridges" type="checkbox" checked>Между категориями</label>
-        <label><input id="verbs" type="checkbox" checked>Действия на стрелках</label>
-        <label for="weight">Минимальный вес <output id="minimum">2</output></label>
+        <strong>Graph view</strong>
+        <label><input id="grid" type="checkbox" checked>Dot grid</label>
+        <label><input id="bridges" type="checkbox" checked>Between categories</label>
+        <label><input id="verbs" type="checkbox" checked>Show actions on arrows</label>
+        <label for="weight">Minimum weight <output id="minimum">2</output></label>
         <input id="weight" type="range" min="1" max="5" value="2">
-        <small>Слабые связи можно раскрыть у самого узла.</small>
+        <small>Reveal weaker links on individual nodes.</small>
       </div>
-      <div id="scope" class="dock" role="group" aria-label="Область графа">
-        <button id="returnNode" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>Назад</button>
-        <button id="overview"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Весь мир</button>
-        <button id="clusters" title="Показать категории и число связей между ними"><svg class="icon" aria-hidden="true"><use href="#i-circles-relation"/></svg>По категориям</button>
+      <div id="scope" class="dock" role="group" aria-label="Graph scope">
+        <button id="returnNode" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>Back</button>
+        <button id="overview"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Entire project</button>
+        <button id="clusters" title="Show categories and link counts between them"><svg class="icon" aria-hidden="true"><use href="#i-circles-relation"/></svg>By category</button>
         <i class="rule" id="scopeRule"></i>
-        <button id="depth" aria-label="Глубина графа" aria-haspopup="listbox" aria-controls="depthMenu" aria-expanded="false">
-          <span id="depthValue">2 шага</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+        <button id="depth" aria-label="Graph depth" aria-haspopup="listbox" aria-controls="depthMenu" aria-expanded="false">
+          <span id="depthValue">2 steps</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
         </button>
         <button id="toggleMinor" hidden></button>
       </div>
-      <div class="popover" id="depthMenu" role="listbox" aria-label="Глубина графа" hidden>
-        <div class="menu-title" aria-hidden="true">Глубина графа</div>
-        <button type="button" role="option" tabindex="-1" data-depth="1">1 шаг<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
-        <button type="button" role="option" tabindex="-1" data-depth="2">2 шага<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
-        <button type="button" role="option" tabindex="-1" data-depth="3">3 шага<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+      <div class="popover" id="depthMenu" role="listbox" aria-label="Graph depth" hidden>
+        <div class="menu-title" aria-hidden="true">Graph depth</div>
+        <button type="button" role="option" tabindex="-1" data-depth="1">1 step<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" role="option" tabindex="-1" data-depth="2">2 steps<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+        <button type="button" role="option" tabindex="-1" data-depth="3">3 steps<svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></button>
       </div>
       <div class="totals" id="counts" aria-live="polite"></div>
-      <nav class="dock" id="types" aria-label="Фильтр категорий">
+      <nav class="dock" id="types" aria-label="Category filter">
         <button id="categoryButton" aria-expanded="false" aria-controls="categoryMenu" aria-haspopup="dialog">
-          <svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg>Категории <span id="categoryCount"></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+          <svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg>Categories <span id="categoryCount"></span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
         </button>
-        <button id="clearFilter" aria-label="Показать все категории" title="Показать все категории" hidden><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-        <div class="popover" id="categoryMenu" role="dialog" aria-label="Видимые категории" hidden>
-          <label class="filter-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="categoryQuery" type="search" placeholder="Найти категорию" aria-label="Найти категорию" autocomplete="off"></label>
+        <button id="clearFilter" aria-label="Show all categories" title="Show all categories" hidden><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+        <div class="popover" id="categoryMenu" role="dialog" aria-label="Visible categories" hidden>
+          <label class="filter-search"><svg class="icon" aria-hidden="true"><use href="#i-search"/></svg><input id="categoryQuery" type="search" placeholder="Find category" aria-label="Find category" autocomplete="off"></label>
           <div class="filter-actions">
-            <button id="checkAll">Выбрать все</button>
-            <button id="uncheckAll">Снять все</button>
+            <button id="checkAll">Select all</button>
+            <button id="uncheckAll">Clear all</button>
           </div>
           <div id="categoryList"></div>
-          <div id="noCategories" role="status" hidden>Категория не найдена</div>
+          <div id="noCategories" role="status" hidden>No matching category</div>
         </div>
       </nav>
       <div class="dock zoom">
-        <button class="tool" id="undoLayout" aria-label="Вернуть раскладку" title="Вернуть раскладку"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg></button>
-        <button class="tool" id="smaller" aria-label="Отдалить" title="Отдалить"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
-        <button id="scale" title="Сбросить масштаб">100%</button>
-        <button class="tool" id="larger" aria-label="Приблизить" title="Приблизить"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
+        <button class="tool" id="undoLayout" aria-label="Reset layout" title="Reset layout"><svg class="icon" aria-hidden="true"><use href="#i-rotate"/></svg></button>
+        <button class="tool" id="smaller" aria-label="Zoom out" title="Zoom out"><svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <button id="scale" title="Reset zoom">100%</button>
+        <button class="tool" id="larger" aria-label="Zoom in" title="Zoom in"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg></button>
         <i class="rule"></i>
-        <button class="tool" id="fit" aria-label="Вписать граф" title="Вписать граф"><svg class="icon" aria-hidden="true"><use href="#i-arrows-maximize"/></svg></button>
+        <button class="tool" id="fit" aria-label="Fit graph" title="Fit graph"><svg class="icon" aria-hidden="true"><use href="#i-arrows-maximize"/></svg></button>
       </div>
     </section>
-    <aside class="drawer" id="drawer" aria-label="Сведения об объекте" hidden>
-      <button class="tool" id="close" title="Закрыть панель" aria-label="Закрыть панель"><svg class="icon"><use href="#i-x"/></svg></button>
+    <aside class="drawer" id="drawer" aria-label="Object details" hidden>
+      <button class="tool" id="close" title="Close panel" aria-label="Close panel"><svg class="icon"><use href="#i-x"/></svg></button>
       <div id="inspector"></div>
     </aside>
   </main>
@@ -232,6 +241,7 @@ SOFTWARE.
   <script src="world.js"></script>
   <script src="lore.js"></script>
   <script src="folder.js"></script>
+  <script src="board.js"></script>
   <script src="preview.js"></script>
   <script src="game.js"></script>
   <script src="host.js"></script>

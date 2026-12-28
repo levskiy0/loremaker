@@ -9,7 +9,7 @@ const Lore=(()=>{
   const props={
     project:{hero:'Пробный персонаж',level:'Атрибут уровня'},
     group:{single:'Объект в единственном числе',color:'Цвет'},
-    object:{tags:'Теги',art:'Портрет'},
+    object:{tags:'Теги',art:'Портрет',parent:'Parent'},
     quest:{mode:'Вид',giver:'Заказчик',prev:'После задания',level:'Уровень',coins:'Монеты',xp:'Опыт',tags:'Теги'},
     scene:{ref:'Объект'}
   };
@@ -74,7 +74,7 @@ const Lore=(()=>{
     const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/);
     check(lines[0]==='<!-- LORE 1 · '+type+' -->'&&lines[1]?.startsWith('# '),'Проверь версию, вид документа и заголовок.');
     const item={name:decode(lines[1].slice(2))},parts={},seen=new Set();
-    for(const key in props[type])item[key]='';
+    for(const key in props[type])if(key!=='parent')item[key]='';
     let section,order=Infinity;
     for(const s of lines.slice(2)){
       if(s.startsWith('## ')){
@@ -177,18 +177,21 @@ const Lore=(()=>{
     check(ok,'Проверь «'+f.name+'». Недопустимое значение «'+s+'».');
   }
   function acyclic(rows,id,next){
+    const lookup=new Map(rows.map(row=>[row[id],row])),verified=new Set();
     for(const item of rows){
       const seen=new Set();
       let cursor=item;
       while(cursor){
         const key=cursor[id];
-        check(!seen.has(key),'Цикл зависимостей у «'+key+'».');
+        if(verified.has(key))break;
+        check(!seen.has(key),next==='parent'?'Parent cycle at “'+key+'”.':'Цикл зависимостей у «'+key+'».');
         seen.add(key);
         if(!cursor[next])break;
         const k=cursor[next];
-        cursor=rows.find(r=>r[id]===k);
-        check(cursor,'Неизвестная зависимость «'+k+'».');
+        cursor=lookup.get(k);
+        check(cursor,next==='parent'?'Unknown parent entity “'+k+'”.':'Неизвестная зависимость «'+k+'».');
       }
+      for(const key of seen)verified.add(key);
     }
   }
   function validate(w){
@@ -209,6 +212,7 @@ const Lore=(()=>{
       check(new Set(fs.map(f=>f.key)).size===fs.length&&new Set(fs.map(f=>f.name.toLowerCase())).size===fs.length,'Повтор атрибута в ветви «'+g.name+'».');
       acyclic(fs,'key','needs');
     }
+    acyclic(w.objects,'id','parent');
     for(const o of w.objects){
       check(byId(w.groups,o.group),'У «'+o.name+'» неизвестная категория.');
       check(!o.art||(/^\d+$/.test(o.art)&&+o.art<72),'Неверный номер портрета.');

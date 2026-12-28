@@ -2,11 +2,16 @@ const $=id=>document.getElementById(id);
 const icon=name=>'<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
 const sprite=i=>i<24?'<span class="portrait '+(i<8?'':'more')+'" style="--x:'+i%4*100/3+'%;--y:'+(i<8?Math.floor(i/4)*100:Math.floor((i-8)/4)*100/3)+'%"></span>':'';
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-function mountGraph(w,start=0){
+function mountGraph(w,start=0,saved){
 const lifetime=new AbortController();
 const listen=(target,event,handler)=>target.addEventListener(event,handler,{signal:lifetime.signal});
 const roots=w.groups.filter(g=>!g.parent&&w.objects.some(o=>Lore.ancestry(w,o.group)[0]===g.id));
-const categories=roots.map(g=>[esc(g.name),esc(g.single),g.color]);
+// Filters cover populated root branches. The category board also shows empty and nested categories.
+const groups=[...roots,...w.groups.filter(g=>!roots.includes(g))];
+const groupIds=groups.map((_,i)=>i);
+const groupIndex=new Map(groups.map((g,i)=>[g.id,i]));
+const groupOf=i=>groupIndex.get(w.objects[i].group);
+const categories=groups.map(g=>[esc(g.name),esc(g.single),g.color]);
 const art=i=>w.objects[i].art===''?99:+w.objects[i].art;
 const portrait=i=>sprite(art(i));
 const nodes=w.objects.map((o,i)=>[esc(o.name),roots.findIndex(g=>g.id===Lore.ancestry(w,o.group)[0]),
@@ -14,37 +19,63 @@ const nodes=w.objects.map((o,i)=>[esc(o.name),roots.findIndex(g=>g.id===Lore.anc
 const tint=i=>categories[nodes[i][1]][2];
 const index=new Map(w.objects.map((o,i)=>[o.id,i]));
 const links=w.links.map(l=>[index.get(l.from),index.get(l.to),esc(l.verb),+l.weight]);
+for(const [child,o] of w.objects.entries()){
+  if(o.parent)links.push([index.get(o.parent),child,'owns',5,true]);
+}
 const prose=s=>esc(s).replace(/\[\[([\p{L}\d_-]+)\]\]/gu,(match,id)=>index.has(id)?ref(index.get(id)):match);
 const facts=w.objects.map(o=>[prose(o.description),Lore.fields(w,o.group).flatMap(f=>{
   const val=Lore.get(w,o,f);
   if(val==='')return [];
-  const value=f.type==='ссылка'?ref(index.get(val)):esc(val)+(f.unit?' '+esc(f.unit):'')+(f.max?' из '+esc(f.max):'');
+  const value=f.type==='ссылка'?ref(index.get(val)):esc(f.type==='да/нет'?booleanLabel(val):val)+(f.unit?' '+esc(f.unit):'')+(f.max?' of '+esc(f.max):'');
   return [[esc(f.name),value]];
 }),prose(o.history)]);
 function actions(i){
   const o=w.objects[i];
   const tags=Lore.tags(o.tags).map(t=>'<button data-tag="'+esc(t)+'">#'+esc(t)+'</button>').join('');
   const used=w.quests.filter(q=>q.giver===o.id||w.scenes.some(s=>s.quest===q.id&&s.ref===o.id));
-  return '<div class="object-tools"><button data-edit="'+i+'">'+icon('adjustments-horizontal')+'Атрибуты и теги</button>'+tags+'</div>'+
-    (used.length?'<div class="used">В квестах '+used.map(q=>'<button data-quest="'+q.id+'">'+esc(q.name)+'</button>').join(' · ')+'</div>':'');
+  return '<div class="object-tools"><button data-edit="'+i+'">'+icon('adjustments-horizontal')+'Attributes and tags</button>'+tags+'</div>'+
+    (used.length?'<div class="used">In quests '+used.map(q=>'<button data-quest="'+q.id+'">'+esc(q.name)+'</button>').join(' · ')+'</div>':'');
 }
 const typeOf=i=>nodes[i][1];
-const all=categories.map((_,i)=>i), ids=nodes.map((_,i)=>i);
+const all=roots.map((_,i)=>i), ids=nodes.map((_,i)=>i);
 const symbols={26:'rosette',29:'certificate',36:'diamond',41:'volume',46:'salt',51:'map',62:'hourglass',63:'bell',69:'map-2'};
-const mainIds=categories.map((_,t)=>nodes.findIndex(n=>n[1]===t));
-let selected=all, grouped=false, split=false, focusId=start, center=start;
+const mainIds=roots.map((_,t)=>nodes.findIndex(n=>n[1]===t));
+let selected=all, grouped=saved?.aggregate??false, split=false, focusId=start, center=saved?saved.center:start;
+let restoring=!!saved;
+const restored=saved?.scope;
+if(restored){
+  grouped=restored.grouped;
+  selected=all.filter(t=>restored.selected.includes(roots[t].id)||t===typeOf(start));
+}
+const pins=saved?.pins??new Map();
+const pinKey=(category,id)=>(category?'category/':'entity/')+id;
+const keyOf=id=>pinKey(aggregate,(aggregate?groups:w.objects)[id].id);
+const originX=width=>width/2+(width<740?18:12),originY=height=>height/2+17;
 let aggregate=false, wiki=false, expanded=false, trail=[];
 let past=new Set(),visible=[],edges=[],base,zoom=1,dx=0,dy=0;
+if(saved)({zoom,dx,dy}=saved);
 let hand=false,space=false,drag=null,moved=false,hover=null;
 const viewport=$('viewport');
 let simulation=null, levels=new Map(), eligibleLinks=[], minorCount=0;
 let groupHover=-1;
-let depth=2;
+let depth=restored?.depth??2;
+if(restored){
+  expanded=restored.expanded;
+  trail=restored.trail;
+  $('weight').value=$('minimum').value=restored.weight;
+  $('bridges').checked=restored.bridges;
+  $('verbs').checked=restored.verbs;
+  $('grid').checked=restored.grid;
+  viewport.classList.toggle('bare',!restored.grid);
+  $('scene').classList.toggle('no-names',!restored.names);
+}
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const points=nodes.map(([name,type,x,y,d,named],i)=>{
   const el=document.createElement('button');
   el.type='button';
   el.setAttribute('aria-label',w.objects[i].name);
+  el.dataset.entity=i;
+  el.setAttribute('aria-keyshortcuts','Shift+F10');
   el.className='node'+(art(i)>=24?' plain':'')+(named?' named':'');
   el.style.setProperty('--tint',tint(i));
   el.innerHTML=(portrait(i)||icon(symbols[art(i)]||['user','diamond','map-pin','users','sparkles'][type]||'circle-dot'))+'<span class="name">'+name+'</span>';
@@ -56,26 +87,31 @@ const headings=categories.map(([name,,color],type)=>{
   const el=document.createElement('button');
   el.className='heading';
   el.dataset.type=type;
+  el.setAttribute('aria-keyshortcuts','Shift+F10');
   el.style.setProperty('--tint',color);
-  el.title='Открыть категорию или потянуть за название';
+  el.title='Open a category or drag its name';
   el.innerHTML=icon('grip-vertical')+name+'<span></span>';
-  el.onclick=e=>{if(e.detail===0||!moved){selected=[type];refresh()}};
+  el.onclick=e=>{
+    if(e.detail&&moved)return;
+    if(!roots[type]){board.invoke(el);return}
+    selected=[type];grouped=false;refresh();
+  };
   el.onpointerenter=()=>{if(aggregate&&!drag){groupHover=type;render()}};
   el.onpointerleave=()=>{if(aggregate&&!drag){groupHover=-1;render()}};
   $('heads').append(el);
   return el;
 });
-// Всплывающие меню не участвуют в перемещении и масштабировании графа.
+// Menus ignore graph pan and zoom.
 const categoryRows=roots.map(({name,color},t)=>{
   const row=document.createElement('div');
   row.className='filter-row';
   row.style.setProperty('--tint',color);
   row.innerHTML='<button class="toggle-kind" role="checkbox"><i>'+icon('check')+
-    '</i><span></span></button><small></small><button class="only-kind">Только</button>';
+    '</i><span></span></button><small></small><button class="only-kind">Only</button>';
   const [toggle,only]=row.querySelectorAll('button');
   toggle.querySelector('span').textContent=name;
-  toggle.title=name+' · Shift + клик оставит только эту категорию';
-  only.setAttribute('aria-label','Только '+name);
+  toggle.title=name+' · Shift + click to isolate this category';
+  only.setAttribute('aria-label','Only '+name);
   row.querySelector('small').textContent=nodes.filter(n=>n[1]===t).length;
   toggle.onclick=e=>filterCategory(t,e.shiftKey);
   only.onclick=()=>filterCategory(t,true);
@@ -113,7 +149,7 @@ function toggleMenu(id){
   }else{
     $('categoryQuery').value='';
     searchCategories();
-    // Сохраняем положение строки поиска при изменении числа результатов.
+    // Keep the search field in place as the result count changes.
     const menu=$('categoryMenu');
     menu.style.height='auto';
     menu.style.height=menu.offsetHeight+'px';
@@ -147,8 +183,8 @@ function searchCategories(){
   const q=$('categoryQuery').value.trim().toLocaleLowerCase('ru');
   for(const {row,key} of categoryRows)row.hidden=!key.includes(q);
   $('categoryList').scrollTop=0;
-  $('checkAll').textContent=q?'Выбрать найденные':'Выбрать все';
-  $('uncheckAll').textContent=q?'Снять найденные':'Снять все';
+  $('checkAll').textContent=q?'Select matches':'Select all';
+  $('uncheckAll').textContent=q?'Clear matches':'Clear all';
   updateBulkActions();
 }
 function foundTypes(){
@@ -214,9 +250,7 @@ $('clusters').onclick=()=>mode('categories');
 $('overview').onclick=()=>mode('world');
 $('toggleMinor').onclick=()=>{expanded=!expanded;refresh(false)};
 $('returnNode').onclick=()=>{if(trail.length)goBack();else mode('object')};
-function plural(n,a,b,c){
-  return n+' '+((n%100>=11&&n%100<=14)?c:n%10===1?a:n%10>=2&&n%10<=4?b:c);
-}
+function plural(n,one,many){return n+' '+(n===1?one:many)}
 const pressed=(id,value)=>$(id).setAttribute('aria-pressed',value);
 function inspect(i){
   const keep=visible.includes(i)&&!aggregate;
@@ -245,7 +279,7 @@ function overview(){
   refresh();
 }
 
-// Обход в ширину от объекта. Отображаем также отношения между соседями.
+// Breadth-first traversal from the selected object. Include links among neighbors.
 function neighborhood(){
   const threshold=+$('weight').value;
   const previous=trail.at(-1);
@@ -275,8 +309,9 @@ function neighborhood(){
   edges=[...new Set([...edges,...previousEdges])];
 }
 function refresh(reset=true){
+  board.close();
   hover=null;groupHover=-1;past=new Set();levels=new Map();minorCount=0;
-  // Центр закреплён даже при отключении его категории.
+  // Keep the focus visible even when its category is hidden.
   const eligible=i=>i===center||selected.includes(typeOf(i));
   visible=ids.filter(eligible);
   eligibleLinks=links.filter(([a,b])=>eligible(a)&&eligible(b)&&
@@ -285,9 +320,19 @@ function refresh(reset=true){
   const local=center!==null;
   aggregate=grouped&&!local&&selected.length===all.length;
   split=grouped&&!local&&selected.length>1&&!aggregate;
-  if(local)neighborhood();
+  if(local){
+    neighborhood();
+    // Keep the current neighborhood while authoring, including unlinked new entities.
+    if(restoring&&restored){
+      visible=[...new Set([...visible,...restored.visible,focusId])];
+      const shown=new Set(visible);
+      edges=eligibleLinks.filter(edge=>shown.has(edge[0])&&shown.has(edge[1])&&
+        (edges.includes(edge)||edge[3]>=+$('weight').value));
+    }
+  }
   if(!visible.includes(focusId))focusId=mainIds[selected[0]];
   viewport.closest('.stage').classList.toggle('aggregate',aggregate);
+  $('nodeActions').hidden=aggregate;
   if(aggregate)panel(false);
   updateFilters();
   pressed('network',!wiki);
@@ -296,10 +341,10 @@ function refresh(reset=true){
   pressed('wikiMode',wiki);
   $('scopeRule').hidden=$('depth').hidden=!local;
   $('returnNode').hidden=local&&!trail.length;
-  $('returnNode').title=trail.length?'Предыдущий шаг':'К объекту «'+w.objects[focusId].name+'»';
+  $('returnNode').title=trail.length?'Previous step':'Back to object “'+w.objects[focusId].name+'”';
   $('toggleMinor').hidden=!minorCount;
   if(minorCount)$('toggleMinor').innerHTML=icon(expanded?'minus':'plus')+
-    (expanded?'Скрыть слабые':'Ещё '+plural(minorCount,'связь','связи','связей'));
+    (expanded?'Hide weak links':'Show '+plural(minorCount,'link','links'));
   $('scene').classList.toggle('split',split);
   $('scene').classList.toggle('local',local);
   $('scene').classList.toggle('detail',!local&&!split&&visible.length<=24);
@@ -313,19 +358,19 @@ function refresh(reset=true){
       el.innerHTML=icon('grip-vertical')+categories[t][0]+'<span>'+nodes.filter(n=>n[1]===t).length+'</span>';
     }
   });
-  if(reset){resetView();$('undoLayout').hidden=true}
+  if(reset){resetView();$('undoLayout').hidden=!pins.size}
   if(!$('drawer').hidden)panel(true);
   arrange(!reset);
 }
 
-// Частицы живут в координатах симуляции. Зум, камера и размер панели
-// не меняют топологию и не запускают заново расчёт расположения узлов.
+// Particles use simulation coordinates. Zoom, camera position and panel size
+// do not change topology or restart the layout.
 function arrange(keep=false){
   simulation?.stop();
   const w=viewport.clientWidth,h=viewport.clientHeight;
   if(wiki||!w||!h)return;
   const prior=keep&&base?.aggregate===aggregate?base:null;
-  const list=aggregate?all:visible;
+  const list=aggregate?groupIds:visible;
   const springs=aggregate?pairs.map(({a,b,n})=>({source:a,target:b,weight:n})):
     edges.map(([source,target,,weight=1])=>({source,target,weight}));
   const degree=new Map(list.map(i=>[i,0]));
@@ -342,7 +387,7 @@ function arrange(keep=false){
     if(old){x=old.x;y=old.y}
     else if(parent){x=parent.x+Math.cos(angle)*26;y=parent.y+Math.sin(angle)*26}
     else{
-      const seed=nodes[aggregate?mainIds[id]:id];
+      const seed=nodes[aggregate?mainIds[id]:id]??[null,null,600+Math.sin(id)*400,325+Math.cos(id)*210];
       x=(seed[2]-600)*.58;y=(seed[3]-325)*.58;
     }
     const n=degree.get(id);
@@ -350,15 +395,16 @@ function arrange(keep=false){
     const radius=aggregate?32:core?30:art(id)<24?
       Math.min(24,10+Math.sqrt(n)*2.7+(neighbor?3:0)):
       center===null&&!split&&list.length<=24?13:Math.min(10,3.4+Math.sqrt(n)*1.45);
-    return {id,x,y,radius,degree:n,cluster:aggregate?id:typeOf(id)};
+    const pin=pins.get(keyOf(id));
+    return {id,x,y,radius,degree:n,cluster:aggregate?id:typeOf(id),...pin};
   });
   const byId=new Map(particles.map(p=>[p.id,p]));
   base={aggregate,particles,byId,coords:[],heads:[],w,h,
     k:prior?.k||1,cx:prior?.cx||0,cy:prior?.cy||0};
   const aspect=Math.max(.68,Math.min(2.15,w/h));
   const scale=aggregate?1.2:1;
-  // Для плотного графа категорий распределяем узлы по периметру.
-  const angle=p=>2*Math.PI*(all.length===5?[3,2,0,4,1][p.id]:p.id)/all.length-.83;
+  // Place nodes around the perimeter of dense category graphs.
+  const angle=p=>2*Math.PI*(groups.length===5?[3,2,0,4,1][p.id]:p.id)/groups.length-.83;
   const anchor=particle=>selected.indexOf(particle.cluster)-(selected.length-1)/2;
   const alongX=w>=h;
   const separate=split?Math.min(340,820/selected.length):0;
@@ -384,20 +430,23 @@ function arrange(keep=false){
     .force('collision',d3.forceCollide(p=>p.radius+9*scale).iterations(3))
     .velocityDecay(.45).alphaDecay(.042).alphaMin(.003)
     .on('tick',()=>{
-      if(!drag&&zoom===1&&!dx&&!dy)fitSimulation(.085);
+      if(!drag&&!pins.size&&zoom===1&&!dx&&!dy)fitSimulation(.085);
       render();
     }).on('end',()=>{if(!wiki&&!drag)render()});
-  if(!prior){
+  // Draft remounts keep the board in place. The next drag still uses live forces.
+  if(restoring&&restored){
+    for(const p of particles)if(p.fx!=null){p.x=p.fx;p.y=p.fy}
+  }else if(!prior){
     simulation.tick(100);
     fitSimulation();
   }else{
     simulation.alpha(.43);
-    if(reduceMotion.matches){simulation.tick(120);fitSimulation()}
+    if(reduceMotion.matches){simulation.tick(120);if(!pins.size)fitSimulation()}
     else simulation.restart();
   }
   render();
 }
-// Не даём транзитным узлам закрывать прямые стрелки вблизи выбранного объекта.
+// Keep intermediate nodes away from arrows near the selected object.
 function clearArrows(particles,springs){
   if(center===null)return ()=>{};
   const focus=springs.filter(s=>s.source.id===center||s.target.id===center);
@@ -432,7 +481,7 @@ function project(){
   const {particles,w,h,cx,cy,k,coords}=base;
   const scale=Math.max(.57,Math.min(1.34,k**.57,Math.min(w,h)/660));
   base.radius=32*scale;
-  const offsetX=w/2+(w<740?18:12),offsetY=h/2+17;
+  const offsetX=originX(w),offsetY=originY(h);
   for(const p of particles){
     const r=aggregate?base.radius:Math.max(4,p.radius*scale);
     coords[p.id]=[offsetX+(p.x-cx)*k,offsetY+(p.y-cy)*k,r];
@@ -459,7 +508,7 @@ function render(){
   if(aggregate){drawCategories(groupHover);return}
   const local=center!==null;
   const {w,h,coords}=base;
-  const focus=hover??center??focusId;
+  const focus=hover??focusId;
   const lit=new Set([focus]);
   const move=(el,x,y)=>{
     el.style.left=x+'px';el.style.top=y+'px';
@@ -472,14 +521,14 @@ function render(){
     el.classList.toggle('main',i===focus);
     el.classList.toggle('past',past.has(i));
     el.classList.toggle('prior',past.has(i)&&trail.some(step=>step.id===i));
-    el.classList.toggle('glyph',art(i)>=24&&i===center);
+    el.classList.toggle('glyph',art(i)>=24&&i===focusId);
   }
   let lines='',highlight='',labels='';
   const descriptions=[];
   let total=0;
   const incident=hover===null?[]:eligibleLinks.filter(edge=>
     (edge[0]===hover||edge[1]===hover)&&coords[edge[0]]&&coords[edge[1]]&&!edges.includes(edge));
-  for(const [a,b,relation,weight=1] of edges.concat(incident)){
+  for(const [a,b,relation,weight=1,ownership] of edges.concat(incident)){
     const [x,y,r]=coords[a],[u,v,t]=coords[b],active=a===focus||b===focus;
     if(!local&&weight<+$('weight').value&&!active)continue;
     if(active)lit.add(a===focus?b:a);
@@ -497,18 +546,18 @@ function render(){
     const X=u-(t+gap)*cx,Y=v-(t+gap)*cy;
     const opacity=active?.92:hover!==null?.12:old?.24:bridge?.3:.47;
     const width=active?1.1+weight*.15:.65+weight*.12;
-    let segment='<line x1="'+startX+'" y1="'+startY+'" x2="'+X+'" y2="'+Y+'" stroke="'+color+'" stroke-width="'+width+'" opacity="'+opacity+'"/>';
+    let segment='<line '+(ownership?'data-owner="true" ':'')+'x1="'+startX+'" y1="'+startY+'" x2="'+X+'" y2="'+Y+'" stroke="'+color+'" stroke-width="'+width+'" opacity="'+opacity+'"/>';
     if(arrow)segment+='<path d="M1 0L-6 -3.7L-5 0L-6 3.7Z" fill="'+color+'" opacity="'+opacity+'" transform="translate('+X+' '+Y+') rotate('+(angle*180/Math.PI)+') scale(1.2)"/>';
     if(!active){lines+=segment;continue}
     highlight+=segment;
     if(!$('verbs').checked||(!relation&&!local)||w<530)continue;
-    if(dist-r-t>36)descriptions.push([startX,startY,X,Y,(relation||'связь')+' · '+weight,color]);
+    if(dist-r-t>36)descriptions.push([startX,startY,X,Y,ownership?'owns':(relation||'link')+' · '+weight,color]);
   }
   for(const i of visible){
     points[i].classList.toggle('near',lit.has(i)&&i!==focus);
     points[i].classList.toggle('faint',hover!==null&&!lit.has(i));
   }
-  // Приоритет у имён узлов. Для текста действия ищем свободное место на стрелке.
+  // Prioritize node names. Look for space on the arrow for its action label.
   const occupied=visible.map(i=>{
     const [x,y,r]=coords[i];
     return [x,y,r+4,r+4];
@@ -545,22 +594,29 @@ function render(){
     }
   }
   $('edges').innerHTML=lines+highlight+labels;
-  const counter=plural(visible.length,'узел','узла','узлов')+'<i></i>'+plural(total,'связь','связи','связей');
+  const counter=plural(visible.length,'node','nodes')+'<i></i>'+plural(total,'link','links');
   if($('counts').innerHTML!==counter)$('counts').innerHTML=counter;
 }
 
-// Одно ребро на пару категорий. Считаем исходные записи в обоих направлениях.
-const pairs=[];
-for(const a of all)for(const b of all){
-  if(b<=a)continue;
-  const n=links.filter(([u,v])=>Math.min(typeOf(u),typeOf(v))===a&&Math.max(typeOf(u),typeOf(v))===b).length;
-  if(!n)continue;
+// One edge per pair of categories. Count source records in both directions.
+const pairs=[],pairCounts=new Map();
+for(const [u,v] of links){
+  const a=Math.min(groupOf(u),groupOf(v)),b=Math.max(groupOf(u),groupOf(v));
+  if(a===b)continue;
+  const key=a*groups.length+b;
+  pairCounts.set(key,(pairCounts.get(key)??0)+1);
+}
+for(const [key,n] of pairCounts){
+  const a=Math.floor(key/groups.length),b=key%groups.length;
   const label=document.createElement('button');
   label.className='edge-count';
   label.innerText=n;
-  label.title=roots[a].name+' ↔ '+roots[b].name+' · '+plural(n,'связь','связи','связей');
+  label.title=groups[a].name+' ↔ '+groups[b].name+' · '+plural(n,'link','links');
   label.setAttribute('aria-label',label.title);
-  label.onclick=()=>{selected=[a,b];refresh()};
+  label.onclick=()=>{
+    selected=[...new Set([a,b].map(t=>groupIndex.get(Lore.ancestry(w,groups[t].id)[0])))];
+    grouped=selected.length>1;refresh();
+  };
   $('groupCounts').append(label);
   pairs.push({a,b,n,label});
 }
@@ -571,7 +627,7 @@ function drawCategories(focus=-1){
     const [x,y]=base.coords[t];
     if(!el.classList.contains('cluster')){
       el.classList.add('cluster');
-      const n=nodes.filter(node=>node[1]===t).length;
+      const n=ids.filter(i=>groupOf(i)===t).length;
       el.innerHTML=icon(['users','diamond','map-pin','rosette','sparkles'][t]||'circle-dot')+
         '<span>'+categories[t][0]+' <small>'+n+'</small></span>';
     }
@@ -605,7 +661,7 @@ function drawCategories(focus=-1){
   }
   $('edges').innerHTML=lines;
   const total=pairs.reduce((n,edge)=>n+edge.n,0);
-  $('counts').innerHTML=plural(all.length,'категория','категории','категорий')+'<i></i>'+plural(total,'связь','связи','связей')+' между ними';
+  $('counts').innerHTML=plural(groups.length,'category','categories')+'<i></i>'+plural(total,'link','links')+' between categories';
 }
 function thumbnail(i){
   return portrait(i)||'<span class="mark" style="--tint:'+tint(i)+'"></span>';
@@ -618,16 +674,16 @@ function panel(open){
   const related=links.filter(([a,b])=>a===focusId||b===focusId)
     .sort((a,b)=>Number(edges.includes(b))-Number(edges.includes(a)));
   const rows=related.map(edge=>{
-    const [a,b,label,weight=1]=edge;
+    const [a,b,label,weight=1,ownership]=edge;
     const i=a===focusId?b:a;
     const info=label?(a===focusId?'→ ':'← ')+label:categories[nodes[i][1]][1];
-    return '<button class="linked" data-index="'+i+'">'+thumbnail(i)+'<span>'+nodes[i][0]+'<small>'+info+(edges.includes(edge)?'':' · вне графа')+'</small></span>'+'<small class="weight">Вес '+weight+'</small>'+'</button>';
+    return '<button class="linked" data-index="'+i+'">'+thumbnail(i)+'<span>'+nodes[i][0]+'<small>'+info+(edges.includes(edge)?'':' · off graph')+'</small></span>'+(ownership?'':'<small class="weight">Weight '+weight+'</small>')+'</button>';
   }).join('');
   $('inspector').style.setProperty('--accent',tint(focusId));
   $('inspector').innerHTML=portrait(focusId)+'<small class="category">'+esc(Lore.byId(w.groups,w.objects[focusId].group).single)+'</small><h2>'+title+'</h2>'+actions(focusId)+
     (description?'<p>'+description+'</p>':'')+
     fields.map(([k,v])=>'<div class="field"><span>'+k+'</span>'+v+'</div>').join('')+
-    '<h3>Все связи · '+related.length+'</h3>'+rows+(history?'<h3>История</h3><p>'+history+'</p>':'');
+    '<h3>All links · '+related.length+'</h3>'+rows+(history?'<h3>History</h3><p>'+history+'</p>':'');
   $('drawer').scrollTop=0;
 }
 
@@ -682,7 +738,7 @@ function search(){
     const o=w.objects[i],tags=Lore.tags(o.tags).map(t=>t.toLowerCase());
     return q.startsWith('#')?tags.some(t=>t.startsWith(q.slice(1))):o.name.toLowerCase().includes(q)||tags.some(t=>t.includes(q));
   });
-  $('matches').innerHTML=found.map(({name,type,i})=>'<button data-index="'+i+'">'+thumbnail(i)+name+'<small>'+categories[type][1]+'</small></button>').join('')||'<p>Нет совпадений</p>';
+  $('matches').innerHTML=found.map(({name,type,i})=>'<button data-index="'+i+'">'+thumbnail(i)+name+'<small>'+categories[type][1]+'</small></button>').join('')||'<p>No matches</p>';
   $('matches').hidden=!q;
 }
 $('query').oninput=search;
@@ -748,18 +804,45 @@ $('smaller').onclick=()=>magnify(1/1.2);
 $('larger').onclick=()=>magnify(1.2);
 $('scale').onclick=resetView;
 $('fit').onclick=()=>{resetView();fitSimulation();render()};
-$('undoLayout').onclick=()=>{resetView();$('undoLayout').hidden=true;arrange()};
+$('undoLayout').onclick=()=>{pins.clear();resetView();$('undoLayout').hidden=true;arrange()};
 
-viewport.addEventListener('contextmenu',e=>e.preventDefault());
+// Invert both the CSS camera transform and simulation projection before opening a form.
+function place(x,y){
+  onResize();
+  const {w,h,cx,cy,k}=base;
+  const fx=cx+((x-w/2-dx)/zoom+w/2-originX(w))/k;
+  const fy=cy+((y-h/2-dy)/zoom+h/2-originY(h))/k;
+  return {fx,fy};
+}
+function layout(kind,id,location){
+  const nextPins=new Map(pins);
+  if(location)nextPins.set(pinKey(kind==='category',id),location);
+  const {w,h,cx,cy,k}=base;
+  const positions=new Map(base.particles.map(p=>[keyOf(p.id),{x:p.x,y:p.y}]));
+  return {pins:nextPins,positions,w,h,cx,cy,k,zoom,dx,dy,focus:id,
+    aggregate:kind==='category',center:kind==='category'||aggregate?null:center,
+    scope:kind==='entity'&&!aggregate?{
+      grouped,selected:selected.map(t=>roots[t].id),visible,depth,expanded,trail,
+      weight:$('weight').value,bridges:$('bridges').checked,verbs:$('verbs').checked,
+      grid:$('grid').checked,names:!$('scene').classList.contains('no-names')
+    }:null};
+}
+const board=mountBoard({
+  viewport,listen,objects:w.objects,groups,place,
+  selected:()=>points[focusId],
+  view(i){focusId=i;hover=null;render();panel(true)}
+});
 viewport.addEventListener('pointerdown',e=>{
   if(!e.isPrimary||drag||e.target.closest('.edge-count'))return;
+  const secondary=e.button===2;
+  const source=secondary?(e.target.closest('.node,.heading')||viewport):null;
   const grab=e.button!==0||hand||space;
   const target=(!grab&&e.target.closest('.node,.heading'))||viewport;
   const id=points.indexOf(target),type=headings.indexOf(target);
   const entries=base.particles.filter(p=>id===p.id&&id>=0||type>=0&&type===p.cluster)
     .map(p=>({p,x:p.x,y:p.y}));
   moved=false;
-  drag={id,target,entries,pointer:e.pointerId,x:e.clientX,y:e.clientY,dx,dy};
+  drag={id,target,entries,source,pointer:e.pointerId,x:e.clientX,y:e.clientY,dx,dy};
   target.setPointerCapture(e.pointerId);
 });
 viewport.addEventListener('pointermove',e=>{
@@ -784,26 +867,35 @@ viewport.addEventListener('pointermove',e=>{
 });
 function release(e){
   if(!drag||drag.pointer!==e.pointerId)return;
-  const {target,entries}=drag;
+  const {target,entries,source,x,y}=drag;
   target.classList.remove('held');
   drag=null;
+  if(source&&e.type==='pointerup'&&!moved&&Math.hypot(e.clientX-x,e.clientY-y)<4){
+    const rect=viewport.getBoundingClientRect();
+    board.open(source,x-rect.left,y-rect.top);
+  }
   if(!moved||!entries.length)return;
   hover=null;groupHover=-1;
-  for(const {p} of entries){p.fx=null;p.fy=null}
+  for(const {p} of entries){
+    if(pins.has(keyOf(p.id)))pins.set(keyOf(p.id),{fx:p.fx,fy:p.fy});
+    else{p.fx=null;p.fy=null}
+  }
   simulation.alphaTarget(0).alpha(.26).restart();
   render();
 }
 viewport.addEventListener('pointerup',release);
 viewport.addEventListener('lostpointercapture',release);
 viewport.addEventListener('pointercancel',release);
+listen(window,'blur',()=>{if(drag)release({pointerId:drag.pointer})});
 viewport.addEventListener('wheel',e=>{
   e.preventDefault();
   if(drag)return;
+  board.close(true);
   const b=viewport.getBoundingClientRect();
   magnify(Math.exp(-e.deltaY*.002),e.clientX-b.left-b.width/2,e.clientY-b.top-b.height/2);
 },{passive:false});
 
-// Статья и панель читают одни и те же данные объекта.
+// The article and details panel use the same object data.
 const treeRows=new Map();
 function addGroup(group,container){
   const box=document.createElement('details');
@@ -816,6 +908,7 @@ function addGroup(group,container){
 }
 for(const root of w.groups.filter(g=>!g.parent))addGroup(root,$('tree'));
 function setWiki(open){
+  board.close();
   wiki=open;
   $('wiki').hidden=!wiki;
   viewport.closest('.stage').classList.toggle('reading',wiki);
@@ -836,10 +929,10 @@ function readArticle(i){
   focusId=i;
   const [title,type]=nodes[i],data=facts[i]||[],[description,fields=[],history]=data;
   const related=links.filter(([a,b])=>a===i||b===i);
-  const rows=related.map(([a,b,label,weight=1])=>{
-    const verb=label?label:('связь');
+  const rows=related.map(([a,b,label,weight=1,ownership])=>{
+    const verb=label?label:('link');
     return '<li>'+(a===i?title:ref(a))+'<span>'+verb+' →</span>'+(b===i?title:ref(b))+
-      '<small>Вес '+weight+'</small></li>';
+      (ownership?'':'<small>Weight '+weight+'</small>')+'</li>';
   });
   const path=Lore.ancestry(w,w.objects[i].group);
   for(const [id,group] of treeRows)group.open=path.includes(id);
@@ -851,12 +944,12 @@ function readArticle(i){
   current.scrollIntoView({block:'nearest'});
   const art=$('article');
   art.style.setProperty('--tint',tint(i));
-  const intro=description||'В статье собраны известные связи этого объекта.';
+  const intro=description||'This article lists the known links for this object.';
   art.innerHTML='<div class="crumbs">'+[esc(w.title),...path.map(id=>esc(Lore.byId(w.groups,id).name))].join(icon('chevron-right'))+'</div>'+
     '<div class="lead">'+portrait(i)+'<div><small>'+esc(Lore.byId(w.groups,w.objects[i].group).single)+'</small><h2>'+title+'</h2><p>'+intro+'</p></div></div>'+actions(i)+
     (fields.length?'<dl>'+fields.map(([a,b])=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>').join('')+'</dl>':'')+
-    (history?'<h3>История</h3><p>'+history+'</p>':'')+
-    '<h3>Связи <small>'+related.length+'</small></h3><ul>'+rows.join('')+'</ul>';
+    (history?'<h3>History</h3><p>'+history+'</p>':'')+
+    '<h3>Links <small>'+related.length+'</small></h3><ul>'+rows.join('')+'</ul>';
   $('reading').scrollTop=0;
 }
 $('wiki').onclick=e=>{
@@ -865,16 +958,36 @@ $('wiki').onclick=e=>{
 };
 
 selectTool(false);
-pressed('names',true);
+pressed('names',restored?.names??true);
 options(false);
-refresh();
+if(saved){
+  const width=viewport.clientWidth,height=viewport.clientHeight;
+  const byId=new Map();
+  (saved.aggregate?groups:w.objects).forEach(({id},i)=>{
+    const old=saved.positions.get(pinKey(saved.aggregate,id));
+    if(old)byId.set(i,old);
+  });
+  base={aggregate:saved.aggregate,byId,k:saved.k,
+    cx:saved.cx+(originX(width)-originX(saved.w)+(width-saved.w)*(1/zoom-1)/2)/saved.k,
+    cy:saved.cy+(originY(height)-originY(saved.h)+(height-saved.h)*(1/zoom-1)/2)/saved.k};
+  transform(false);
+}
+refresh(!saved);
+restoring=false;
+$('undoLayout').hidden=!pins.size;
 const observer=new ResizeObserver(onResize);
 observer.observe(viewport);
 return {
   current:()=>({index:focusId,wiki,drawer:!$('drawer').hidden}),
+  layout,
+  focus(){
+    if(!saved?.focus||wiki)return;
+    const target=aggregate?headings[groupIndex.get(saved.focus)]:points[focusId];
+    target?.focus({preventScroll:true});
+  },
   dispose(){observer.disconnect();simulation?.stop();lifetime.abort()},
   reading:setWiki,
-  pause(){simulation?.stop();panel(false);options(false);closeMenu()},
+  pause(){board.close();simulation?.stop();panel(false);options(false);closeMenu()},
   tag(t){$('query').value='#'+t;$('query').focus();search()}
 };
 }

@@ -1,0 +1,243 @@
+// Run with npm run test:board using local Chrome, or set CHROMIUM_PATH to a Chromium executable.
+const { chromium, expect } = require('playwright/test');
+const { mkdtemp, cp, rm } = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { preview } = require('../../core/preview.cjs');
+const { readProject } = require('../../core/project.cjs');
+
+async function check(browser, width) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'lore-board-'));
+  let app, page;
+  try {
+    await cp(path.join(__dirname, '../../examples/approval'), root, { recursive:true });
+    const initial = await readProject(root);
+    const [first, target] = initial.model.objects;
+    app = await preview(root);
+    page = await browser.newPage({ viewport:{ width, height:844 }, reducedMotion:'reduce' });
+    const errors = [], writes = [];
+    page.on('pageerror', e => errors.push(e.message));
+    page.on('request', r => { if (r.method() === 'POST') writes.push(r.url()); });
+    page.setDefaultTimeout(4000);
+    await page.goto(app.url, { waitUntil:'domcontentloaded' });
+    const board = page.locator('#viewport');
+    const menu = page.getByRole('menu');
+    const item = name => menu.getByRole('menuitem', { name, exact:true });
+    const button = name => page.getByRole('button', { name, exact:true });
+    const node = name => board.getByRole('button', { name, exact:true });
+    const dialog = page.getByRole('dialog');
+    const field = name => dialog.locator('[name="' + name + '"]');
+    const submit = async () => {
+      await dialog.locator('[type=submit]').click();
+      await expect(dialog).toBeHidden();
+    };
+    const right = { button:'right' };
+    const escape = () => page.keyboard.press('Escape');
+    const camera = () => page.locator('#scene').evaluate(el => el.style.transform);
+    const position = async (el, x, y) => {
+      const rect = await el.boundingBox();
+      expect(Math.abs(rect.x + rect.width / 2 - x)).toBeLessThan(2);
+      expect(Math.abs(rect.y + rect.height / 2 - y)).toBeLessThan(2);
+    };
+    const checkBounds = async () => {
+      await expect(menu).toBeVisible();
+      const b = await board.boundingBox(), m = await menu.boundingBox();
+      expect(m.x).toBeGreaterThanOrEqual(b.x);
+      expect(m.y).toBeGreaterThanOrEqual(b.y);
+      expect(m.x + m.width).toBeLessThanOrEqual(b.x + b.width);
+      expect(m.y + m.height).toBeLessThanOrEqual(b.y + b.height);
+    };
+
+    await expect(node(first.name)).toBeVisible();
+    await page.mouse.click(width - 2, 842, right);
+    await checkBounds();
+    await expect(item('Create entity')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(item('Create category')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(item('Create entity')).toBeFocused();
+    await escape();
+    await expect(menu).toBeHidden();
+    await expect(board).toBeFocused();
+    await page.keyboard.press('Shift+F10');
+    await expect(item('Create entity')).toBeVisible();
+    await page.mouse.click(5, 215);
+    await expect(menu).toBeHidden();
+    const categories = await page.locator('#types').boundingBox();
+    const tools = await page.locator('#author').boundingBox();
+    expect(categories.x + categories.width <= tools.x || tools.y + tools.height <= categories.y).toBe(true);
+    await button('Create').click();
+    await expect(item('Create category')).toBeVisible();
+    await escape();
+    await expect(button('Create')).toBeFocused();
+    await button('Node actions').click();
+    await expect(item('View')).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#inspector h2')).toHaveText(first.name);
+    if (width === 390) await page.locator('#close').click();
+    await node(target.name).click(right);
+    await item('View').click();
+    await expect(page.locator('#inspector h2')).toHaveText(target.name);
+    await page.locator('#close').click();
+    await node(target.name).focus();
+    await page.keyboard.press('Shift+F10');
+    await expect(item('Edit')).toBeVisible();
+    await escape();
+    await expect(node(target.name)).toBeFocused();
+
+    await page.locator('#network').click();
+    await page.locator('#overview').click();
+    await node(target.name).click(right);
+    await item('Edit').click();
+    await expect(field('name')).toHaveValue(target.name);
+    await field('name').fill('Dismiss this draft');
+    await escape();
+    await expect(dialog).toBeHidden();
+    await expect(node(target.name)).toBeVisible();
+    await page.mouse.click(6, 205, right);
+    await page.locator('#wikiMode').click();
+    await expect(menu).toBeHidden();
+    await page.locator('#network').click();
+    await page.locator('#overview').click();
+    await page.keyboard.press('h');
+    await expect(board).toHaveClass(/hand/);
+    await page.keyboard.press('v');
+    await expect(board).not.toHaveClass(/hand/);
+    await board.focus();
+    await page.keyboard.down('Space');
+    await expect(board).toHaveClass(/hand/);
+    await page.keyboard.up('Space');
+    await expect(board).not.toHaveClass(/hand/);
+    await page.mouse.move(12, 198);
+    await page.mouse.down(right);
+    await board.dispatchEvent('pointercancel', { pointerId:1 });
+    await page.mouse.up(right);
+    await expect(menu).toBeHidden();
+    expect(writes).toHaveLength(0);
+    await expect(page.locator('#projectButton')).not.toHaveClass(/hasChanges/);
+
+    await page.locator('#larger').click();
+    const beforePan = await camera();
+    await page.mouse.move(60, 186);
+    await page.mouse.down(right);
+    await page.mouse.move(78, 197, { steps:4 });
+    await page.mouse.up(right);
+    await expect(menu).toBeHidden();
+    const transformed = await camera();
+    expect(transformed).not.toEqual(beforePan);
+    await expect(page.locator('#scale')).toHaveText('120%');
+    const x = Math.round(width * .68), y = 218;
+    await page.mouse.click(x, y, right);
+    await item('Create entity').click();
+    await field('name').fill('North ⚓');
+    await submit();
+    await expect(node('North ⚓')).toBeVisible();
+    await position(node('North ⚓'), x, y);
+    await expect(node('North ⚓')).toBeFocused();
+    expect(await camera()).toEqual(transformed);
+
+    // The inspector shows North. Each subsequent action targets a different clicked entity.
+    if (width !== 390) {
+      await page.locator('#details').click();
+      await expect(page.locator('#inspector h2')).toHaveText('North ⚓');
+    }
+    await node(target.name).click(right);
+    await item('Add child').click();
+    await expect(field('parent')).toHaveValue(target.id);
+    await expect(field('group')).toHaveValue(target.group);
+    await field('name').fill('Owned');
+    await field('group').selectOption(first.group);
+    await submit();
+    await expect(board.locator('line[data-owner]')).toHaveCount(1);
+    await node(first.name).click(right);
+    await item('Add relation').click();
+    await expect(field('name')).toHaveValue(first.name);
+    const row = dialog.locator('.relation').last();
+    await expect(row.locator('[name^=verb]')).toBeFocused();
+    await row.locator('[name^=verb]').fill('Audits');
+    await row.locator('select').selectOption({ label:'North ⚓' });
+    await submit();
+    await node(target.name).click(right);
+    await item('Edit').click();
+    await expect(field('name')).toHaveValue(target.name);
+    await field('name').fill('Renamed');
+    await submit();
+    if (await page.locator('#drawer').isVisible()) await page.locator('#close').click();
+
+    const categoryCamera = await camera();
+    await page.mouse.click(x, y + 58, right);
+    await item('Create category').click();
+    await field('name').fill('Ports');
+    await field('single').fill('Port');
+    await submit();
+    const ports = board.locator('.heading').filter({ hasText:'Ports' });
+    await expect(ports).toBeVisible();
+    await position(ports, x, y + 58);
+    await expect(ports).toBeFocused();
+    expect(await camera()).toEqual(categoryCamera);
+    await ports.click(right);
+    await item('Add subcategory').click();
+    await field('name').fill('Docks');
+    await field('single').fill('Dock');
+    await submit();
+    await board.locator('.heading').filter({ hasText:'Docks' }).click(right);
+    await item('Create entity').click();
+    await expect(field('group').locator('option:checked')).toHaveText('Ports › Docks');
+    await field('name').fill('Wharf');
+    await submit();
+
+    expect(writes).toHaveLength(0);
+    expect((await readProject(root)).files).toEqual(initial.files);
+    await page.locator('#projectButton').click();
+    await page.locator('#saveFile').click();
+    await expect(page.locator('#projectButton')).not.toHaveClass(/hasChanges/);
+    const { model:saved } = await readProject(root);
+    expect(writes).toHaveLength(1);
+    const byName = name => saved.objects.find(o => o.name === name);
+    expect(byName('Owned')).toMatchObject({ parent:target.id, group:first.group });
+    expect(byName('Renamed').id).toEqual(target.id);
+    expect(saved.links).toHaveLength(initial.model.links.length + 1);
+    expect(saved.links).toContainEqual({ from:first.id, to:byName('North ⚓').id, verb:'Audits', weight:'2' });
+    const portsID = saved.groups.find(g => g.name === 'Ports').id;
+    expect(saved.groups.find(g => g.name === 'Docks')).toMatchObject({ id:byName('Wharf').group, parent:portsID });
+    await page.reload({ waitUntil:'domcontentloaded' });
+    await page.locator('#overview').click();
+    await expect(node('Wharf')).toBeVisible();
+    await expect(board.locator('line[data-owner]')).toHaveCount(1);
+    await page.locator('#network').click();
+    const anchor = await node(first.name).boundingBox();
+    const anchorX = anchor.x + anchor.width / 2, anchorY = anchor.y + anchor.height / 2;
+    for (const [name, x] of [['East', 164], ['West', 236]]) {
+      await page.mouse.click(x, 199, right);
+      await item('Create entity').click();
+      await field('name').fill(name);
+      await submit();
+      await expect(page.locator('#depth')).toBeVisible();
+      await position(node(name), x, 199);
+      await position(node(first.name), anchorX, anchorY);
+    }
+    await node('East').click(right);
+    await item('Add child').click();
+    await field('name').fill('Nested');
+    await submit();
+    await expect(page.locator('#depth')).toBeVisible();
+    await position(node('East'), 164, 199);
+    await position(node('West'), 236, 199);
+    await expect(node('Nested')).toBeVisible();
+    expect(writes).toHaveLength(1);
+    expect(errors).toEqual([]);
+    console.log('Board passed at ' + width + ' px');
+  } finally {
+    await page?.close();
+    await app?.close();
+    await rm(root, { recursive:true, force:true });
+  }
+}
+
+(async () => {
+  const browser = await chromium.launch(process.env.CHROMIUM_PATH ?
+    { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' });
+  try {
+    for (const width of [390, 1024, 1440]) await check(browser, width);
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

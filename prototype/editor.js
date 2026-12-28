@@ -1,4 +1,4 @@
-// Все изменения проходят через проверку копии. Пробная игра живёт отдельно.
+// All edits are validated on a copy. Playtest state is separate.
 const template=document.querySelector('main').cloneNode(true);
 const dialog=$('dialog'),storageKey='lore.folders.v1';
 let world,graph,game,feedbackTimer;
@@ -18,9 +18,9 @@ function notice(message){
 }
 function modal(title,html,action,submit,wide=false){
   dialog.className=wide?'wide':'';
-  dialog.innerHTML=`<form><header><h2 id="dialogTitle">${esc(title)}</h2><button type="button" class="tool" id="dismiss" aria-label="Закрыть">${icon('x')}</button></header>
+  dialog.innerHTML=`<form><header><h2 id="dialogTitle">${esc(title)}</h2><button type="button" class="tool" id="dismiss" aria-label="Close">${icon('x')}</button></header>
     <section>${html}</section><p class="error" role="alert" hidden></p>
-    ${action?`<footer><button type="button" class="btn" id="cancel">Отмена</button><button class="btn primary" type="submit">${esc(action)}</button></footer>`:''}</form>`;
+    ${action?`<footer><button type="button" class="btn" id="cancel">Cancel</button><button class="btn primary" type="submit">${esc(action)}</button></footer>`:''}</form>`;
   const form=dialog.querySelector('form');
   $('dismiss').onclick=()=>dialog.close();
   if($('cancel'))$('cancel').onclick=()=>dialog.close();
@@ -28,7 +28,11 @@ function modal(title,html,action,submit,wide=false){
     e.preventDefault();
     try{
       const values=Object.fromEntries([...new FormData(form)].map(([k,v])=>[k,v.trim()]));
-      if(submit&&submit(values)!==false)dialog.close();
+      const previous=graph;
+      if(submit&&submit(values)!==false){
+        dialog.close();
+        if(graph!==previous)graph.focus();
+      }
     }catch(err){
       const error=dialog.querySelector('.error');
       error.textContent=err.message;error.hidden=false;
@@ -44,7 +48,7 @@ function cache(){
     const link=folder?{name:folder.dir.name,raw:[...folder.raw]}:resume;
     localStorage.setItem(storageKey,JSON.stringify({files:[...Lore.pack(world)],link}));
   }
-  catch{notice('Браузер не сохранил копию. Скачай ZIP через меню проекта.')}
+  catch{notice('The browser could not save a copy. Download ZIP from the project menu.')}
 }
 function boot(w,state={},trial){
   graph?.dispose();game?.dispose();
@@ -53,7 +57,8 @@ function boot(w,state={},trial){
   document.title=world.title+' · LORE';
   $('projectName').textContent=world.title;
   document.querySelector('.stage').setAttribute('aria-label',world.title);
-  graph=mountGraph(w,state.index??0);
+  $('drawer').hidden=!state.drawer;
+  graph=mountGraph(w,state.index??0,state.board);
   game=createGame(w,trial);
   function exitGame(){
     game.hide();
@@ -69,7 +74,6 @@ function boot(w,state={},trial){
   }
   if(state.view)showGame(state.view,state.quest,state.selected);
   else if(state.wiki)$('wikiMode').click();
-  else if(state.drawer)$('details').click();
   $('projectButton').onclick=()=>menu($('projectMenu').hidden);
   $('projectMenu').onclick=()=>menu(false);
   $('newProject').onclick=newProject;
@@ -83,7 +87,7 @@ function boot(w,state={},trial){
   $('importCopy').hidden=!window.showDirectoryPicker;
   fileStatus();
   $('source').onclick=source;
-  $('gameSetup').textContent=w.games.length?'Пробный персонаж':'Добавить игровые разделы';
+  $('gameSetup').textContent=w.games.length?'Test character':'Enable game tools';
   $('gameSetup').onclick=setupGame;
   $('schema').onclick=()=>schema(w.objects[graph.current().index].group);
   $('newEntity').onclick=()=>editObject(null,w.objects[graph.current().index].group);
@@ -116,12 +120,12 @@ document.addEventListener('click',e=>{
 let folder=null,resume=null,writing=false;
 function fileStatus(){
   if(host){hostStatus();return}
-  let message='Черновик в браузере';
+  let message='Browser draft';
   if(folder){
     const diff=ProjectFS.plan(folder.base,Lore.pack(world));
     const n=diff.write.length+diff.remove.length;
-    message=folder.dir.name+' · '+(n?'изменено файлов — '+n:'сохранено');
-  }else if(resume)message=resume.name+' · папка отключена';
+    message=folder.dir.name+' · '+(n?'files changed — '+n:'saved');
+  }else if(resume)message=resume.name+' · folder disconnected';
   $('folderStatus').textContent=message;
   $('folderStatus').title=message;
   $('reloadProject').hidden=!folder;
@@ -145,14 +149,14 @@ function source(){
   if(page?.view==='skills')selected=Lore.categoryDir(world,by(world.objects,world.games[0].hero).group)+'/category.md';
   if(page?.view==='quests'&&page.quest)selected='quests/'+page.quest+'/steps/'+page.selected+'.md';
   if(!files.has(selected))selected='project.md';
-  const form=modal('Файлы проекта · '+files.size,
-    `<div class="files"><div class="file-list"><input id="findFile" placeholder="Найти файл" aria-label="Найти файл"><nav id="paths"></nav></div>
+  const form=modal('Project files · '+files.size,
+    `<div class="files"><div class="file-list"><input id="findFile" placeholder="Find file" aria-label="Find file"><nav id="paths"></nav></div>
     <div class="file-view"><small id="currentPath"></small><textarea name="source" id="md" aria-label="Markdown" spellcheck="false"></textarea></div></div>
-    <small>Изменения попадут в черновик. Для записи на диск выбери «Сохранить в папку».</small>`,
-    'Применить',v=>{
+    <small>This will update the draft. To write to disk, select “Save to folder”.</small>`,
+    'Apply',v=>{
       files.set(selected,v.source+'\n');
       const next=Lore.unpack(files);
-      boot(next);cache();notice('Черновик обновлён');
+      boot(next);cache();notice('Draft updated');
     },true);
   function list(){
     const query=$('findFile').value.toLowerCase();
@@ -174,17 +178,17 @@ function source(){
   $('findFile').oninput=list;open();
 }
 function replaceProject(w,link=null){
-  modal('Открыть «'+w.title+'»?',`<p>${w.objects.length} объектов · ${w.links.length} связей · ${w.quests.length} квестов</p>
-    <p>Проект заменит «${esc(world.title)}» в этом браузере. Пробное прохождение сбросится.</p>
-    <button type="button" class="btn" id="backup">Скачать архив текущего проекта</button>`,'Открыть',()=>{
+  modal('Open “'+w.title+'”?',`<p>${w.objects.length} objects · ${w.links.length} links · ${w.quests.length} quests</p>
+    <p>This project will replace “${esc(world.title)}” in this browser. Playtest progress will reset.</p>
+    <button type="button" class="btn" id="backup">Download current project as a ZIP</button>`,'Open',()=>{
       activeProject=null;folder=link;resume=null;boot(w);cache();
     });
   $('backup').onclick=download;
 }
 function fail(err){
   if(err.name==='AbortError')return;
-  modal('Работа с папкой',`<p>${esc(err.message)}</p><p>Текущий черновик остаётся в редакторе.</p><div class="bar">
-    <button class="btn" type="button" id="fallback">Открыть копию папки</button><button class="btn" type="button" id="backup">Скачать ZIP</button></div>`);
+  modal('Project folder',`<p>${esc(err.message)}</p><p>Your current draft will stay in the editor.</p><div class="bar">
+    <button class="btn" type="button" id="fallback">Open a folder copy</button><button class="btn" type="button" id="backup">Download ZIP</button></div>`);
   $('fallback').hidden=!!host;
   $('backup').onclick=download;$('fallback').onclick=()=>$('fileInput').click();
 }
@@ -212,7 +216,7 @@ async function saveFolder(as=false){
   if(host)return saveHosted(as);
   if(writing)return;
   if(!window.showDirectoryPicker){
-    modal('Сохранить папку',`<p>Браузер не поддерживает прямую запись в каталог. Скачай ZIP и распакуй его в пустую папку. Внутри будут отдельные Markdown-файлы.</p>`,'Скачать ZIP',download);
+    modal('Save folder',`<p>Your browser cannot write directly to folders. Download ZIP and extract it to an empty folder. The archive contains individual Markdown-files.</p>`,'Download ZIP',download);
     return;
   }
   try{
@@ -221,7 +225,7 @@ async function saveFolder(as=false){
     if(link!==folder){
       for await(const entry of link.dir.values()){
         if(entry.name==='.DS_Store')continue;
-        if(as||!resume||link.dir.name!==resume.name)throw Error('Для нового проекта выбери пустую папку. Существующий проект сначала открой.');
+        if(as||!resume||link.dir.name!==resume.name)throw Error('Choose an empty folder for a new project. Open an existing project first.');
         link.raw=new Map(resume.raw);link.base=Lore.pack(Lore.unpack(link.raw));reconnect=true;
         break;
       }
@@ -231,17 +235,17 @@ async function saveFolder(as=false){
     async function commit(){
       writing=true;document.querySelector('main').inert=true;
       try{
-        if(link.dir.requestPermission&&await link.dir.requestPermission({mode:'readwrite'})!=='granted')throw Error('Нет доступа к записи в папку.');
+        if(link.dir.requestPermission&&await link.dir.requestPermission({mode:'readwrite'})!=='granted')throw Error('No write access to this folder.');
         const raw=await ProjectFS.save(link.dir,link.raw,link.base,next);
         folder={dir:link.dir,raw,base:next};resume=null;cache();fileStatus();
-        notice('Сохранено файлов — '+write.length+' · '+link.dir.name);
+        notice('Files saved — '+write.length+' · '+link.dir.name);
       }catch(e){fail(e)}
       finally{writing=false;document.querySelector('main').inert=false}
     }
     if(remove.length){
-      modal('Перемещение файлов',`<p>После сохранения новых файлов будут удалены прежние версии по старым путям.</p>${remove.map(p=>'<small>'+esc(p)+'</small>').join('')}`,'Переместить',()=>{commit()});
+      modal('Move files',`<p>After saving the new files, LORE will remove the previous versions at the old paths.</p>${remove.map(p=>'<small>'+esc(p)+'</small>').join('')}`,'Move',()=>{commit()});
     }else if(reconnect){
-      modal('Подключить папку заново?', '<p>'+esc(link.dir.name)+' · после сверки с предыдущей версией будет записано файлов — '+write.length+'.</p>', 'Подключить и сохранить',()=>{commit()});
+      modal('Reconnect folder?', '<p>'+esc(link.dir.name)+' · files to write after comparing with the previous version — '+write.length+'.</p>', 'Connect and save',()=>{commit()});
     }else await commit();
   }catch(e){fail(e)}
 }
@@ -255,10 +259,10 @@ document.addEventListener('keydown',e=>{
 },true);
 
 function newProject(){
-  modal('Новый проект',input('Название','title','','required')+
-    input('Первая категория','group','Документы','required')+input('В единственном числе','single','Документ','required')+
-    input('Первый объект','name','','required')+'<small>Проект откроется без игровых разделов.</small>',
-    'Далее',v=>{
+  modal('New project',input('Name','title','','required')+
+    input('First category','group','Documents','required')+input('Singular name','single','Document','required')+
+    input('First object','name','','required')+'<small>This project will open without game tools.</small>',
+    'Next',v=>{
       const w=exampleWorld();
       for(const key in w)if(Array.isArray(w[key]))w[key]=[];
       w.title=v.title;w.groups=[{id:'root',name:v.group,parent:'',single:v.single,color:'#80c9b7'}];
@@ -268,16 +272,16 @@ function newProject(){
 }
 function setupGame(){
   const game=world.games[0],initial=game?.hero||world.objects[graph.current().index].id;
-  const form=modal('Пробный персонаж',
-    selectBox('Объект','hero',optionsFor(world.objects,initial))+
-    '<div id="levels"></div><small>Прокачка использует числовые атрибуты ветви персонажа с ценой в очках. Смена персонажа сбрасывает пробное прохождение.</small>',
-    'Применить',v=>{
+  const form=modal('Test character',
+    selectBox('Object','hero',optionsFor(world.objects,initial))+
+    '<div id="levels"></div><small>Progression uses numeric attributes with a point cost from the character’s category tree. Changing the character resets playtest progress.</small>',
+    'Apply',v=>{
       change(copy=>{
         const o=by(copy.objects,v.hero);
         let level=v.level;
         if(!level){
           level=uid(copy.fields,'level','key');
-          copy.fields.push({group:o.group,key:level,name:'Уровень',type:'число',kind:'Свойство',unit:'',min:'1',max:'',initial:'1',options:'',ref:'',cost:'',needs:'',rank:'',description:''});
+          copy.fields.push({group:o.group,key:level,name:'Level',type:'число',kind:'Свойство',unit:'',min:'1',max:'',initial:'1',options:'',ref:'',cost:'',needs:'',rank:'',description:''});
         }
         copy.games=[{hero:o.id,level}];
       },{view:'skills'},true);
@@ -285,40 +289,46 @@ function setupGame(){
   function list(){
     const o=by(world.objects,form.elements.hero.value);
     const numbers=Lore.fields(world,o.group).filter(f=>f.type==='число'&&!+f.cost).map(f=>({id:f.key,name:f.name}));
-    $('levels').innerHTML=selectBox('Уровень', 'level',optionsFor(numbers,game?.level||numbers.find(n=>n.name==='Уровень')?.id,'Создать поле «Уровень» от 1'));
+    $('levels').innerHTML=selectBox('Level', 'level',optionsFor(numbers,game?.level||numbers.find(n=>['Level','Уровень'].includes(n.name))?.id,'Create field “Level” from 1'));
   }
   form.elements.hero.onchange=list;list();
 }
 function groupSelect(group){
   const rows=world.groups.map(g=>({id:g.id,name:groupPath(world,g.id)}));
-  return selectBox('Категория','group',optionsFor(rows,group));
+  return selectBox('Category','group',optionsFor(rows,group));
 }
+const fieldType={'число':'Number','текст':'Text','да/нет':'Yes / No','вариант':'Choice','ссылка':'Reference'};
+const booleanLabel=value=>value==='да'?'Yes':value==='нет'?'No':'Unset';
 function fieldInput(w,o,f){
   const key='v-'+f.key,explicit=w.values.find(v=>v.owner===o.id&&v.key===f.key)?.value??'';
-  const hint=f.initial?'По умолчанию · '+(f.type==='ссылка'?by(w.objects,f.initial).name:f.initial):'Не задано';
-  const title=f.name+(f.unit?' · '+f.unit:'')+(f.max?' (до '+f.max+')':'');
+  const hint=f.initial?'Default · '+(f.type==='ссылка'?by(w.objects,f.initial).name:f.type==='да/нет'?booleanLabel(f.initial):f.initial):'Unset';
+  const title=f.name+(f.unit?' · '+f.unit:'')+(f.max?' (to '+f.max+')':'');
   if(f.type==='ссылка')return selectBox(title,key,optionsFor(w.objects,explicit,hint));
   if(['вариант','да/нет'].includes(f.type)){
     const list=f.type==='да/нет'?['да','нет']:Lore.tags(f.options);
-    return selectBox(title,key,option('',hint,explicit)+list.map(t=>option(t,t,explicit)).join(''));
+    return selectBox(title,key,option('',hint,explicit)+list.map(t=>option(t,f.type==='да/нет'?booleanLabel(t):t,explicit)).join(''));
   }
   const limits=f.type==='число'?`type="number" step="${+f.cost?1:'any'}" min="${esc(f.min)}" max="${esc(f.max)}"`:'';
   return input(title,key,explicit,`${limits} placeholder="${esc(hint)}"`);
 }
-function editObject(index,group){
+function editObject(index,group,{parent,location,relation:addRelation}={}){
   const w=world;
   const o=w.objects[index]||{id:uid(w.objects,'obj'),group,name:'',tags:'',art:'',description:'',history:''};
-  const form=modal(index===null?'Добавить объект':o.name,
-    `<div class="two">${input('Название','name',o.name,'required')}${groupSelect(o.group)}</div>
-    ${input('Теги через запятую','tags',o.tags,'placeholder="команда, реликвия"')}
-    <div id="values"></div><button class="btn" id="customize" type="button">${icon('adjustments-horizontal')} Настроить атрибуты категории</button>
-    <h3>Исходящие связи</h3><div id="relations"></div>
-    <button class="btn" id="addLink" type="button">＋ Связь</button>
-    ${area('Описание','description',o.description)}${area('История','history',o.history)}`,
-    'Сохранить',v=>{
+  const targets=w.objects.filter(a=>a.id!==o.id);
+  const form=modal(index===null?(parent?'Add child':'Create entity'):o.name,
+    `<div class="two">${input('Name','name',o.name,'required')}${groupSelect(o.group)}</div>
+    <div class="two">${selectBox('Parent','parent',optionsFor(targets,parent??o.parent,'None'))}
+    ${input('Comma-separated tags','tags',o.tags,'placeholder="crew, relic"')}</div>
+    <div id="values"></div><button class="btn" id="customize" type="button">${icon('adjustments-horizontal')} Edit category attributes</button>
+    <h3>Outgoing relations</h3><div id="relations"></div>
+    <button class="btn" id="addLink" type="button">＋ Add relation</button>
+    ${area('Description','description',o.description)}${area('History','history',o.history)}`,
+    index===null?'Create':'Save',v=>{
       const nextIndex=index??w.objects.length;
+      const state=graph.current();
       change(next=>{
         const updated={...o,name:v.name,group:v.group,tags:Lore.tags(v.tags).join(', '),description:v.description,history:v.history};
+        if(v.parent)updated.parent=v.parent;else delete updated.parent;
         next.objects[nextIndex]=updated;
         next.links=next.links.filter(l=>l.from!==o.id);
         for(const el of $('relations').children){
@@ -327,31 +337,33 @@ function editObject(index,group){
         }
         const fs=Lore.fields(next,v.group);
         const lost=next.values.filter(t=>t.owner===o.id&&!fs.some(f=>f.key===t.key&&Lore.fields(w,o.group).some(old=>old.key===t.key&&old.group===f.group)));
-        if(lost.length)throw new Error('В новой ветви нет части заполненных полей. Сначала очисти их в старой категории.');
+        if(lost.length)throw new Error('The new category lacks some populated fields. Clear these values in the old category first.');
         next.values=next.values.filter(t=>t.owner!==o.id);
         for(const f of fs)if(v['v-'+f.key])next.values.push({owner:o.id,key:f.key,value:v['v-'+f.key]});
-      },{index:nextIndex,wiki:graph.current().wiki,drawer:true},o.id===w.games[0]?.hero);
+      },{...state,index:nextIndex,board:graph.layout('entity',o.id,location)},o.id===w.games[0]?.hero);
     });
-  const targets=w.objects.filter(a=>a.id!==o.id);
   let serial=0;
   function relation(l){
     const i=serial++,el=document.createElement('div');
     el.className='relation';el.dataset.index=i;
-    el.innerHTML=input('Действие','verb'+i,l.verb)+selectBox('Объект','to'+i,optionsFor(targets,l.to))+
-      input('Вес','weight'+i,l.weight,'type="number" min="1" max="5" required')+
-      '<button type="button" class="tool" aria-label="Удалить связь">'+icon('x')+'</button>';
+    el.innerHTML=input('Action','verb'+i,l.verb)+selectBox('Target','to'+i,optionsFor(targets,l.to))+
+      input('Weight','weight'+i,l.weight,'type="number" min="1" max="5" required')+
+      '<button type="button" class="tool" aria-label="Remove relation">'+icon('x')+'</button>';
     el.querySelector('button').onclick=()=>el.remove();
     $('relations').append(el);
+    return el;
   }
   for(const link of w.links.filter(l=>l.from===o.id))relation(link);
-  $('addLink').disabled=!targets.length;$('addLink').onclick=()=>relation({weight:'2'});
+  $('addLink').disabled=!targets.length;
+  $('addLink').onclick=()=>relation({weight:'2'}).querySelector('input').focus();
+  if(addRelation)$('addLink').click();else form.elements.name.focus();
   const draft=new Map();
   function draw(){
     const id=form.elements.group.value;
     for(const el of $('values').querySelectorAll('[name]'))draft.set(el.dataset.scope+'/'+el.name,el.value);
     $('values').innerHTML=Lore.ancestry(w,id).map(g=>{
       const fs=w.fields.filter(f=>f.group===g);
-      return fs.length?`<h3>${esc(by(w.groups,g).name)} ${g!==id?'· унаследовано':''}</h3><div class="two" data-scope="${g}">${fs.map(f=>fieldInput(w,{...o,id:Lore.ancestry(w,o.group).includes(g)?o.id:''},f)).join('')}</div>`:'';
+      return fs.length?`<h3>${esc(by(w.groups,g).name)} ${g!==id?'· inherited':''}</h3><div class="two" data-scope="${g}">${fs.map(f=>fieldInput(w,{...o,id:Lore.ancestry(w,o.group).includes(g)?o.id:''},f)).join('')}</div>`:'';
     }).join('');
     for(const el of $('values').querySelectorAll('[name]')){
       el.dataset.scope=el.closest('[data-scope]').dataset.scope;
@@ -363,19 +375,19 @@ function editObject(index,group){
   $('customize').onclick=()=>{
     if(new URLSearchParams(new FormData(form)).toString()!==pristine){
       const error=dialog.querySelector('.error');
-      error.textContent='Сначала сохрани изменения объекта, затем открой настройки категории.';error.hidden=false;return;
+      error.textContent='Save your object changes first, then open category settings.';error.hidden=false;return;
     }
     schema(form.elements.group.value);
   };
 }
 function schema(id){
   const w=world,g=by(w.groups,id),fs=Lore.fields(w,id);
-  const form=modal('Категории и атрибуты',
-    groupSelect(id)+`<div class="bar"><button class="btn" type="button" id="addSub">＋ Подкатегория</button>
-    <button class="btn" type="button" id="addRoot">＋ Категория</button></div>
+  const form=modal('Categories and attributes',
+    groupSelect(id)+`<div class="bar"><button class="btn" type="button" id="addSub">＋ Subcategory</button>
+    <button class="btn" type="button" id="addRoot">＋ Category</button></div>
     <div class="field-list">${fs.map((f,i)=>`<button type="button" data-field="${i}"><b>${esc(f.name)}</b>
-    <small>${esc(f.type)} ${f.group!==id?' · от «'+esc(by(w.groups,f.group).name)+'»':''}</small>${icon('chevron-right')}</button>`).join('')||'<p>У этой категории пока нет полей.</p>'}</div>
-    <button type="button" id="addField" class="btn primary">＋ Атрибут в «${esc(g.name)}»</button>`);
+    <small>${esc(fieldType[f.type])} ${f.group!==id?' · from “'+esc(by(w.groups,f.group).name)+'”':''}</small>${icon('chevron-right')}</button>`).join('')||'<p>This category has no attributes yet.</p>'}</div>
+    <button type="button" id="addField" class="btn primary">＋ Attribute in “${esc(g.name)}”</button>`);
   form.elements.group.onchange=e=>schema(e.target.value);
   $('addRoot').onclick=()=>addGroup('');
   $('addSub').onclick=()=>addGroup(id);
@@ -385,37 +397,42 @@ function schema(id){
     b.onclick=()=>editField(f.group,f);
   }
 }
-function addGroup(parent){
+function addGroup(parent,location){
   const p=by(world.groups,parent);
-  modal(p?'Подкатегория «'+p.name+'»':'Новая категория',
-    input('Название','name','','required')+input('В единственном числе','single','','required')+
-    input('Цвет','color',p?.color||'#84c1f3','type="color"'),
-    'Создать',v=>{
+  const form=modal(p?'Add subcategory to “'+p.name+'”':'Create category',
+    input('Name','name','','required')+input('Singular name','single','','required')+
+    input('Color','color',p?.color||'#84c1f3','type="color"'),
+    'Create',v=>{
       const id=uid(world.groups,'group');
-      change(w=>w.groups.push({...v,id,parent}));
-      schema(id);return false;
+      const state=location?{index:graph.current().index,board:graph.layout('category',id,location)}:undefined;
+      change(w=>w.groups.push({...v,id,parent}),state);
+      if(!location){schema(id);return false}
     });
+  form.elements.name.focus();
 }
 function editField(group,f,training=false){
   const w=world,keys=Lore.fields(w,group);
   const key=f?.key||uid(w.fields,'field','key');
   const data=f||{kind:training?'Навык':'Свойство',type:training?'число':'текст',min:training?'0':'',max:training?'3':'',initial:training?'0':'',cost:training?'1':''};
+  const kinds=new Map([['Свойство','Property'],['Характеристика','Stat'],['Навык','Skill'],['Умение','Ability'],['Перк','Perk']]);
+  const kind=kinds.get(data.kind)??data.kind;
   const dependencies=keys.filter(a=>a.key!==key&&+a.cost).map(a=>({id:a.key,name:a.name}));
-  const form=modal(f?'Изменить атрибут':'Новый атрибут',
-    `<small>${esc(groupPath(w,group))} · для всей ветви</small>
-    <div class="two">${input('Название','name',data.name,'required')+input('Раздел','kind',data.kind,'list="kinds"')}
-    <datalist id="kinds">${['Свойство','Характеристика','Навык','Умение','Перк'].map(k=>option(k,k)).join('')}</datalist>
-    ${selectBox('Тип значения','type',Lore.types.map(t=>option(t,t,data.type)).join(''))}
+  const form=modal(f?'Edit attribute':'New attribute',
+    `<small>${esc(groupPath(w,group))} · for the entire branch</small>
+    <div class="two">${input('Name','name',data.name,'required')+input('Kind','kind',kind,'list="kinds"')}
+    <datalist id="kinds">${[...kinds.values()].map(k=>option(k,k)).join('')}</datalist>
+    ${selectBox('Value type','type',Lore.types.map(t=>option(t,fieldType[t],data.type)).join(''))}
     <div id="initial"></div></div>
-    <div id="numeric" class="two">${input('Единица','unit',data.unit)+input('Цена прокачки в очках','cost',data.cost,'type="number" min="0" placeholder="Без прокачки"')+
-      input('Минимум','min',data.min,'type="number" step="any"')+input('Максимум','max',data.max,'type="number" step="any"')+
-      selectBox('Требует','needs',optionsFor(dependencies,data.needs,'Без условий'))+input('Нужный ранг','rank',data.rank||'1','type="number" min="1"')}</div>
-    <div id="variants">${input('Варианты через запятую','options',data.options)}</div>
-    ${selectBox('Статья в Вики','ref',optionsFor(w.objects,data.ref,'Нет'))}
-    ${area('Описание','description',data.description||'')}
-    <small>Пустое значение по умолчанию означает «неизвестно». Указанная цена включает прокачку числового атрибута.</small>`,
-    'Сохранить',v=>{
+    <div id="numeric" class="two">${input('Unit','unit',data.unit)+input('Upgrade cost in points','cost',data.cost,'type="number" min="0" placeholder="No upgrades"')+
+      input('Minimum','min',data.min,'type="number" step="any"')+input('Maximum','max',data.max,'type="number" step="any"')+
+      selectBox('Requires','needs',optionsFor(dependencies,data.needs,'None'))+input('Required rank','rank',data.rank||'1','type="number" min="1"')}</div>
+    <div id="variants">${input('Comma-separated options','options',data.options)}</div>
+    ${selectBox('Wiki article','ref',optionsFor(w.objects,data.ref,'None'))}
+    ${area('Description','description',data.description||'')}
+    <small>A blank default means “unknown”. A point cost enables upgrades for a numeric attribute.</small>`,
+    'Save',v=>{
       const next={...v,group,key};
+      next.kind=v.kind===kind?data.kind:[...kinds].find(([,name])=>name===v.kind)?.[0]??v.kind;
       if(v.type!=='число')for(const k of ['min','max','unit','cost','needs','rank'])next[k]='';
       if(!next.needs)next.rank='';
       if(v.type!=='вариант')next.options='';
@@ -427,10 +444,10 @@ function editField(group,f,training=false){
       schema(group);return false;
     });
   function update(){
-    const t=form.elements.type.value,def=t===data.type?data.initial:'',title='По умолчанию';
+    const t=form.elements.type.value,def=t===data.type?data.initial:'',title='Default';
     $('numeric').hidden=t!=='число';$('variants').hidden=t!=='вариант';
-    $('initial').innerHTML=t==='да/нет'?selectBox(title,'initial',['','да','нет'].map(a=>option(a,a||'Не задано',def)).join('')):
-      t==='ссылка'?selectBox(title,'initial',optionsFor(w.objects,def,'Не задано')):input(title,'initial',def);
+    $('initial').innerHTML=t==='да/нет'?selectBox(title,'initial',['','да','нет'].map(a=>option(a,booleanLabel(a),def)).join('')):
+      t==='ссылка'?selectBox(title,'initial',optionsFor(w.objects,def,'Unset')):input(title,'initial',def);
   }
   form.elements.type.onchange=update;update();
 }
@@ -443,7 +460,7 @@ function start(){
       const snapshot=JSON.parse(raw);
       saved=Lore.unpack(new Map(snapshot.files||snapshot));resume=snapshot.link||null;
     }
-  }catch{notice('Не удалось прочитать сохранение браузера. Открыт пример.')}
+  }catch{notice('Could not read the browser draft. Opened the example.')}
   boot(saved||exampleWorld());
 }
 start();

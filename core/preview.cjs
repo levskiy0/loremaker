@@ -6,7 +6,7 @@ const path = require('node:path');
 const { readProject, writeProject, snapshot } = require('./project.cjs');
 
 const assets = new Map(['index.html','style.css','editor.css','vendor/force.min.js','folder.js',
-  'lore.js','world.js','preview.js','game.js','host.js','editor.js','sea.png'].map(name =>
+  'lore.js','world.js','board.js','preview.js','game.js','host.js','editor.js','sea.png'].map(name =>
   ['/studio/' + name, 'prototype/' + name]));
 assets.set('/studio/', 'prototype/index.html');
 assets.set('/brand/LORE.png', 'brand/LORE.png');

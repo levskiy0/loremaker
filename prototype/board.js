@@ -1,0 +1,99 @@
+// The menu owns focus and action targets. The graph owns gestures and projection.
+function mountBoard({viewport,listen,selected,place,view,objects,groups}){
+  const popup=$('boardMenu'),create=$('create'),nodeActions=$('nodeActions');
+  let trigger=null;
+
+  function close(restore=false){
+    if(!trigger)return;
+    const prior=trigger;
+    trigger=null;
+    popup.hidden=true;
+    if(prior.hasAttribute('aria-expanded'))prior.setAttribute('aria-expanded','false');
+    if(restore)prior.focus({preventScroll:true});
+  }
+  function open(source,x,y,anchor=source){
+    close();
+    if(!$('drawer').hidden&&getComputedStyle($('drawer')).position==='absolute')$('close').click();
+    trigger=source;
+    const i=anchor.dataset.entity;
+    const entity=objects[i],group=groups[anchor.dataset.type];
+    const title=entity?.name??group?.name??'Create';
+    const bounds=viewport.getBoundingClientRect();
+    const fromTool=source===create||source===nodeActions;
+    // Leave the source node visible when adding a child next to it.
+    const beside=(value,span)=>Math.max(38,Math.min(value+(value>span/2?-98:98),span-38));
+    const location=entity||group?place(beside(x,bounds.width),y):place(x,y);
+    const actions=entity?[
+      ['eye','View',()=>view(+i)],
+      ['pencil','Edit',()=>editObject(+i)],
+      ['plus','Add child',()=>editObject(null,entity.group,{parent:entity.id,location})],
+      ['circles-relation','Add relation',()=>editObject(+i,null,{relation:true}),objects.length<2]
+    ]:[
+      ['circle-dot','Create entity',()=>editObject(null,group?.id??objects[selected().dataset.entity].group,{location})],
+      ['layers-intersect-2',group?'Add subcategory':'Create category',()=>addGroup(group?.id??'',location)]
+    ];
+    popup.setAttribute('aria-label',title);
+    popup.innerHTML='<div class="menu-title" aria-hidden="true">'+esc(title)+'</div>';
+    actions.forEach(([glyph,label,run,disabled],index)=>{
+      if(index===2)popup.insertAdjacentHTML('beforeend','<hr role="separator">');
+      const el=document.createElement('button');
+      el.type='button';
+      el.setAttribute('role','menuitem');
+      el.tabIndex=-1;
+      el.innerHTML=icon(glyph)+label;
+      if(disabled){
+        el.disabled=true;
+        el.title='Create a second entity to add a relation';
+      }
+      el.onclick=()=>{close(true);run()};
+      popup.append(el);
+    });
+    popup.hidden=false;
+    if(fromTool){
+      source.setAttribute('aria-expanded','true');
+      const button=source.getBoundingClientRect();
+      x=button.left-bounds.left;y=button.bottom-bounds.top+8;
+      if(y+popup.offsetHeight>bounds.height-6)y=button.top-bounds.top-popup.offsetHeight-8;
+    }
+    const clamp=(value,max)=>Math.max(6,Math.min(value,max-6))+'px';
+    popup.style.left=clamp(x,bounds.width-popup.offsetWidth);
+    popup.style.top=clamp(y,bounds.height-popup.offsetHeight);
+    popup.querySelector('button').focus({preventScroll:true});
+  }
+
+  function invoke(source){
+    const anchor=source===nodeActions?selected():source===create?viewport:source;
+    const rect=anchor.getBoundingClientRect(),b=viewport.getBoundingClientRect();
+    if(trigger===source)return close(true);
+    open(source,rect.left-b.left+rect.width/2,rect.top-b.top+rect.height/2,anchor);
+  }
+  create.onclick=()=>invoke(create);
+  nodeActions.onclick=()=>invoke(nodeActions);
+  viewport.addEventListener('contextmenu',e=>e.preventDefault());
+  viewport.addEventListener('keydown',e=>{
+    if(!(e.shiftKey&&e.key==='F10')&&e.key!=='ContextMenu')return;
+    e.preventDefault();
+    invoke(e.target.closest('.node,.heading')||viewport);
+  });
+  popup.onkeydown=e=>{
+    e.stopPropagation();
+    if(e.key==='Escape'){e.preventDefault();close(true);return}
+    if(e.key==='Tab'){close(true);return}
+    const items=[...popup.querySelectorAll('button:enabled')];
+    const active=items.indexOf(document.activeElement);
+    const next={ArrowDown:active+1,ArrowUp:active-1,Home:0,End:items.length-1}[e.key];
+    if(next===undefined)return;
+    e.preventDefault();
+    items[(next+items.length)%items.length].focus();
+  };
+  function outside(e){
+    if(!trigger||popup.contains(e.target))return;
+    if((trigger===create||trigger===nodeActions)&&trigger.contains(e.target))return;
+    close();
+  }
+  listen(document,'pointerdown',outside);
+  listen(document,'focusin',outside);
+  listen(window,'blur',()=>close());
+  listen(window,'resize',()=>close(true));
+  return {close,invoke,open};
+}

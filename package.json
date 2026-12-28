@@ -13,6 +13,7 @@
     "preview": "node bin/lore.cjs preview",
     "mcp": "node bin/lore.cjs mcp",
     "test": "node --test prototype/project.test.js test/*.test.cjs",
+    "test:board": "node --test test/board.test.cjs && node test/ui/board.cjs",
     "bench:baseline": "node bench/baseline.cjs",
     "package": "node desktop/package.cjs"
   },
@@ -25,7 +26,8 @@
   },
   "devDependencies": {
     "@electron/packager": "20.3.1",
-    "electron": "45.8.2"
+    "electron": "45.8.2",
+    "playwright": "1.66.0"
   },
   "repository": {
     "type": "git",

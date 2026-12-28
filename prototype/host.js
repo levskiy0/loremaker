@@ -12,7 +12,7 @@ function connectPreview(){
     const init=payload?{method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload)}:{headers};
     const response=await fetch('/api/project',init);
     const data=await response.json();
-    if(!response.ok)throw Error(data.error||'Сервер проекта недоступен.');
+    if(!response.ok)throw Error(data.error||'Project server unavailable.');
     return data;
   }
   return {
@@ -63,12 +63,12 @@ function hostStatus(){
   const diff=pendingFiles();
   const count=diff?diff.write.length+diff.remove.length:0;
   $('folderStatus').textContent=activeProject?
-    activeProject.name+' · '+(count?'изменено файлов — '+count:'сохранено'):'Новый проект · черновик';
+    activeProject.name+' · '+(count?'files changed — '+count:'saved'):'New project · draft';
   $('projectButton').classList.toggle('hasChanges',isDirty());
   desktop?.dirty(isDirty());
   $('reloadProject').hidden=!activeProject;
   $('reloadProject').onclick=async()=>{
-    if(isDirty()&&!confirm('Перечитать папку и отказаться от локальных правок?'))return;
+    if(isDirty()&&!confirm('Reload the folder and discard local edits?'))return;
     try{applySnapshot(await host.load(),true)}catch(err){fail(err)}
   };
   for(const id of ['openFile','newProject','restoreDemo','saveAs'])$(id).hidden=!desktop;
@@ -83,14 +83,14 @@ function hostStatus(){
   $('mcpConfig').onclick=async()=>{
     try{
       const config=await desktop.mcp();
-      modal('Подключить MCP','<p>Локальный сервер stdio читает сохранённые файлы этой папки. Закрывать LORE после подключения можно.</p>'+
-        '<textarea readonly rows="10" aria-label="Конфигурация MCP" id="mcpText"></textarea>'+
-        '<button type="button" class="btn primary" id="copyConfig">Скопировать JSON</button>');
+      modal('Connect MCP','<p>The local stdio server reads saved files in this folder. You can close LORE after connecting.</p>'+
+        '<textarea readonly rows="10" aria-label="Configuration MCP" id="mcpText"></textarea>'+
+        '<button type="button" class="btn primary" id="copyConfig">Copy JSON</button>');
       $('mcpText').value=JSON.stringify(config,null,2);
       $('copyConfig').onclick=async()=>{
         $('mcpText').select();
-        try{await navigator.clipboard.writeText($('mcpText').value);$('copyConfig').textContent='Скопировано'}
-        catch{$('copyConfig').textContent=document.execCommand('copy')?'Скопировано':'Нажми ⌘ C или Ctrl C'}
+        try{await navigator.clipboard.writeText($('mcpText').value);$('copyConfig').textContent='Copied'}
+        catch{$('copyConfig').textContent=document.execCommand('copy')?'Copied':'Press ⌘ C or Ctrl C'}
       };
     }catch(err){fail(err)}
   };
@@ -98,7 +98,7 @@ function hostStatus(){
 async function saveHosted(as){
   if(writing)return false;
   const moves=as?[]:pendingFiles()?.remove||[];
-  if(moves.length&&!confirm('Переместить объекты? Старые версии этих файлов будут удалены после записи.\n'+moves.join('\n')))return false;
+  if(moves.length&&!confirm('Move objects? Previous versions of these files will be removed after saving.\n'+moves.join('\n')))return false;
   const main=document.querySelector('main');
   writing=main.inert=true;
   try{
@@ -106,7 +106,7 @@ async function saveHosted(as){
     const data=await (as||!activeProject?desktop.saveAs(payload):host.save(payload));
     if(!data)return false;
     activeProject={name:data.name,revision:data.revision,base:Lore.pack(Lore.unpack(new Map(data.files)))};
-    lastWarning='';hostStatus();notice('Проект сохранён · '+data.name);return true;
+    lastWarning='';hostStatus();notice('Project saved · '+data.name);return true;
   }catch(err){fail(err);return false}
   finally{writing=main.inert=false}
 }
@@ -121,8 +121,8 @@ async function startHosted(){
     try{
       const data=await host.load();
       if(original!==activeProject||data.revision===original.revision||writing||dialog.open)return;
-      if(isDirty()){warn('Есть внешние правки. Сохрани копию или перечитай папку.');return}
-      applySnapshot(data,true);notice('Прочитаны изменения с диска');
+      if(isDirty()){warn('External changes detected. Save a copy or reload the folder.');return}
+      applySnapshot(data,true);notice('Reloaded changes from disk');
     }catch(err){warn(err.message)}
     finally{refreshing=false}
   }
@@ -130,7 +130,7 @@ async function startHosted(){
   catch(err){
     if(desktop){boot(exampleWorld());fail(err)}
     else{
-      document.querySelector('main').textContent='LORE · '+err.message+' Открой исходную ссылку из терминала.';
+      document.querySelector('main').textContent='LORE · '+err.message+' Open the original link from your terminal.';
       return;
     }
   }
