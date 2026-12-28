@@ -148,18 +148,21 @@ async function check(browser, url, model, width, reducedMotion) {
     await page.mouse.move(cx, cy);
     await page.mouse.down();
     await page.mouse.move(cx + 28, cy + 24, {steps:4});
-    const dragged = await target.boundingBox();
-    expect(dragged.x - x).toBeCloseTo(28, 0);
-    expect(dragged.y - y).toBeCloseTo(24, 0);
-    // The highlighted source line must move with the button all the way to its rim.
-    const starts = await board.locator('#edges line[opacity="0.92"]').evaluateAll(lines =>
-      lines.map(line => {
-        const point = new DOMPoint(line.x1.baseVal.value, line.y1.baseVal.value).matrixTransform(line.getScreenCTM());
-        return [point.x, point.y];
-      }));
-    const nearest = Math.min(...starts.map(([u,v]) =>
-      Math.hypot(u - dragged.x - dragged.width/2, v - dragged.y - dragged.height/2)));
-    expect(nearest).toBeCloseTo(dragged.width/2, 0);
+    // Drag and highlighted edges paint on the next animation frame.
+    await expect(async () => {
+      const dragged = await target.boundingBox();
+      expect(dragged.x - x).toBeCloseTo(28, 0);
+      expect(dragged.y - y).toBeCloseTo(24, 0);
+      // The highlighted source line must move with the button all the way to its rim.
+      const starts = await board.locator('#edges line[opacity="0.92"]').evaluateAll(lines =>
+        lines.map(line => {
+          const point = new DOMPoint(line.x1.baseVal.value, line.y1.baseVal.value).matrixTransform(line.getScreenCTM());
+          return [point.x, point.y];
+        }));
+      const nearest = Math.min(...starts.map(([u,v]) =>
+        Math.hypot(u - dragged.x - dragged.width/2, v - dragged.y - dragged.height/2)));
+      expect(nearest).toBeCloseTo(dragged.width/2, 0);
+    }).toPass({timeout:2000});
     await page.mouse.up();
     expect(await selected.getAttribute('data-entity')).toBe(selectedBefore);
     expect(errors).toEqual([]);

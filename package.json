@@ -17,6 +17,9 @@
     "preview": "node bin/lore.cjs preview",
     "mcp": "node bin/lore.cjs mcp",
     "test": "node --test prototype/project.test.js test/*.test.cjs",
+    "test:mutations": "npm run home:build && node test/quality/mutate.cjs",
+    "test:visual": "npm run home:build && node test/quality/screenshots.cjs",
+    "test:visual:update": "npm run home:build && node test/quality/screenshots.cjs --update",
     "test:kit": "npm run home:build && node test/ui/hover.cjs && node test/ui/schema.cjs && node test/ui/editor.cjs && node test/ui/kit.cjs",
     "test:editor": "npm run home:build && node test/ui/editor.cjs",
     "test:board": "npm run home:build && node --test test/board.test.cjs && node test/ui/board.cjs",
@@ -42,6 +45,7 @@
     "electron": "45.8.2",
     "esbuild": "0.27.7",
     "playwright": "1.66.0",
+    "pngjs": "7.0.0",
     "typescript": "5.9.3"
   },
   "repository": {
