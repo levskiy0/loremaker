@@ -81,8 +81,8 @@ git commit -m "Keep node and label geometry stable during hover" -- prototype/pr
 ### Task 2: Use the React UI kit in the live entity editor
 
 **Files:**
-- Create: `studio/kit/tokens.css`, `studio/kit/Controls.tsx`, `studio/kit/Overlays.tsx`, `studio/editor/EntityDrawer.tsx`, `studio/editor/editor.css`
-- Modify: `studio/home/main.tsx`, `prototype/editor.js`, `test/ui/board.cjs`, `test/ui/blank-board.cjs`, `test/ui/home.cjs`, `test/ui/home-electron.cjs`, `package.json`, `package-lock.json`
+- Create: `studio/kit/tokens.css`, `studio/kit/Controls.tsx`, `studio/kit/Overlays.tsx`, `studio/editor/EntityDrawer.tsx`, `studio/editor/editor.css`, `studio/editor/main.ts`
+- Modify: `studio/home/main.tsx`, `prototype/editor.js`, `test/ui/board.cjs`, `test/ui/blank-board.cjs`, `test/ui/home.cjs`, `test/ui/home-electron.cjs`, `package.json`, `package-lock.json`, `studio/home/build.mjs`, `core/preview.cjs`, `test/library.test.cjs`, `studio/home/README.md`
 - Test: `test/ui/editor.cjs`
 
 **Interfaces:**
@@ -108,15 +108,17 @@ Run `npm run home:build && node test/ui/editor.cjs && node test/ui/board.cjs && 
 
 - [ ] **Step 5:** Run the real UI suites. Migrate affected test interactions to accessible locators preserving every existing assertion. Capture actual drawer screenshots for review.
 
-- [ ] **Step 6: Verify the behavior**
+- [ ] **Step 6:** Also build a small editor-only entry for authenticated previews. Inject it only if built, preserving standalone operation, the existing CLI routes and the separation from Home and its library. Verify the same UI on the scoped preview. Do not expose a Home or folder route to it.
+
+- [ ] **Step 7: Verify the behavior**
 
 Run `npm run home:build && node test/ui/editor.cjs && node test/ui/board.cjs && node test/ui/blank-board.cjs && node test/ui/home.cjs && node test/ui/home-electron.cjs`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
-git add -- studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx studio/editor/EntityDrawer.tsx studio/editor/editor.css studio/home/main.tsx prototype/editor.js test/ui/board.cjs test/ui/blank-board.cjs test/ui/home.cjs test/ui/home-electron.cjs package.json package-lock.json test/ui/editor.cjs
-git commit -m "Apply the React control kit to entity editing on the live board" -- studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx studio/editor/EntityDrawer.tsx studio/editor/editor.css studio/home/main.tsx prototype/editor.js test/ui/board.cjs test/ui/blank-board.cjs test/ui/home.cjs test/ui/home-electron.cjs package.json package-lock.json test/ui/editor.cjs
+git add -- studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx studio/editor/EntityDrawer.tsx studio/editor/editor.css studio/editor/main.ts studio/home/main.tsx prototype/editor.js test/ui/board.cjs test/ui/blank-board.cjs test/ui/home.cjs test/ui/home-electron.cjs package.json package-lock.json studio/home/build.mjs core/preview.cjs test/library.test.cjs studio/home/README.md test/ui/editor.cjs
+git commit -m "Apply the React control kit to entity editing on the live board" -- studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx studio/editor/EntityDrawer.tsx studio/editor/editor.css studio/editor/main.ts studio/home/main.tsx prototype/editor.js test/ui/board.cjs test/ui/blank-board.cjs test/ui/home.cjs test/ui/home-electron.cjs package.json package-lock.json studio/home/build.mjs core/preview.cjs test/library.test.cjs studio/home/README.md test/ui/editor.cjs
 ```
 
 ### Task 3: Use the same controls for categories and attributes
@@ -158,6 +160,88 @@ git add -- studio/editor/SchemaDrawer.tsx studio/kit/README.md studio/home/main.
 git commit -m "Share the editor kit across categories and attributes" -- studio/editor/SchemaDrawer.tsx studio/kit/README.md studio/home/main.tsx studio/kit/Controls.tsx studio/kit/Overlays.tsx studio/kit/tokens.css studio/editor/editor.css prototype/editor.js test/ui/board.cjs test/ui/blank-board.cjs test/ui/home.cjs test/ui/home-electron.cjs test/ui/schema.cjs
 ```
 
+### Task 4: Make the live controls directly inspectable
+
+**Files:**
+- Create: `studio/kit/Playground.tsx`, `studio/kit/playground.css`
+- Modify: `studio/home/main.tsx`, `studio/kit/README.md`, `package.json`
+- Test: `test/ui/kit.cjs`
+
+**Interfaces:**
+- Consumes: The live kit and editor components from tasks 2 and 3 mounted by the standalone browser launcher.
+- Produces: A direct `/home/?kit` link for trying the actual editable controls in isolation with an in-memory example.
+
+- [ ] **Step 1: Write the failing test**
+
+Verify initial entry directly to the entity drawer, a real searchable picker, local updates and reset. Never alter the library, create a real project or require a folder. Verify Home still launches normally.
+
+```js
+await page.goto(home.url+"?kit")
+await expect(page.getByRole("dialog")).toBeVisible()
+```
+
+- [ ] **Step 2: Verify the failure**
+
+Run `npm run home:build && node test/ui/kit.cjs && node test/ui/home.cjs`. Expect FAIL because there is no direct way to try the controls without first creating a project.
+
+- [ ] **Step 3:** Use the actual editor and shared components in a small component playground. Show a realistic Capacity service example with category, tags and the Seat ledger relation. Open this panel on entry so it can be reviewed immediately. Behind the drawer provide a restrained interactive showcase of the actual inputs, buttons and pickers, a way to reopen the panel and a link to Home. Use the same tokens, English copy and keyboard support. Identify the example as temporary. Keep this separate from authenticated and desktop project paths.
+
+- [ ] **Step 4:** Document one URL and command to check the kit. Add a single npm script to run the new browser interaction checks including hover, schema, entity and playground.
+
+- [ ] **Step 5: Verify the behavior**
+
+Run `npm run home:build && node test/ui/kit.cjs && node test/ui/home.cjs`. Expect PASS for every named case, with no skipped assertions.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add -- studio/kit/Playground.tsx studio/kit/playground.css studio/home/main.tsx studio/kit/README.md package.json test/ui/kit.cjs
+git commit -m "Expose the editor UI kit as a local interactive example" -- studio/kit/Playground.tsx studio/kit/playground.css studio/home/main.tsx studio/kit/README.md package.json test/ui/kit.cjs
+```
+
+### Task 5: Protect the live kit and board with behavioral regressions and mutation testing
+
+**Files:**
+- Create: `test/quality/mutate.cjs`, `test/quality/mutations.cjs`, `test/quality/screenshots.cjs`, `test/quality/baselines`, `test/quality/README.md`
+- Modify: `package.json`, `package-lock.json`
+- Test: `test/quality.test.cjs`
+
+**Interfaces:**
+- Consumes: Live control kit, real production bundle, board hover, Playwright flows and pure v1 model and launcher functions.
+- Produces: `npm run test:mutations` and `npm run test:visual`. Repeatable visual and functional checks with explicit reports and failures.
+
+- [ ] **Step 1: Write the failing test**
+
+Run the unmodified suites first. Mutation examples include changing inheritance, accepting an invalid parent, dropping weight and reflowing a label on hover. Make a temporary controlled visual change in a disposable test and prove comparison fails. Run normal comparison at least twice.
+
+```js
+assert.equal(original.exitCode,0)
+assert.equal(report.survived.length,0)
+assert.ok(report.killed.length>0)
+assert.ok(changed.diffPixels>normal.diffPixels)
+```
+
+- [ ] **Step 2: Verify the failure**
+
+Run `npm run home:build && node --test test/quality.test.cjs && npm run test:mutations && npm run test:visual`. Expect FAIL because there are no real mutation or screenshot checks.
+
+- [ ] **Step 3:** Mutate production code in isolated copies or intercept only production assets in the test browser. Require real targeted tests to fail for the intended reason. Run valid, nontrivial mutants across core and UI. Distinguish kills, survivors, test process errors, syntax errors and timeouts with per-mutant evidence. Never mutate a live checkout or leave modified files behind. Provide an extensible manifest or a pinned mutation framework and support a report path. Test the runner detects survivors.
+
+- [ ] **Step 4:** Keep approved screenshot baselines of the actual editor states at desktop and mobile widths. Use deterministic data, reduced motion, stable font/viewport, explicit per-platform strategy and narrow tolerances. Check focus, scrolling, overflow and component placement. Include Home, graph, populated editor with open picker, category fields and tags. Provide explicit baseline update separate from comparison. Save expected/actual/diff on failure. Document reproduction including platform and browser.
+
+- [ ] **Step 5:** Run both new scripts plus the existing interaction suite. Keep any artifacts from failures out of Git. Add a test that would fail on each surviving meaningful mutant.
+
+- [ ] **Step 6: Verify the behavior**
+
+Run `npm run home:build && node --test test/quality.test.cjs && npm run test:mutations && npm run test:visual`. Expect PASS for every named case, with no skipped assertions.
+
+- [ ] **Step 7: Commit**
+
+```bash
+git add -- test/quality/mutate.cjs test/quality/mutations.cjs test/quality/screenshots.cjs test/quality/baselines test/quality/README.md package.json package-lock.json test/quality.test.cjs
+git commit -m "Guard live interactions with mutation and screenshot checks" -- test/quality/mutate.cjs test/quality/mutations.cjs test/quality/screenshots.cjs test/quality/baselines test/quality/README.md package.json package-lock.json test/quality.test.cjs
+```
+
 ## Exit check
 
-Run the full browser, Electron and Node suites and inspect the built UI on the local Home server.
+Run the full browser, Electron and Node suites and inspect the built UI on the local Home server. Run `npm run test:mutations`, `npm run test:visual` and record a verified unchanged originals pass and killed mutants.

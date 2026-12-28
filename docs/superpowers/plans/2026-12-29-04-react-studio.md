@@ -34,7 +34,7 @@
 
 ## File structure and dependencies
 
-Requires [2026-12-29-02-working-set.md](2026-12-29-02-working-set.md), [2026-12-29-03-local-search.md](2026-12-29-03-local-search.md). Work from the repository root. Paths below describe the planned changes. Each test excerpt names the required assertions. Use Node strict assertions for core tests and the test runner’s expect API for UI tests. Fixture helpers in a test stay local unless explicitly shared.
+Requires [2026-12-29-02-working-set.md](2026-12-29-02-working-set.md), [2026-12-29-03-local-search.md](2026-12-29-03-local-search.md), [2026-12-29-10-interactive-kit.md](2026-12-29-10-interactive-kit.md). Work from the repository root. Paths below describe the planned changes. Each test excerpt names the required assertions. Use Node strict assertions for core tests and the test runner’s expect API for UI tests. Fixture helpers in a test stay local unless explicitly shared.
 
 - `studio/kit/` and `.storybook/` own the catalog. `studio/main.tsx` and `studio/host.ts` bind the window to the existing session.
 - `studio/schema/` owns the type builder, category editor, relation definitions and review. `studio/entities/` owns record forms and reading surfaces.
@@ -44,8 +44,8 @@ Requires [2026-12-29-02-working-set.md](2026-12-29-02-working-set.md), [2026-12-
 ### Task 1: Ship the component catalog
 
 **Files:**
-- Create: `studio/kit/tokens.css`, `studio/kit/Controls.tsx`, `studio/kit/Overlays.tsx`, `studio/kit/Collection.tsx`, `studio/kit/Kit.stories.tsx`, `.storybook/main.ts`, `vite.config.ts`, `tsconfig.json`
-- Modify: `package.json`, `package-lock.json`
+- Create: `studio/kit/Collection.tsx`, `studio/kit/Kit.stories.tsx`, `.storybook/main.ts`, `vite.config.ts`, `tsconfig.json`
+- Modify: `package.json`, `package-lock.json`, `studio/kit/tokens.css`, `studio/kit/Controls.tsx`, `studio/kit/Overlays.tsx`
 - Test: `test/ui/kit.test.tsx`
 
 **Interfaces:**
@@ -68,7 +68,7 @@ Run `npx vitest run test/ui/kit.test.tsx`. Expect FAIL because the controlled pi
 
 - [ ] **Step 3:** Add the TypeScript, Vite, Vitest and Storybook settings in the listed config files. Define `studio:build`, `kit:build` and `test:ui` with `vitest run test/ui/*.test.tsx`. Build UI assets locally and isolate browser tests.
 
-- [ ] **Step 4:** Define dark tokens in `studio/kit/tokens.css`. Implement the S4 input, feedback and collection families in `Controls.tsx` and `Collection.tsx`.
+- [ ] **Step 4:** Extend the dark tokens, inputs and overlays from the live editor in plan 10. Preserve the working keyboard and form behavior. Add the remaining S4 input, feedback and collection families in `Controls.tsx` and `Collection.tsx`.
 
 - [ ] **Step 5:** Implement focus ownership and dismissal in `Overlays.tsx`. Add default, active, disabled, invalid, offline, stale and empty variants to `Kit.stories.tsx`.
 
@@ -79,8 +79,8 @@ Run `npx vitest run test/ui/kit.test.tsx`. Expect PASS for every named case, wit
 - [ ] **Step 7: Commit**
 
 ```bash
-git add -- studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx studio/kit/Collection.tsx studio/kit/Kit.stories.tsx .storybook/main.ts vite.config.ts tsconfig.json package.json package-lock.json test/ui/kit.test.tsx
-git commit -m "Build the accessible LORE component catalog" -- studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx studio/kit/Collection.tsx studio/kit/Kit.stories.tsx .storybook/main.ts vite.config.ts tsconfig.json package.json package-lock.json test/ui/kit.test.tsx
+git add -- studio/kit/Collection.tsx studio/kit/Kit.stories.tsx .storybook/main.ts vite.config.ts tsconfig.json package.json package-lock.json studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx test/ui/kit.test.tsx
+git commit -m "Build the accessible LORE component catalog" -- studio/kit/Collection.tsx studio/kit/Kit.stories.tsx .storybook/main.ts vite.config.ts tsconfig.json package.json package-lock.json studio/kit/tokens.css studio/kit/Controls.tsx studio/kit/Overlays.tsx test/ui/kit.test.tsx
 ```
 
 ### Task 2: Start with an empty project
@@ -174,7 +174,7 @@ git commit -m "Author visual composite types and review schema changes" -- studi
 ### Task 4: Edit and navigate a single source of truth
 
 **Files:**
-- Create: `studio/entities/Inspector.tsx`, `studio/entities/Fields.tsx`, `studio/entities/Wiki.tsx`, `studio/entities/Table.tsx`, `studio/entities/Drafts.ts`, `studio/views/Neighborhood.tsx`
+- Create: `studio/entities/Inspector.tsx`, `studio/entities/Fields.tsx`, `studio/entities/Wiki.tsx`, `studio/entities/Table.tsx`, `studio/entities/Drafts.ts`, `studio/views/Neighborhood.tsx`, `studio/entities/Presentation.tsx`
 - Modify: `studio/ProjectShell.tsx`, `studio/kit/Kit.stories.tsx`
 - Test: `test/ui/author.spec.ts`
 
@@ -207,15 +207,17 @@ Run `npm run studio:build && npx playwright test test/ui/author.spec.ts`. Expect
 
 - [ ] **Step 6:** Expose a visible `+ Create` button and context actions for the selected entity. Use the board actions from plan 00 task 3, surface accessible alternatives in the list and author empty projects without a placeholder.
 
-- [ ] **Step 7: Verify the behavior**
+- [ ] **Step 7:** Use one presentation resolver for compact inspector and full Wiki. Keep the same record identity, permissions, current sub-selection and source in both. Support a default article, typed property list, child rows, relationship summary and preview of the active presentation. Each inspector has Edit, Open in Wiki and Locate in graph. The Wiki expands the same content with breadcrumbs, a linked table of contents where useful, children, backlinks and source. Add domain bindings with declarative metadata in 07 and 08. Test focus and back navigation with a pending draft.
+
+- [ ] **Step 8: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/author.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 8: Commit**
+- [ ] **Step 9: Commit**
 
 ```bash
-git add -- studio/entities/Inspector.tsx studio/entities/Fields.tsx studio/entities/Wiki.tsx studio/entities/Table.tsx studio/entities/Drafts.ts studio/views/Neighborhood.tsx studio/ProjectShell.tsx studio/kit/Kit.stories.tsx test/ui/author.spec.ts
-git commit -m "Share typed entity editing across graph wiki and table" -- studio/entities/Inspector.tsx studio/entities/Fields.tsx studio/entities/Wiki.tsx studio/entities/Table.tsx studio/entities/Drafts.ts studio/views/Neighborhood.tsx studio/ProjectShell.tsx studio/kit/Kit.stories.tsx test/ui/author.spec.ts
+git add -- studio/entities/Inspector.tsx studio/entities/Fields.tsx studio/entities/Wiki.tsx studio/entities/Table.tsx studio/entities/Drafts.ts studio/views/Neighborhood.tsx studio/entities/Presentation.tsx studio/ProjectShell.tsx studio/kit/Kit.stories.tsx test/ui/author.spec.ts
+git commit -m "Share typed entity editing across graph wiki and table" -- studio/entities/Inspector.tsx studio/entities/Fields.tsx studio/entities/Wiki.tsx studio/entities/Table.tsx studio/entities/Drafts.ts studio/views/Neighborhood.tsx studio/entities/Presentation.tsx studio/ProjectShell.tsx studio/kit/Kit.stories.tsx test/ui/author.spec.ts
 ```
 
 ## Exit check

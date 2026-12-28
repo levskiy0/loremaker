@@ -90,7 +90,8 @@ git commit -m "Install declarative project templates without duplication" -- cor
 ### Task 2: Demonstrate nested tables, infrastructure and reusable rows
 
 **Files:**
-- Create: `templates/database.md`, `templates/software.md`, `templates/book.md`
+- Create: `templates/database.md`, `templates/software.md`, `templates/book.md`, `studio/views/Endpoint.tsx`, `studio/views/Endpoint.css`
+- Modify: `studio/views/Projection.ts`, `studio/ProjectShell.tsx`, `studio/entities/Presentation.tsx`, `studio/views/registry.ts`
 - Test: `test/ui/technical-sheets.spec.ts`
 
 **Interfaces:**
@@ -99,7 +100,7 @@ git commit -m "Install declarative project templates without duplication" -- cor
 
 - [ ] **Step 1: Write the failing test**
 
-Name the case `same primitives across project types`. Build a database, two tables and two distinct id rows. Link user_id to users.id, collapse and jump back. Open an infrastructure sheet with the same service, apply a local Docker icon and follow a control to a column. Show the same key on two chapter sheets. F2.
+Name the case `same primitives across project types`. Build a database, two tables and two distinct id rows. Link user_id to users.id, collapse and jump back. Open an infrastructure sheet with the same service, apply a local Docker icon and follow a control to a column. Show the same key on two chapter sheets. F2. From the operation list open GET, then POST. Inspect the POST request and 201 and 409 response JSON and trace a returned field into a column and its FK. Switch to deployment, follow a pipeline failure to its recovery steps. Check keyboard navigation at 390 and 1440 px.
 
 ```js
 expect(saved.source.id).toBe('col-orders-user')
@@ -121,15 +122,21 @@ Run `npm run studio:build && npx playwright test test/ui/technical-sheets.spec.t
 
 - [ ] **Step 5:** In `templates/book.md` set up chapters, a timeline using saved date fields and an entity shared across two chapter sheets. Retain a graph fallback until the schedule renderer is active. Confirm all three imports with the same editor.
 
-- [ ] **Step 6: Verify the behavior**
+- [ ] **Step 6:** Add a reusable Endpoint detail and compact graph variant using the same field and relation primitives. Each method has a stable entity, verb, path template, purpose, auth, path/query/header parameters, request body schema and example, success/error status tabs with response schemas and examples. Ensure long nested JSON scrolls within its region. Search and deep-link to a method. Do not execute network requests. Show column types, nullability, PK, FK, defaults and reference intent in a legible schema diagram and table article, with keyboard-accessible row links.
+
+- [ ] **Step 7:** Use the same example domain for the database and software wiki. Model a small booking service with at least one GET and one POST, linked wiki articles, components, deployment topology, a test → build → deploy pipeline, rollback and an endpoint-to-column trace. Provide an explicit empty-body state where appropriate. Verify sample payloads match their documented shapes and statuses.
+
+- [ ] **Step 8:** S8 specifies compact inspector and Wiki variants. Implement both. The graph node, panel and Wiki must resolve the same operation or column. Preserve the selected method, status, row and return path across views. Favor small semantic tables and clear groupings over raw serialized records. Test a partially documented endpoint, a table with hundreds of columns and two columns named id.
+
+- [ ] **Step 9: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/technical-sheets.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
-git add -- templates/database.md templates/software.md templates/book.md test/ui/technical-sheets.spec.ts
-git commit -m "Demonstrate tables topology and chapters using generic views" -- templates/database.md templates/software.md templates/book.md test/ui/technical-sheets.spec.ts
+git add -- templates/database.md templates/software.md templates/book.md studio/views/Endpoint.tsx studio/views/Endpoint.css studio/views/Projection.ts studio/ProjectShell.tsx studio/entities/Presentation.tsx studio/views/registry.ts test/ui/technical-sheets.spec.ts
+git commit -m "Demonstrate tables topology and chapters using generic views" -- templates/database.md templates/software.md templates/book.md studio/views/Endpoint.tsx studio/views/Endpoint.css studio/views/Projection.ts studio/ProjectShell.tsx studio/entities/Presentation.tsx studio/views/registry.ts test/ui/technical-sheets.spec.ts
 ```
 
 ### Task 3: Define reusable conditions and transition rules
@@ -316,7 +323,7 @@ git commit -m "Edit and simulate support and approval scenarios on sheets" -- st
 
 - [ ] **Step 1: Write the failing test**
 
-Name the case `train an operator or unlock a quest`. Enable Progression without Scenarios, complete training and reset. Load the imported legacy game and enable both modules. Test quest 2 for (level 2, skipped), (3, skipped), (2, completed), (3, completed), then a text branch gated by rank. Disable, reopen and re-enable. F1, F5.
+Name the case `train an operator or unlock a quest`. Enable Progression without Scenarios, complete training and reset. Load the imported legacy game and enable both modules. Test quest 2 for (level 2, skipped), (3, skipped), (2, completed), (3, completed), then a text branch gated by rank. Disable, reopen and re-enable. F1, F5. Test the same quest matrix on a fresh template project in the live browser and round-trip a saved item through its wiki article.
 
 ```js
 expect(trainingWithScenariosOff).toBe('ready')
@@ -338,11 +345,13 @@ Run `npm run studio:build && npx playwright test test/ui/progression.spec.ts`. E
 
 - [ ] **Step 5:** Align the legacy conversion in `core/v2/import.cjs` and read-only `quests.get` in `mcp/v2.cjs` with generic records. For legacy consumers keep `quest.level` a string in the compatible projection. Keep v1 tool response shapes for v1 roots. Verify behavior against the original game conditions without introducing a second editor.
 
-- [ ] **Step 6: Verify the behavior**
+- [ ] **Step 6:** Provide a self-contained, original small game project. Include short lore articles for places, protagonists, a faction and a significant item, typed attributes and ownership, personal and ship upgrades, a skill tree and two linked quests. Require completion of the first AND character level ≥3 for the second, which includes a text branch with persistent consequences. Make the same object discoverable in the wiki, the graph and a scenario step.
+
+- [ ] **Step 7: Verify the behavior**
 
 Run `npm run studio:build && npx playwright test test/ui/progression.spec.ts`. Expect PASS for every named case, with no skipped assertions.
 
-- [ ] **Step 7: Commit**
+- [ ] **Step 8: Commit**
 
 ```bash
 git add -- studio/views/Progression.tsx templates/training.md templates/game.md studio/views/registry.ts studio/ProjectShell.tsx studio/kit/Kit.stories.tsx core/v2/import.cjs mcp/v2.cjs test/ui/progression.spec.ts

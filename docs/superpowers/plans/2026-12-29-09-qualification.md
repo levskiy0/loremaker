@@ -171,8 +171,8 @@ git commit -m "Measure interactions under concurrent edits and revocation" -- be
 ### Task 4: Ship the same editor and examples in both hosts
 
 **Files:**
-- Create: `.github/workflows/quality.yml`, `docs/release-checks.md`
-- Modify: `desktop/package.cjs`, `desktop/main.cjs`, `core/preview.cjs`, `package.json`
+- Create: `.github/workflows/quality.yml`, `docs/release-checks.md`, `test/ui/examples.spec.ts`, `docs/example-tour.md`
+- Modify: `desktop/package.cjs`, `desktop/main.cjs`, `core/preview.cjs`, `package.json`, `test/quality/mutations.cjs`, `test/quality/screenshots.cjs`, `test/quality/baselines`, `studio/home/Home.tsx`
 - Test: `test/packaging/offline.test.cjs`
 
 **Interfaces:**
@@ -181,7 +181,7 @@ git commit -m "Measure interactions under concurrent edits and revocation" -- be
 
 - [ ] **Step 1: Write the failing test**
 
-Name the case `start without a development server`. Test a path with spaces, v1 local copy, clean v2 launch with no model, browser preview, command-line validation, indexed search and packaged MCP. F5. Include collection thumbnails, two linked sheets and a disabled progression project in the v2 smoke case.
+Name the case `start without a development server`. Test a path with spaces, v1 local copy, clean v2 launch with no model, browser preview, command-line validation, indexed search and packaged MCP. F5. Include collection thumbnails, two linked sheets and a disabled progression project in the v2 smoke case. Assert each demo loads offline into an isolated copy, can be changed, reopened through both hosts and has navigable compact and Wiki presentations.
 
 ```js
 assert.equal(result.assetsOk,true)
@@ -192,21 +192,25 @@ assert.deepEqual(result.errors,[])
 
 - [ ] **Step 2: Verify the failure**
 
-Run `npm run package && node --test test/packaging/offline.test.cjs`. Expect FAIL because the package omits the new studio renderer.
+Run `npm run package && node --test test/packaging/offline.test.cjs && npx playwright test test/ui/examples.spec.ts && npm run test:mutations && npm run test:visual`. Expect FAIL because the package omits the new studio renderer.
 
 - [ ] **Step 3:** Build the studio before packaging, copy the hashed assets and templates into explicit resources in `desktop/package.cjs`, and resolve only those resources in `desktop/main.cjs` and `core/preview.cjs`. Keep the existing signing verification and legacy CLI smoke test. Exercise packaged local image decoding in addition to Markdown loading.
 
 - [ ] **Step 4:** Add the packaged launch fixture in `test/packaging/offline.test.cjs`, the standard no-network-after-install workflow in `.github/workflows/quality.yml` and release instructions in `docs/release-checks.md`. Exercise S on PRs and M/L on the reference runner. A missing optional model must be reported, not fetched.
 
-- [ ] **Step 5: Verify the behavior**
+- [ ] **Step 5:** Expose four complete example projects from Home. Let the user make a fresh, independent copy of each in both hosts. Keep originals immutable. Provide an English tour with UI actions and expected outcomes. Include cross-view tests for every row of S8. Retain the original empty project flow.
 
-Run `npm run package && node --test test/packaging/offline.test.cjs`. Expect PASS for every named case, with no skipped assertions.
+- [ ] **Step 6:** Extend mutation tests to exercise inherited defaults, field origins, FK targeting, quest gates, permissions, accounting reconciliation, stale data, edit races and response selection. Gate the quality workflow on unmodified suites, meaningful mutant outcomes and approved screenshots of each example. Record OS, font and browser versions, artifacts and explicit triage rules. Automate the usability checks in S8 alongside semantic and time-budget checks.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 7: Verify the behavior**
+
+Run `npm run package && node --test test/packaging/offline.test.cjs && npx playwright test test/ui/examples.spec.ts && npm run test:mutations && npm run test:visual`. Expect PASS for every named case, with no skipped assertions.
+
+- [ ] **Step 8: Commit**
 
 ```bash
-git add -- .github/workflows/quality.yml docs/release-checks.md desktop/package.cjs desktop/main.cjs core/preview.cjs package.json test/packaging/offline.test.cjs
-git commit -m "Package and verify the offline editor across both hosts" -- .github/workflows/quality.yml docs/release-checks.md desktop/package.cjs desktop/main.cjs core/preview.cjs package.json test/packaging/offline.test.cjs
+git add -- .github/workflows/quality.yml docs/release-checks.md test/ui/examples.spec.ts docs/example-tour.md desktop/package.cjs desktop/main.cjs core/preview.cjs package.json test/quality/mutations.cjs test/quality/screenshots.cjs test/quality/baselines studio/home/Home.tsx test/packaging/offline.test.cjs
+git commit -m "Package and verify the offline editor across both hosts" -- .github/workflows/quality.yml docs/release-checks.md test/ui/examples.spec.ts docs/example-tour.md desktop/package.cjs desktop/main.cjs core/preview.cjs package.json test/quality/mutations.cjs test/quality/screenshots.cjs test/quality/baselines studio/home/Home.tsx test/packaging/offline.test.cjs
 ```
 
 ### Task 5: Complete the English repository and retain legacy input compatibility
@@ -254,4 +258,4 @@ git commit -m "Complete English project material and preserve multilingual input
 
 ## Exit check
 
-Run `npm test`, `npm run test:ui`, `npm run test:browser`, `npm run kit:build`, `npm run package`, `node --test test/packaging/offline.test.cjs` and `npm run qualify -- --size L`. Require a versioned report with no missing mandatory measurements, zero errors and explicit optional-model availability. Keep the decision record and thresholds in English. Any failed gate needs a fix or an explicitly reviewed budget change.
+Run `npm test`, `npm run test:ui`, `npm run test:browser`, `npm run kit:build`, `npm run package`, `node --test test/packaging/offline.test.cjs` and `npm run qualify -- --size L`. Require a versioned report with no missing mandatory measurements, zero errors and explicit optional-model availability. Keep the decision record and thresholds in English. Any failed gate needs a fix or an explicitly reviewed budget change. Run all four examples, `npm run test:mutations` and `npm run test:visual` on the release candidate. Require zero unexplained survivors, no invalid baseline and no unexplained screenshot differences.
