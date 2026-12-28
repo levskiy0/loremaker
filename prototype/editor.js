@@ -42,7 +42,45 @@ function modal(title,html,action,submit,wide=false){
   dialog.querySelector('section').scrollTop=0;
   return form;
 }
+// In the standalone launcher each draft has its own identity and save queue.
+// Keep a failed draft open so the user can retry or export the latest edits.
+let librarySession=null;
+function saveDraft(){
+  const session=librarySession, snapshot=world;
+  session.pending=true;
+  session.queue=session.queue.then(async()=>{
+    try{
+      await session.save(snapshot);
+      session.failed=false;
+      $('draftError').hidden=true;
+    }catch(error){
+      session.failed=true;
+      $('draftError').textContent='Could not save this draft. '+projectError(error)+' Retry Home or download ZIP from the project menu.';
+      $('draftError').hidden=false;
+    }
+    if(snapshot===world)session.pending=false;
+  });
+  return session.queue;
+}
+async function leaveDraft(){
+  if(writing||!librarySession)return;
+  const session=librarySession, main=document.querySelector('main');
+  writing=main.inert=true;
+  try{
+    if(session.failed&&!session.pending)saveDraft();
+    await session.queue;
+    if(session.failed)return;
+    graph.dispose();game.dispose();dialog.replaceChildren();
+    world=graph=game=folder=resume=librarySession=null;
+    clearTimeout(feedbackTimer);
+    $('feedback').hidden=true;
+    const empty=template.cloneNode(true);
+    empty.hidden=true;main.replaceWith(empty);
+    session.leave();
+  }finally{main.inert=writing=false}
+}
 function cache(){
+  if(librarySession){saveDraft();return}
   if(host){hostStatus();return}
   try{
     const link=folder?{name:folder.dir.name,raw:[...folder.raw]}:resume;
@@ -86,6 +124,11 @@ function boot(w,state={},trial){
   $('importCopy').onclick=()=>$('fileInput').click();
   $('saveAs').hidden=!window.showDirectoryPicker;
   $('importCopy').hidden=!window.showDirectoryPicker;
+  if(librarySession){
+    $('goHome').hidden=false;
+    $('goHome').onclick=leaveDraft;
+    for(const id of ['newProject','openFile','restoreDemo','importCopy'])$(id).hidden=true;
+  }
   fileStatus();
   $('source').onclick=source;
   $('gameSetup').hidden=!w.objects.length;
@@ -112,7 +155,7 @@ function menu(open){
   $('projectMenu').hidden=!open;
   $('projectButton').setAttribute('aria-expanded',open);
 }
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('.board'))menu(false)});
+document.addEventListener('pointerdown',e=>{if(world&&!e.target.closest('.board'))menu(false)});
 document.addEventListener('click',e=>{
   const target=e.target.closest('[data-edit],[data-tag],[data-quest]');
   if(!target)return;
@@ -132,7 +175,7 @@ function fileStatus(){
   }else if(resume)message=resume.name+' · folder disconnected';
   $('folderStatus').textContent=message;
   $('folderStatus').title=message;
-  $('reloadProject').hidden=!folder;
+  $('reloadProject').hidden=!folder||!!librarySession;
   $('reloadProject').onclick=async()=>{
     try{
       const dir=folder.dir,raw=await ProjectFS.read(dir),w=Lore.unpack(raw);
@@ -194,11 +237,11 @@ function fail(err){
   if(err.name==='AbortError')return;
   modal('Project folder',`<p>${esc(projectError(err))}</p><p>Your current draft will stay in the editor.</p><div class="bar">
     <button class="btn" type="button" id="fallback">Open a folder copy</button><button class="btn" type="button" id="backup">Download ZIP</button></div>`);
-  $('fallback').hidden=!!host;
+  $('fallback').hidden=!!host||!!librarySession;
   $('backup').onclick=download;$('fallback').onclick=()=>$('fileInput').click();
 }
 async function openFolder(){
-  if(writing)return;
+  if(writing||librarySession)return;
   if(desktop){
     try{const data=await desktop.open();if(data)applySnapshot(data)}catch(err){fail(err)}
     return;
@@ -210,12 +253,14 @@ async function openFolder(){
     replaceProject(w,{dir,raw,base:Lore.pack(w)});
   }catch(e){fail(e)}
 }
+async function readCopy(list){
+  const raw=await ProjectFS.collect(list.map(f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]));
+  return Lore.unpack(raw);
+}
 $('fileInput').onchange=async e=>{
+  if(host||librarySession||!world)return;
   const list=[...e.target.files];e.target.value='';if(!list.length)return;
-  try{
-    const raw=await ProjectFS.collect(list.map(f=>[f.webkitRelativePath.split('/').slice(1).join('/'),f]));
-    replaceProject(Lore.unpack(raw));
-  }catch(e){fail(e)}
+  try{replaceProject(await readCopy(list))}catch(e){fail(e)}
 };
 async function saveFolder(as=false){
   if(host)return saveHosted(as);
@@ -225,6 +270,7 @@ async function saveFolder(as=false){
     return;
   }
   try{
+    const started=librarySession;
     const link=!as&&folder?folder:{dir:await window.showDirectoryPicker({mode:'readwrite'}),raw:new Map(),base:new Map()};
     let reconnect=false;
     if(link!==folder){
@@ -235,6 +281,7 @@ async function saveFolder(as=false){
         break;
       }
     }
+    if(started!==librarySession)return;
     const next=Lore.pack(world),{write,remove}=ProjectFS.plan(link.base,next);
 
     async function commit(){
@@ -242,7 +289,9 @@ async function saveFolder(as=false){
       try{
         if(link.dir.requestPermission&&await link.dir.requestPermission({mode:'readwrite'})!=='granted')throw Error('No write access to this folder.');
         const raw=await ProjectFS.save(link.dir,link.raw,link.base,next);
-        folder={dir:link.dir,raw,base:next};resume=null;cache();fileStatus();
+        folder={dir:link.dir,raw,base:next};resume=null;
+        if(!librarySession)cache();
+        fileStatus();
         notice('Files saved — '+write.length+' · '+link.dir.name);
       }catch(e){fail(e)}
       finally{writing=false;document.querySelector('main').inert=false}
@@ -255,10 +304,10 @@ async function saveFolder(as=false){
   }catch(e){fail(e)}
 }
 document.addEventListener('keydown',e=>{
-  if(dialog.open)return;
+  if(!world||dialog.open||writing)return;
   if(e.key==='Escape'&&!$('projectMenu').hidden){e.stopImmediatePropagation();menu(false);$('projectButton').focus()}
   if(desktop||!(e.ctrlKey||e.metaKey)||!['KeyS','KeyO'].includes(e.code))return;
-  if(host&&e.code==='KeyO')return;
+  if((host||librarySession)&&e.code==='KeyO')return;
   e.preventDefault();menu(false);
   if(e.code==='KeyS')saveFolder(!host&&e.shiftKey);else openFolder();
 },true);
@@ -450,8 +499,36 @@ function editField(group,f,training=false){
   }
   form.elements.type.onchange=update;update();
 }
+function importCopy(){
+  const picker=$('fileInput');
+  return new Promise(resolve=>{
+    const listeners=new AbortController();
+    const finish=()=>{listeners.abort();picker.value=''};
+    picker.addEventListener('cancel',()=>{finish();resolve(null)},{signal:listeners.signal});
+    picker.addEventListener('change',()=>{
+      const list=[...picker.files];finish();
+      resolve(list.length?readCopy(list):null);
+    },{signal:listeners.signal});
+    picker.click();
+  });
+}
 function start(){
   if(host)return startHosted();
+  if(location.protocol==='http:'&&location.hostname==='localhost'&&location.pathname==='/home/'){
+    const main=document.querySelector('main');
+    if(!window.LoreHome){main.textContent='LORE Home could not load. Run npm run home:build and refresh.';return}
+    main.hidden=true;
+    window.addEventListener('beforeunload',e=>{
+      if(writing||librarySession?.pending||librarySession?.failed){e.preventDefault();e.returnValue=true}
+    });
+    return LoreHome.browser($('home'),{
+      starters:Starters,codec:Lore,importCopy,
+      edit(model,save,leave){
+        librarySession={save,leave,queue:Promise.resolve(),pending:false,failed:false};
+        boot(model);graph.focus();
+      }
+    });
+  }
   let saved;
   try{
     const raw=localStorage.getItem(storageKey);

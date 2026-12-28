@@ -42,10 +42,14 @@ function watchProject(root, notify) {
   return () => { watcher?.close(); clearTimeout(pending); clearInterval(periodic); };
 }
 
-async function preview(input, port = 0) {
-  const {root} = await readProject(input);
-  const token = randomBytes(32).toString('hex');
-  const streams = new Set();
+// Home has its own origin and an explicit asset map. It never receives a disk root.
+const homeAssets = new Map();
+for (const [url, file] of assets) {
+  if (url !== '/studio/index.html') homeAssets.set(url.replace('/studio/', '/home/'), file);
+}
+for (const name of ['home.js','home.css']) homeAssets.set('/home/build/'+name, 'prototype/build/'+name);
+
+async function serve(port, hostname, files, api) {
   let origin;
   const server = createServer(async (request, response) => {
     const send = (status, data) => {
@@ -60,46 +64,73 @@ async function preview(input, port = 0) {
         (request.headers.origin && request.headers.origin !== origin)) return send(403, {});
     try {
       const route = request.url.split('?')[0];
-      if (request.method === 'GET' && assets.has(route)) {
-        const file = assets.get(route);
-        const bytes = await readFile(path.join(__dirname, '..', file));
+      if (request.method === 'GET' && files.has(route)) {
+        const file = files.get(route);
+        let bytes = await readFile(path.join(__dirname, '..', file));
+        if (route === '/home/') {
+          bytes = bytes.toString()
+            .replace('<!-- Home styles -->','<link rel="stylesheet" href="build/home.css">')
+            .replace('<!-- Home script -->','<script src="build/home.js"></script>');
+        }
         response.writeHead(200, { 'Content-Type':mime[path.extname(file)] });
         return response.end(bytes);
       }
-      if (request.headers.authorization !== 'Bearer ' + token) return send(403, {error:'Open the preview link provided by LORE.'});
-      if (route === '/api/project' && request.method === 'GET') return send(200, snapshot(await readProject(root)));
-      if (route === '/api/project' && request.method === 'POST' &&
-          request.headers['content-type'] === 'application/json' && request.headers.origin === origin) {
-        return send(200, snapshot(await writeProject(root, await receive(request))));
-      }
-      if (route === '/api/events' && request.method === 'GET') {
-        response.writeHead(200, { 'Content-Type':'text/event-stream', 'Connection':'keep-alive' });
-        response.write(': connected\n\n');
-        streams.add(response);
-        response.on('close', () => streams.delete(response));
-        return;
-      }
-      send(404, {});
+      if (!api) return send(404, {});
+      await api({request,response,send,route,origin});
     } catch (error) {
-      if (!response.headersSent) send(409, {error:error.message});
+      if (!response.headersSent) send(409, {error:api ? error.message : 'Launcher asset missing. Run npm run home:build.'});
     }
   });
   await new Promise((resolve,reject)=>{
     server.once('error',reject);
     server.listen(port, '127.0.0.1', resolve);
   });
-  origin = 'http://127.0.0.1:' + server.address().port;
-  const unwatch = watchProject(root, () => {
-    for (const client of streams) client.write('data: refresh\n\n');
-  });
+  origin = 'http://' + hostname + ':' + server.address().port;
   return {
-    root, url:origin + '/studio/#' + token,
+    origin,
     close() {
-      unwatch();
-      for (const stream of streams) stream.end();
       server.closeAllConnections();
       return new Promise(resolve => server.close(resolve));
     }
   };
 }
-module.exports = {preview, watchProject};
+
+async function home(port = 4242) {
+  // A preview on the same port at a later date still uses 127.0.0.1, never localhost.
+  const server = await serve(port, 'localhost', homeAssets);
+  return {url:server.origin+'/home/', close:server.close};
+}
+
+async function preview(input, port = 0) {
+  const {root} = await readProject(input);
+  const token = randomBytes(32).toString('hex');
+  const streams = new Set();
+  const server = await serve(port, '127.0.0.1', assets, async ({request,response,send,route,origin}) => {
+    if (request.headers.authorization !== 'Bearer ' + token) return send(403, {error:'Open the preview link provided by LORE.'});
+    if (route === '/api/project' && request.method === 'GET') return send(200, snapshot(await readProject(root)));
+    if (route === '/api/project' && request.method === 'POST' &&
+        request.headers['content-type'] === 'application/json' && request.headers.origin === origin) {
+      return send(200, snapshot(await writeProject(root, await receive(request))));
+    }
+    if (route === '/api/events' && request.method === 'GET') {
+      response.writeHead(200, { 'Content-Type':'text/event-stream', 'Connection':'keep-alive' });
+      response.write(': connected\n\n');
+      streams.add(response);
+      response.on('close', () => streams.delete(response));
+      return;
+    }
+    send(404, {});
+  });
+  const unwatch = watchProject(root, () => {
+    for (const client of streams) client.write('data: refresh\n\n');
+  });
+  return {
+    root, url:server.origin + '/studio/#' + token,
+    close() {
+      unwatch();
+      for (const stream of streams) stream.end();
+      return server.close();
+    }
+  };
+}
+module.exports = {home, preview, watchProject};

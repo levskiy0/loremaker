@@ -15,7 +15,7 @@ function projectError(error){
       '$1 was removed from disk. Save the project to a new folder.');
 }
 function connectPreview(){
-  if(location.protocol!=='http:'||location.hostname!=='127.0.0.1'||location.pathname!=='/studio/')return null;
+  if(location.protocol!=='http:'||location.hostname!=='127.0.0.1'||!['/studio/','/studio/index.html'].includes(location.pathname))return null;
   const key='lore-preview';
   if(location.hash){
     sessionStorage.setItem(key,location.hash.slice(1));

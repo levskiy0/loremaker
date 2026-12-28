@@ -17,7 +17,7 @@ async function main(){
     port:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
   }});
   if (!cmd||values.help){
-    console.log('lore preview [project] [--port 4000] [--no-open] [--json]\nlore mcp <project>\nlore validate <project>');
+    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--port 4000] [--no-open] [--json]\nlore mcp <project>\nlore validate <project>');
     return;
   }
   if(extra.length)throw Error('Укажи одну папку проекта.');
@@ -31,13 +31,22 @@ async function main(){
     console.log(JSON.stringify({valid:true,title:model.title,revision,objects:model.objects.length,links:model.links.length}));
     return;
   }
-  if(cmd!=='preview')throw Error('Используй preview, validate или mcp.');
-  const port=Number(values.port||0);
-  if(!Number.isInteger(port)||port<0||port>65535)throw Error('Неверный номер порта.');
-  const selected=dir||existsSync(path.join(root,'project.md'))?root:path.join(__dirname,'../examples/sea-of-glass');
-  const session=await require('../core/preview.cjs').preview(selected,port);
-  const url=session.url;
-  console.log(values.json?JSON.stringify({url,root:session.root}):'LORE · '+session.root+'\n'+url+'\nCtrl+C — остановить');
+  if(!['preview','home'].includes(cmd))throw Error('Use home, preview, validate or mcp.');
+  const launcher=cmd==='home';
+  if(launcher&&dir!==undefined)throw Error('Home does not accept a project directory.');
+  const port=Number(values.port??(launcher?4242:0));
+  if(!Number.isInteger(port)||port<(launcher?1:0)||port>65535)throw Error('Invalid port.');
+  const {home,preview}=require('../core/preview.cjs');
+  let session;
+  if(launcher) {
+    if(!existsSync(path.join(__dirname,'../prototype/build/home.js')))throw Error('Run npm run home:build first.');
+    session=await home(port);
+  } else {
+    const selected=dir||existsSync(path.join(root,'project.md'))?root:path.join(__dirname,'../examples/sea-of-glass');
+    session=await preview(selected,port);
+  }
+  const {url}=session;
+  console.log(values.json?JSON.stringify({url,root:session.root}):'LORE · '+(session.root||'Home')+'\n'+url+'\nCtrl+C to stop');
   if(!values['no-open'])openURL(url);
   const close=()=>session.close().then(()=>process.exit(0));
   process.once('SIGINT',close);

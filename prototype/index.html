@@ -7,6 +7,7 @@
   <title>LORE</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="editor.css">
+  <!-- Home styles -->
 </head>
 <body>
   <svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -103,6 +104,7 @@ SOFTWARE.
 <symbol id="i-pencil" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />  <path d="M13.5 6.5l4 4" /></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24">  <path stroke="none" d="M0 0h24v24H0z" fill="none"/>  <path d="M12 3a12 12 0 0 0 8.5 3a12 12 0 0 1 -8.5 15a12 12 0 0 1 -8.5 -15a12 12 0 0 0 8.5 -3" /></symbol>
   </svg>
+  <div id="home" hidden></div>
   <main>
     <section class="stage" aria-label="Project graph">
       <div id="viewport" tabindex="0" role="group" aria-label="Graph canvas" aria-keyshortcuts="Shift+F10">
@@ -126,6 +128,7 @@ SOFTWARE.
       </div>
       <section id="game" hidden aria-label="Game"></section>
       <header class="dock board">
+        <button id="goHome" class="tool" hidden aria-label="Home" title="Home"><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
         <img class="logo" src="../brand/LORE.png" alt="LORE">
         <i class="rule"></i>
         <button id="projectButton" title="File and settings" aria-expanded="false" aria-controls="projectMenu">
@@ -240,6 +243,7 @@ SOFTWARE.
   </main>
   <input type="file" id="fileInput" webkitdirectory multiple hidden>
   <dialog id="dialog" aria-labelledby="dialogTitle"></dialog>
+  <div id="draftError" role="alert" hidden></div>
   <div id="feedback" role="status" hidden></div>
   <script src="vendor/force.min.js"></script>
   <script src="world.js"></script>
@@ -250,6 +254,7 @@ SOFTWARE.
   <script src="preview.js"></script>
   <script src="game.js"></script>
   <script src="host.js"></script>
+  <!-- Home script -->
   <script src="editor.js"></script>
 </body>
 </html>
