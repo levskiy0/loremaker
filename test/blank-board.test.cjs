@@ -13,6 +13,15 @@ test('A lone project.md reopens without generating any records', () => {
   assert.deepEqual(Lore.unpack(Lore.pack(world)), world);
 });
 
+test('Folder imports ignore unrelated notes while every Project files entry must parse', () => {
+  const files = new Map([
+    ['project.md', '<!-- LORE 1 · project -->\n# Notebook\n'],
+    ['categories/notes/category.md', '# Category notes\n']
+  ]);
+  assert.deepEqual(Lore.unpack(files).groups, []);
+  assert.throws(() => Lore.unpack(files, { managed:true }), /categories\/notes\/category\.md/);
+});
+
 test('Empty collections still reject dangling references and missing titles', () => {
   const blank = Lore.unpack(new Map([['project.md', '<!-- LORE 1 · project -->\n# Notes\n']]));
   for (const invalid of [

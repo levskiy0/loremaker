@@ -6,6 +6,7 @@ const Lore = require('../prototype/lore.js');
 const { plan } = require('../prototype/folder.js');
 
 function fail(message) { throw new Error(message); }
+class PartialRollbackError extends Error {}
 const conflict = () => fail('Проект изменён на диске. Сохрани локальную копию или перечитай проект.');
 async function stat(file) {
   try { return await fs.lstat(file); }
@@ -165,7 +166,7 @@ async function writeProject(input, payload, initialize = false) {
         }
       } catch { missed.push(item.key); }
     }
-    if (missed.length) fail(error.message + ' Проверь файлы — ' + missed.join(', '));
+    if (missed.length) throw new PartialRollbackError(error.message + ' Проверь файлы — ' + missed.join(', '));
     throw error;
   } finally {
     await Promise.allSettled(prepared.map(item => fs.unlink(item.tmp)));
@@ -173,4 +174,4 @@ async function writeProject(input, payload, initialize = false) {
     await fs.unlink(lock);
   }
 }
-module.exports = { readProject, writeProject, projectRoot, snapshot };
+module.exports = { readProject, writeProject, projectRoot, snapshot, PartialRollbackError };

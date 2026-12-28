@@ -19,6 +19,17 @@ if(process.versions.electron){
   dialog.showMessageBoxSync=()=>globalThis.discard?1:0;
   dialog.showErrorBox=(_,message)=>{throw Error(message)};
   shell.openExternal=async()=>{};
+  // Simulate a concurrent edit after the first rename, then fail the second one.
+  const rename=fs.rename;
+  fs.rename=async(from,to)=>{
+    const root=globalThis.interruptCopy;
+    if(root&&to.startsWith(root+path.sep)&&path.basename(to)==='category.md'){
+      globalThis.interruptCopy=null;
+      await fs.appendFile(path.join(root,'project.md'),'Concurrent edit\n');
+      throw Error('Could not rename '+to);
+    }
+    return rename(from,to);
+  };
   // Hold a real disk read in the test process until the editor has moved on.
   const storage=require('../../core/project.cjs');
   const read=storage.readProject;
@@ -36,7 +47,8 @@ if(process.versions.electron){
 
 async function run(){
   const {_electron,expect}=require('playwright/test');
-  const {readProject}=require('../../core/project.cjs');
+  const {readProject,writeProject}=require('../../core/project.cjs');
+  const Lore=require('../../prototype/lore.js');
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'lore-desktop-'));
   const profile=path.join(dir,'profile'), first=path.join(dir,'one'), second=path.join(dir,'two');
   const copy=path.join(dir,'copy');
@@ -58,6 +70,15 @@ async function run(){
     app=null;
   }
   const pick=root=>app.evaluate((_,folder)=>{globalThis.selection=folder},root);
+  async function partialCopy(folder,submit,warning){
+    const destination=path.join(dir,folder);
+    await fs.mkdir(destination);
+    await app.evaluate((_,root)=>{globalThis.selection=globalThis.interruptCopy=root},await fs.realpath(destination));
+    await submit();
+    await expect(warning).toContainText(/inspect.*folder/i);
+    await expect(warning).not.toContainText(dir);
+    expect(await fs.readFile(path.join(destination,'project.md'),'utf8')).toContain('Concurrent edit');
+  }
   const button=name=>page.getByRole('button',{name,exact:true});
   const row=name=>page.getByRole('listitem').getByRole('button',{name,exact:true});
   const title=name=>expect(page.locator('#projectName')).toHaveText(name);
@@ -132,6 +153,7 @@ async function run(){
     await start('Database','Orders');
     await expect(page.getByRole('alert')).toContainText(/empty folder/i);
     expect((await readProject(first)).model.title).toBe('森 🌲');
+    await partialCopy('interrupted-create',()=>button('Create project').click(),page.getByRole('alert'));
     await pick(second);
     await button('Create project').click();
     await title('Orders');
@@ -173,6 +195,11 @@ async function run(){
     await pick(second);
     await button('Open folder').click();
     await title('Sales');
+    await partialCopy('interrupted-save',()=>action('saveAs'),page.getByRole('dialog'));
+    await button('Close').click();
+    await title('Sales');
+    expect((await page.evaluate(()=>loreDesktop.load())).name).toBe('two');
+    console.log('Interrupted Create and Save As warn about remaining files without exposing paths');
     await pick(copy);
     await action('saveAs');
     await expect(page.locator('#folderStatus')).toContainText('copy');
@@ -202,9 +229,18 @@ async function run(){
     await button('Close').click();
     await title('Sales');
     expect((await readPreview()).status).toBe(200);
-    await fs.writeFile(path.join(second,'project.md'),'<!-- LORE 1 · project -->\n# Updated\n');
+    const before=await page.evaluate(()=>loreDesktop.list());
+    const {model,revision}=await readProject(second);
+    model.title='Updated';
+    model.groups.push({id:'notes',name:'Notes',single:'Note',color:'#84c1f3'});
+    model.objects.push({id:'new',name:'Review',group:'notes'});
+    await writeProject(second,{revision,files:[...Lore.pack(model)]});
     await title('Updated');
     await home();
+    const after=await page.evaluate(()=>loreDesktop.list());
+    expect(after).toEqual([{...before[0],name:'Updated',detail:'3 categories · 6 entities'},...before.slice(1)]);
+    await expect(row('Updated')).toBeVisible();
+    console.log('External edits refresh the Home summary without changing recency');
     await expect(readPreview()).rejects.toThrow();
     expect(await page.evaluate(()=>loreDesktop.load())).toBeNull();
     expect(errors).toEqual([]);

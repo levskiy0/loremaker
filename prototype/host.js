@@ -61,16 +61,7 @@ function isDirty(){
 }
 function applySnapshot(data,preserve=false){
   const next=Lore.unpack(new Map(data.files));
-  let state={};
-  if(preserve&&world){
-    const old=graph.current();
-    const target=world.objects[old.index]?.id;
-    state={...old,index:Math.max(0,next.objects.findIndex(o=>o.id===target))};
-    const tab=game.state();
-    if(tab&&next.games.length){
-      state=tab.quest&&!Lore.byId(next.quests,tab.quest)?{view:'quests'}:tab;
-    }
-  }
+  const state=preserve&&world?sessionView(next):{};
   activeProject={name:data.name,revision:data.revision,base:Lore.pack(next)};
   lastWarning='';
   boot(next,state);

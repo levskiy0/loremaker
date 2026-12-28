@@ -1,7 +1,7 @@
 const { app, BrowserWindow, ipcMain, Menu, dialog, shell, session } = require('electron');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { readProject, writeProject, snapshot } = require('../core/project.cjs');
+const { readProject, writeProject, snapshot, PartialRollbackError } = require('../core/project.cjs');
 const { preview, watchProject } = require('../core/preview.cjs');
 const { recents } = require('./recents.cjs');
 const Lore = require('../prototype/lore.js');
@@ -14,6 +14,7 @@ const args = process.argv.slice(app.isPackaged?1:2);
 const index = args.indexOf('--project');
 let initial = index===-1 ? null : args[index+1];
 let win, current, unwatch, studio, dirty=false, busy=false;
+let latestRead=0;
 
 function trusted(event){
   return win && !win.isDestroyed() && event.sender === win.webContents &&
@@ -47,6 +48,7 @@ function unbind(){
 }
 async function bind(project,starter){
   // Remember only validated reads or completed writes. A history failure must not undo a save.
+  latestRead++;
   await history.remember(project,starter).catch(()=>console.error('Could not update recent projects.'));
   if(current !== project.root || !unwatch){
     await unbind();
@@ -75,11 +77,22 @@ async function saveCopy(payload,starter){
   if(!root)return null;
   let project;
   try{project=await writeProject(root,payload,true)}
-  catch{throw Error('Could not create this project. Choose an empty folder with write access.')}
+  catch(error){
+    if(error instanceof PartialRollbackError)
+      throw Error('The copy failed and some files may remain. Inspect the destination folder before trying again.');
+    throw Error('Could not create this project. Choose an empty folder with write access.');
+  }
   return bind(project,starter);
 }
 route('load',async()=>{
-  if(current)return snapshot(await read(current));
+  if(current){
+    const request=++latestRead;
+    const project=await read(current);
+    // A slow read must not overwrite a more recent refresh or save.
+    if(request===latestRead&&project.root===current)
+      await history.refresh(project).catch(()=>console.error('Could not update recent projects.'));
+    return snapshot(project);
+  }
   if(!initial)return null;
   const root=path.resolve(initial);initial=null;
   return bind(await read(root));

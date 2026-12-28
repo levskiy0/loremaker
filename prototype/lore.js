@@ -100,13 +100,14 @@ const Lore=(()=>{
     }
     return {item,parts,order};
   }
-  function unpack(files){
+  function unpack(files,{managed=false}={}){
     check(files.has('project.md'),'The project folder needs a project.md with a LORE 1 header.');
     const w={groups:[],objects:[],fields:[],values:[],links:[],games:[],quests:[],scenes:[],choices:[]};
     const order=new Map(),expected=new Set(),paths=new Set();
     let size=0;
     for(const [path,raw] of files){
-      if(path!=='project.md'&&!raw.replace(/^\uFEFF/,'').startsWith('<!-- LORE '))continue;
+      // Folder imports can contain unrelated notes. Every entry in Project files is ours.
+      if(!managed&&path!=='project.md'&&!raw.replace(/^\uFEFF/,'').startsWith('<!-- LORE '))continue;
       try{
         size+=raw.length;
         check(size<=4_000_000&&raw.length<=500000,'The project or document exceeds the size limit.');

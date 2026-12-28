@@ -1,11 +1,55 @@
 // Run with npm run test:board using local Chrome, or set CHROMIUM_PATH to a Chromium executable.
 const { chromium, expect } = require('playwright/test');
-const { mkdtemp, cp, rm } = require('node:fs/promises');
+const { mkdtemp, cp, rm, unlink } = require('node:fs/promises');
 const path = require('node:path');
 const os = require('node:os');
 const { preview } = require('../../core/preview.cjs');
 const { readProject, writeProject } = require('../../core/project.cjs');
 const Lore = require('../../prototype/lore.js');
+const Starters = require('../../prototype/starters.js');
+
+async function checkZoomSwitch(browser) {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'lore-zoom-'));
+  let app, page;
+  try {
+    const files = Lore.pack(Starters.create('Services', 'architecture'));
+    await writeProject(root, { files:[...files] }, true);
+    app = await preview(root);
+    page = await browser.newPage({ reducedMotion:'reduce' });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await page.goto(app.url, { waitUntil:'domcontentloaded' });
+    for (const [view, selector, count] of [['clusters','.heading',2], ['overview','.node',3]]) {
+      for (let i=0; i<3; i++) await page.locator('#larger').click();
+      await expect(page.locator('#scale')).toHaveText('173%');
+      await page.locator('#'+view).click();
+      await expect(page.locator('#scale')).toHaveText('100%');
+      const displayed = page.locator('#viewport '+selector+':visible');
+      await expect(displayed).toHaveCount(count);
+      expect(errors).toEqual([]);
+      for (const item of await displayed.all()) await expect(item).toBeInViewport();
+    }
+    console.log('High-zoom switches between categories and entities passed');
+    await page.locator('#network').click();
+    await page.locator('#categoryButton').click();
+    await page.locator('#uncheckAll').press('Enter');
+    await page.keyboard.press('Escape');
+    await page.locator('#projectButton').click();
+    await page.locator('#source').click();
+    const md = page.locator('#md');
+    await md.fill((await md.inputValue()).replace('- Порядок: 1','- Порядок: 4'));
+    await page.locator('dialog [type=submit]').click();
+    await expect(page.locator('#viewport .node').last()).toHaveAccessibleName('Booking API');
+    await expect(page.locator('#viewport .node:visible')).toHaveCount(1);
+    await expect(page.locator('#viewport .node:visible')).toHaveAccessibleName('Booking API');
+    expect(errors).toEqual([]);
+    console.log('Markdown reordering keeps the focused neighborhood and filters');
+  } finally {
+    await page?.close();
+    await app?.close();
+    await rm(root, { recursive:true, force:true });
+  }
+}
 
 async function separated(a, b) {
   const A = await a.boundingBox(), B = await b.boundingBox();
@@ -27,6 +71,8 @@ async function checkHiddenPins(browser) {
     await writeProject(root, { files:[...files] }, true);
     app = await preview(root);
     page = await browser.newPage({ viewport:{ width:1024, height:844 }, reducedMotion:'reduce' });
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
     await page.goto(app.url, { waitUntil:'domcontentloaded' });
     const node = name => page.locator('#viewport').getByRole('button', { name, exact:true });
     async function create(name) {
@@ -47,6 +93,50 @@ async function checkHiddenPins(browser) {
     await expect(node('B')).toBeVisible();
     await separated(node('A'), node('B'));
     console.log('Hidden placements passed at 1024 px');
+
+    await node('A').click();
+    await create('C');
+    await node('C').click();
+    await page.locator('#larger').click();
+    await page.mouse.move(16,220);
+    await page.mouse.down({ button:'right' });
+    await page.mouse.move(40,240);
+    await page.mouse.up({ button:'right' });
+    const camera = () => page.locator('#scene').evaluate(el => el.style.transform);
+    const originalCamera = await camera();
+    await create('D');
+    const pin = await node('D').boundingBox();
+    const action = async id => {
+      await page.locator('#projectButton').click();
+      await page.locator('#'+id).click();
+    };
+    async function preserved() {
+      await expect(page.locator('#scale')).toHaveText('120%');
+      expect(await camera()).toEqual(originalCamera);
+      await expect(page.locator('#depth')).toBeVisible();
+      await expect(page.locator('#undoLayout')).toBeVisible();
+      await expect(node('B')).toBeHidden();
+      for (const name of ['A','C','D']) await expect(node(name)).toBeVisible();
+      expect(await node('D').boundingBox()).toEqual(pin);
+      expect(errors).toEqual([]);
+    }
+    await action('source');
+    await page.locator('[data-path="project.md"]').click();
+    await page.locator('#md').fill('<!-- LORE 1 · project -->\n# Revised');
+    await page.locator('dialog [type=submit]').click();
+    await expect(page.locator('#projectName')).toHaveText('Revised');
+    await preserved();
+    await action('saveFile');
+    await expect(page.locator('#projectButton')).not.toHaveClass(/hasChanges/);
+    // Removing an earlier record shifts every surviving node and history index.
+    await unlink(path.join(root,'categories/root/objects/first.md'));
+    await expect(page.locator('#viewport .node')).toHaveCount(4);
+    await preserved();
+    await page.locator('#returnNode').click();
+    await expect(page.locator('#viewport .node:visible')).toHaveCount(1);
+    await expect(node('A')).toBeVisible();
+    expect(errors).toEqual([]);
+    console.log('Source edits and disk deletions preserve pins, zoom and navigation by ID');
   } finally {
     await page?.close();
     await app?.close();
@@ -357,6 +447,7 @@ async function check(browser, width) {
   const browser = await chromium.launch(process.env.CHROMIUM_PATH ?
     { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' });
   try {
+    await checkZoomSwitch(browser);
     await checkHiddenPins(browser);
     for (const width of [390, 1024, 1440]) await check(browser, width);
   } finally { await browser.close(); }

@@ -18,6 +18,9 @@ const nodes=w.objects.map((o,i)=>[esc(o.name),roots.findIndex(g=>g.id===Lore.anc
   ...(demoSeeds[art(i)]||[600+Math.sin(i)*400,325+Math.cos(i)*210,15,1])]);
 const tint=i=>categories[nodes[i][1]][2];
 const index=new Map(w.objects.map((o,i)=>[o.id,i]));
+// Markdown order and disk deletions can change every index on the next mount.
+const entityId=i=>i===null?null:w.objects[i].id;
+const surviving=keys=>keys.filter(key=>index.has(key)).map(key=>index.get(key));
 const links=w.links.map(l=>[index.get(l.from),index.get(l.to),esc(l.verb),+l.weight]);
 for(const [child,o] of w.objects.entries()){
   if(o.parent)links.push([index.get(o.parent),child,'owns',5,true]);
@@ -44,15 +47,21 @@ const symbols={26:'rosette',29:'certificate',36:'diamond',41:'volume',46:'salt',
 const mainIds=roots.map((_,t)=>nodes.findIndex(n=>n[1]===t));
 const empty=!ids.length;
 let selected=all, grouped=empty||!!saved?.aggregate, split=false;
-let focusId=empty?null:start, center=empty?null:saved?saved.center:start;
+let focusId=empty?null:start;
+let center=empty||saved?.center===null?null:index.get(saved?.center)??focusId;
 const category=()=>w.objects[focusId]?.group??(groupIndex.has(saved?.focus)?saved.focus:groups[0]?.id);
 let restoring=!!saved;
-const restored=saved?.scope;
+const restored=empty?null:saved?.scope;
 if(restored){
   grouped=restored.grouped;
-  selected=all.filter(t=>restored.selected.includes(roots[t].id)||t===typeOf(start));
+  selected=all.filter(t=>restored.selected.includes(roots[t].id)||(saved.focus&&t===typeOf(start)));
+  if(center===null&&!selected.length)selected=all;
 }
 const pins=saved?.pins??new Map();
+for(const key of pins.keys()){
+  const [kind,id]=key.split('/');
+  if(!(kind==='category'?groupIndex:index).has(id))pins.delete(key);
+}
 const pinKey=(category,id)=>(category?'category/':'entity/')+id;
 const keyOf=id=>pinKey(aggregate,(aggregate?groups:w.objects)[id].id);
 const originX=width=>width/2+(width<740?18:12),originY=height=>height/2+17;
@@ -74,7 +83,9 @@ let groupHover=-1;
 let depth=restored?.depth??2;
 if(restored){
   expanded=restored.expanded;
-  trail=restored.trail.map(step=>({...step,
+  trail=restored.trail.filter(step=>step.id===null||index.has(step.id)).map(step=>({...step,
+    id:index.get(step.id)??null,focus:index.get(step.focus)??index.get(step.id)??focusId,
+    visible:surviving(step.visible),
     edges:links.filter(edge=>step.edges.has(edgeKey(edge)))
   }));
   $('weight').value=$('minimum').value=restored.weight;
@@ -339,7 +350,7 @@ function refresh(reset=true){
     neighborhood();
     // Keep the current neighborhood while authoring, including unlinked new entities.
     if(restoring&&restored){
-      visible=[...new Set([...visible,...restored.visible,focusId])];
+      visible=[...new Set([...visible,...surviving(restored.visible),focusId])];
       const shown=new Set(visible);
       edges=eligibleLinks.filter(edge=>shown.has(edge[0])&&shown.has(edge[1])&&
         (edges.includes(edge)||edge[3]>=+$('weight').value));
@@ -373,7 +384,8 @@ function refresh(reset=true){
       el.innerHTML=icon('grip-vertical')+categories[t][0]+'<span>'+nodes.filter(n=>n[1]===t).length+'</span>';
     }
   });
-  if(reset){resetView();$('undoLayout').hidden=!pins.size}
+  // The existing coordinates still describe the previous view until arrange runs.
+  if(reset){resetView(false);$('undoLayout').hidden=!pins.size}
   if(!$('drawer').hidden)panel(true);
   arrange(!reset);
 }
@@ -816,11 +828,11 @@ function magnify(factor,x=0,y=0){
   dy=y-(y-dy)*zoom/old;
   transform();
 }
-function resetView(){zoom=1;dx=0;dy=0;transform()}
+function resetView(repaint=true){zoom=1;dx=0;dy=0;transform(repaint)}
 
 $('smaller').onclick=()=>magnify(1/1.2);
 $('larger').onclick=()=>magnify(1.2);
-$('scale').onclick=resetView;
+$('scale').onclick=()=>resetView();
 $('fit').onclick=()=>{resetView();fitSimulation();render()};
 $('undoLayout').onclick=()=>{pins.clear();resetView();$('undoLayout').hidden=true;arrange()};
 
@@ -874,10 +886,11 @@ function layout(kind=aggregate?'category':'entity',id,location){
   const {w,h,cx,cy,k}=base;
   const positions=new Map(base.particles.map(p=>[keyOf(p.id),{x:p.x,y:p.y}]));
   return {pins:nextPins,positions,w,h,cx,cy,k,zoom,dx,dy,focus:id,
-    aggregate:kind==='category',center:kind==='category'||aggregate?null:center,
+    aggregate:kind==='category',center:kind==='category'||aggregate?null:entityId(center),
     scope:kind==='entity'&&!aggregate?{
-      grouped,selected:selected.map(t=>roots[t].id),visible,depth,expanded,
-      trail:trail.map(step=>({...step,edges:new Set(step.edges.map(edgeKey))})),
+      grouped,selected:selected.map(t=>roots[t].id),visible:visible.map(entityId),depth,expanded,
+      trail:trail.map(step=>({...step,id:entityId(step.id),focus:entityId(step.focus),
+        visible:step.visible.map(entityId),edges:new Set(step.edges.map(edgeKey))})),
       weight:$('weight').value,bridges:$('bridges').checked,verbs:$('verbs').checked,
       grid:$('grid').checked,names:!$('scene').classList.contains('no-names')
     }:null};

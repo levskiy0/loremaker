@@ -48,6 +48,13 @@ function recents(profile) {
     if (!row) throw Error('UNKNOWN project ID. Choose Open folder to reconnect.');
     return row;
   }
+  function summary(model) {
+    const groups = model.groups.length, entities = model.objects.length;
+    return {
+      name:model.title,
+      detail:groups+' '+(groups===1?'category':'categories')+' · '+entities+' '+(entities===1?'entity':'entities')
+    };
+  }
   return {
     list:()=>access(rows=>rows.map(({id,name,opened,starred,detail,starter})=>
       ({id,name,opened,starred,detail,starter}))),
@@ -61,13 +68,18 @@ function recents(profile) {
       find(rows,id).starred = value;
       return persist(rows);
     }),
+    refresh:({root,model})=>access(rows=>{
+      const existing = rows.find(row=>row.root===root);
+      const {name,detail} = summary(model);
+      if (!existing || (existing.name===name && existing.detail===detail)) return;
+      Object.assign(existing,{name,detail});
+      return persist(rows);
+    }),
     remember:({root,model},starter)=>access(rows=>{
       const existing = rows.find(row=>row.root===root);
-      const groups = model.groups.length, entities = model.objects.length;
       const entry = {
-        id:existing?.id??randomUUID(), root, name:model.title, opened:Date.now(),
-        starred:existing?.starred??false, starter:starter??existing?.starter,
-        detail:groups+' '+(groups===1?'category':'categories')+' · '+entities+' '+(entities===1?'entity':'entities')
+        id:existing?.id??randomUUID(), root, ...summary(model), opened:Date.now(),
+        starred:existing?.starred??false, starter:starter??existing?.starter
       };
       return persist([entry,...rows.filter(row=>row!==existing)]);
     })

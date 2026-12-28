@@ -98,6 +98,19 @@ async function check(browser, width) {
     page.setDefaultTimeout(4000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    // Observe real D3 calls, with the first category as a positive control.
+    await page.route('**/vendor/force.min.js', async route => {
+      const response = await route.fetch();
+      const body = await response.text() + `
+        ;window.simulationSizes=[];
+        const simulate=d3.forceSimulation;
+        d3={...d3,forceSimulation(particles){
+          simulationSizes.push(particles.length);
+          return simulate(particles);
+        }};
+      `;
+      await route.fulfill({ response, body });
+    });
     await page.goto(app.url, { waitUntil:'domcontentloaded' });
     const board = page.locator('#viewport');
     const dialog = page.locator('#dialog');
@@ -114,6 +127,7 @@ async function check(browser, width) {
     };
     await expect(page.locator('#projectName')).toHaveText('Notebook');
     await expect(board.locator('.node,.heading')).toHaveCount(0);
+    expect(await page.evaluate(() => window.simulationSizes)).toEqual([]);
     for (const id of ['questsMode','skillsMode','details','nodeActions']) {
       await expect(page.locator('#' + id)).toBeHidden();
     }
@@ -147,6 +161,9 @@ async function check(browser, width) {
     await submit();
     await expect(button(page, 'Create entity')).toBeInViewport();
     await expect(board.locator('.heading')).toContainText('Ships');
+    const simulations = await page.evaluate(() => window.simulationSizes);
+    expect(simulations).not.toContain(0);
+    expect(simulations).toContain(1);
     await save();
     expect((await readProject(root)).model.objects).toEqual([]);
     await page.reload({ waitUntil:'domcontentloaded' });

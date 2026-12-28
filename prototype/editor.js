@@ -192,6 +192,14 @@ function download(){
   document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
+function sessionView(next){
+  const old=graph.current(),target=world.objects[old.index]?.id;
+  const index=Math.max(0,next.objects.findIndex(o=>o.id===target));
+  const tab=game.state();
+  let view=old;
+  if(tab&&next.games.length)view=tab.quest&&!by(next.quests,tab.quest)?{view:'quests'}:tab;
+  return {...view,index,board:graph.layout()};
+}
 function source(){
   const files=Lore.pack(world),paths=[...files.keys()].sort();
   const current=world.objects[graph.current().index];
@@ -206,8 +214,8 @@ function source(){
     <small>This will update the draft. To write to disk, select “Save to folder”.</small>`,
     'Apply',v=>{
       files.set(selected,v.source+'\n');
-      const next=Lore.unpack(files);
-      boot(next);cache();notice('Draft updated');
+      const next=Lore.unpack(files,{managed:true});
+      boot(next,sessionView(next));cache();notice('Draft updated');
     },true);
   function list(){
     const query=$('findFile').value.toLowerCase();

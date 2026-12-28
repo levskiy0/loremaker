@@ -78,3 +78,17 @@ test('A legacy last path becomes a recent, even offline, and remains available a
   assert.equal(updated.id,legacy.id);
   assert.equal(updated.name,'森 🌲');
 });
+
+test('External edits update only the matching summary and keep recency and stars intact',async t=>{
+  const {profile,project}=await fixture(t);
+  const older=await project('first'),newer=await project('second');
+  const history=recents(profile);
+  await history.remember(older,'blank');
+  const [first]=await history.list();
+  await history.star(first.id,true);
+  await history.remember(newer);
+  const [recent,starred]=await history.list();
+  await fs.writeFile(path.join(older.root,'project.md'),'<!-- LORE 1 · project -->\n# New name\n');
+  await history.refresh(await readProject(older.root));
+  assert.deepEqual(await recents(profile).list(),[recent,{...starred,name:'New name'}]);
+});

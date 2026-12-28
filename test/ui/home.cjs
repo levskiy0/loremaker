@@ -89,6 +89,28 @@ async function check(browser, url, width) {
     await project('Supply chain').click();
     await expect(page.locator('#projectName')).toHaveText('Supply chain');
     await expect(page.locator('#viewport')).toContainText('Products');
+    await page.locator('#emptyAction').click();
+    await page.locator('#dialog [name=name]').fill('Compass');
+    await page.locator('#dialog [type=submit]').click();
+    await page.locator('#projectButton').click();
+    await button('Project files').click();
+    const md = page.locator('#md');
+    const entity = await md.inputValue();
+    expect(entity).toContain('# Compass');
+    for (const invalid of [entity.replace(/^.*\n/,''), entity.replace('LORE','LOR')]) {
+      await md.fill(invalid);
+      await page.locator('[data-path="project.md"]').click();
+      await button('Apply').click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText(/objects\/.*\.md/i);
+      await page.locator('[data-path*="/objects/"]').click();
+      expect(await md.inputValue()).toBe(invalid);
+    }
+    await button('Cancel').click();
+    await returnHome();
+    await page.reload();
+    await project('Supply chain').click();
+    await expect(page.locator('#viewport')).toContainText('Compass');
     await returnHome();
     await expect(page.getByRole('listitem').first()).toContainText('Supply chain');
     await create('Story', 'Щука');
