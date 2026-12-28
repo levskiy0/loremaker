@@ -22,8 +22,18 @@ The library uses [localhost on port 4242](http://localhost:4242/home/). The serv
 - Applying edits saves the draft automatically. Pending and failed saves trigger a warning before leaving the page. If storage fails, keep the editor open and retry Home after freeing storage or download the latest ZIP. If another tab has already saved the project, download a ZIP and import its extracted folder as an independent copy.
 - The direct-file editor at `prototype/index.html` and authenticated `lore preview <project>` work without a Home build. The preview stays on its own origin at 127.0.0.1 and only serves the specified project.
 
+## Editing an entity
+
+Open **Attributes and tags** in the inspector or Wiki, or choose **Edit** from a node menu. **Create entity**, **Add child** and **Add relation** use the same side panel. Search a picker by typing, move with the arrow keys and press Enter to choose. Escape closes the picker first and returns focus to its field. A second Escape cancels the edit.
+
+Press Enter or comma to add a tag. Leaving the tag field also applies it. The numbered controls set a relation’s weight from 1 to 5. Use **Save** or **Create** to apply changes to the current draft. In a desktop folder or a single-project preview, save the project separately to write those changes to disk.
+
 ## Integration and checks
 
 `npm run home:build` type-checks the source and bundles production assets under the ignored `prototype/build/` directory. Hosts can load `home.css` and `home.js` via local script and link tags, including on file URLs. Call `LoreHome.mount(element, adapter)` to render the library. It returns an unmount callback. The `HomeAdapter` contract in [library.ts](./library.ts) supplies metadata, starters, location and actions. A host opens the editor on successful creation, folder selection or project selection. Rejected promises show errors in Home. The browser-specific v1 bridge lives in [main.tsx](./main.tsx).
+
+The [shared controls](../kit/Controls.tsx) and [entity drawer](../editor/EntityDrawer.tsx) are included in the Home bundle for both browser and Electron. The build also produces an editor-only `editor.js` and `editor.css` for authenticated previews. A preview started without these assets uses the direct-file form. The preview never serves the library bundle.
+
+Run `npm run test:editor` to exercise the live drawer in browser drafts and a disposable single-folder preview. Set `LORE_EDITOR_SHOTS=.cache/editor` to capture the editor and its open category picker at 390, 1024 and 1440 px.
 
 Run `npm run test:desktop` for Electron with temporary folders, a disposable profile and native dialogs stubbed inside the test process. Run `npm run test:home` with Chrome installed or set `CHROMIUM_PATH` to a local Chromium executable. The browser tests use temporary loopback ports and isolated contexts. Run `npm test` for the full Node suite.

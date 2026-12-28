@@ -90,8 +90,10 @@ async function check(browser, url, width) {
     await expect(page.locator('#projectName')).toHaveText('Supply chain');
     await expect(page.locator('#viewport')).toContainText('Products');
     await page.locator('#emptyAction').click();
-    await page.locator('#dialog [name=name]').fill('Compass');
-    await page.locator('#dialog [type=submit]').click();
+    const drawer = page.getByRole('dialog',{name:'Create entity'});
+    await expect(drawer.getByRole('combobox',{name:'Category'})).toHaveText('Products');
+    await drawer.getByRole('textbox',{name:'Name',exact:true}).fill('Compass');
+    await drawer.getByRole('button',{name:'Create',exact:true}).click();
     await page.locator('#projectButton').click();
     await button('Project files').click();
     const md = page.locator('#md');

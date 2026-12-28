@@ -1,6 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const { existsSync } = require('node:fs');
 const { projectsPage } = require('../studio/home/library.ts');
 const { home, preview } = require('../core/preview.cjs');
 
@@ -13,7 +14,7 @@ test('Home serves only launcher assets, with no filesystem or project API', asyn
   for (const route of [app.url, origin+'/home/editor.js', origin+'/brand/LORE.png']) {
     assert.equal((await fetch(route)).status, 200, route);
   }
-  for (const route of ['/api/project', '/api/events', '/studio/', '/project.md', '/home/index.html',
+  for (const route of ['/api/project', '/api/events', '/studio/', '/home/build/editor.js', '/project.md', '/home/index.html',
     '/.git/config', '/home/../README.md', '/examples/approval/project.md', '/home/vendor/../lore.js.map']) {
     assert.equal((await fetch(origin+route)).status, 404, route);
   }
@@ -28,6 +29,20 @@ test('Authenticated single-project previews have no library or root switching ro
   const headers = { Authorization:'Bearer '+hash.slice(1) };
   for (const route of ['/home/', '/home/build/home.js', '/studio/build/home.js', '/api/recents', '/api/open']) {
     assert.equal((await fetch(origin+route,{headers})).status, 404, route);
+  }
+  const built = ['editor.js','editor.css'].every(file=>existsSync(path.resolve(__dirname,'../prototype/build',file)));
+  for (const url of ['/studio/', '/studio/index.html']) {
+    const html = await (await fetch(origin+url)).text();
+    assert.equal(html.includes('build/editor.js'), built);
+    assert.equal(html.includes('build/editor.css'), built);
+    assert.doesNotMatch(html,/build\/home/);
+  }
+  const editor = await fetch(origin+'/studio/build/editor.js',{headers});
+  assert.equal(editor.status,built?200:404);
+  if (built) {
+    const js = await editor.text();
+    assert.match(js,/LoreEditor/);
+    assert.doesNotMatch(js,/LoreHome|lore\.projects|openRecent/);
   }
   const response = await fetch(origin+'/api/project?root=../sea-of-glass', {headers});
   assert.match(new Map((await response.json()).files).get('project.md'), /Согласование закупки/);

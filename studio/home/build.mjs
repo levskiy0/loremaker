@@ -1,10 +1,15 @@
 import { build } from 'esbuild';
 
-await build({
-  entryPoints: ['studio/home/main.tsx'],
-  outfile: 'prototype/build/home.js',
-  globalName: 'LoreHome',
+const entries = [
+  ['home','studio/home/main.tsx','LoreHome'],
+  ['editor','studio/editor/main.ts','LoreEditor']
+];
+for (const [name,entry,globalName] of entries) await build({
+  entryPoints: [entry],
+  outfile: `prototype/build/${name}.js`,
+  globalName,
   bundle: true,
+  jsx: 'automatic',
   format: 'iife',
   target: 'es2022',
   minify: true,

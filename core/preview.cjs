@@ -1,6 +1,6 @@
 const { createServer } = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { watch } = require('node:fs');
+const { watch, existsSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { readProject, writeProject, snapshot } = require('./project.cjs');
@@ -67,10 +67,13 @@ async function serve(port, hostname, files, api) {
       if (request.method === 'GET' && files.has(route)) {
         const file = files.get(route);
         let bytes = await readFile(path.join(__dirname, '..', file));
-        if (route === '/home/') {
-          bytes = bytes.toString()
-            .replace('<!-- Home styles -->','<link rel="stylesheet" href="build/home.css">')
-            .replace('<!-- Home script -->','<script src="build/home.js"></script>');
+        if (file === 'prototype/index.html') {
+          const entry = api ? 'editor' : 'home';
+          if (files.has('/studio/build/editor.js') || !api) {
+            bytes = bytes.toString()
+              .replace('<!-- Home styles -->','<link rel="stylesheet" href="build/'+entry+'.css">')
+              .replace('<!-- Home script -->','<script src="build/'+entry+'.js"></script>');
+          }
         }
         response.writeHead(200, { 'Content-Type':mime[path.extname(file)] });
         return response.end(bytes);
@@ -105,7 +108,13 @@ async function preview(input, port = 0) {
   const {root} = await readProject(input);
   const token = randomBytes(32).toString('hex');
   const streams = new Set();
-  const server = await serve(port, '127.0.0.1', assets, async ({request,response,send,route,origin}) => {
+  // A scoped preview can run unbuilt. Never load the Home adapter on this origin.
+  const files = new Map(assets);
+  const editor = ['build/editor.js', 'build/editor.css'];
+  if (editor.every(file=>existsSync(path.join(__dirname,'../prototype',file)))) {
+    for (const file of editor) files.set('/studio/'+file, 'prototype/'+file);
+  }
+  const server = await serve(port, '127.0.0.1', files, async ({request,response,send,route,origin}) => {
     if (request.headers.authorization !== 'Bearer ' + token) return send(403, {error:'Open the preview link provided by LORE.'});
     if (route === '/api/project' && request.method === 'GET') return send(200, snapshot(await readProject(root)));
     if (route === '/api/project' && request.method === 'POST' &&

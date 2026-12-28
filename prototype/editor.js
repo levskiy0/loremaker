@@ -384,6 +384,57 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
   const w=world;
   const o=w.objects[index]||{id:uid(w.objects,'obj'),group,name:'',tags:'',art:'',description:'',history:''};
   const targets=w.objects.filter(a=>a.id!==o.id);
+  function apply(v,relations){
+    const nextIndex=index??w.objects.length;
+    const state=graph.current();
+    change(next=>{
+      const updated={...o,name:v.name,group:v.group,tags:Lore.tags(v.tags).join(', '),description:v.description,history:v.history};
+      if(v.parent)updated.parent=v.parent;else delete updated.parent;
+      next.objects[nextIndex]=updated;
+      next.links=next.links.filter(l=>l.from!==o.id);
+      for(const link of relations)next.links.push({...link,from:o.id});
+      const fs=Lore.fields(next,v.group);
+      const lost=next.values.filter(t=>t.owner===o.id&&!fs.some(f=>f.key===t.key&&Lore.fields(w,o.group).some(old=>old.key===t.key&&old.group===f.group)));
+      if(lost.length)throw new Error('The new category lacks some populated fields. Clear these values in the old category first.');
+      next.values=next.values.filter(t=>t.owner!==o.id);
+      for(const f of fs)if(v['v-'+f.key])next.values.push({owner:o.id,key:f.key,value:v['v-'+f.key]});
+    },{...state,index:nextIndex,board:graph.layout('entity',o.id,location)},o.id===w.games[0]?.hero);
+  }
+  const studio=window.LoreHome||window.LoreEditor;
+  if(studio?.showEntity){
+    const colors=new Map(w.groups.map(g=>[g.id,g.color]));
+    const choices=w.objects.map(({id,name,group})=>({id,name,color:colors.get(group)}));
+    const explicit=new Map(w.values.filter(v=>v.owner===o.id).map(v=>[v.key,v.value]));
+    const relations=w.links.filter(l=>l.from===o.id).map(({verb,to,weight})=>({verb,to,weight}));
+    if(addRelation&&targets.length)relations.push({verb:'',to:targets[0].id,weight:'2'});
+    const original=Lore.ancestry(w,o.group);
+    const fields=w.fields.map(f=>{
+      const reference=f.type==='ссылка',boolean=f.type==='да/нет';
+      const label=value=>boolean?booleanLabel(value):reference?by(w.objects,value).name:value;
+      const hint=f.initial?'Default · '+label(f.initial):'Unset';
+      const options=reference?choices:boolean||f.type==='вариант'?
+        (boolean?['да','нет']:Lore.tags(f.options)).map(id=>({id,name:label(id)})):null;
+      const value=original.includes(f.group)?explicit.get(f.key):'';
+      return {key:f.key,group:f.group,name:f.name+(f.unit?' · '+f.unit:''),hint,value:value??'',
+        options:options&&[{id:'',name:hint},...options],numeric:f.type==='число',integer:!!+f.cost,min:f.min,max:f.max};
+    });
+    return studio.showEntity(dialog,{
+      title:index===null?(parent?'Add child':'Create entity'):'Edit entity',create:index===null,addRelation,
+      initial:{name:o.name,group:o.group,parent:parent??o.parent??'',tags:Lore.tags(o.tags),
+        description:o.description,history:o.history,relations},
+      targets:choices.filter(t=>t.id!==o.id),fields,
+      categories:w.groups.map(({id,color})=>({id,color,name:groupPath(w,id),ancestry:Lore.ancestry(w,id)})),
+      onSave(draft,values){
+        const v={name:draft.name.trim(),group:draft.group,parent:draft.parent,tags:draft.tags.join(', '),
+          description:draft.description.trim(),history:draft.history.trim()};
+        for(const [key,value] of Object.entries(values))v['v-'+key]=value;
+        try{apply(v,draft.relations.map(l=>({...l,verb:l.verb.trim()})))}
+        catch(err){throw new Error(projectError(err),{cause:err})}
+        dialog.close();graph.focus();
+      },
+      onCustomize(id){dialog.close();schema(id)}
+    });
+  }
   const form=modal(index===null?(parent?'Add child':'Create entity'):o.name,
     `<div class="two">${input('Name','name',o.name,'required')}${groupSelect(o.group)}</div>
     <div class="two">${selectBox('Parent','parent',optionsFor(targets,parent??o.parent,'None'))}
@@ -393,23 +444,10 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
     <button class="btn" id="addLink" type="button">＋ Add relation</button>
     ${area('Description','description',o.description)}${area('History','history',o.history)}`,
     index===null?'Create':'Save',v=>{
-      const nextIndex=index??w.objects.length;
-      const state=graph.current();
-      change(next=>{
-        const updated={...o,name:v.name,group:v.group,tags:Lore.tags(v.tags).join(', '),description:v.description,history:v.history};
-        if(v.parent)updated.parent=v.parent;else delete updated.parent;
-        next.objects[nextIndex]=updated;
-        next.links=next.links.filter(l=>l.from!==o.id);
-        for(const el of $('relations').children){
-          const k=el.dataset.index;
-          next.links.push({from:o.id,verb:v['verb'+k],to:v['to'+k],weight:v['weight'+k]});
-        }
-        const fs=Lore.fields(next,v.group);
-        const lost=next.values.filter(t=>t.owner===o.id&&!fs.some(f=>f.key===t.key&&Lore.fields(w,o.group).some(old=>old.key===t.key&&old.group===f.group)));
-        if(lost.length)throw new Error('The new category lacks some populated fields. Clear these values in the old category first.');
-        next.values=next.values.filter(t=>t.owner!==o.id);
-        for(const f of fs)if(v['v-'+f.key])next.values.push({owner:o.id,key:f.key,value:v['v-'+f.key]});
-      },{...state,index:nextIndex,board:graph.layout('entity',o.id,location)},o.id===w.games[0]?.hero);
+      apply(v,[...$('relations').children].map(el=>{
+        const k=el.dataset.index;
+        return {verb:v['verb'+k],to:v['to'+k],weight:v['weight'+k]};
+      }));
     });
   let serial=0;
   function relation(l){

@@ -163,7 +163,10 @@ async function check(browser, width) {
     const item = name => menu.getByRole('menuitem', { name, exact:true });
     const button = name => page.getByRole('button', { name, exact:true });
     const node = name => board.getByRole('button', { name, exact:true });
-    const dialog = page.getByRole('dialog');
+    const dialog = page.locator('#dialog');
+    const combo = name=>dialog.getByRole('combobox',{name,exact:true});
+    const option = name=>dialog.getByRole('option',{name,exact:true});
+    const groupName = id=>initial.model.groups.find(g=>g.id===id).name;
     const field = name => dialog.locator('[name="' + name + '"]');
     const submit = async () => {
       await dialog.locator('[type=submit]').click();
@@ -293,19 +296,22 @@ async function check(browser, width) {
     }
     await node(target.name).click(right);
     await item('Add child').click();
-    await expect(field('parent')).toHaveValue(target.id);
-    await expect(field('group')).toHaveValue(target.group);
+    await expect(combo('Parent')).toHaveText(target.name);
+    await expect(combo('Category')).toHaveText(groupName(target.group));
     await field('name').fill('Owned');
-    await field('group').selectOption(first.group);
+    await combo('Category').click();
+    await option(groupName(first.group)).click();
     await submit();
     await expect(board.locator('line[data-owner]')).toHaveCount(1);
     await node(first.name).click(right);
     await item('Add relation').click();
     await expect(field('name')).toHaveValue(first.name);
-    const row = dialog.locator('.relation').last();
-    await expect(row.locator('[name^=verb]')).toBeFocused();
-    await row.locator('[name^=verb]').fill('Audits');
-    await row.locator('select').selectOption({ label:'North ⚓' });
+    const row = dialog.getByRole('group', { name:'Relation' }).last();
+    const action = row.getByRole('textbox',{name:'Action'});
+    await expect(action).toBeFocused();
+    await action.fill('Audits');
+    await row.getByRole('combobox',{name:'Target'}).click();
+    await option('North ⚓').click();
     await submit();
     await node(target.name).click(right);
     await item('Edit').click();
@@ -332,7 +338,7 @@ async function check(browser, width) {
     await submit();
     await board.locator('.heading').filter({ hasText:'Docks' }).click(right);
     await item('Create entity').click();
-    await expect(field('group').locator('option:checked')).toHaveText('Ports › Docks');
+    await expect(combo('Category')).toHaveText('Ports › Docks');
     await field('name').fill('Wharf');
     await submit();
 
@@ -416,12 +422,12 @@ async function check(browser, width) {
     await page.locator('#query').press('Enter');
     await node(first.name).press('Shift+F10');
     await item('Edit').click();
-    const weak = dialog.locator('.relation').filter({ has:page.locator('option[value=director]:checked') });
-    await weak.locator('input[name^=weight]').fill('1');
+    const director = initial.model.objects.find(o => o.id === 'director');
+    const weak = dialog.getByRole('group',{name:'Relation'}).filter({hasText:director.name});
+    await weak.getByRole('radio',{name:'1'}).check();
     await submit();
     await page.locator('#network').click();
     await page.locator('#toggleMinor').click();
-    const director = initial.model.objects.find(o => o.id === 'director');
     await node(director.name).click();
     await page.mouse.move(6, 210);
     await expect(page.locator('#toggleMinor')).toBeHidden();

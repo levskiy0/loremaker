@@ -94,3 +94,5 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
   }
   showHome();
 }
+
+export { showEntity } from '../editor/main';

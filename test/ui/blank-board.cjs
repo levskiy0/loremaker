@@ -33,6 +33,17 @@ async function browserDraft(browser) {
     await projectAction(page, 'schema');
     await expect(dialog.getByRole('heading')).toHaveText('Create category');
     await button(dialog, 'Cancel').click();
+    await button(page,'Create category').click();
+    await dialog.getByLabel('Name',{exact:true}).fill('Notes');
+    await dialog.getByLabel('Singular name').fill('Note');
+    await button(dialog,'Create').click();
+    await button(page,'Create entity').click();
+    await expect(dialog.locator('select[name=group] option:checked')).toHaveText('Notes');
+    await expect(dialog.locator('#addLink')).toBeDisabled();
+    await dialog.getByLabel('Name',{exact:true}).fill('Direct file');
+    await button(dialog,'Create').click();
+    await page.reload();
+    await expect(button(page.locator('#viewport'),'Direct file')).toBeVisible();
     expect(errors).toEqual([]);
     console.log('Standalone blank draft and named project passed');
   } finally { await page.close(); }
@@ -170,9 +181,10 @@ async function check(browser, width) {
     await expect(button(page, 'Create entity')).toBeVisible();
     await page.mouse.click(75, 260, { button:'right' });
     await item('Create entity').click();
-    await expect(field('group').locator('option:checked')).toHaveText('Ships');
+    await expect(dialog.getByRole('combobox',{name:'Category'})).toHaveText('Ships');
     await button(dialog, 'Cancel').click();
     await button(page, 'Create entity').click();
+    await expect(button(dialog,'Add relation')).toBeDisabled();
     await field('name').fill('Gull');
     await field('description').fill('A retired ferry.');
     await submit();

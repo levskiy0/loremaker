@@ -17,7 +17,8 @@
     "preview": "node bin/lore.cjs preview",
     "mcp": "node bin/lore.cjs mcp",
     "test": "node --test prototype/project.test.js test/*.test.cjs",
-    "test:board": "node --test test/board.test.cjs && node test/ui/board.cjs",
+    "test:editor": "npm run home:build && node test/ui/editor.cjs",
+    "test:board": "npm run home:build && node --test test/board.test.cjs && node test/ui/board.cjs",
     "bench:baseline": "node bench/baseline.cjs",
     "package": "npm run home:build && node desktop/package.cjs"
   },
@@ -26,6 +27,7 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
+    "@radix-ui/react-popover": "1.3.4",
     "lucide-react": "0.577.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
