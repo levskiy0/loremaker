@@ -49,12 +49,16 @@ function channel(data, editor = false) {
       workerData: { ...data, editor },
       resourceLimits: editor ? undefined : { maxYoungGenerationSizeMb: 6, maxOldGenerationSizeMb: 64 }
     });
-    current.on('message', ({ gate, result, error: code }) => {
+    current.on('message', ({ gate, verified, result, error: code }) => {
       if (gate) {
         let allowed = -1;
         try {
           active.check(true);
-          if (active.approval.current()) allowed = 1;
+          if (active.approval.current()) {
+            const { directoryGeneration } = active.approval;
+            Atomics.store(gate, 1, directoryGeneration);
+            allowed = verified === directoryGeneration ? 1 : 2;
+          }
         } catch { /* A closed, stale or revoked session blocks the save. */ }
         Atomics.store(gate, 0, allowed);
         Atomics.notify(gate, 0);
@@ -194,11 +198,20 @@ function pool(data, firstMember) {
   function touch() {
     if (closing) fail('CLOSED');
     clearTimeout(timer);
-    timer = setTimeout(() => {
+    const armed = timer = setTimeout(function expire() {
+      if (closing || armed !== timer) return;
+      // Do not discard the final debounce batch or a refresh already
+      // publishing it. A foreground action replaces the timer meanwhile.
+      if (watcher?.busy && !reading) {
+        Promise.resolve().then(() => watcher.flush()).then(expire, () => {
+          if (!closing && armed === timer) touch();
+        });
+        return;
+      }
       if (build || reading) return touch();
       close();
     }, idle);
-    timer.unref();
+    armed.unref();
   }
   function status() {
     const locked = barrier();
@@ -226,12 +239,13 @@ function pool(data, firstMember) {
     clearTimeout(timer);
     clearTimeout(warmTimer);
     controller?.abort();
+    // Install idle observers before detaching the active watch.
+    for (const member of members) member.expire();
+    members.clear();
     closing = Promise.all([build, watcher?.close(), readers.close(), editor.close()]).then(() => {
       index?.close();
       roots.delete(root);
     });
-    for (const member of members) member.expire();
-    members.clear();
     return closing;
   }
   async function work(job, write) {

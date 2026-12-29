@@ -2,6 +2,9 @@
 // short-lived editor owns the original diff and can do large validations
 // without blocking the renderer or competing with the reader's heap limit.
 const { parentPort, workerData } = require('node:worker_threads');
+const fs = require('node:fs');
+const path = require('node:path');
+const { fingerprint } = require('./v2/recovery.cjs');
 const { openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, fail } = require('./query/access.cjs');
 const { page, section, summaries } = require('./query/page.cjs');
@@ -13,16 +16,77 @@ const { root, cacheDir, project, editor } = workerData;
 const index = openIndex(cacheDir, root, editor ? sessionCache.editor : sessionCache.reader);
 if (index.root !== root || index.projectId !== project) fail('ACCESS_DENIED');
 
+// Atomic saves can report just a directory. Check the immediate entries of
+// directories on the journal paths, without loading Markdown or
+// scanning unrelated subtrees. Only the journal can account for a change to
+// a touched file, a new directory on its path, or a hidden staging file.
+function unchangedSiblings(paths) {
+  const files = new Set(paths), dirs = new Set();
+  for (const file of files) {
+    for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) dirs.add(dir);
+  }
+  const original = index.db.prepare('SELECT identity,directory FROM files WHERE path=?');
+  const count = index.db.prepare(`SELECT count(*) AS n FROM files
+    WHERE path GLOB ? AND instr(substr(path, ?), '/')=0`);
+  for (const dir of dirs) {
+    const folder = path.join(root, dir);
+    const old = original.get(dir);
+    const stat = fs.lstatSync(folder, { throwIfNoEntry: false });
+    if (!stat && !old) continue;
+    if (!stat?.isDirectory() || fs.realpathSync.native(folder) !== folder) return false;
+    const before = fingerprint(folder);
+    if (old && (!old.directory || before.id !== old.identity)) return false;
+    let remaining = count.get(dir + '/*', dir.length + 2).n;
+    for (const file of files) {
+      if (path.posix.dirname(file) === dir && original.get(file)) remaining--;
+    }
+    const stream = fs.opendirSync(folder);
+    try {
+      for (let item; (item = stream.readSync());) {
+        if (item.name.startsWith('.')) continue;
+        if (item.isSymbolicLink() || item.name.includes('\\')) return false;
+        if (!item.isDirectory() && !item.name.endsWith('.md')) continue;
+        const key = dir + '/' + item.name;
+        if (files.has(key)) continue;
+        if (dirs.has(key)) {
+          if (!item.isDirectory()) return false;
+          if (original.get(key)) remaining--;
+        } else {
+          if (!index.observed(key)) return false;
+          remaining--;
+        }
+      }
+    } finally { stream.closeSync(); }
+    const after = fingerprint(folder);
+    if (remaining !== 0 || before.id !== after.id || before.changed !== after.changed) return false;
+  }
+  return true;
+}
+
 let scope, owner, review, request;
 index.guard(revision => {
   if (request?.revision !== revision) return false;
   if (!ownsReview(root)) return true;
   // Recheck the grant and watcher observations under the lock, including
   // the last check before installation. Never block the host thread.
-  const gate = new Int32Array(new SharedArrayBuffer(4));
-  parentPort.postMessage({ gate });
-  Atomics.wait(gate, 0, 0, 5000);
-  return Atomics.load(gate, 0) === 1;
+  // Recheck on the host after walking siblings. A new directory hint
+  // during that walk invalidates its result. Fail closed on a busy source.
+  let verified = request.verified ?? 0;
+  for (let pass = 0; pass < 3; pass++) {
+    const gate = new Int32Array(new SharedArrayBuffer(8));
+    parentPort.postMessage({ gate, verified });
+    Atomics.wait(gate, 0, 0, 5000);
+    const permission = Atomics.load(gate, 0);
+    if (permission === 1) {
+      request.verified = verified;
+      return true;
+    }
+    if (permission !== 2) return false;
+    try { if (!unchangedSiblings(request.paths)) return false; }
+    catch { return false; }
+    verified = Atomics.load(gate, 1);
+  }
+  return false;
 });
 
 function lookup(ref) {
@@ -68,6 +132,7 @@ async function write({ type, ops, reviewId }) {
   const diff = review;
   review = undefined;
   if (diff.base !== request.revision) fail('STALE_BASE');
+  request.paths = diff.touchedPaths;
   const receipt = await commitPatch(root, diff);
   return { receipt, paths: diff.touchedPaths };
 }

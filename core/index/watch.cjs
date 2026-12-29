@@ -70,10 +70,12 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       if (key.split('/').some(name => name.startsWith('.') && name !== '..')) return;
       pending.paths.add(key);
     }
-    // Keep every hint for reconciliation. Ignore only notifications for
-    // paths the journal itself checks and their atomic-save directories
-    // when deciding whether an in-flight review is still current.
-    if (!key || hint?.metadata || hint?.overflow || hint?.type === 'overflow' || !saving?.has(key)) observation++;
+    // Keep every hint for subsequent reconciliation. The journal checks
+    // touched files. A parent hint needs a sibling check on the editor
+    // worker because a replacement can be reported only by directory.
+    if (!key || hint?.metadata || hint?.overflow || hint?.type === 'overflow') observation++;
+    else if (saving?.parents.has(key)) saving.directoryGeneration++;
+    else if (!saving?.files.has(key)) observation++;
     schedule();
   }
   function beginReview(base, paths) {
@@ -81,11 +83,12 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       throw Object.assign(new Error('STALE_BASE'), { code: 'STALE_BASE' });
     }
     const observed = observation;
-    const expected = saving = new Set(paths);
+    const expected = saving = { files: new Set(paths), parents: new Set(), directoryGeneration: 0 };
     for (const key of paths) {
-      for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) expected.add(dir);
+      for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) expected.parents.add(dir);
     }
     return {
+      get directoryGeneration() { return expected.directoryGeneration; },
       current: () => !closed && saving === expected && observed === observation && index.generation.revision === base,
       release() {
         if (saving !== expected) return;
@@ -203,7 +206,9 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       events = fs.watch(root, { recursive: true, persistent: false }, (_, key) => {
         if (closed) return;
         const relative = key?.split(path.sep).join('/');
-        if (relative && index.observed(relative)) return;
+        // A changed file need not change its containing directory's ctime.
+        // During a review even such a parent-only hint must be checked.
+        if (relative && !saving?.parents.has(relative) && index.observed(relative)) return;
         enqueue(relative || { overflow: true });
       });
       events.on('error', () => enqueue({ overflow: true }));
@@ -212,6 +217,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   enqueue({ metadata: true });
   return {
     enqueue, flush, verify, close, committed, beginReview,
+    get busy() { return !!running || dirty(); },
     get state() { return state(); },
     get complete() { return state() === 'ready'; },
     get revision() { return last.revision; },

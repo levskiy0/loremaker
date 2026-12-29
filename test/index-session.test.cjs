@@ -700,3 +700,131 @@ test('a cached desktop preview is closed if its folder changes format', async t 
   assert.equal(opened(), 1);
   await assert.rejects(fetch(origin + '/studio/'));
 });
+
+// Deliver exactly one OS hint. A second, more specific notification would
+// hide a parent-only replacement or a lost debounce at the idle boundary.
+function manualWatch(t, root) {
+  const original = fs.watch, observers = new Set();
+  t.mock.method(fs, 'watch', function (dir, options, listener) {
+    if (dir !== root) return original.call(this, dir, options, listener);
+    const observer = new EventEmitter();
+    observers.add(listener);
+    observer.close = () => observers.delete(listener);
+    return observer;
+  });
+  return key => {
+    assert.ok(observers.size > 0);
+    for (const listener of observers) listener('rename', key);
+  };
+}
+
+for (const [sibling, atomic] of [[doc('category', 'items'), true], [entity('other'), true], [entity('other'), false]]) {
+  const change = atomic ? 'an atomic replacement' : 'an in-place edit';
+  test('a parent-only hint blocks ' + change + ' of ' + pathFor(sibling), async t => {
+    const item = entity('one', { body: 'original' });
+    const f = fixture(t, [doc('category', 'items'), item, sibling]);
+    const notify = manualWatch(t, f.root);
+    let armed = false, changed = false;
+    const editor = await f.open(() => {
+      if (armed && !changed && fs.existsSync(path.join(f.root, '.lore-write.lock'))) {
+        changed = true;
+        const file = path.join(f.root, pathFor(sibling));
+        fs.writeFileSync(atomic ? file + '.tmp' : file, formatDoc({ ...sibling, body: 'updated' }));
+        if (atomic) fs.renameSync(file + '.tmp', file);
+        notify(path.posix.dirname(pathFor(sibling)));
+      }
+      return f.profile;
+    });
+    const before = await editor.ready();
+    const edit = put({ ...item, body: 'obsolete' });
+    const diff = await editor.preview(edit, before);
+    armed = true;
+    await assert.rejects(editor.commit(diff.reviewId), /STALE_BASE|CONFLICT/);
+    assert.ok(changed);
+    assert.ok(fs.readFileSync(path.join(f.root, pathFor(item))).equals(formatDoc(item)));
+    assert.notEqual(await editor.ready(), before);
+    assert.deepEqual((await editor.query({ type: 'section', ref: ref(sibling.id) })).items, ['updated']);
+  });
+}
+
+test('an ambiguous directory hint for a journal staging file still permits a clean save', async t => {
+  const item = entity('one', { body: 'initial' });
+  const f = fixture(t, [doc('category', 'items'), item, entity('other')]);
+  const notify = manualWatch(t, f.root);
+  const dir = path.posix.dirname(pathFor(item));
+  let armed = false, observed = false;
+  const session = await f.open(() => {
+    if (armed && !observed && fs.readdirSync(path.join(f.root, dir)).some(name => name.startsWith('.lore-'))) {
+      observed = true;
+      notify(dir);
+    }
+    return f.profile;
+  });
+  const rev = await session.ready();
+  const diff = await session.preview(put({ ...item, body: 'saved' }), rev);
+  armed = true;
+  await session.commit(diff.reviewId);
+  assert.equal(observed, true);
+  assert.deepEqual((await session.query({ type: 'section', ref: ref('one') })).items, ['saved']);
+});
+
+for (const offset of [50, 200]) {
+  test('a single edit ' + offset + ' ms before idle expiry survives debounce or in-flight refresh', async t => {
+    const item = entity('one');
+    const f = fixture(t, [doc('category', 'items'), item]);
+    const notify = manualWatch(t, f.root);
+    const session = await f.open();
+    const rev = await session.ready();
+    const updates = [];
+    const off = session.subscribe(event => updates.push(event));
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    await session.query({ type: 'page' });
+    t.mock.timers.tick(60000 - offset);
+    f.write({ ...item, name: 'Before expiry' });
+    notify(pathFor(item));
+    if (offset > 150) {
+      t.mock.timers.tick(150);
+      t.mock.timers.tick(offset - 150);
+    } else t.mock.timers.tick(offset);
+    t.mock.timers.tick(1400);
+    t.mock.timers.reset();
+    const ready = await until(() => updates.find(e => e.complete && e.revision !== rev));
+    assert.deepEqual(ready.changedIds, [item.id]);
+    // A later edit must still reach this same subscription. No intervening
+    // query wakes the root and no duplicate watcher hint assists delivery.
+    await delay(50);
+    f.write({ ...item, name: 'After expiry' });
+    notify(pathFor(item));
+    await until(() => updates.some(e => e.complete && ![rev, ready.revision].includes(e.revision)));
+    assert.equal((await session.query({ type: 'page' })).items[0].name, 'After expiry');
+    off();
+  });
+}
+
+for (const change of ['addition', 'deletion', 'in-place edit']) {
+  test('a parent-only hint detects a sibling ' + change + ' while staging a save', async t => {
+    const one = entity('one'), two = entity('two');
+    const f = fixture(t, [doc('category', 'items'), one, ...(change === 'deletion' ? [two] : [])]);
+    const notify = manualWatch(t, f.root);
+    const dir = path.posix.dirname(pathFor(one));
+    let armed = false, observed = false;
+    const editor = await f.open(() => {
+      if (armed && !observed && fs.readdirSync(path.join(f.root, dir)).some(name => name.startsWith('.lore-'))) {
+        observed = true;
+        if (change === 'addition') f.write(two);
+        else if (change === 'deletion') fs.unlinkSync(path.join(f.root, pathFor(two)));
+        else f.write({ ...two, name: 'changed without a rename' });
+        notify(dir);
+      }
+      return f.profile;
+    });
+    const rev = await editor.ready();
+    const diff = await editor.preview(put({ ...one, name: 'obsolete' }), rev);
+    armed = true;
+    await assert.rejects(editor.commit(diff.reviewId), /CONFLICT|STALE_BASE/);
+    assert.ok(observed);
+    assert.ok(fs.readFileSync(path.join(f.root, pathFor(one))).equals(formatDoc(one)));
+    assert.notEqual(await editor.ready(), rev);
+    assert.equal((await editor.query({ type: 'page' })).total, change === 'deletion' ? 1 : 2);
+  });
+}
