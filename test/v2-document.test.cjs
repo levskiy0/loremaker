@@ -43,6 +43,10 @@ test('preserves BOM-prefixed input bytes, Unicode, CRLF and intentional body whi
 test('ignores unmarked notes, even with front matter or a marker in prose', () => {
   for (const note of [
     '# Private\n---\nlore: 2\n---\n',
+    '---\nA story, lore: chapter two\n',
+    '---\nmetadata: {lore: 2}\n#' + 'x'.repeat(129 * 1024) + '\n---\n',
+    '---\n{"metadata":{"lore":2}}\n',
+    '---\n[{"lore":2}]\n',
     '---\ntitle: other\n---\n```yaml\nlore: 2\n```',
     '---\ntitle: [unfinished\n---\n',
     '---\nmeta:\n  lore: 2\n---\n',
@@ -61,10 +65,17 @@ test('rejects marked invalid data before it can overwrite or reinterpret metadat
     ['attributes: [unfinished', 'INVALID_YAML'],
     ['attributes: ' + '['.repeat(17) + '0' + ']'.repeat(17), 'DEPTH']
   ]) assert.throws(() => parseDoc(file, source(extra)), { code });
-  assert.throws(() => parseDoc(file, Buffer.from('---\nlore: 2\nkind: entity')), { code: 'UNCLOSED_HEADER' });
+  for (const partial of ['lore: 2\nkind: entity', '{"id":"a","lore":2}', "{kind: entity, 'lore': 2}"]) {
+    assert.throws(() => parseDoc(file, Buffer.from('---\n' + partial)), { code: 'UNCLOSED_HEADER' });
+  }
   assert.throws(() => parseDoc(file, Buffer.from('---\nlore: 3\n---\n')), { code: 'VERSION' });
   assert.throws(() => parseDoc(file, Buffer.concat([source(), Buffer.of(0xff)])), { code: 'INVALID_UTF8' });
   assert.throws(() => parseDoc(file, Buffer.from('---\n{"lore":2,"id":"a","id":"b"}\n---\n')), /DUPLICATE_KEY/);
+});
+
+test('reports extreme YAML nesting without exposing a parser stack error', () => {
+  const nested = source('attributes: ' + '['.repeat(2000) + '0' + ']'.repeat(2000));
+  assert.throws(() => parseDoc(file, nested), { code: 'DEPTH' });
 });
 
 test('rejects integers that would lose precision and leaves exact text unchanged', () => {
@@ -81,6 +92,8 @@ test('limits front matter and total size by UTF-8 byte count on read and write',
   assert.throws(() => parseDoc(file, source(extra + ' ')), { code: 'HEADER_TOO_LARGE' });
   const lateMarker = Buffer.from('---\n#' + 'x'.repeat(129 * 1024) + '\n' + header + '---\n');
   assert.throws(() => parseDoc(file, lateMarker), { code: 'HEADER_TOO_LARGE' });
+  const flow = Buffer.from('---\n{"name":"' + 'x'.repeat(129 * 1024) + '","lore":2}\n---\n');
+  assert.throws(() => parseDoc(file, flow), { code: 'HEADER_TOO_LARGE' });
   const bytes = Buffer.alloc(2 * 1024 * 1024, 'a');
   source().copy(bytes);
   assert.equal(parseDoc(file, bytes).body.length, bytes.length - source().length);

@@ -76,6 +76,18 @@ function checkNode(node, depth = 0) {
   } else fail('INVALID_YAML', 'Missing YAML node');
 }
 
+// A malformed envelope still needs a diagnostic if it belongs to LORE.
+// Inspect only root keys, without composing or resolving any metadata values.
+function hasMarker(source) {
+  for (const token of new YAML.Parser().parse(source)) {
+    if (token.type !== 'document') continue;
+    const root = token.value;
+    if (root?.type !== 'block-map' && root?.start?.type !== 'flow-map-start') return false;
+    return root.items.some(({ key }) => YAML.CST.resolveAsScalar(key, true, () => {})?.value === 'lore');
+  }
+  return false;
+}
+
 function parseDoc(path, bytes) {
   const text = bytes.toString('utf8', 0, MAX_DOCUMENT + 1);
   const start = /^\uFEFF?---\r?\n/.exec(text);
@@ -83,25 +95,24 @@ function parseDoc(path, bytes) {
   const content = text.slice(start[0].length);
   const end = /^---(?:\r?\n|$)/m.exec(content);
   const source = end ? content.slice(0, end.index) : content;
-  const marked = /^(?:lore|"lore"|'lore')\s*:|[{,]\s*(?:lore|"lore"|'lore')\s*:/m.test(source);
   if (Buffer.byteLength(source) > MAX_HEADER) {
-    if (!marked) return null;
+    if (!hasMarker(source)) return null;
     fail('HEADER_TOO_LARGE', 'Front matter exceeds 128 KiB');
   }
   if (!end) {
-    if (!marked) return null;
+    if (!hasMarker(source)) return null;
     fail('UNCLOSED_HEADER', 'Expected a closing --- delimiter');
   }
 
   const doc = YAML.parseDocument(source, { prettyErrors: false, stringKeys: true, resolveKnownTags: false });
   if (!YAML.isMap(doc.contents) || !doc.has('lore')) {
-    if (marked && doc.errors.length) fail('INVALID_YAML', doc.errors[0].message);
-    return null;
+    if (!doc.errors.length || !hasMarker(source)) return null;
   }
   if (bytes.length > MAX_DOCUMENT) fail('DOCUMENT_TOO_LARGE', 'Document exceeds 2 MiB');
   if (!isUtf8(bytes)) fail('INVALID_UTF8', 'Expected UTF-8');
   if (doc.errors.length) {
     const { code, message } = doc.errors[0];
+    if (code === 'RESOURCE_EXHAUSTION') fail('DEPTH', 'Expected at most 16 nested value levels');
     fail(code === 'DUPLICATE_KEY' ? code : 'INVALID_YAML', message);
   }
   checkNode(doc.contents);
