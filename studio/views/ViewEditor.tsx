@@ -6,6 +6,7 @@ import {RadioGroup,Switch} from '../kit/Inputs';
 import {message,Select,Sheet,TextField,useSchema} from '../schema/controls';
 import {useRequest,useWorkspace,type Point} from '../entities/data';
 import {Picture,tint} from '../entities/Picture';
+import {modified} from '../entities/Drafts';
 import {derivedPlacement,placementKey} from './Projection';
 import {childModes,graphView,incompatible,renderers,resolveAppearance,ruleFor,zoomLevels,
   type Appearance,type CategoryHint,type Placement,type Renderer,type Style,type View} from './registry';
@@ -197,8 +198,9 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
 }
 
 type Target={item:Summary,face?:Face,placement:Placement,count?:number};
-const GraphContext=createContext<{graph:GraphSettings,open?:(target:Target)=>void}>({graph:empty});
-export function useGraphSettings(){return useContext(GraphContext).graph}
+type GraphActions={graph:GraphSettings,open?:(target:Target)=>void,pin:(placement:Placement,point?:Point)=>Promise<boolean>};
+const GraphContext=createContext<GraphActions>({graph:empty,pin:async()=>false});
+export const useGraph=()=>useContext(GraphContext);
 
 // Hand-edited Markdown may contain data from a newer editor. Do not replace
 // an unreadable graph with a blank graph on the next edit.
@@ -224,7 +226,7 @@ export function GraphProvider({client,active,checking,disconnected,children}:{
   client:SessionClient,active:boolean,checking:boolean,disconnected:boolean,children:ReactNode
 }){
   const {base,editable,project}=useSchema();
-  const {notice,place,positions}=useWorkspace();
+  const {notice,place,positions,drafts,busy}=useWorkspace();
   const [editor,setEditor]=useState<Target & {graph:GraphSettings,base:string}>();
   const enabled=active&&!disconnected&&editable;
   const header=useRequest(enabled?{type:'get',ref:{project,id:project}}:undefined)?.data?.header;
@@ -251,7 +253,25 @@ export function GraphProvider({client,active,checking,disconnected,children}:{
     if(update?.x!==editor.placement.x||update?.y!==editor.placement.y)place(placementKey(project,editor.placement.id));
     notice('Graph appearance saved');
   }
-  return <GraphContext.Provider value={{graph:graph??empty,open:graph?target=>setEditor({...target,graph,base}):undefined}}>
+  // A pinned position belongs to this board, never to the entity.
+  async function pin(placement:Placement,point?:Point){
+    if(!enabled||!graph||busy)return false;
+    if(editor||drafts.all.some(modified)){notice('Save or discard your changes first.');return false}
+    try{
+      const prior=graph.placements.find(p=>p.id===placement.id);
+      const {key,item,appearance,...own}=placement as Placement & {key?:string,item?:unknown,appearance?:unknown};
+      const next={...prior??{id:own.id,ref:own.ref},x:point?.x,y:point?.y};
+      const preserve=graph.placements.some(p=>p.parentPlacement===next.id||
+        p.id!==next.id&&p.ref.id===next.ref.id&&p.ref.project===next.ref.project);
+      const placements=JSON.parse(JSON.stringify(replace(graph.placements,prior,next,['id','ref'],preserve)));
+      const doc=await readDocument(client,{project,id:project},base);
+      const review=await client.preview([{op:'put',doc:{...doc,graph:{...graph,placements}}}],base);
+      if(review.counts.blocking||review.counts.review)throw Error('STALE_BASE');
+      await client.commit(review.reviewId);
+      return true;
+    }catch{notice('The position was not saved. Check the latest version and try again.');return false}
+  }
+  return <GraphContext.Provider value={{pin,graph:graph??empty,open:graph?target=>setEditor({...target,graph,base}):undefined}}>
     {children}
     {retain&&editor&&<ViewEditor {...editor} client={client} point={positions.get(placementKey(project,editor.placement.id))}
       hidden={!active||disconnected||!sameProject} disabled={!current} onSave={save} onClose={()=>setEditor(undefined)}/>}

@@ -42,7 +42,7 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   ({type:'members',cohort:Cohort|string,limit?:number} & Cursor) |
   {type:'aggregate',view:GroupView} |
   ({type:'definitions',kind:DefinitionKind|'cohort',text?:string,ids?:string[],limit?:number} & Cursor) |
-  {type:'rowLinks',parents:string[]} |
+  {type:'rowLinks',parents:string[]} | {type:'links',ids:string[]} |
   {type:'locateChild',ref:Ref,category?:string,ordered?:boolean,descending?:boolean} |
   ({type:'page',related?:string,exactName?:string,ordered?:boolean,descending?:boolean,category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
   ({type:'search',targets?:string[],text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
@@ -57,12 +57,13 @@ export type Manifest = Status & {version:2,project:string,editable:boolean};
 export type Delta = Status & {workspaceChanged?:boolean,changedIds?:string[],removedIds?:string[],invalidatedIds?:string[],truncated?:boolean};
 type Result = {revision:string,stale:boolean};
 export type Page<T=Summary> = Result & {items:T[],next:string|null,complete:boolean,total:number|null};
-export type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number}[],
+export type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number,note?:string}[],
   paths:Ref[][],next:string|null,complete:boolean,reason?:string,total:number|null};
 type Aggregate = Result & {buckets:{id:Scalar,count:number,edges:number}[],
   pairs:{source:Scalar,target:Scalar,count:number}[],total:number|null,pending:boolean,truncated?:boolean};
 type Responses = {
   rowLinks:Pick<Graph,'revision'|'stale'|'nodes'|'edges'|'complete'|'next'>,
+  links:Pick<Graph,'revision'|'stale'|'nodes'|'edges'|'complete'|'next'>,
   locateChild:Result & {parent:string,order:number,cursor:string},
   members:Page & {filter?:Predicate}, aggregate:Aggregate,
   workspace:Page<Attachment>,workspaceDetach:Page<Attachment>,
@@ -151,7 +152,7 @@ function validate(query:Query,id:string,value:unknown) {
     check(typeof value.complete==='boolean' && (value.next===null||typeof value.next==='string'));
     if (query.type==='editFields') check(record(value.types) && typeof value.name==='string' &&
       Array.isArray(value.items) && value.items.length<=50 && value.items.every(item=>record(item?.field)&&record(item.values)));
-    if (query.type==='neighbors'||query.type==='impact'||query.type==='rowLinks') {
+    if (query.type==='neighbors'||query.type==='impact'||query.type==='rowLinks'||query.type==='links') {
       check(Array.isArray(value.nodes) && value.nodes.length<=200 && Array.isArray(value.edges) && value.edges.length<=400);
     } else {
       check(Array.isArray(value.items) && value.items.length<=100 && value.items.every(item=>query.type==='section'?

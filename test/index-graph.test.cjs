@@ -8,7 +8,7 @@ const { buildIndex } = require('../core/index/worker.cjs');
 const { openIndex } = require('../core/index/store.cjs');
 const { compileScope } = require('../core/query/access.cjs');
 const { payloads } = require('../core/query/cache.cjs');
-const { neighbors, impact } = require('../core/query/graph.cjs');
+const { neighbors, impact, links } = require('../core/query/graph.cjs');
 
 const ref = id => ({ project: 'shop', id });
 const edge = (id, target, weight = 3) => ({ id, type: 'uses', weight, target: ref(target) });
@@ -121,6 +121,37 @@ test('weight order, BFS depth and links between selected neighbors', async t => 
   assert.deepEqual(paths(two), ['a/y', 'a/x', 'a/y/b']);
   const empty = neighbors(index, scope, { ref: ref('z'), direction: 'out' });
   assert.deepEqual([ids(empty), empty.edges, empty.paths, empty.complete], [['z'], [], [], true]);
+});
+
+test('links join only the listed records and expose nothing beyond the grant', async t => {
+  const { index, scope } = await fixture(t, [
+    item('a', [edge('ab', 'b', 2), edge('ac', 'c', 5), edge('ahidden', 'hidden', 5)]),
+    item('b', [edge('ba', 'a'), edge('bb', 'b')], { parent: 'a' }), item('c', [], { parent: 'hidden' }),
+    item('d', [edge('da', 'a')]), item('hidden', [edge('ha', 'a')], { audiences: ['internal'] })
+  ]);
+  const seen = window => window.edges.map(e => [e.family, e.source.id, e.target.id, e.id].join('/')).sort();
+  const w = links(index, scope, ['a', 'b', 'c']);
+  assert.deepEqual(seen(w), ['containment/b/a/b', 'relation/a/b/ab', 'relation/a/c/ac', 'relation/b/a/ba', 'relation/b/b/bb']);
+  assert.deepEqual([w.revision, w.complete, w.next, w.nodes], [index.revision, true, null, []]);
+  assert.equal(w.edges.find(e => e.id === 'ac').weight, 5);
+
+  const all = ['a', 'b', 'c', 'hidden', 'absent'];
+  const reader = links(index, { ...scope, audiences: ['public'] }, all);
+  assert.equal(JSON.stringify(reader).includes('hidden'), false);
+  assert.deepEqual(seen(reader), seen(w));
+  const names = links(index, { ...scope, allowedFields: ['name'] }, all);
+  assert.deepEqual(names.edges, []);
+  for (const bad of [undefined, 'a', [1], Array.from({ length: 201 }, (_, i) => 'n' + i)]) {
+    assert.throws(() => links(index, scope, bad), { code: 'INVALID_QUERY' });
+  }
+});
+
+test('links report a partial result at the edge budget', async t => {
+  const nodes = Array.from({ length: 30 }, (_, i) => 'n' + i);
+  const { index, scope } = await fixture(t, nodes.map((id, i) =>
+    item(id, nodes.filter((_, j) => j > i).map(target => edge('to-' + target, target)))));
+  const w = links(index, scope, nodes);
+  assert.deepEqual([w.edges.length, w.complete], [400, false]);
 });
 
 test('directed boundary links retain the return path to the root exactly once', async t => {

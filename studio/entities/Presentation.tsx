@@ -108,7 +108,7 @@ function RelationList({graph,id,incoming,doc,full}:{graph:Graph,id:string,incomi
   const entries=edges.slice(offset,offset+pageSize);
   const labels=useNames('relation',entries.flatMap(edge=>edge.type?[edge.type]:[]));
   const nodes=new Map(graph.nodes.map(item=>[item.ref.id,item]));
-  const faces=useFaces(entries.map(edge=>(incoming?edge.source:edge.target).id));
+  const {faces}=useFaces(entries.map(edge=>(incoming?edge.source:edge.target).id));
   if(!edges.length)return null;
   const title=incoming?'Incoming relations':'Outgoing relations';
   return <Related title={title} count={edges.length} incoming={incoming}>
@@ -211,7 +211,7 @@ export function Presentation({refId,full=false,children,editRef}:{
   const result=useRequest({type:'get',ref});
   const item=result?.data?.item;
   const doc=result?.data?.header as Entity|undefined;
-  const face=useFaces([refId]).get(refId);
+  const face=useFaces([refId]).faces.get(refId);
   const schema=useFields(item?.category,[refId],false,focus);
   const section=useWindow({type:'section',ref});
   const links=useWindow({type:'neighbors',ref,depth:1});

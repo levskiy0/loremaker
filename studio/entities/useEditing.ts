@@ -4,10 +4,11 @@ import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Draf
 import {derivedPlacement,placementKey} from '../views/Projection';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Placement} from '../views/registry';
+import {Camera,Layout,type View as CameraView} from '../views/layout';
 import type {Point,View} from './data';
 
 type Position={selection?:string,view:View,focus?:string,placementKey?:string};
-type Step={position:Position,trigger:Element|null};
+type Step={position:Position,trigger:Element|null,camera:CameraView};
 export function useEditing(client:SessionClient,manifest:Manifest|undefined,editable:boolean,notice:(text:string)=>void,pageRevision?:string){
   const [drafts]=useState(()=>new Drafts());
   useSyncExternalStore(drafts.subscribe,drafts.snapshot);
@@ -16,6 +17,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const [busy,setBusy]=useState(false);
   const [removal,setRemoval]=useState<{id:string,base:string}>();
   const [positions,setPositions]=useState(()=>new Map<string,Point>());
+  const [camera]=useState(()=>new Camera());
+  const [layout]=useState(()=>new Layout());
   const [error,setError]=useState('');
   const running=useRef(false);
   const active=useRef<AbortController>(undefined);
@@ -71,12 +74,15 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     },()=>{});
     return ()=>abort.abort();
   },[client,base,selection,manifest?.complete]);
+  // The latest distinct stops of this visit, nearest first.
+  const trail=[...new Set(history.slice().reverse().flatMap(({position:p})=>
+    p.view==='Graph'&&p.selection&&p.selection!==selection?[p.selection]:[]))].slice(0,8);
   function navigate(next:Position){
     if(running.current)return;
     active.current?.abort();
     if(current&&!modified(current)&&selection!==next.selection)drafts.drop(current.ref);
     if(position.view!==next.view||position.selection!==next.selection||position.placementKey!==next.placementKey){
-      const step={position,trigger:document.activeElement};
+      const step={position,trigger:document.activeElement,camera:camera.view};
       setHistory([...history.slice(-49),step]);
     }
     setError('');
@@ -97,6 +103,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(current&&!modified(current)&&last.position.selection!==selection)drafts.drop(current.ref);
     const previous=document.activeElement;
     setHistory(history.slice(0,-1));move(last.position);setError('');
+    if(last.position.view==='Graph')camera.set(last.camera);
     requestAnimationFrame(()=>{
       // A faster follow-up action may already have opened a new menu.
       if(document.activeElement!==document.body&&document.activeElement!==previous)return;
@@ -123,7 +130,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       navigate({view,selection:id});
     }catch(e){notice((e as Error).message)}
   }
-  async function edit(id:string,focus?:string,key=id===selection?position.placementKey:undefined,appendRelation=false){
+  async function edit(id:string,focus?:string,key=id===selection?position.placementKey:undefined,appendRelation=false,target?:string){
     if(!editable||!base||busy)return;
     const existing=drafts.read(ref(id));
     active.current?.abort();
@@ -137,7 +144,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       }
       if(appendRelation){
         const draft=drafts.read(ref(id))!;
-        const edge=newEdge();
+        const edge={...newEdge(),...target&&{target:ref(target)}};
         drafts.put(draft.ref,draft.base,{relations:[...(entity(draft).relations??[]),edge]});
         focus='relation:'+edge.id;
       }
@@ -285,6 +292,6 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(active instanceof HTMLInputElement&&active.closest('.lk-add-tag'))active.blur();
     void publish();
   }
-  return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string,key?:string)=>edit(id,undefined,key,true),discard,save,remove:()=>publish(true),
+  return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,undefined,key,true,target),discard,save,remove:()=>publish(true),
     drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows};
 }

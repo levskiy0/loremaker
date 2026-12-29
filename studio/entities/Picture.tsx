@@ -18,6 +18,8 @@ export function tint(category='',color?:string) {
   for(const c of category)hash=(hash*31+c.charCodeAt(0))>>>0;
   return color??colors[hash%colors.length];
 }
+export const hasPicture=(face?:{art?:unknown,symbol?:unknown})=>!!face&&(typeof face.symbol==='string'&&symbols.has(face.symbol)||
+  face.art!==undefined&&face.art!==''&&+(face.art as number)>=0&&+(face.art as number)<24);
 export function Picture({art,symbol}:{art?:unknown,symbol?:unknown}){
   const i=typeof art==='string'&&/^\d+$/.test(art)?+art:art;
   return typeof symbol==='string'&&symbols.has(symbol)?<SymbolIcon id={symbol}/>:

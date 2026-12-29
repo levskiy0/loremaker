@@ -305,11 +305,11 @@ export function ProjectShell({client}:{client:SessionClient}){
               <Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
                 <span>{name}</span>{editable&&<Pencil size={13}/>}
               </Button>
-              <div className="ls-modes" role="group" aria-label="Project view">
+            </div>
+            <div className="ls-modes" role="group" aria-label="Project view">
                 <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>
                 <Button aria-pressed={view==='Wiki'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
                 <Button aria-pressed={view==='Table'} onClick={()=>board.onSelect(selection,'Table')}><Table2 size={15}/>Table</Button>
-              </div>
             </div>
             <div className="ls-tools">
               {!!draftCommands.length&&manifest?.editable&&<Menu label="Drafts" commands={draftCommands}/>}

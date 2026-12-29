@@ -1,0 +1,155 @@
+import type {Point} from '../entities/data';
+import type {Body,Command,Frame,Link} from './layout.worker';
+
+type Listener=()=>void;
+class Signal{
+  private listeners=new Set<Listener>();
+  subscribe=(listener:Listener)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener)}};
+  protected emit(){for(const listener of [...this.listeners])listener()}
+}
+
+export const minScale=.2,maxScale=2.5;
+export type View={x:number,y:number,scale:number,touched:boolean};
+// The camera never enters React state or the simulation. Until a person moves
+// it, the scene keeps itself in frame.
+export class Camera extends Signal{
+  view:View={x:0,y:0,scale:1,touched:false};
+  set(next:Partial<View>){
+    const view={...this.view,...next};
+    if(![view.x,view.y,view.scale].every(Number.isFinite))return;
+    view.scale=Math.max(minScale,Math.min(maxScale,view.scale));
+    const old=this.view;
+    if(view.x===old.x&&view.y===old.y&&view.scale===old.scale&&view.touched===old.touched)return;
+    this.view=view;
+    this.emit();
+  }
+  // Coordinates are measured from the middle of the board.
+  zoom(scale:number,at:Point={x:0,y:0}){
+    const {x,y,scale:old}=this.view;
+    const next=Math.max(minScale,Math.min(maxScale,scale));
+    this.set({scale:next,x:at.x-(at.x-x)*next/old,y:at.y-(at.y-y)*next/old,touched:true});
+  }
+}
+
+export type Item={key:string,r:number,pad:number,drop:number,fixed?:Point};
+export type Input={signature:string,topology:string,items:Item[],links:Link[],focus:number,
+  manual?:(index:number)=>Point,still:boolean,aspect:number};
+
+// Session coordinates of one board. The worker owns the physics, this class
+// owns the last positions, so a changed view or a pan never restarts it.
+export class Layout extends Signal{
+  readonly points=new Map<string,Point>();
+  epoch=0;frameEpoch=0;runs=0;frames=0;resets=0;
+  settled=true;
+  ready=false;
+  held?:string;
+  private still=false;
+  private worker?:Worker;
+  private signature?:string;
+  private topology?:string;
+  private items:Item[]=[];
+  private fixed=new Set<string>();
+  private frame?:Frame;
+  private request=0;
+
+  sync({signature,topology,items,links,focus,manual,still,aspect}:Input){
+    if(signature===this.signature)return;
+    const same=topology===this.topology;
+    this.signature=signature;this.topology=topology;this.items=items;this.still=still;
+    this.epoch++;
+    this.frame=undefined;
+    this.fixed=new Set(items.filter(item=>item.fixed).map(item=>item.key));
+    const known=items.filter(item=>this.points.has(item.key)).length;
+    if(this.points.size>600){
+      const current=new Set(items.map(item=>item.key));
+      for(const key of this.points.keys())if(!current.has(key))this.points.delete(key);
+    }
+    const linked=new Map<number,number[]>();
+    for(const {source,target} of links){
+      linked.set(source,[...linked.get(source)??[],target]);
+      linked.set(target,[...linked.get(target)??[],source]);
+    }
+    const fresh=new Set(items.filter(item=>!this.points.has(item.key)));
+    items.forEach((item,i)=>{
+      if(item.fixed){this.points.set(item.key,item.fixed);return}
+      if(manual){this.points.set(item.key,manual(i));return}
+      if(!fresh.has(item))return;
+      // A new node grows out of a neighbor that is already on the board.
+      const near=known?linked.get(i)?.find(n=>!fresh.has(items[n])):undefined;
+      const origin=near===undefined?undefined:this.points.get(items[near].key);
+      const angle=i*2.39996,distance=origin?34:i===focus?0:46*Math.sqrt(i+1);
+      this.points.set(item.key,{x:(origin?.x??0)+Math.cos(angle)*distance,y:(origin?.y??0)+Math.sin(angle)*distance});
+    });
+    const free=items.length-this.fixed.size;
+    if(manual||!free||items.length<2&&!known){
+      if(items.length===1&&!manual&&free)this.points.set(items[0].key,{x:0,y:0});
+      this.post({type:'stop'});
+      this.finish();
+      return;
+    }
+    if(typeof Worker==='undefined'){this.finish();return}
+    if(!this.worker){
+      this.worker=new Worker(new URL('./layout.worker.ts',import.meta.url));
+      this.worker.onmessage=({data}:MessageEvent<Frame>)=>this.receive(data);
+      // Keep the board usable if the worker cannot start.
+      this.worker.onerror=()=>this.finish();
+      document.addEventListener('visibilitychange',this.visibility);
+    }
+    this.runs++;
+    this.settled=false;
+    const cold=known<items.length/2;
+    this.post({type:'start',epoch:this.epoch,links,focus,still,aspect,alpha:cold?1:same?.2:.43,lead:cold?45:0,
+      bodies:items.map(({key,fixed,r,pad,drop})=>({...this.points.get(key)!,r,pad,drop,fixed:!!fixed}))});
+    this.emit();
+  }
+  private post(command:Command){this.worker?.postMessage(command)}
+  private finish(){this.frameEpoch=this.epoch;this.settled=true;this.ready=true;this.emit()}
+  private visibility=()=>this.post({type:document.hidden?'pause':'resume'});
+  private receive(frame:Frame){
+    if(frame.epoch!==this.epoch)return;
+    this.frame=frame;
+    this.request||=requestAnimationFrame(()=>{
+      this.request=0;
+      const next=this.frame;
+      this.frame=undefined;
+      if(!next)return;
+      this.items.forEach(({key},i)=>{
+        if(key!==this.held&&!this.fixed.has(key))this.points.set(key,{x:next.positions[i*2],y:next.positions[i*2+1]});
+      });
+      this.frames++;
+      this.frameEpoch=next.epoch;
+      this.settled=next.settled;
+      this.ready=true;
+      this.emit();
+    });
+  }
+  drag(key:string,point:Point){
+    this.held=key;
+    this.points.set(key,point);
+    const index=this.items.findIndex(item=>item.key===key);
+    // Reduced motion moves the node itself. Its neighbors stay in place.
+    if(this.worker&&!this.still&&index>=0&&this.items.length>this.fixed.size){
+      this.settled=false;
+      this.post({type:'drag',epoch:this.epoch,index,...point});
+    }
+    this.emit();
+  }
+  release(){
+    if(this.held===undefined)return;
+    this.held=undefined;
+    this.post({type:'release',epoch:this.epoch});
+  }
+  reset(){this.points.clear();this.resets++;this.signature=undefined}
+  // Called when the board leaves the screen. Finished positions are kept.
+  close(){
+    this.held=undefined;
+    this.settled=true;
+    cancelAnimationFrame(this.request);
+    this.request=0;
+    document.removeEventListener('visibilitychange',this.visibility);
+    this.worker?.terminate();
+    this.worker=undefined;
+    // A later drag must start a new worker with the same bodies.
+    this.signature=undefined;
+  }
+}

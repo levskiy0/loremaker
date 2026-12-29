@@ -1,5 +1,3 @@
-/* These tokens also reach fields in dialogs portalled outside the shell. */
-:root{--lk-field-border:#767f94;--lk-field-hover:#8893ae}
 body{margin:0;background:#171920}
 dialog{padding:0}
 dialog::backdrop{background:#07091080}
@@ -8,24 +6,31 @@ dialog::backdrop{background:#07091080}
   background:var(--lk-workspace) radial-gradient(#a9bcff22 .85px,transparent 1px) center / 20px 20px;
 }
 .ls-shell:not([data-view=Graph]){background-image:none}
+.ls-shell:not([data-view=Graph]) .ls-toolbar{border-bottom:1px solid var(--lk-divider);padding-block:10px}
 .ls-toolbar,.ls-dock,.ls-tools,.ls-modes,.ls-actions,.ls-search{display:flex;align-items:center;gap:8px}
-.ls-toolbar{position:relative;justify-content:space-between;padding:16px;z-index:3}
-.ls-dock,.ls-tools{
-  background:#1d2029;border:1px solid #383e4b;border-radius:12px;padding:5px;
-  box-shadow:0 3px 10px #0002,0 1px 2px #0003;
+/* Three floating docks over the board, never a full-width bar. */
+.ls-toolbar{position:relative;display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);gap:12px;padding:16px;z-index:3;pointer-events:none}
+.ls-toolbar>*{pointer-events:auto}
+.ls-dock,.ls-tools,.ls-modes{
+  min-height:48px;padding:5px;background:#242730;border:1px solid #383c46;border-radius:11px;
+  box-shadow:0 3px 12px #0003,0 1px 3px #0002;
 }
-.ls-dock{min-width:0}
-.ls-dock img{width:62px;margin-inline:8px 3px;filter:brightness(0) invert(1)}
+.ls-dock{min-width:0;justify-self:start;gap:4px}
+.ls-dock img{width:70px;margin-inline:6px 8px;filter:brightness(0) invert(1)}
 .ls-dock .ls-name{flex:0 1 auto;font-size:14px;font-weight:580;color:var(--lk-text)}
-.ls-name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:26vw}
+.ls-dock img+.ls-name{border-left:1px solid #41454f;border-radius:0 7px 7px 0;padding-left:14px}
+.ls-name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:20cqw}
 .ls-name svg{color:var(--lk-muted)}
-.ls-modes{border-left:1px solid var(--lk-border);padding-left:8px;gap:3px}
+.ls-modes{gap:3px}
+.ls-modes .lk-button{min-height:36px;padding-inline:13px}
+.ls-shell .ls-modes .lk-button[aria-pressed=true]{color:white;background:#4d65e8}
 .ls-shell button[aria-pressed=true],.ls-commands [aria-selected=true]{background:#323c66;color:#cadaff}
-.ls-modes .lk-button[aria-pressed=true]{box-shadow:inset 0 -2px var(--lk-accent)}
 .lk-search:focus-within + .lk-options [data-active=true]:not([aria-disabled=true]),
 .lk-input:focus + .ls-commands [aria-selected=true]{outline:2px solid var(--lk-focus);outline-offset:-2px}
 .lk-options [data-active=true] .lk-option-detail{color:var(--lk-secondary)}
-.ls-tools{flex:none}
+.ls-tools{justify-self:end;gap:3px}
+.ls-tools .lk-button{min-height:36px}
+.ls-tools .lk-icon{width:36px}
 .ls-search{position:relative;color:var(--lk-muted);padding-left:8px}
 .ls-search input{width:150px;padding:5px}
 .ls-empty{display:flex;flex:1;min-height:0;flex-direction:column;align-items:center;justify-content:center;padding:18px 16px 10vh;text-align:center;overflow:auto}
@@ -39,62 +44,73 @@ dialog::backdrop{background:#07091080}
 .ls-empty .lk-status{margin:0 0 16px}
 .ls-commands{display:grid;gap:3px;margin-top:10px}
 .ls-commands .lk-button{justify-content:flex-start}
-.la-main{display:flex;flex:1;flex-direction:column;min-width:0;container:main / inline-size}
-.ls-tools .lk-button, .ls-modes .lk-button{padding-inline:8px}
+.la-main{position:relative;display:flex;flex:1;flex-direction:column;min-width:0;container:main / inline-size}
+.ls-tools .lk-button{padding-inline:11px}
 .ls-tools .lk-icon{padding:0}
 .la-matches{position:absolute;right:0;top:calc(100% + 10px);background:var(--lk-float);z-index:5;border-radius:11px;border:1px solid var(--lk-border);padding:6px;overflow:auto;width:min(330px,90cqw);max-height:44dvh;box-shadow:0 10px 30px #0007}
 .la-matches .lk-button{display:flex;justify-content:flex-start;width:100%;overflow-wrap:anywhere;text-align:left}
-.la-step{position:absolute;bottom:60px;left:14px}
+.la-step{position:absolute;bottom:22px;left:50%;transform:translateX(-50%)}
 .ls-toolbar .ls-name{min-width:0}
 .ls-shell .lk-toast{z-index:6;bottom:82px;right:auto;left:50%;translate:-50% 0;width:max-content;max-width:min(90vw,450px);overflow-wrap:anywhere;pointer-events:none}
 .ls-shell .lk-toast .lk-button{pointer-events:auto}
-/* Use the compact view controls where Drafts would cover Table.
-   The desktop Home button consumes another 40px. */
-@container main (960px < width < 1000px){
-  .ls-toolbar:has([aria-label=Drafts]) .ls-modes svg{display:none}
+@container main (max-width:1240px){
+  .ls-tools [aria-label=Schema] span{display:none}
 }
-@container main (735px < width < 754px) or (960px < width < 1040px){
-  .ls-toolbar:has([aria-label=Drafts]) .ls-dock:has([aria-label=Home]) .ls-modes {
-    svg{display:none}
-    .lk-button{padding-inline:4px}
-  }
+@container main (max-width:1080px){
+  .ls-dock img,.ls-name svg{display:none}
+  .ls-dock img+.ls-name{border:0;padding-left:8px}
+  .ls-search input{width:112px}
+  .ls-toolbar{padding:10px;gap:8px}
 }
-@container main (max-width:960px){
-  .ls-toolbar{padding:10px}
-  .ls-dock img{display:none}
-  .ls-search input{width:116px}
-  .ls-tools [aria-label=Schema] span,.ls-modes svg{display:none}
-  .ls-dock,.ls-tools{gap:4px}
+@container main (max-width:860px){
+  .ls-modes svg{display:none}
+  .ls-modes .lk-button{padding-inline:9px}
+  .ls-search input{width:84px}
+  .ls-name span{max-width:14cqw}
 }
+/* A narrow board keeps the project at the top and the views under the thumb. */
 @container main (max-width:735px){
-  .ls-toolbar{align-items:flex-start;padding:10px 10px 54px}
-  .ls-dock{gap:0}
+  .ls-toolbar,.ls-shell:not([data-view=Graph]) .ls-toolbar{position:static;grid-template-columns:minmax(0,1fr) auto;padding:max(8px,env(safe-area-inset-top)) 8px 8px}
+  .ls-dock,.ls-tools{min-height:46px;padding:4px}
   .ls-name span{max-width:none}
-  .ls-modes{position:absolute;left:10px;top:61px;background:var(--lk-panel);border:1px solid var(--lk-border);border-radius:10px;padding:3px}
-  .ls-modes svg{display:inline-block}
-  .ls-search{position:absolute;z-index:2;top:61px;left:10px;right:10px;background:var(--lk-panel);border:1px solid var(--lk-border);border-radius:9px}
-  .ls-search input{flex:1}
-  .ls-toolbar:has(.ls-search){padding-bottom:92px}
-  .ls-toolbar:has(.ls-search) .ls-modes{top:101px}
-}
-@container main (max-width:450px){
-  .ls-tools .lk-button{padding-inline:6px}
-  .ls-tools{gap:0}
-  .ls-dock .ls-name{padding-inline:4px}
-  .ls-name svg,.ls-tools [aria-label=Create] svg{display:none}
-  .ls-tools [aria-label=Drafts]{position:absolute;left:258px;top:65px;background:var(--lk-panel)}
-  .ls-toolbar:has(.ls-search) .ls-tools [aria-label=Drafts]{top:105px}
+  .ls-dock .ls-name{min-width:0;padding-inline:4px 10px}
+  .ls-tools{position:static;gap:0}
+  .ls-tools .lk-button,.ls-tools .lk-icon{min-width:40px;min-height:38px;padding:0 6px}
+  .ls-tools :is([aria-label=Cohorts],[aria-label=Workspace]){display:none}
+  .ls-modes,.ls-tools [aria-label=Create]{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom))}
+  .ls-modes{left:8px;min-height:52px;border-radius:14px;padding:5px}
+  .ls-modes .lk-button{min-height:42px;padding-inline:13px;border-radius:10px}
+  .ls-modes svg{display:block}
+  .ls-tools [aria-label=Create]{right:8px;width:52px;height:52px;padding:0;border-radius:14px;font-size:0;gap:0;box-shadow:0 4px 16px #0006}
+  .ls-tools [aria-label=Create] svg{width:22px;height:22px}
+  .ls-search{width:40px;height:38px;padding:0;overflow:hidden;justify-content:center}
+  .ls-search>svg{position:absolute;left:12px;pointer-events:none}
+  .ls-search input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer;font-size:16px}
+  .ls-search:is(:focus-within,:has(input:not(:placeholder-shown))){
+    position:absolute;z-index:6;top:max(8px,env(safe-area-inset-top));left:8px;right:8px;width:auto;height:46px;overflow:visible;
+    background:#242730;border:1px solid var(--lk-focus);border-radius:11px;
+  }
+  .ls-search:is(:focus-within,:has(input:not(:placeholder-shown))) input{opacity:1;padding-left:40px;cursor:text}
+  .la-main:has(.ls-modes)>:is(.la-library,.lr-main,.la-table,.lk-body){padding-bottom:74px}
+  .la-matches{left:0;right:0;width:auto}
+  .ls-shell .lk-toast{bottom:80px}
 }
 @container main (max-width:365px){
   .ls-modes svg{display:none}
-  .ls-tools [aria-label=Drafts]{left:205px}
 }
 @media(max-width:770px){
-  .ls-shell[data-inspect=true]{display:grid;grid-template-rows:auto minmax(0,1fr)}
-  .ls-shell[data-inspect=true] .la-main>:not(.ls-toolbar,.lk-status){display:none}
-  .ls-shell[data-inspect=true] .la-inspector{height:auto;min-height:0;width:100%}
-  .ls-shell[data-inspect=true] .la-editor{height:100%}
+  .ls-shell[data-inspect=true]{display:grid;grid-template:minmax(0,1fr) minmax(0,58dvh)/minmax(0,1fr)}
+  .ls-shell[data-inspect=true]:has(.la-editor){grid-template-rows:minmax(0,1fr) minmax(0,84dvh)}
+  .ls-shell[data-inspect=true] :is(.ls-modes,.la-rail,.la-zoom,.la-scope,.la-stats,.ls-tools [aria-label=Create]){display:none}
+  .ls-shell[data-inspect=true] .la-inspector{
+    position:relative;z-index:5;width:100%;height:auto;min-height:0;border:0;border-top:1px solid #454b59;
+    border-radius:18px 18px 0 0;overflow:hidden;box-shadow:0 -10px 34px #0006;
+  }
+  .ls-shell[data-inspect=true] .la-inspector::before{content:"";position:absolute;z-index:1;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:9px;background:#5c6375}
+  .ls-shell[data-inspect=true] :is(.la-editor,.la-inspector>.lk-drawer){height:100%}
+  .ls-shell .lk-drawer>header{padding-top:16px}
 }
+@media(pointer:coarse){.lk-kit :is(input,textarea,.lk-input){font-size:16px}}
 .ls-workspace{display:grid;gap:14px;overflow-wrap:anywhere}
 .ls-workspace p,.ls-workspace h3{margin:0}
 .ls-workspace p,.ls-workspace small{line-height:1.55;color:var(--lk-secondary)}

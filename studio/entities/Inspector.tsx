@@ -26,7 +26,7 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
   const dirty=modified(draft);
   const conflict=base!==draft.base;
   const schema=useFields(doc.category,doc.category===original?.category?[ref.id]:[],false,focus);
-  const face=useFaces(doc.category?[doc.category]:[]).get(doc.category);
+  const face=useFaces(doc.category?[doc.category]:[]).faces.get(doc.category);
   const form=useRef<HTMLFormElement>(null);
   function change(patch:Partial<Entity>){if(!busy)drafts.put(ref,draft.base,patch)}
   function cancel(){if(!busy)dirty?setConfirm('discard'):discard()}

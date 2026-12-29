@@ -4,14 +4,16 @@ import {useSchema} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Drafts} from './Drafts';
+import type {Camera,Layout} from '../views/layout';
 
 export type Point={x:number,y:number};
 export type View='Graph'|'Table'|'Wiki';
 export type Workspace={
   openWorkspace:(ref?:Ref)=>void,refreshWorkspace:()=>void,client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
   placementKey?:string,onSelect:(id?:string,view?:View,placementKey?:string)=>void,
-  edit:(id:string,field?:string,placementKey?:string)=>void,addRelation:(id:string,placementKey?:string)=>void,
+  edit:(id:string,field?:string,placementKey?:string)=>void,addRelation:(id:string,placementKey?:string,target?:string)=>void,
   create:(parent?:string,point?:Point)=>void,createCategory:()=>void,
+  layout:Layout,camera:Camera,trail:string[],
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
   focus?:string,
@@ -116,5 +118,6 @@ export function useFaces(ids:string[]){
   const {editable}=useSchema();
   const first=useRequest(editable&&ids.length?{type:'faces',ids:ids.slice(0,100)}:undefined);
   const second=useRequest(editable&&ids.length>100?{type:'faces',ids:ids.slice(100,200)}:undefined);
-  return new Map([...(first?.data?.items??[]),...(second?.data?.items??[])].map(item=>[item.ref.id,item]));
+  return {faces:new Map([...(first?.data?.items??[]),...(second?.data?.items??[])].map(item=>[item.ref.id,item])),
+    loading:editable&&(ids.length>0&&!first||ids.length>100&&!second)};
 }

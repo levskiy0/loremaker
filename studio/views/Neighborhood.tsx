@@ -1,20 +1,24 @@
-import {Fragment,useEffect,useRef,useState,type CSSProperties,type MouseEvent,type KeyboardEvent} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import {Hand,Layers,Maximize,Minus,MousePointer2,Plus,Settings2,SlidersHorizontal,TableOfContents} from 'lucide-react';
+import {ChevronUp,Layers,ListFilter,Maximize,Minus,MousePointer2,Plus,Settings2,Spline,TableOfContents} from 'lucide-react';
 import {Button,MultiSelect,Pager,pageSize,pageStart} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
-import type {Summary} from '../host';
-import {categoryOf,NodeContent,nodeSize,useGraphSettings} from './ViewEditor';
+import type {Graph,Summary} from '../host';
+import {categoryOf,NodeContent,nodeSize,useGraph} from './ViewEditor';
 import {project as projectScene,type Anchor,type ScenePlacement} from './Projection';
 import {Rows,rowHeight,type Port} from './Rows';
 import {ruleFor} from './registry';
 import {sameRef,type RowWindow} from './anchors';
-import {tint} from '../entities/Picture';
+import {hasPicture,tint} from '../entities/Picture';
 import {useFaces,useRequest,useWindow,useWorkspace,type Point} from '../entities/data';
+import type {Camera,Input} from './layout';
+import {Network,type Menu} from './Network';
+import type {Model,SceneEdge,SceneNode} from './Scene';
 import './graph.css';
 
+const paintLimit=90;
 function location(index:number,count:number,width:number,height:number):Point{
   if(width<560&&count<=7){
     const x=Math.min(114,(width-160)/4);
@@ -28,119 +32,96 @@ function location(index:number,count:number,width:number,height:number):Point{
   const angle=2*Math.PI*(index-1)/Math.min(count-1,ring*7)+.31*ring;
   return {x:Math.cos(angle)*192*ring,y:Math.sin(angle)*164*ring};
 }
-function boundary(shape:string|undefined,x:number,y:number){
-  const a=Math.abs(x),b=Math.abs(y);
-  if(shape==='square')return 31/Math.max(a,b);
-  if(shape==='diamond')return 31/(a+b);
-  if(shape==='hexagon')return 31/Math.max(a+b/2,b);
-  return 31;
-}
-type MenuState={item?:ScenePlacement,point?:Point,trigger:HTMLElement,x:number,y:number};
+const media=typeof matchMedia==='undefined'?undefined:matchMedia('(prefers-reduced-motion: reduce)');
+const watchMotion=(notify:()=>void)=>{media?.addEventListener('change',notify);return ()=>media?.removeEventListener('change',notify)};
+
 export function Neighborhood(){
-  const {selection,placementKey,client,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place}=useWorkspace();
-  const {editable,project}=useSchema();
-  const surface=useRef<HTMLElement>(null);
+  const {selection,placementKey,client,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place,
+    layout,camera,trail,readerVersion}=useWorkspace();
+  const {editable,project,base}=useSchema();
+  const board=useRef<HTMLElement>(null);
   const [bounds,setBounds]=useState({width:900,height:750});
   useEffect(()=>{
     if(typeof ResizeObserver==='undefined')return;
     const observer=new ResizeObserver(([entry])=>setBounds(entry.contentRect));
-    observer.observe(surface.current!);
+    observer.observe(board.current!);
     return ()=>observer.disconnect();
   },[]);
+  const still=useSyncExternalStore(watchMotion,()=>media?.matches??true);
+  const far=useSyncExternalStore(camera.subscribe,()=>camera.view.scale<.5);
   const [depth,setDepth]=useState<1|2|3>(2);
   const [showWeak,setWeak]=useState(false);
   const [list,setList]=useState(false);
-  const [hand,setHand]=useState(false);
+  const [connecting,setConnecting]=useState(false);
   const [start,setOffset]=useState(0);
   const [filters,setFilters]=useState<string[]>([]);
-  const [scale,zoom]=useState(1);
-  const [pan,move]=useState<Point>({x:0,y:0});
-  const [hover,setHover]=useState<string>();
-  const [menu,setMenu]=useState<MenuState>();
-  const world=useRef<HTMLDivElement>(null);
-  const drag=useRef<{id?:string,x:number,y:number,origin:Point,active:boolean}>(undefined);
+  const [menu,setMenu]=useState<Menu>();
+  const [peek,setPeek]=useState<string>();
   const draft=selection?drafts.read({project,id:selection}):undefined;
   const anchor=draft&&!draft.original?undefined:selection;
   const ref={project,id:anchor??records[0]?.ref.id};
   const graph=useWindow(ref.id?{type:'neighbors',ref,depth,includeContainment:true}:undefined);
-  const window=graph.data;
-  const settings=useGraphSettings();
+  const {graph:settings,pin}=useGraph();
   const [windows,changeFrame]=useState(new Map<string,RowWindow>());
-  const placed=[...new Set(settings.placements.filter(p=>p.ref.project===project).map(p=>p.ref.id))].slice(0,50);
+  const placed=[...new Set([...settings.placements.filter(p=>p.ref.project===project).map(p=>p.ref.id),...trail])].slice(0,50);
   const extra=useRequest(placed.length?{type:'page',ids:placed}:undefined);
+  const near=graph.data?.nodes??[];
+  // On a large board, focusing a node shows its surroundings and the path
+  // that led here. The overview returns when nothing is selected.
+  const local=!!anchor&&near.length>5&&records.length>30;
   const all=new Map<string,Summary>();
   // Reserve room for saved occurrences without reordering entities
   // already in this neighborhood. Auto-layout depends on that order.
   const reserved=new Set(extra?.data?.items.map(item=>item.ref.id));
-  for(const item of [...window?.nodes??[],...records,...extra?.data?.items??[]]){
+  for(const item of [...near,...local?records.filter(item=>item.ref.id===anchor):records,...extra?.data?.items??[]]){
     const id=item.ref.id;
     if(all.has(id)||id===project)continue;
     if(reserved.delete(id)||all.size+reserved.size<200)all.set(id,item);
   }
-  const faces=useFaces([...all.keys()]);
+  const ids=[...all.keys()];
+  const {faces:fresh,loading}=useFaces(ids);
+  const joined=useRequest(ids.length>1?{type:'links',ids}:undefined);
+  // Follow-up requests depend on the new IDs. Keep the last whole picture for
+  // the same reader until they arrive, so the board never blinks or restarts.
+  const pending=!!ref.id&&!graph.data&&!graph.error||placed.length>0&&!extra||loading||ids.length>1&&!joined;
+  const stamp=project+'/'+editable+'/'+readerVersion;
+  const held=useRef<{stamp:string,base:string,all:Map<string,Summary>,faces:typeof fresh,edges?:Graph['edges']}>(undefined);
+  const keep=pending&&held.current?.stamp===stamp&&(held.current.base===base||records.length>0);
+  if(!keep)held.current={stamp,base,all,faces:fresh,edges:joined?.data?.edges};
+  const {all:shown,faces,edges:links}=held.current!;
   const categories=new Map<string,string>();
-  for(const item of all.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??item.category);
-  const nodes=[...all.values()].filter(item=>!filters.length||filters.includes(item.category??''))
-    .map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
+  for(const item of shown.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??item.category);
+  const passes=(item:Summary)=>!filters.length||filters.includes(item.category??'')||item.ref.id===selection;
+  const items=[...shown.values()].filter(passes).map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
+  const window=graph.data;
+  const joints=[...links??[],...window?.edges??[]];
   const sheet={...settings,id:project};
-  const initial=projectScene({nodes,edges:window?.edges??[],derive:true},sheet);
+  const initial=projectScene({nodes:items,edges:joints,derive:true},sheet);
   const tables=initial.placements.filter(p=>['rows','collapsed'].includes(p.appearance.children.name)).slice(0,50);
   const parents=[...new Set(tables.map(p=>p.ref.id))];
-  const links=useRequest(editable&&parents.length>0?{type:'rowLinks',parents}:undefined)?.data;
+  const rowLinks=useRequest(editable&&parents.length>0?{type:'rowLinks',parents}:undefined)?.data;
   const frames=new Map(tables.flatMap(t=>windows.has(t.key)?[[t.key,windows.get(t.key)!] as const]:[]));
   const merged=new Map<string,Summary>();
-  for(const item of [...tables.map(t=>t.item),...links?.nodes??[],...nodes]){
-    if(filters.length&&item.category&&!filters.includes(item.category))continue;
-    const before=merged.get(item.ref.id);
-    merged.set(item.ref.id,{...before,...item});
+  for(const item of [...tables.map(t=>t.item),...rowLinks?.nodes??[],...items]){
+    if(!passes(item))continue;
+    merged.set(item.ref.id,{...merged.get(item.ref.id),...item});
   }
-  const scene=tables.length?projectScene({nodes:[...merged.values()],edges:[...links?.edges??[],...window?.edges??[]],
+  const scene=tables.length?projectScene({nodes:[...merged.values()],edges:[...rowLinks?.edges??[],...joints],
     derive:true,rows:frames},sheet):initial;
   const visible=scene.placements;
   const children=new Map<string,number>();
-  for(const node of nodes)if(node.parent)children.set(node.parent,(children.get(node.parent)??0)+1);
-  const offset=Math.min(start,pageStart(visible.length-1));
-  const anchors=new Map(visible.map(({key,x,y},i)=>[key,x!==undefined&&y!==undefined?{x,y}:
-    positions.get(key)??location(i,visible.length,bounds.width,bounds.height)]));
-  for(const node of visible){
-    if(node.x!==undefined||positions.has(node.key)||tables.some(t=>t.key===node.key))continue;
-    const point=anchors.get(node.key)!;
-    for(const table of tables){
-      const center=anchors.get(table.key);
-      if(center&&Math.abs(point.x-center.x)<155&&point.y>center.y-80&&point.y<center.y+315){
-        anchors.set(node.key,{x:point.x,y:center.y-92});
-        break;
-      }
-    }
-  }
-  const sizes=new Map(visible.map(({key,appearance})=>[key,nodeSize(appearance,scale)]));
+  for(const node of items)if(node.parent)children.set(node.parent,(children.get(node.parent)??0)+1);
+
   // Each relation is drawn once. Prefer its selected occurrence when the
   // same entity is shown in multiple positions, otherwise use the first.
   const endpoints=new Map<string,ScenePlacement>();
-  for(const node of visible){
-    if(!endpoints.has(node.ref.id)||node.key===placementKey)endpoints.set(node.ref.id,node);
-  }
+  for(const node of visible)if(!endpoints.has(node.ref.id)||node.key===placementKey)endpoints.set(node.ref.id,node);
   const byId=new Map(visible.map(node=>[node.id,node]));
   const ports=new Map<string,Anchor>();
   for(const port of [...scene.endpoints,...scene.proxies]){
     if(port.slot==='node')continue;
     const node=byId.get(port.placementId);
     if(node&&!endpoints.has(port.ref.id)){endpoints.set(port.ref.id,node);ports.set(port.ref.id,port)}
-  }
-  function pointFor(node:ScenePlacement,id:string){
-    const center=anchors.get(node.key)!;
-    const port=ports.get(id),frame=frames.get(node.key);
-    if(!port||!frame)return center;
-    const start=center.y+sizes.get(node.key)!.height/2+30;
-    const offset=port.slot==='header'?-14:port.slot==='top'?0:port.slot==='bottom'?140:
-      frame.top+(frame.visible.findIndex(item=>sameRef(item.ref,port.ref))+.5)*rowHeight;
-    return {x:center.x,y:start+offset};
-  }
-  const selected=selection?endpoints.get(selection)?.key:undefined;
-  function radius(node:ScenePlacement,x:number,y:number){
-    const size=sizes.get(node.key)!;
-    if(size.round)return boundary(faces.get(node.ref.id)?.shape,x,y);
-    return Math.min(size.width/2/Math.abs(x),size.height/2/Math.abs(y));
   }
   const edges=scene.edges.filter(edge=>edge.family!=='containment'||!ports.has(edge.source.id));
   const counts=new Map<string,Port[]>();
@@ -154,161 +135,227 @@ export function Neighborhood(){
     }
   }
   const labels=useNames('relation',edges.flatMap(edge=>edge.type?[edge.type]:[]));
-  function select(id:string,key:string){if(!drag.current?.active)onSelect(id,'Graph',key);drag.current=undefined}
-  function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item?:ScenePlacement){
-    if(!item&&(list||!editable))return;
-    event.preventDefault();
-    event.stopPropagation();
-    const trigger=event.currentTarget;
-    trigger.focus();
-    const rect=trigger.getBoundingClientRect();
-    const pointer='clientX' in event;
-    const x=pointer?event.clientX:rect.left+rect.width/2;
-    const y=pointer?event.clientY:item?rect.bottom:rect.top+rect.height/2;
-    // The world is a zero-sized origin transformed by both pan and zoom.
-    // Capture it before the inspector changes the available board width.
-    const origin=world.current?.getBoundingClientRect();
-    const point=!item&&origin?{x:(x-origin.left)/scale,y:(y-origin.top)/scale}:undefined;
-    setMenu({trigger,item,x,y,point});
+  const selected=selection?endpoints.get(selection)?.key:undefined;
+
+  // Without a selection the best connected node leads the picture.
+  const degree=new Map<string,number>(),relations=new Map<string,number>();
+  const around=new Map<string,string[]>();
+  for(const edge of edges){
+    const a=endpoints.get(edge.source.id)?.key,b=endpoints.get(edge.target.id)?.key;
+    if(!a||!b||a===b)continue;
+    for(const [from,to] of [[a,b],[b,a]]){
+      degree.set(from,(degree.get(from)??0)+1);
+      if(edge.family==='relation')relations.set(from,(relations.get(from)??0)+1);
+      around.set(from,[...around.get(from)??[],to]);
+    }
   }
-  function reset(){place();move({x:0,y:0});zoom(1)}
-  const target=menu?.item?.ref.id,key=menu?.item?.key;
+  let hub:string|undefined;
+  if(!selected&&visible.length>6)for(const [id,n] of relations)if(n>1&&n>(hub?relations.get(hub)!:0))hub=id;
+  const focus=selected??hub;
+  const levels=new Map<string,number>(focus?[[focus,0]]:[]);
+  for(const [id,level] of levels)for(const next of around.get(id)??[])if(!levels.has(next))levels.set(next,level+1);
+  const ranks=new Map([...visible].sort((a,b)=>(degree.get(b.key)??0)-(degree.get(a.key)??0)).map((node,i)=>[node.key,i]));
+
+  const dense=visible.length>paintLimit;
+  const small=visible.length<=14;
+  const past=new Set(trail);
+  const nodes:SceneNode[]=visible.map(node=>{
+    const {item,appearance}=node,id=item.ref.id,face=faces.get(id);
+    const size=nodeSize(appearance,far?.4:1);
+    const n=degree.get(node.key)??0,level=levels.get(node.key)??9;
+    const plain=appearance.renderer.name==='circle';
+    const pictured=hasPicture(face)||!plain;
+    const lead=node.key===focus,close=level===1;
+    const dot=size.round&&!pictured&&!small&&!lead&&!close;
+    const r=lead?small?33:40:!plain||small?pictured?29:26:
+      dot?Math.min(11,5.5+Math.sqrt(n)*1.6):pictured?Math.min(31,17+Math.sqrt(n)*2.6+(close?4:0)):19;
+    const table=tables.some(t=>t.key===node.key);
+    return {key:node.key,id,item:item.category??'',name:item.name??id,face,color:tint(item.category,face?.color),appearance,
+      count:frames.has(node.key)?frames.get(node.key)?.total??undefined:children.get(id)??0,
+      round:size.round,width:size.width,height:size.height,r,compact:size.compact,dot,
+      fixed:node.x!==undefined&&node.y!==undefined,focus:lead,near:close,trail:past.has(id)&&node.key!==selected,
+      exception:!!filters.length&&!filters.includes(item.category??''),rank:ranks.get(node.key)!,
+      mounted:!list&&table?<Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
+        columns={ruleFor(settings.view,categoryOf(item,face))?.columns}
+        collapsed={node.collapsed??appearance.children.name==='collapsed'}
+        onWindow={frame=>changeFrame(old=>new Map(old).set(node.key,frame))}/>:undefined};
+  });
+  const colors=new Map(nodes.map(node=>[node.key,node.color]));
+  function slot(node:ScenePlacement,id:string){
+    const port=ports.get(id),frame=frames.get(node.key);
+    if(!port||!frame)return;
+    const offset=port.slot==='header'?-14:port.slot==='top'?0:port.slot==='bottom'?140:
+      frame.top+(frame.visible.findIndex(item=>sameRef(item.ref,port.ref))+.5)*rowHeight;
+    return {slot:port.slot,offset:nodeSize(node.appearance,far?.4:1).height/2+30+offset};
+  }
+  const drawn:SceneEdge[]=edges.flatMap(edge=>{
+    const a=endpoints.get(edge.source.id),b=endpoints.get(edge.target.id);
+    if(!a||!b||a.key===b.key)return [];
+    const weight=edge.weight??1,containment=edge.family==='containment';
+    const chosen=a.key===selected||b.key===selected;
+    if(!showWeak&&edge.weight===1&&!chosen&&a.key!==peek&&b.key!==peek)return [];
+    const lead=peek??focus,active=a.key===lead||b.key===lead;
+    const other=a.key===lead?b.key:a.key;
+    const structured=[a,b].some(node=>!nodeSize(node.appearance).round);
+    const name=edge.note||(edge.type?labels.get(edge.type)??'':'');
+    return [{key:edge.family+'/'+edge.source.id+'/'+edge.id,id:edge.id,family:edge.family,from:a.key,to:b.key,
+      source:slot(a,edge.source.id),target:slot(b,edge.target.id),weight,
+      label:(active||small&&edges.length<15)&&!containment&&name?name+' · '+weight:'',
+      color:active?colors.get(other)!:'#a6b2c7',active,muted:peek!==undefined&&!active,arrow:!containment&&(active||structured||small)}];
+  });
+  // Quiet lines first, so the focused ones stay on top.
+  drawn.sort((a,b)=>Number(a.active)-Number(b.active));
+  const model:Model={nodes,edges:drawn,focus,selected,dense};
+
+  const offset=Math.min(start,pageStart(visible.length-1));
+  const manual=settings.view.layout==='manual';
+  const input:Input={signature:'',topology:'',still,aspect:Math.max(.68,Math.min(2.15,bounds.width/(bounds.height||1))),
+    focus:nodes.findIndex(node=>node.key===focus),
+    items:nodes.map((node,i)=>{
+      const {x,y}=visible[i],fixed=x!==undefined&&y!==undefined?{x,y}:positions.get(node.key);
+      const table=!!node.mounted;
+      return {key:node.key,fixed,r:node.r,drop:table?110:0,pad:table?165:node.round?node.r:node.width/2+6};
+    }),
+    links:edges.flatMap(edge=>{
+      const source=nodes.findIndex(node=>node.key===endpoints.get(edge.source.id)?.key);
+      const target=nodes.findIndex(node=>node.key===endpoints.get(edge.target.id)?.key);
+      return source<0||target<0||source===target?[]:[{source,target,weight:edge.weight??2}];
+    }),
+    ...manual&&{manual:(i:number)=>location(i,nodes.length,bounds.width,bounds.height)}};
+  input.topology=JSON.stringify([focus,input.items.map(item=>item.key),input.links.map(link=>[link.source,link.target])]);
+  input.signature=JSON.stringify([input.topology,input.items.map(item=>[item.fixed,item.pad]),manual&&[bounds.width<560,bounds.height],layout.resets]);
+  useLayoutEffect(()=>{
+    // Wait for relations and pictures. A half loaded board would jump twice.
+    if(!list&&(!pending||layout.ready))layout.sync(input);
+  });
+  useEffect(()=>()=>layout.close(),[layout]);
+
+  function openMenu(next:Menu){if(next.node||editable&&!list)setMenu(next)}
+  function reset(){place();layout.reset();camera.set({touched:false})}
+  function locate(id:string,at?:string){
+    onSelect(id,'Graph',at);
+    setList(false);
+    const point=at&&layout.points.get(at),{scale}=camera.view;
+    camera.set(point?{x:-point.x*scale,y:-point.y*scale,touched:true}:{touched:false});
+  }
+  const target=menu?.node,spot=target&&visible.find(node=>node.key===target.key);
+  const movePin=async(point?:Point)=>{
+    if(!spot)return;
+    if(await pin(spot,point&&{x:Math.round(point.x),y:Math.round(point.y)}))place(spot.key);
+  };
   const actions=target?[
-    ...editable?[{label:'Edit',run:()=>edit(target,undefined,key)},{label:'Add child',run:()=>create(target)},
-      {label:'Add relation',run:()=>addRelation(target,key)}]:[],
-    {label:'Open in Wiki',run:()=>onSelect(target,'Wiki',key)},
-    {label:'Locate in graph',run:()=>{
-      const point=key&&anchors.get(key);
-      onSelect(target,'Graph',key);
-      setList(false);
-      move(point?{x:-point.x*scale,y:-point.y*scale}:{x:0,y:0});
-    }}
+    ...editable?[{label:'Edit',run:()=>edit(target.id,undefined,target.key)},{label:'Add child',run:()=>create(target.id)},
+      {label:'Add relation',run:()=>addRelation(target.id,target.key)}]:[],
+    {label:'Open in Wiki',run:()=>onSelect(target.id,'Wiki',target.key)},
+    {label:'Locate in graph',run:()=>locate(target.id,target.key)},
+    ...editable&&!list?[target.fixed?{label:'Unpin position',run:()=>movePin()}:
+      {label:'Pin position',run:()=>movePin(layout.points.get(target.key))}]:[]
   ]:[{label:'Create entity',run:()=>create(undefined,menu?.point)},{label:'Create category',run:createCategory}];
-  const step=(by:number)=>zoom(value=>Math.max(.25,Math.min(2,value+by)));
-  return <section ref={surface} className="la-board" aria-label="Neighborhood">
-    <div className="la-rail">
-      <TooltipButton label="Pointer" aria-pressed={!hand} onClick={()=>setHand(false)}><MousePointer2 size={16}/></TooltipButton>
-      <TooltipButton label="Hand" aria-pressed={hand} onClick={()=>setHand(true)}><Hand size={16}/></TooltipButton>
-      {editable&&<TooltipButton label="Create entity" onClick={()=>create()}><Plus size={17}/></TooltipButton>}
-      <TooltipButton label="Entity list" aria-pressed={list} onClick={()=>setList(!list)}><TableOfContents size={16}/></TooltipButton>
-      <Popover.Root><Popover.Trigger asChild><Button variant="icon" aria-label="Graph scope" title="Graph scope"><SlidersHorizontal size={16}/></Button></Popover.Trigger>
-        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
-          <strong>Categories</strong>
-          <MultiSelect label="Categories" placeholder="All categories" value={filters} onChange={setFilters}
-            options={[...categories].map(([id,name])=>({id,name,color:tint(id)}))}/>
-        </Popover.Content></Popover.Portal>
-      </Popover.Root>
-      <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph depth" aria-label="Graph depth"><Layers size={15}/>{depth}</Button></Popover.Trigger>
+  const zoom=(by:number)=>camera.zoom(camera.view.scale+by);
+  const open=(node:SceneNode)=>onSelect(node.id,'Wiki',node.key);
+  useEffect(()=>{
+    function shortcut(event:globalThis.KeyboardEvent){
+      if(event.metaKey||event.ctrlKey||event.altKey||event.repeat||
+        (event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable=true],dialog,.lk-menu'))return;
+      if(event.code==='KeyV')setConnecting(false);
+      if(event.code==='KeyC'&&editable)setConnecting(true);
+    }
+    function escape(event:globalThis.KeyboardEvent){
+      if(event.key!=='Escape'||!connecting)return;
+      event.preventDefault();event.stopPropagation();setConnecting(false);
+    }
+    document.addEventListener('keydown',shortcut);
+    document.addEventListener('keydown',escape,true);
+    return ()=>{document.removeEventListener('keydown',shortcut);document.removeEventListener('keydown',escape,true)};
+  },[editable,connecting]);
+  const chosen=filters.length||categories.size;
+  return <section ref={board} className="la-board" aria-label="Neighborhood" data-nodes={visible.length} data-edges={edges.length}>
+    <div className="la-rail" role="toolbar" aria-label="Board tools">
+      <TooltipButton label="Pointer" aria-pressed={!connecting&&!list} onClick={()=>{setConnecting(false);setList(false)}}><MousePointer2 size={18}/></TooltipButton>
+      {editable&&<TooltipButton label="Connect" aria-pressed={connecting} onClick={()=>{setList(false);setConnecting(!connecting)}}><Spline size={18}/></TooltipButton>}
+      {editable&&<TooltipButton label="Create entity" onClick={()=>create()}><Plus size={19}/></TooltipButton>}
+      <i/>
+      <TooltipButton label="Entity list" aria-pressed={list} onClick={()=>setList(!list)}><TableOfContents size={18}/></TooltipButton>
+      <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph depth" aria-label="Graph depth"><Layers size={17}/><sub>{depth}</sub></Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
           <strong>Depth</strong>
           {([1,2,3] as const).map(n=><Button key={n} aria-pressed={depth===n} onClick={()=>setDepth(n)}>{n} {n===1?'step':'steps'}</Button>)}
         </Popover.Content></Popover.Portal>
       </Popover.Root>
-      <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph settings" aria-label="Graph settings"><Settings2 size={16}/></Button></Popover.Trigger>
+      <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph settings" aria-label="Graph settings"><Settings2 size={18}/></Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
           <Switch label="Show weak links" checked={showWeak} onChange={setWeak}/>
         </Popover.Content></Popover.Portal>
       </Popover.Root>
     </div>
-    <div className={list?'la-node-list':'la-canvas'} data-hand={hand} role="group" tabIndex={list?-1:0}
-      aria-label={list?'Entity list':'Graph canvas'} onContextMenu={event=>context(event)}
-      onKeyDown={event=>{if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey)context(event)}}
-      onPointerDown={event=>{
-      drag.current=undefined;
-      if(list||event.button!==0)return;
-      const node=(event.target as HTMLElement).closest<HTMLElement>('[data-entity]');
-      if(!hand&&node?.dataset.fixed)return;
-      const id=hand?undefined:node?.dataset.placementKey;
-      drag.current={id,x:event.clientX,y:event.clientY,origin:id?anchors.get(id)!:pan,active:false};
-    }} onPointerMove={event=>{
-      const state=drag.current;
-      if(!state||!event.buttons)return;
-      const dx=event.clientX-state.x,dy=event.clientY-state.y;
-      if(!state.active&&Math.hypot(dx,dy)<5)return;
-      state.active=true;event.currentTarget.setPointerCapture(event.pointerId);
-      if(state.id)place(state.id,{x:state.origin.x+dx/scale,y:state.origin.y+dy/scale});
-      else move({x:state.origin.x+dx,y:state.origin.y+dy});
-    }} onPointerUp={()=>{drag.current=undefined}} onWheel={e=>{if(!list)step(e.deltaY>0?-.1:.1)}}>
-      <div ref={world} className={list?'la-list-items':'la-world'} style={list?{}:{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+scale+')'}}>
-        {!list&&<svg className="la-edges" aria-hidden="true">
-          <defs><marker id="edge-tip" orient="auto" refX="7" refY="3" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="6">
-            <path d="M0 0 L8 3 L0 6 L2 3 Z" fill="#88b9d1"/></marker></defs>
-          {edges.map(edge=>{
-            const a=endpoints.get(edge.source.id),b=endpoints.get(edge.target.id);
-            if(!a||!b)return null;
-            const active=[a,b].some(node=>node.key===selected||node.key===hover);
-            if(!showWeak&&!active&&edge.weight===1)return null;
-            const start=pointFor(a,edge.source.id),end=pointFor(b,edge.target.id);
-            const source=ports.get(edge.source.id),target=ports.get(edge.target.id);
-            if(source&&target&&a.key===b.key)return null;
-            const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
-            if(!length)return null;
-            const x=dx/length,y=dy/length,r=radius(a,x,y),s=radius(b,x,y);
-            if(!source&&!target&&length<r+s+3)return null;
-            const label=edge.type?(labels.get(edge.type)??edge.type)+' · '+edge.weight:'Parent';
-            return <g key={edge.family+'/'+edge.source.id+'/'+edge.id} data-edge-id={edge.id}
-              data-source-slot={source?.slot} data-target-slot={target?.slot}>
-              <line x1={source?start.x+Math.sign(dx)*109:start.x+x*r} y1={source?start.y:start.y+y*r}
-                x2={target?end.x-Math.sign(dx)*109:end.x-x*s} y2={target?end.y:end.y-y*s} markerEnd="url(#edge-tip)"
-                stroke={active?'#8acde4':'#59677f'} strokeWidth={.6+(edge.weight??1)*.42}/>
-              {(active||edges.length<15)&&<text x={(start.x+end.x)/2} y={(start.y+end.y)/2-5}>{label.slice(0,24)}</text>}
-            </g>;
-          })}
-        </svg>}
-        {(list?visible.slice(offset,offset+pageSize):visible).map(node=>{
-          const {item,key,appearance,x,y}=node;
-          const id=item.ref.id,point=anchors.get(key)!,face=faces.get(id);
-          const size=sizes.get(key)!;
-          return <Fragment key={key}><button type="button" className={list?'la-list-row':'la-node'} data-entity={id} data-placement-key={key}
-            data-renderer={appearance.renderer.name} data-fixed={x!==undefined&&y!==undefined||undefined}
-            data-detail={size.compact?'compact':'detailed'} data-children={appearance.children.name}
-            aria-label={item.name??id} aria-pressed={selected===key} data-shape={face?.shape??'circle'}
-            onClick={()=>select(id,key)} onPointerEnter={()=>setHover(key)} onPointerLeave={()=>setHover(undefined)}
-            onFocus={()=>setHover(key)} onBlur={()=>setHover(undefined)}
-            onContextMenu={e=>context(e,node)} onKeyDown={e=>{
-              if(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey))context(e,node);
-              if(e.key==='Enter'&&e.altKey){e.preventDefault();onSelect(id,'Wiki',key)}
-            }}
-            style={{'--tint':tint(item.category,face?.color),left:point.x,top:point.y,
-              ...(!list&&!size.round&&{width:size.width,height:size.height})} as CSSProperties}>
-            <NodeContent appearance={appearance} name={item.name??id} face={face} list={list} scale={scale} count={frames.has(key)?frames.get(key)?.total??undefined:children.get(id)??0}/>
-            {list&&item.category&&<small>{face?.categoryName??item.category}</small>}
-          </button>
-          {!list&&tables.some(t=>t.key===key)&&<div className="lr-mounted" style={{left:point.x,top:point.y+size.height/2}}>
-            <Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
-              columns={ruleFor(settings.view,categoryOf(item,face))?.columns}
-              collapsed={node.collapsed??appearance.children.name==='collapsed'}
-              onWindow={frame=>changeFrame(old=>new Map(old).set(key,frame))}/>
-          </div>}
-          </Fragment>;
+    {list?<div className="la-node-list" role="group" aria-label="Entity list">
+      <div className="la-list-items">
+        {visible.slice(offset,offset+pageSize).map(placement=>{
+          const node=nodes.find(item=>item.key===placement.key)!;
+          const context=(trigger:HTMLElement,x:number,y:number)=>openMenu({node,trigger,x,y});
+          return <button type="button" key={node.key} className="la-list-row" data-entity={node.id} data-placement-key={node.key}
+            data-shape={node.face?.shape??'circle'} aria-label={node.name} aria-pressed={selected===node.key}
+            onClick={()=>onSelect(node.id,'Graph',node.key)}
+            onContextMenu={event=>{event.preventDefault();context(event.currentTarget,event.clientX,event.clientY)}}
+            onKeyDown={event=>{
+              if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){
+                event.preventDefault();
+                const box=event.currentTarget.getBoundingClientRect();
+                context(event.currentTarget,box.left+box.width/2,box.bottom);
+              }
+              if(event.key==='Enter'&&event.altKey){event.preventDefault();open(node)}
+            }} style={{'--tint':node.color} as CSSProperties}>
+            <NodeContent appearance={node.appearance} name={node.name} face={node.face} list count={node.count}/>
+            {node.item&&<small>{node.face?.categoryName??node.item}</small>}
+          </button>;
         })}
       </div>
-      {list&&<Pager offset={offset} total={visible.length} onChange={setOffset}/>}
-      {!visible.length&&<Button onClick={()=>setFilters([])}>Clear category filters</Button>}
+      <Pager offset={offset} total={visible.length} onChange={setOffset}/>
+    </div>:<Network model={model} layout={layout} camera={camera} connecting={connecting} still={still} manual={manual}
+      onPeek={setPeek} onOpen={open} onMenu={openMenu} onMove={place}
+      onSelect={node=>{
+        if(node)onSelect(node.id,'Graph',node.key);
+        else if(selection&&!draft)onSelect();
+      }}
+      onConnect={(from,to)=>{setConnecting(false);addRelation(from.id,from.key,to?.id)}}/>}
+    {!visible.length&&<Button className="la-clear" variant="secondary" onClick={()=>setFilters([])}>Clear category filters</Button>}
+    <div className="la-scope">
+      <Popover.Root><Popover.Trigger asChild><Button aria-label="Graph scope" title="Filter by category">
+        <ListFilter size={16}/><span>Categories</span><b>{chosen} / {categories.size}</b><ChevronUp size={14}/></Button></Popover.Trigger>
+        <Popover.Portal><Popover.Content side="top" align="start" sideOffset={10} collisionPadding={8} className="lk-kit lk-menu la-fly">
+          <strong>Categories</strong>
+          <MultiSelect label="Categories" placeholder="All categories" value={filters} onChange={setFilters}
+            options={[...categories].map(([id,name])=>({id,name,color:nodes.find(node=>node.item===id)?.color??tint(id)}))}/>
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
     </div>
     <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
-      {links&&!links.complete&&<small>Partial row links</small>}
-      {window?.reason&&<small>{window.reason.replaceAll('_',' ')}</small>}
+      {rowLinks&&!rowLinks.complete&&<small>Partial row links</small>}
       {graph.next&&<Button onClick={graph.next}>More neighbors</Button>}
     </div>
     {!list&&<div className="la-zoom">
-      <TooltipButton label="Zoom out" onClick={()=>step(-.15)}><Minus size={14}/></TooltipButton>
-      <Button onClick={reset}>{Math.round(scale*100)}%</Button>
-      <TooltipButton label="Zoom in" onClick={()=>step(.15)}><Plus size={14}/></TooltipButton>
-      <TooltipButton label="Reset layout" onClick={reset}><Maximize size={14}/></TooltipButton>
+      <TooltipButton label="Zoom out" onClick={()=>zoom(-.15)}><Minus size={15}/></TooltipButton>
+      <Scale camera={camera}/>
+      <TooltipButton label="Zoom in" onClick={()=>zoom(.15)}><Plus size={15}/></TooltipButton>
+      <i/>
+      <TooltipButton label="Reset layout" onClick={reset}><Maximize size={15}/></TooltipButton>
     </div>}
     {menu&&<Popover.Root open onOpenChange={open=>{if(!open)setMenu(undefined)}}>
       <Popover.Anchor style={{position:'fixed',left:menu.x,top:menu.y}}/>
       <Popover.Portal><Popover.Content role="menu" className="lk-kit lk-menu lk-commands" collisionPadding={10}
-        onCloseAutoFocus={e=>{e.preventDefault();menu.trigger.focus()}} onKeyDown={event=>{
+        onCloseAutoFocus={e=>{e.preventDefault();menu.trigger.focus({preventScroll:true})}} onKeyDown={event=>{
           const buttons=[...event.currentTarget.querySelectorAll('button')];
           const i=buttons.indexOf(document.activeElement as HTMLButtonElement);
           if(['ArrowUp','ArrowDown'].includes(event.key)){
             event.preventDefault();buttons[(buttons.length+i+(event.key==='ArrowUp'?-1:1))%buttons.length].focus();
           }
         }}>
-        {actions.map(action=><Button role="menuitem" key={action.label} onClick={()=>{setMenu(undefined);action.run()}}>{action.label}</Button>)}
+        {actions.map(action=><Button role="menuitem" key={action.label} onClick={()=>{setMenu(undefined);void action.run()}}>{action.label}</Button>)}
       </Popover.Content></Popover.Portal>
     </Popover.Root>}
   </section>;
+}
+function Scale({camera}:{camera:Camera}){
+  const scale=useSyncExternalStore(camera.subscribe,()=>Math.round(camera.view.scale*100));
+  return <Button title="Fit to screen" onClick={()=>camera.set({touched:false,...scale===100&&{x:camera.view.x+.01}})}>{scale}%</Button>;
 }

@@ -16,7 +16,6 @@
 .lr-rows .lk-button,.lr-nav .lk-button{min-height:26px;font-size:12px;padding:0 6px;gap:3px}
 .lr-ports{width:min(295px,92vw);max-height:210px;overflow:auto;border:1px solid var(--lk-border);background:var(--lk-panel)}
 .lr-ports .lk-button{display:block;width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
-.la-world>.la-edges{position:absolute;top:0;left:0;display:block}
 .lr-main{display:flex;flex:1;min-height:0;min-width:0}
 .lr-main>.lr-grid{flex:1}
 .lr-section{min-width:0;display:block}

@@ -2,6 +2,7 @@ const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
 const { readScope, continuation, fail, usageVisible } = require('./access.cjs');
 const { summaries } = require('./page.cjs');
+const { canReadDefinitions } = require('./definitions.cjs');
 
 const id = z.string().refine(isId);
 const reference = z.strictObject({ project: id, id });
@@ -314,4 +315,54 @@ function impact(index, scope, ref, cursor) {
   return read(index, scope, { ref, direction: 'in', minWeight: 1, impact: true }, cursor);
 }
 
-module.exports = { neighbors, impact };
+// Join records that a board already shows, without discovering more of them.
+// The caller's IDs are never evidence of access or of a record's existence.
+function links(index, scope, input) {
+  const parsed = z.array(id).max(200).safeParse(input);
+  if (!parsed.success) fail('INVALID_QUERY');
+  return readScope(index, scope, context => {
+    const { project, revision, grant } = context;
+    const ref = id => ({ project, id });
+    const window = { visits: 0 };
+    const w = { revision, nodes: [], edges: [], complete: true, next: null };
+    const rows = new Map();
+    for (const id of new Set(parsed.data)) {
+      const row = context.entity(id);
+      if (row) rows.set(id, row);
+    }
+    const add = edge => {
+      if (w.edges.length === 400) return w.complete = false;
+      w.edges.push({ ...edge, source: ref(edge.source), target: ref(edge.target) });
+      return true;
+    };
+    const types = new Map(), headers = new Map();
+    // A short wording such as "unlocks" says more than its generic type. Only
+    // an unrestricted editor may read relation attributes.
+    const wording = canReadDefinitions(grant, scope) && context.db.prepare('SELECT header FROM documents WHERE id=?');
+    const notes = (source, id) => {
+      if (!wording) return;
+      if (!headers.has(source)) headers.set(source, JSON.parse(wording.get(source).header).relations ?? []);
+      const values = Object.values(headers.get(source).find(edge => edge.id === id)?.attributes ?? {});
+      return values.find(value => typeof value === 'string' && value.trim() && value.length <= 40)?.trim();
+    };
+    try {
+      for (const [id, source, target, type, weight, root] of adjacency(context, { minWeight: 1 }, window).crossLinks([...rows.keys()])) {
+        if (root !== project || !rows.has(target)) continue;
+        if (!types.has(type)) types.set(type, !!context.document(type));
+        const note = notes(source, id);
+        if (!add({ family: 'relation', id, source, target, weight, ...types.get(type) && { type }, ...note && { note } })) return w;
+      }
+    } catch (error) {
+      if (error !== visitLimit) throw error;
+      w.complete = false;
+    }
+    if (grant.field('parent')) {
+      for (const [id, { parent }] of rows) {
+        if (rows.has(parent) && !add({ family: 'containment', id, source: id, target: parent })) break;
+      }
+    }
+    return w;
+  }, null, 'graph');
+}
+
+module.exports = { neighbors, impact, links };

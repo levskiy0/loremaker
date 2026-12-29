@@ -41,7 +41,7 @@ const querySchema = z.discriminatedUnion('type', [
   variant('faces', { ids: z.array(id).max(100), targets: z.array(id).max(100).optional() }),
   variant('definitionFields', { parent: id.optional(), bundles: z.array(id).max(100).optional(), cursor }),
   variant('context', contextFields),
-  variant('rowLinks', { parents: z.array(id).max(50) }),
+  variant('rowLinks', { parents: z.array(id).max(50) }), variant('links', { ids: z.array(id).max(200) }),
   variant('locateChild', { ref, category: id.optional(), descending: z.boolean().optional(), ordered: z.boolean().optional() }),
   variant('page', {
     related: id.optional(), exactName: z.string().max(4096).optional(),

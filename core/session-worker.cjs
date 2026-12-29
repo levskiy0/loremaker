@@ -15,7 +15,7 @@ const { editFields, faces } = require('./query/edit-fields.cjs');
 const { definitions, definitionFields, canReadDefinitions } = require('./query/definitions.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
-const { neighbors, impact } = require('./query/graph.cjs');
+const { neighbors, impact, links } = require('./query/graph.cjs');
 const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
 
@@ -129,6 +129,7 @@ function read({ type, relay, ...params }) {
     case 'members': return members(index, scope, params.cohort, params.cursor, params.limit);
     case 'aggregate': return aggregate(index, scope, params.view);
     case 'rowLinks': return rowLinks(index, scope, params.parents);
+    case 'links': return links(index, scope, params.ids);
     case 'locateChild': {
       const { ref, ...options } = params;
       return locateChild(index, scope, ref, options);
