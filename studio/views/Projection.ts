@@ -1,14 +1,14 @@
+import {address,anchor,type RowWindow} from './anchors';
 import type {Graph,Ref,Summary} from '../host';
 import {resolveAppearance,type Appearance,type CategoryHint,type Placement,type View} from './registry';
 
 export type Sheet={id:string,kind?:'sheet',name?:string,view:View,placements:Placement[],links?:unknown[]};
-export type Window={nodes:(Summary & {hint?:CategoryHint})[],edges:Graph['edges'],derive?:boolean};
+export type Window={nodes:(Summary & {hint?:CategoryHint})[],edges:Graph['edges'],derive?:boolean,rows?:Map<string,RowWindow>};
 export type Anchor={placementId:string,ref:Ref,slot:string,proxy:boolean};
 export type ScenePlacement=Placement & {key:string,item:Summary,appearance:Appearance};
 export type SceneModel={
   placements:ScenePlacement[],endpoints:Anchor[],proxies:Anchor[],edges:Graph['edges'],totals:{nodes:number,edges:number}
 };
-const address=(ref:Ref)=>JSON.stringify([ref.project,ref.id]);
 export const placementKey=(sheet:string,id:string)=>JSON.stringify([sheet,id]);
 export function derivedPlacement(ref:Ref,reserved?:Set<string>):Placement{
   let id='d-'+ref.project.length+'-'+ref.project+'-'+ref.id;
@@ -49,8 +49,21 @@ export function project(window:Window,sheet:Sheet):SceneModel{
     }
   }else for(const placement of sheet.placements)add(placement);
   const placements:ScenePlacement[]=[],endpoints:Anchor[]=[],proxies:Anchor[]=[];
+  const containers=new Map<string,ScenePlacement>();
   for(const placement of staged.values()){
-    const {ref}=placement;
+    if(window.rows?.has(placement.key)&&!containers.has(address(placement.ref)))containers.set(address(placement.ref),placement);
+  }
+  const explicit=new Set(sheet.placements.map(item=>item.id));
+  for(const placement of staged.values()){
+    const {ref,item}=placement;
+    const owner=placement.parentPlacement?staged.get(placement.parentPlacement):
+      item.parent&&!explicit.has(placement.id)?containers.get(address({project:ref.project,id:item.parent})):undefined;
+    const frame=owner&&window.rows?.get(owner.key);
+    if(owner&&frame&&owner.ref.project===ref.project&&item.parent===owner.ref.id){
+      const endpoint=anchor(ref,frame.visible,{...frame,placementId:owner.id,order:item.order});
+      (endpoint.proxy?proxies:endpoints).push(endpoint);
+      continue;
+    }
     let current=placement,folded:string|undefined;
     const seen=new Set([placement.id]);
     while(current.parentPlacement){

@@ -1,6 +1,7 @@
 const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
 const { readScope, continuation, fail } = require('./access.cjs');
+const { canReadDefinitions } = require('./definitions.cjs');
 const { payloads } = require('./cache.cjs');
 
 const scanLimit = 1000;
@@ -9,6 +10,8 @@ const documentId = z.string().refine(isId);
 const reference = z.strictObject({ project: documentId, id: documentId });
 const query = z.strictObject({
   category: id.optional(), parent: id.nullable().optional(), seek: id.optional(),
+  related: id.optional(), exactName: z.string().max(4096).optional(),
+  descending: z.boolean().optional(), ordered: z.boolean().optional(),
   ids: z.array(id).max(scanLimit).refine(ids => new Set(ids).size === ids.length).optional(),
   limit: z.int().positive().default(50), cursor: z.string().max(128).nullable().optional()
 });
@@ -66,6 +69,7 @@ function* candidates(context, q, after, anchor) {
   if (grant.direct) {
     const rows = [...new Set(grant.documents)].map(context.entity).filter(row => matches(row, q));
     rows.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
+    if (q.descending) rows.reverse();
     const start = after ? rows.findIndex(r => r.id === after.id) + 1
       : anchor ? rows.findIndex(r => r.id === anchor.id) : 0;
     if (start >= 0) yield* rows.slice(start);
@@ -84,18 +88,31 @@ function* candidates(context, q, after, anchor) {
     where.push('category=?');
     args.push(q.category);
   }
+  // Optional editor sources are indexed exact-name and direct adjacency
+  // lookups. UNION collapses repeated edges and reciprocal relations.
+  if (q.related) {
+    where.push(`id IN (SELECT target FROM edges WHERE project=? AND source=? AND targetProject=?
+      UNION SELECT source FROM edges WHERE project=? AND targetProject=? AND target=?)`);
+    args.push(project, q.related, project, project, project, q.related);
+  }
+  if (q.exactName !== undefined) {
+    where.push('name=?');
+    args.push(q.exactName);
+    index = 'names';
+  }
   const key = after ?? anchor;
   if (key) {
-    where.push(after ? '(position,id) > (?,?)' : '(position,id) >= (?,?)');
+    const operator = (q.descending ? '<' : '>') + (after ? '' : '=');
+    where.push(`(position,id) ${operator} (?,?)`);
     args.push(key.position, key.id);
   }
   // Only eligible records can affect the scan limit or the continuation.
   // Older read-only v2 indexes acquire the covering index on the next
   // writer open. Let SQLite choose a fallback until then.
   const source = context.scoped ? 'temp.permitted INDEXED BY scoped_' + index
-    : index === 'child_category' ? 'entities' : 'entities INDEXED BY ' + index;
+    : q.related || index === 'child_category' ? 'entities' : 'entities INDEXED BY ' + index;
   const sql = `SELECT id,category,parent,position FROM ${source}
-    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY position,id LIMIT ?`;
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY ${q.descending ? 'position DESC,id DESC' : 'position,id'} LIMIT ?`;
   const scan = db.prepare(sql);
   scan.setReturnArrays(true);
   for (const [id, category, parent, position] of scan.iterate(...args, scanLimit + 1)) {
@@ -110,12 +127,16 @@ function page(index, scope, input = {}) {
   const { cursor, ...q } = parsed.data;
   return readScope(index, scope, context => {
     const { grant, revision } = context;
+    if (q.related || q.exactName !== undefined) {
+      if (!canReadDefinitions(grant, scope)) fail('ACCESS_DENIED');
+      if (q.ids || (q.related && !context.entity(q.related))) fail('INVALID_QUERY');
+    }
     const resume = continuation(context, ['page', q], cursor);
     const empty = { items: [], next: null, revision, complete: true, total: 0 };
     if (!grant.categories.length) return empty;
     if (q.category !== undefined && (!grant.field('category') || !grant.category(q.category))) return empty;
     if (q.parent !== undefined && (!grant.field('parent') || (q.parent && !context.entity(q.parent)))) return empty;
-    const anchor = q.seek && context.entity(q.seek);
+    const anchor = resume.state?.anchor ?? (q.seek && context.entity(q.seek));
     if (q.seek && !matches(anchor, q)) return empty;
     const limit = Math.min(100, q.limit);
     const summary = projectSummary(context);
@@ -129,6 +150,7 @@ function page(index, scope, input = {}) {
         if (items.length === limit) more = true;
         if (!more) {
           const item = summary(row);
+          if (q.ordered && grant.field('order')) item.order = row.position;
           bytes += Buffer.byteLength(JSON.stringify(item));
           if (items.length && bytes > 1024 * 1024) more = true;
           else items.push(item);
@@ -143,6 +165,58 @@ function page(index, scope, input = {}) {
     const next = more || truncated ? resume.next({ after: last, total }) : null;
     return { items, next, revision, complete: next === null, total };
   }, cursor, !q.ids);
+}
+
+// A lookup and its inclusive first page share the same parent, ordering,
+// grant and revision. Ties use the immutable ID, never the displayed offset.
+function locateChild(index, scope, ref, options = {}) {
+  if (!reference.safeParse(ref).success) fail('INVALID_QUERY');
+  return readScope(index, scope, context => {
+    const { project, grant, revision } = context;
+    if (ref.project !== project) fail('ACCESS_DENIED');
+    if (!grant.field('parent') || !grant.field('order')) fail('NOT_FOUND');
+    const row = context.entity(ref.id);
+    if (!row?.parent) fail('NOT_FOUND');
+    const q = query.parse({ ...options, parent: row.parent });
+    if (!matches(row, q) || (q.category && !grant.field('category'))) fail('NOT_FOUND');
+    const anchor = { id: ref.id, position: row.position };
+    const cursor = continuation(context, ['page', q]).next({ anchor, total: null });
+    return { revision, parent: row.parent, order: row.position, cursor };
+  });
+}
+
+// Read a bounded structural window between child rows, including the far
+// side of a relation when that child is outside the displayed page. Only
+// the full editor can request this additional graph projection.
+function rowLinks(index, scope, parents) {
+  return readScope(index, scope, context => {
+    const { project, db, revision, grant } = context;
+    if (!canReadDefinitions(grant, scope)) fail('ACCESS_DENIED');
+    const ids = JSON.stringify([...new Set(parents)].filter(context.entity));
+    const rows = comparison => db.prepare(`SELECT e.source,e.id,e.type,e.weight,e.target,a.category AS ac,b.category AS bc,
+      a.parent AS ap,a.position AS ao,b.parent AS bp,b.position AS bo
+      FROM entities a INDEXED BY children
+      CROSS JOIN edges e ON e.project=a.project AND e.source=a.id AND e.targetProject=a.project
+      CROSS JOIN entities b ON b.project=e.targetProject AND b.id=e.target
+      WHERE a.project=? AND a.parent IN (SELECT value FROM json_each(?))
+        AND b.parent IN (SELECT value FROM json_each(?)) AND a.parent${comparison}b.parent LIMIT 401`);
+    const nodes = new Map(), edges = [];
+    let truncated = false;
+    // Reserve capacity for inter-container links before local loops.
+    scan: for (const op of ['!=','=']) {
+      for (const {source,target,id,type,weight,ap,ao,bp,bo,ac,bc} of rows(op).iterate(project,ids,ids)) {
+        const added = Number(!nodes.has(source)) + Number(source !== target && !nodes.has(target));
+        if (edges.length === 400 || nodes.size + added > 200) {
+          truncated = true;
+          break scan;
+        }
+        nodes.set(source, { ref: { project, id: source }, parent: ap, order: ao, category: ac });
+        nodes.set(target, { ref: { project, id: target }, parent: bp, order: bo, category: bc });
+        edges.push({ id, family: 'relation', type, weight, source: nodes.get(source).ref, target: nodes.get(target).ref });
+      }
+    }
+    return { revision, nodes: [...nodes.values()], edges, complete: !truncated, next: null };
+  });
 }
 
 // 0 opens an article. Subsequent offsets are opaque continuation handles,
@@ -174,4 +248,4 @@ function section(index, scope, ref, offset = 0, relay) {
   }, cursor);
 }
 
-module.exports = { page, section, summaries };
+module.exports = { page, section, summaries, locateChild, rowLinks };

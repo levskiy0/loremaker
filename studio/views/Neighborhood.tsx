@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState,type CSSProperties,type MouseEvent,type KeyboardEvent} from 'react';
+import {Fragment,useEffect,useRef,useState,type CSSProperties,type MouseEvent,type KeyboardEvent} from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import {Hand,Layers,Maximize,Minus,MousePointer2,Plus,Settings2,SlidersHorizontal,TableOfContents} from 'lucide-react';
 import {Button,MultiSelect,Pager,pageSize,pageStart} from '../kit/Controls';
@@ -7,9 +7,12 @@ import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
 import type {Summary} from '../host';
 import {categoryOf,NodeContent,nodeSize,useGraphSettings} from './ViewEditor';
-import {project as projectScene,type ScenePlacement} from './Projection';
+import {project as projectScene,type Anchor,type ScenePlacement} from './Projection';
+import {Rows,rowHeight,type Port} from './Rows';
+import {ruleFor} from './registry';
+import {sameRef,type RowWindow} from './anchors';
 import {tint} from '../entities/Picture';
-import {useFaces,useWindow,useWorkspace,type Point} from '../entities/data';
+import {useFaces,useRequest,useWindow,useWorkspace,type Point} from '../entities/data';
 import './graph.css';
 
 function location(index:number,count:number,width:number,height:number):Point{
@@ -34,7 +37,7 @@ function boundary(shape:string|undefined,x:number,y:number){
 }
 type MenuState={item?:ScenePlacement,point?:Point,trigger:HTMLElement,x:number,y:number};
 export function Neighborhood(){
-  const {selection,placementKey,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place}=useWorkspace();
+  const {selection,placementKey,client,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place}=useWorkspace();
   const {editable,project}=useSchema();
   const surface=useRef<HTMLElement>(null);
   const [bounds,setBounds]=useState({width:900,height:750});
@@ -61,21 +64,55 @@ export function Neighborhood(){
   const ref={project,id:anchor??records[0]?.ref.id};
   const graph=useWindow(ref.id?{type:'neighbors',ref,depth,includeContainment:true}:undefined);
   const window=graph.data;
+  const settings=useGraphSettings();
+  const [windows,changeFrame]=useState(new Map<string,RowWindow>());
+  const placed=[...new Set(settings.placements.filter(p=>p.ref.project===project).map(p=>p.ref.id))].slice(0,50);
+  const extra=useRequest(placed.length?{type:'page',ids:placed}:undefined);
   const all=new Map<string,Summary>();
-  for(const item of [...window?.nodes??[],...records])if(all.size<200&&!all.has(item.ref.id)&&item.ref.id!==project)all.set(item.ref.id,item);
+  // Reserve room for saved occurrences without reordering entities
+  // already in this neighborhood. Auto-layout depends on that order.
+  const reserved=new Set(extra?.data?.items.map(item=>item.ref.id));
+  for(const item of [...window?.nodes??[],...records,...extra?.data?.items??[]]){
+    const id=item.ref.id;
+    if(all.has(id)||id===project)continue;
+    if(reserved.delete(id)||all.size+reserved.size<200)all.set(id,item);
+  }
   const faces=useFaces([...all.keys()]);
   const categories=new Map<string,string>();
   for(const item of all.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??item.category);
-  const settings=useGraphSettings();
   const nodes=[...all.values()].filter(item=>!filters.length||filters.includes(item.category??''))
     .map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
-  const scene=projectScene({nodes,edges:window?.edges??[],derive:true},{...settings,id:project});
+  const sheet={...settings,id:project};
+  const initial=projectScene({nodes,edges:window?.edges??[],derive:true},sheet);
+  const tables=initial.placements.filter(p=>['rows','collapsed'].includes(p.appearance.children.name)).slice(0,50);
+  const parents=[...new Set(tables.map(p=>p.ref.id))];
+  const links=useRequest(editable&&parents.length>0?{type:'rowLinks',parents}:undefined)?.data;
+  const frames=new Map(tables.flatMap(t=>windows.has(t.key)?[[t.key,windows.get(t.key)!] as const]:[]));
+  const merged=new Map<string,Summary>();
+  for(const item of [...tables.map(t=>t.item),...links?.nodes??[],...nodes]){
+    if(filters.length&&item.category&&!filters.includes(item.category))continue;
+    const before=merged.get(item.ref.id);
+    merged.set(item.ref.id,{...before,...item});
+  }
+  const scene=tables.length?projectScene({nodes:[...merged.values()],edges:[...links?.edges??[],...window?.edges??[]],
+    derive:true,rows:frames},sheet):initial;
   const visible=scene.placements;
   const children=new Map<string,number>();
   for(const node of nodes)if(node.parent)children.set(node.parent,(children.get(node.parent)??0)+1);
   const offset=Math.min(start,pageStart(visible.length-1));
   const anchors=new Map(visible.map(({key,x,y},i)=>[key,x!==undefined&&y!==undefined?{x,y}:
     positions.get(key)??location(i,visible.length,bounds.width,bounds.height)]));
+  for(const node of visible){
+    if(node.x!==undefined||positions.has(node.key)||tables.some(t=>t.key===node.key))continue;
+    const point=anchors.get(node.key)!;
+    for(const table of tables){
+      const center=anchors.get(table.key);
+      if(center&&Math.abs(point.x-center.x)<155&&point.y>center.y-80&&point.y<center.y+315){
+        anchors.set(node.key,{x:point.x,y:center.y-92});
+        break;
+      }
+    }
+  }
   const sizes=new Map(visible.map(({key,appearance})=>[key,nodeSize(appearance,scale)]));
   // Each relation is drawn once. Prefer its selected occurrence when the
   // same entity is shown in multiple positions, otherwise use the first.
@@ -83,13 +120,39 @@ export function Neighborhood(){
   for(const node of visible){
     if(!endpoints.has(node.ref.id)||node.key===placementKey)endpoints.set(node.ref.id,node);
   }
+  const byId=new Map(visible.map(node=>[node.id,node]));
+  const ports=new Map<string,Anchor>();
+  for(const port of [...scene.endpoints,...scene.proxies]){
+    if(port.slot==='node')continue;
+    const node=byId.get(port.placementId);
+    if(node&&!endpoints.has(port.ref.id)){endpoints.set(port.ref.id,node);ports.set(port.ref.id,port)}
+  }
+  function pointFor(node:ScenePlacement,id:string){
+    const center=anchors.get(node.key)!;
+    const port=ports.get(id),frame=frames.get(node.key);
+    if(!port||!frame)return center;
+    const start=center.y+sizes.get(node.key)!.height/2+30;
+    const offset=port.slot==='header'?-14:port.slot==='top'?0:port.slot==='bottom'?140:
+      frame.top+(frame.visible.findIndex(item=>sameRef(item.ref,port.ref))+.5)*rowHeight;
+    return {x:center.x,y:start+offset};
+  }
   const selected=selection?endpoints.get(selection)?.key:undefined;
   function radius(node:ScenePlacement,x:number,y:number){
     const size=sizes.get(node.key)!;
     if(size.round)return boundary(faces.get(node.ref.id)?.shape,x,y);
     return Math.min(size.width/2/Math.abs(x),size.height/2/Math.abs(y));
   }
-  const edges=scene.edges;
+  const edges=scene.edges.filter(edge=>edge.family!=='containment'||!ports.has(edge.source.id));
+  const counts=new Map<string,Port[]>();
+  for(const edge of edges){
+    if(edge.family!=='relation')continue;
+    for(const side of ['source','target'] as const){
+      const port=ports.get(edge[side].id);
+      if(!port)continue;
+      const group=counts.get(port.placementId)??[];
+      group.push({...port,side,edge:edge.source.id+'/'+edge.id,target:edge.target.id});counts.set(port.placementId,group);
+    }
+  }
   const labels=useNames('relation',edges.flatMap(edge=>edge.type?[edge.type]:[]));
   function select(id:string,key:string){if(!drag.current?.active)onSelect(id,'Graph',key);drag.current=undefined}
   function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item?:ScenePlacement){
@@ -175,14 +238,18 @@ export function Neighborhood(){
             if(!a||!b)return null;
             const active=[a,b].some(node=>node.key===selected||node.key===hover);
             if(!showWeak&&!active&&edge.weight===1)return null;
-            const start=anchors.get(a.key)!,end=anchors.get(b.key)!;
+            const start=pointFor(a,edge.source.id),end=pointFor(b,edge.target.id);
+            const source=ports.get(edge.source.id),target=ports.get(edge.target.id);
+            if(source&&target&&a.key===b.key)return null;
             const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
             if(!length)return null;
             const x=dx/length,y=dy/length,r=radius(a,x,y),s=radius(b,x,y);
-            if(length<r+s+3)return null;
+            if(!source&&!target&&length<r+s+3)return null;
             const label=edge.type?(labels.get(edge.type)??edge.type)+' · '+edge.weight:'Parent';
-            return <g key={edge.family+'/'+a.key+'/'+edge.id}>
-              <line x1={start.x+x*r} y1={start.y+y*r} x2={end.x-x*s} y2={end.y-y*s} markerEnd="url(#edge-tip)"
+            return <g key={edge.family+'/'+edge.source.id+'/'+edge.id} data-edge-id={edge.id}
+              data-source-slot={source?.slot} data-target-slot={target?.slot}>
+              <line x1={source?start.x+Math.sign(dx)*109:start.x+x*r} y1={source?start.y:start.y+y*r}
+                x2={target?end.x-Math.sign(dx)*109:end.x-x*s} y2={target?end.y:end.y-y*s} markerEnd="url(#edge-tip)"
                 stroke={active?'#8acde4':'#59677f'} strokeWidth={.6+(edge.weight??1)*.42}/>
               {(active||edges.length<15)&&<text x={(start.x+end.x)/2} y={(start.y+end.y)/2-5}>{label.slice(0,24)}</text>}
             </g>;
@@ -192,7 +259,7 @@ export function Neighborhood(){
           const {item,key,appearance,x,y}=node;
           const id=item.ref.id,point=anchors.get(key)!,face=faces.get(id);
           const size=sizes.get(key)!;
-          return <button type="button" key={key} className={list?'la-list-row':'la-node'} data-entity={id} data-placement-key={key}
+          return <Fragment key={key}><button type="button" className={list?'la-list-row':'la-node'} data-entity={id} data-placement-key={key}
             data-renderer={appearance.renderer.name} data-fixed={x!==undefined&&y!==undefined||undefined}
             data-detail={size.compact?'compact':'detailed'} data-children={appearance.children.name}
             aria-label={item.name??id} aria-pressed={selected===key} data-shape={face?.shape??'circle'}
@@ -204,15 +271,23 @@ export function Neighborhood(){
             }}
             style={{'--tint':tint(item.category,face?.color),left:point.x,top:point.y,
               ...(!list&&!size.round&&{width:size.width,height:size.height})} as CSSProperties}>
-            <NodeContent appearance={appearance} name={item.name??id} face={face} list={list} scale={scale} count={children.get(id)??0}/>
+            <NodeContent appearance={appearance} name={item.name??id} face={face} list={list} scale={scale} count={frames.has(key)?frames.get(key)?.total??undefined:children.get(id)??0}/>
             {list&&item.category&&<small>{face?.categoryName??item.category}</small>}
-          </button>;
+          </button>
+          {!list&&tables.some(t=>t.key===key)&&<div className="lr-mounted" style={{left:point.x,top:point.y+size.height/2}}>
+            <Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
+              columns={ruleFor(settings.view,categoryOf(item,face))?.columns}
+              collapsed={node.collapsed??appearance.children.name==='collapsed'}
+              onWindow={frame=>changeFrame(old=>new Map(old).set(key,frame))}/>
+          </div>}
+          </Fragment>;
         })}
       </div>
       {list&&<Pager offset={offset} total={visible.length} onChange={setOffset}/>}
       {!visible.length&&<Button onClick={()=>setFilters([])}>Clear category filters</Button>}
     </div>
     <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
+      {links&&!links.complete&&<small>Partial row links</small>}
       {window?.reason&&<small>{window.reason.replaceAll('_',' ')}</small>}
       {graph.next&&<Button onClick={graph.next}>More neighbors</Button>}
     </div>

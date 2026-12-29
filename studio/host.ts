@@ -7,7 +7,7 @@ export type Ref = {project:string,id:string};
 export type Resolved = {state:'ready',ref:Ref,kind:'entity'|'project'|'sheet',name?:string,projectName?:string,body?:string,next?:string|null} |
   {state:'ambiguous'|'denied'|'unavailable',reason?:'missing'|'unsupported'};
 export type Attachment = {ref:Ref,state:'ready'|'ambiguous'};
-export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,tags?:string[],icon?:string|null};
+export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,order?:number,tags?:string[],icon?:string|null};
 export type Scalar = string|number|boolean;
 export type Predicate =
   {op:'all'|'any'|'none',clauses:Predicate[]} |
@@ -36,13 +36,15 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'workspaceLabels',refs:Ref[]} |
   ({type:'workspaceResolve',ref:Ref,article?:boolean} & Cursor) |
   ({type:'workspacePage',project:string,targets?:string[],text?:string,limit?:number} & Cursor) |
-  ({type:'editFields',owner:string,source?:string,ids?:string[],compact?:boolean,seek?:string} & Cursor) |
+  ({type:'editFields',owner:string,link?:string,keys?:string[],source?:string,ids?:string[],compact?:boolean,seek?:string} & Cursor) |
   {type:'faces',ids:string[],targets?:string[]} |
   ({type:'definitionFields',parent?:string,bundles?:string[]} & Cursor) |
   ({type:'members',cohort:Cohort|string,limit?:number} & Cursor) |
   {type:'aggregate',view:GroupView} |
   ({type:'definitions',kind:DefinitionKind|'cohort',text?:string,ids?:string[],limit?:number} & Cursor) |
-  ({type:'page',category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
+  {type:'rowLinks',parents:string[]} |
+  {type:'locateChild',ref:Ref,category?:string,ordered?:boolean,descending?:boolean} |
+  ({type:'page',related?:string,exactName?:string,ordered?:boolean,descending?:boolean,category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
   ({type:'search',targets?:string[],text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
   {type:'context',text:string,filters?:Record<string,unknown>,asOf?:string,receiver?:string,maxTokens?:number} |
   {type:'get',ref:Ref} |
@@ -60,11 +62,13 @@ export type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target
 type Aggregate = Result & {buckets:{id:Scalar,count:number,edges:number}[],
   pairs:{source:Scalar,target:Scalar,count:number}[],total:number|null,pending:boolean,truncated?:boolean};
 type Responses = {
+  rowLinks:Pick<Graph,'revision'|'stale'|'nodes'|'edges'|'complete'|'next'>,
+  locateChild:Result & {parent:string,order:number,cursor:string},
   members:Page & {filter?:Predicate}, aggregate:Aggregate,
   workspace:Page<Attachment>,workspaceDetach:Page<Attachment>,
   workspaceLabels:Result & {items:Resolved[]},
   workspaceResolve:Result & {resolved:Resolved,next:string|null},workspacePage:Page & {state:Resolved['state']},
-  editFields:Page<EditField> & {types:Record<string,Definition>,name:string,target?:string[],start:number}, faces:Page<Face>,
+  editFields:Page<EditField> & {links?:{target?:string[],rows:Record<string,{target?:Ref,locked?:boolean}>},types:Record<string,Definition>,name:string,target?:string[],start:number}, faces:Page<Face>,
   manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
   get:Result & {item:Summary & {kind:string},header?:Header,file?:string}, section:Omit<Page<string>,'total'>,
@@ -123,7 +127,8 @@ function validate(query:Query,id:string,value:unknown) {
     return;
   }
   check(digest(value.revision));
-  if(query.type==='workspaceResolve')check(resolved(value.resolved,query.ref));
+  if(query.type==='locateChild')check(typeof value.parent==='string'&&Number.isFinite(value.order)&&typeof value.cursor==='string');
+  else if(query.type==='workspaceResolve')check(resolved(value.resolved,query.ref));
   else if(query.type==='workspaceLabels')check(Array.isArray(value.items)&&value.items.length===query.refs.length&&
     value.items.every((item,i)=>resolved(item,query.refs[i])));
   else if (query.type==='get') {
@@ -146,7 +151,7 @@ function validate(query:Query,id:string,value:unknown) {
     check(typeof value.complete==='boolean' && (value.next===null||typeof value.next==='string'));
     if (query.type==='editFields') check(record(value.types) && typeof value.name==='string' &&
       Array.isArray(value.items) && value.items.length<=50 && value.items.every(item=>record(item?.field)&&record(item.values)));
-    if (query.type==='neighbors'||query.type==='impact') {
+    if (query.type==='neighbors'||query.type==='impact'||query.type==='rowLinks') {
       check(Array.isArray(value.nodes) && value.nodes.length<=200 && Array.isArray(value.edges) && value.edges.length<=400);
     } else {
       check(Array.isArray(value.items) && value.items.length<=100 && value.items.every(item=>query.type==='section'?

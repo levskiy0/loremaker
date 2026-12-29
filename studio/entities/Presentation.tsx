@@ -1,6 +1,7 @@
 import {useState,type ReactNode} from 'react';
 import {ArrowDownLeft,ArrowUpRight,BookOpen,Camera,ChartNoAxesColumnIncreasing,CheckSquare,ChevronRight,
   CornerLeftUp,Hash,Layers3,Link2,List,LocateFixed,Pencil,Plus,Rows3,Shapes,Tags,Trash2,Type,X} from 'lucide-react';
+import {TableViews} from '../views/TableViews';
 import {GraphAppearance} from '../views/ViewEditor';
 import {address,compactId,projectLabels,targetLabel} from '../Workspace';
 import {Button,Field,Pager,pageSize} from '../kit/Controls';
@@ -213,7 +214,6 @@ export function Presentation({refId,full=false,children}:{refId:string,full?:boo
   const links=useWindow({type:'neighbors',ref,depth:1});
   const rows=useWindow({type:'page',parent:refId});
   const parent=useRequest(item?.parent?{type:'page',ids:[item.parent]}:undefined)?.data?.items[0];
-  const childrenFaces=useFaces(rows.data?.items.map(row=>row.ref.id)??[]);
   const [tagPage,setTagPage]=useState(0);
   const name=item?.name??refId;
   const category=face?.categoryName??item?.category??'Entity';
@@ -251,10 +251,10 @@ export function Presentation({refId,full=false,children}:{refId:string,full?:boo
         <More {...schema} label="properties"/>
       </div>
       {full&&body!==undefined&&<><Markdown source={body}/><More {...section} label="article section"/></>}
-      {!!rows.data?.items.length&&<Related title="Children" count={rows.data.total??rows.data.items.length}>
+      {editable&&doc?<TableViews doc={doc} full={full} hasRows={!!rows.data?.items.length}/>:!!rows.data?.items.length&&<Related title="Children" count={rows.data.total??rows.data.items.length}>
         {rows.data.items.map(row=><Button key={row.ref.id} className="li-row" onClick={()=>visit(row)}>
-          <Glyph face={childrenFaces.get(row.ref.id)}/><span className="li-target">{row.name??row.ref.id}</span>
-          {row.category&&(childrenFaces.get(row.ref.id)?.categoryName??row.category)}<ChevronRight size={14}/></Button>)}
+          <span className="li-target">{row.name??row.ref.id}</span>
+          {row.category}<ChevronRight size={14}/></Button>)}
         <More {...rows} label="children"/>
       </Related>}
       {doc&&<LinkedRelations doc={doc}/>}

@@ -37,11 +37,15 @@ const querySchema = z.discriminatedUnion('type', [
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
   }),
-  variant('editFields', { owner: id, source: id.optional(), ids: z.array(id).max(50).optional(), compact: z.boolean().optional(), seek: z.string().max(128 * 1024).optional(), cursor }),
+  variant('editFields', { owner: id, link: id.optional(), keys: z.array(z.string()).max(50).optional(), source: id.optional(), ids: z.array(id).max(50).optional(), compact: z.boolean().optional(), seek: z.string().max(128 * 1024).optional(), cursor }),
   variant('faces', { ids: z.array(id).max(100), targets: z.array(id).max(100).optional() }),
   variant('definitionFields', { parent: id.optional(), bundles: z.array(id).max(100).optional(), cursor }),
   variant('context', contextFields),
+  variant('rowLinks', { parents: z.array(id).max(50) }),
+  variant('locateChild', { ref, category: id.optional(), descending: z.boolean().optional(), ordered: z.boolean().optional() }),
   variant('page', {
+    related: id.optional(), exactName: z.string().max(4096).optional(),
+    descending: z.boolean().optional(), ordered: z.boolean().optional(),
     category: id.optional(), parent: id.nullable().optional(), ids: z.array(id).max(1000).optional(),
     seek: id.optional(), limit: z.int().positive().optional(), cursor
   }),

@@ -65,10 +65,21 @@ function editFields(index, scope, { cursor, ...query }) {
       return index.header(id);
     });
     const types = new Map(), items = [], catalog = { get: index.header, unmounted: index.unmounted };
-    const fields = [...entry.fields.values()];
+    const fields = query.keys ? [...new Set(query.keys)].map(key => entry.fields.get(key)).filter(Boolean) : [...entry.fields.values()];
+    // A configured relation column is editable only for zero or one
+    // outgoing edge of that type. Never choose among multiple matches.
+    let links;
+    if (!relation && query.link && schema.relations.has(query.link)) {
+      links = { target: schema.relations.get(query.link).target, rows: Object.create(null) };
+      for (const row of rows) {
+        const matches = (row.relations ?? []).filter(edge => edge.type === query.link);
+        links.rows[row.id] = matches.length > 1 ? { locked: true } : { target: matches[0]?.target };
+      }
+      if (bytes(links) > maxBytes) fail('INVALID_QUERY');
+    }
     const indexOfField = query.seek ? fields.findIndex(item => item.def.key === query.seek) : 0;
     const start = resume.state?.after ?? Math.floor(Math.max(0, indexOfField) / 50) * 50;
-    let after = start, size = 0;
+    let after = start, size = links ? bytes(links) : 0;
     const budgets = rows.map(() => readBudget());
     const blank = relation ? { type: owner } : { category: owner };
     const defaults = readBudget();
@@ -114,7 +125,7 @@ function editFields(index, scope, { cursor, ...query }) {
     }
     const next = after < fields.length ? resume.next({ after }) : null;
     const definition = index.header(owner);
-    return { revision, items, types: Object.fromEntries(types), start, next, complete: !next, total: fields.length,
+    return { revision, items, ...(links && { links }), types: Object.fromEntries(types), start, next, complete: !next, total: fields.length,
       name: typeof definition.name === 'string' ? definition.name : owner,
       target: definition.kind === 'relation' ? entry.target : undefined };
   });

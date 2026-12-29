@@ -242,6 +242,15 @@ export function ProjectShell({client}:{client:SessionClient}){
     try{await action()}
     catch{setNotice('Could not open the project. Choose a valid LORE folder containing project.md.')}
   }
+  const tableDrafts=[...board.rowDrafts.values()].filter(d=>d.config||d.cell||d.paste);
+  const draftCommands=[
+    ...board.drafts.all.map((draft,i)=>({name:(entity(draft).name||'New entity')+' · '+(i+1),run:()=>board.onSelect(draft.ref.id)})),
+    ...tableDrafts.map((draft,i)=>({name:'Table · '+(draft.config?.view.name||draft.owner||'Entities')+' · '+(i+1),
+      run:()=>{
+        if(draft.owner&&!draft.config)board.chooseView(draft.owner,draft.viewId??'');
+        board.onSelect(draft.owner,draft.owner?'Wiki':'Table');
+      }}))
+  ];
   const actions:Action[]=[
     ...(editable?[{id:'category',name:'Create category',run:()=>edit('category')},{id:'rename',name:'Rename project',run:()=>edit('project')},{id:'schema',name:'Schema',run:()=>edit('schema')}]:[]),
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
@@ -303,8 +312,7 @@ export function ProjectShell({client}:{client:SessionClient}){
               </div>
             </div>
             <div className="ls-tools">
-              {!!board.drafts.all.length&&manifest?.editable&&<Menu label="Drafts" commands={board.drafts.all.map((draft,i)=>({
-                name:(entity(draft).name||'New entity')+' · '+(i+1),run:()=>board.onSelect(draft.ref.id)}))}/>}
+              {!!draftCommands.length&&manifest?.editable&&<Menu label="Drafts" commands={draftCommands}/>}
               {editable&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
               {(!!records?.items.length||search)&&<div className="ls-search">
                 <Search size={16}/><input type="search" aria-label="Search entities" placeholder="Search entities" value={search}

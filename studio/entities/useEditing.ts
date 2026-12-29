@@ -2,6 +2,7 @@ import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
 import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Drafts';
 import {derivedPlacement,placementKey} from '../views/Projection';
+import type {Change,RowDraft} from '../views/rowModel';
 import type {Placement} from '../views/registry';
 import type {Point,View} from './data';
 
@@ -26,12 +27,24 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const ref=(id:string):Ref=>({project,id});
   const derivedKey=(id:string,reserved?:Set<string>)=>placementKey(project,derivedPlacement(ref(id),reserved).id);
   const current=selection?drafts.read(ref(selection)):undefined;
-  const dirty=drafts.all.some(modified);
+  const [tableViews,setViews]=useState(new Map<string,string>());
+  function chooseView(owner:string,id:string){setViews(old=>new Map(old).set(owner,id))}
+  const [rowDrafts,setRowDrafts]=useState(new Map<string,RowDraft>());
+  const changes=useRef<{key:string,base:string,undo:Operation[]}[]>([]);
+  function stageRows(key:string,patch:Partial<RowDraft>){
+    setRowDrafts(old=>{
+      const map=new Map(old),next={...map.get(key),...patch};
+      if(next.cell||next.config||next.paste||next.focus)map.set(key,next);else map.delete(key);
+      return map;
+    });
+  }
+  const pendingRows=[...rowDrafts.values()].some(d=>d.cell||d.paste||d.config);
+  const dirty=drafts.all.some(modified)||pendingRows;
   const modalDirty=useRef(false);
   const guarded=useMemo(()=>client.desktop?{...client,desktop:{...client.desktop,dirty:(flag:boolean)=>{
     modalDirty.current=flag;
-    client.desktop?.dirty?.(flag||drafts.all.some(modified));
-  }}}:client,[client,drafts]);
+    client.desktop?.dirty?.(flag||drafts.all.some(modified)||pendingRows);
+  }}}:client,[client,drafts,pendingRows]);
   useEffect(()=>{
     client.desktop?.dirty?.(dirty||modalDirty.current);
     function warn(e:BeforeUnloadEvent){if(dirty&&!client.desktop){e.preventDefault();e.returnValue=true}}
@@ -135,6 +148,84 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(!current.original){place(derivedKey(current.ref.id));back()}
     else move({...position,focus:undefined});
   }
+  async function detach(id:string,base:string,ops:Operation[],removedKeys:string[],undo?:Operation[]){
+    // A display override must not become a permanent dependency. Remove
+    // only that local ref in the same checked transaction. References
+    // in other metadata, sheets and entities still block deletion.
+    const target=ref(project);
+    const {header,revision}=await client.query({type:'get',ref:target,fresh:true});
+    if(revision!==base||header?.kind!=='project')throw Error('STALE_BASE');
+    const graph=header.graph as {placements?:Placement[]}|undefined;
+    const original=Array.isArray(graph?.placements)?graph.placements:[];
+    const placements=original.filter(p=>{
+      if(p?.ref?.project!==project||p.ref.id!==id)return true;
+      removedKeys.push(placementKey(project,p.id));
+      return false;
+    });
+    if(removedKeys.length){
+      const doc=await readDocument(client,target,base);
+      undo?.push({op:'put',doc});
+      ops.push({op:'put',doc:{...doc,graph:{...graph,placements}}});
+    }else{
+      // Match the projection's collision handling before dropping a
+      // derived point. An explicit occurrence can own its usual ID.
+      removedKeys.push(derivedKey(id,new Set(original.map(p=>p?.id))));
+    }
+  }
+
+  function canUndoRows(key:string){
+    const last=changes.current.at(-1);
+    return last?.key===key&&last.base===base;
+  }
+  async function writeRows(key:string,revision:string,build?:()=>Promise<Change>){
+    if(!writable.current||revision!==base||!build&&!canUndoRows(key))throw Error('STALE_BASE');
+    if(running.current)throw Error('Wait for the current save to finish.');
+    if(drafts.all.some(modified))throw Error('Save or discard pending entity drafts first.');
+    if([...rowDrafts].some(([other,draft])=>other!==key&&(draft.cell||draft.paste||draft.config)))
+      throw Error('Save or cancel pending table edits first.');
+    running.current=true;setBusy(true);
+    const removedKeys:string[]=[];
+    let removing=false;
+    try{
+      const last=changes.current.at(-1);
+      const {ops,undo}=build?await build():{ops:last!.undo,undo:[]};
+      // Undo of untouched new entities cannot have acquired overrides:
+      // another save would have changed its revision.
+      if(build)for(const op of [...ops])if(op.op==='remove')await detach(op.id,revision,ops,removedKeys,undo);
+      const review=await client.preview(JSON.parse(JSON.stringify(ops)),revision);
+      if(review.counts.blocking)throw Error(review.blocking.map(issue=>
+        (issue.path?issue.path+' · ':'')+issue.code.toLowerCase().replaceAll('_',' ')).join(', '));
+      if(!writable.current||drafts.all.some(modified))throw Error('STALE_BASE');
+      const deleted=ops.find(op=>op.op==='remove'&&op.id===selection);
+      if(deleted&&selection){removing=true;setRemoval({id:selection,base:revision});move({view})}
+      const receipt=await client.commit(review.reviewId);
+      if(removedKeys.length)setPositions(old=>{
+        const next=new Map(old);
+        for(const key of removedKeys)next.delete(key);
+        return next;
+      });
+      if(last&&last.base!==revision)changes.current=[];
+      if(build){
+        changes.current.push({key,base:receipt.revision,undo});
+        let bytes=0;
+        for(let i=changes.current.length-1;i>=0;i--){
+          bytes+=JSON.stringify(changes.current[i].undo).length;
+          if(i<changes.current.length-1&&(bytes>4*1024*1024||changes.current.length-i>50)){
+            changes.current.splice(0,i+1);break;
+          }
+        }
+      }else{
+        changes.current.pop();
+        const previous=changes.current.at(-1);
+        if(previous)previous.base=receipt.revision;
+      }
+      notice(build?'Table saved':'Row change undone');
+      return receipt.revision;
+    }catch(error){
+      if(removing){setRemoval(undefined);move(position)}
+      throw error;
+    }finally{running.current=false;setBusy(false)}
+  }
   async function publish(remove=false){
     if(!selection||!editable||!base||running.current||!remove&&!current)return;
     const change=drafts.read(ref(selection));
@@ -148,27 +239,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       const removedKeys:string[]=[];
       if(remove){
         ops.push({op:'remove',id:selection});
-        // A display override must not become a permanent dependency. Remove
-        // only that local ref in the same checked transaction. References
-        // in other metadata, sheets and entities still block deletion.
-        const target=ref(project);
-        const {header,revision}=await client.query({type:'get',ref:target,fresh:true});
-        if(revision!==base||header?.kind!=='project')throw Error('STALE_BASE');
-        const graph=header.graph as {placements?:Placement[]}|undefined;
-        const original=Array.isArray(graph?.placements)?graph.placements:[];
-        const placements=original.filter(p=>{
-          if(p?.ref?.project!==project||p.ref.id!==selection)return true;
-          removedKeys.push(placementKey(project,p.id));
-          return false;
-        });
-        if(removedKeys.length){
-          const doc=await readDocument(client,target,base);
-          ops.push({op:'put',doc:{...doc,graph:{...graph,placements}}});
-        }else{
-          // Match the projection's collision handling before dropping a
-          // derived point. An explicit occurrence can own its usual ID.
-          removedKeys.push(derivedKey(selection,new Set(original.map(p=>p?.id))));
-        }
+        await detach(selection,base,ops,removedKeys);
       }else if(change){
         const doc=documentForSave(change);
         const invalid=document.querySelector<HTMLElement>('.la-editor [aria-invalid=true],.la-editor :invalid');
@@ -212,5 +283,5 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     void publish();
   }
   return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string,key?:string)=>edit(id,undefined,key,true),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current,removal};
+    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows};
 }

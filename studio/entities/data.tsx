@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useState} from 'react';
 import type {Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
 import {Button} from '../kit/Controls';
+import type {Change,RowDraft} from '../views/rowModel';
 import type {Drafts} from './Drafts';
 
 export type Point={x:number,y:number};
@@ -13,7 +14,10 @@ export type Workspace={
   create:(parent?:string,point?:Point)=>void,createCategory:()=>void,
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
-  focus?:string
+  focus?:string,
+  tableViews:Map<string,string>,chooseView:(owner:string,id:string)=>void,
+  rowDrafts:Map<string,RowDraft>,stageRows:(key:string,patch:Partial<RowDraft>)=>void,
+  writeRows:(key:string,base:string,build?:()=>Promise<Change>)=>Promise<string>,canUndoRows:(key:string)=>boolean
 };
 export const WorkspaceContext=createContext<Workspace>(null!);
 export const useWorkspace=()=>useContext(WorkspaceContext);
@@ -58,8 +62,9 @@ const pools=new WeakMap<SessionClient,Reads>();
 
 // Never show a previous selection's reply while waiting on a new ref, page,
 // revision or permission. Distinct lists have independent cancellation scopes.
-export function useRequest<Q extends Query>(query:Q|undefined,attempt=0) {
-  const {client,base,editable}=useSchema();
+export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?:SessionClient) {
+  const {client:context,base,editable}=useSchema();
+  const client=session??context;
   const [result,setResult]=useState<{key:string,data?:ResponseFor<Q>,error?:string}>();
   const {readerVersion}=useWorkspace();
   const key=JSON.stringify([query,base,editable,readerVersion,attempt]);

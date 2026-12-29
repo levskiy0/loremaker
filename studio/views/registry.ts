@@ -1,7 +1,8 @@
 import type {Ref} from '../host';
 
 export type Style={renderer?:string,children?:string,zoomDetail?:string};
-export type Rule=Style & {category:string};
+export type Column={key:string,label:string,type:string,origin?:string};
+export type Rule=Style & {category:string,columns?:Column[]};
 export type View={mode:string,layout:string,rules?:Rule[],filter?:unknown,groupBy?:string,overrides?:unknown,widgets?:unknown[]};
 export type Placement=Style & {id:string,ref:Ref,asset?:{collection:string,id:string},parentPlacement?:string,collapsed?:boolean,x?:number,y?:number};
 export type CategoryHint=Style & {id:string};
