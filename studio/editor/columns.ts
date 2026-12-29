@@ -40,7 +40,9 @@ export function columnData(project:Project,id:string) {
   const binding = schema(project,id);
   if (!binding) return;
   const {fields,children,columns,references} = binding;
-  const targets = columns.map(({id,name})=>({id,name}));
+  const counts = new Map<string,number>();
+  for (const {name} of columns) counts.set(name,(counts.get(name) ?? 0)+1);
+  const targets = columns.map(({id,name})=>({id,name:counts.get(name)===1?name:name+' · '+id}));
   const values = new Map(project.values.map(v=>[v.owner+'/'+v.key,v.value]));
   const rows = children.map(({id,name}):Column=>{
     function read(property:Property) {

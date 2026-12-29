@@ -888,8 +888,20 @@ function choose(i,locate=false){
     panel(true);
   }
 }
+// A cell's blur commits synchronously and rebuilds the graph and Wiki tree.
+// Let the click (after drag detection) finish first, then follow the same ID
+// in the current graph. Cancelling a drag must not navigate to that node.
+listen(document,'mousedown',e=>{
+  if(e.button===0&&e.target.closest('#viewport .node,#tree [data-index]')&&
+    document.activeElement.matches('.li-columns input[data-draft]'))e.preventDefault();
+});
+function visit(i){
+  if(!document.activeElement.matches('.li-columns input[data-draft]'))return wiki?readArticle(i):choose(i);
+  const id=entityId(i);
+  if(flushColumns())graph.visit(id);
+}
 points.forEach((el,i)=>{
-  el.onclick=e=>{if(!e.detail||(!moved&&!hand&&!space&&e.button===0))choose(i)};
+  el.onclick=e=>{if(!e.detail||(!moved&&!hand&&!space&&e.button===0))visit(i)};
   el.onfocus=el.onblur=()=>{if(hover===i)positionHint()};
   el.onpointerenter=e=>{if(e.pointerType==='mouse'&&!e.buttons&&!hand&&!space){hover=i;paintLinks()}};
   el.onpointerleave=()=>{if(!drag&&hover!==null){hover=null;paintLinks()}};
@@ -1206,7 +1218,7 @@ function readArticle(i){
 }
 $('wiki').onclick=e=>{
   const row=e.target.closest('[data-index]');
-  if(row)readArticle(+row.dataset.index);
+  if(row)visit(+row.dataset.index);
 };
 
 selectTool(false);
@@ -1232,6 +1244,13 @@ observer.observe(viewport);
 return {
   current:()=>({index:focusId,wiki,drawer:!$('drawer').hidden}),
   layout,category,
+  visit(id){
+    const i=index.get(id);
+    if(i===undefined)return;
+    choose(i);
+    const item=wiki?$('tree').querySelector('[aria-current]'):points[i];
+    item?.focus({preventScroll:true});
+  },
   focus(){
     if(!saved?.focus||wiki)return;
     const target=aggregate?headings[groupIndex.get(saved.focus)]:points[focusId];

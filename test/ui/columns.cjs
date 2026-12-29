@@ -183,6 +183,25 @@ async function conflict(browser,url) {
     console.log('Stale browser save and ordinary non-database project passed');
   } finally {await context.close()}
 }
+async function directNavigation(browser,url) {
+  const page = await open(browser,url+'?kit=inspector');
+  try {
+    const panel = page.locator('#drawer'), article = page.locator('#article');
+    await button(panel,'orders').click();
+    await input(panel,'Type for orders.user_id').fill('INT8');
+    await button(page.locator('#viewport'),'orders.id').click();
+    await expect(role(panel,'heading','orders.id')).toBeVisible();
+    await button(panel,'orders').click();
+    await expect(input(panel,'Type for orders.user_id')).toHaveValue('INT8');
+    await button(panel,'Open in Wiki').click();
+    await input(article,'Name for orders.user_id').fill('orders.customer');
+    await button(page.locator('#tree'),'users').click();
+    await expect(role(article,'heading','users')).toBeVisible();
+    await button(page.locator('#tree'),'orders').click();
+    await expect(input(article,'Name for orders.customer')).toHaveValue('orders.customer');
+    console.log('First graph and Wiki tree clicks commit pending text and navigate');
+  } finally {await page.close()}
+}
 async function temporary(browser,url) {
   const page = await open(browser,url+'?kit=inspector',390);
   try {
@@ -220,6 +239,7 @@ async function legacy(browser) {
     model.fields[0].name = 'Format';
     model.groups[1].name = 'Fields';
     model.objects[1].name = '注文';
+    model.objects.push({...model.objects[2],id:'alternate',parent:'orders'});
     model.values = [{owner:'orders-user',key:'sqlType',value:'varchar(27)'}];
     model.links[0].weight = '5';
     model.links.push({from:'orders-user',verb:'uses',to:'users-id',weight:'2'});
@@ -234,7 +254,11 @@ async function legacy(browser) {
     await expect(article.locator('[data-field=key],[data-field=nullable],[data-field=defaultValue]')).toHaveCount(0);
     await expect(article.getByText('PK')).toHaveCount(0);
     await enter(input(article,'Type for orders.user_id'),'timestamp with time zone');
-    await choose(page,role(article,'combobox','Reference for orders.user_id'),'orders.id');
+    const reference = role(article,'combobox','Reference for orders.user_id');
+    await expect(reference).toHaveText('users.id · users-id');
+    await choose(page,reference,'users.id · alternate');
+    await expect(reference).toHaveText('users.id · alternate');
+    await choose(page,reference,'orders.id');
     await expect(button(article,'Undo')).toBeEnabled();
     await input(article,'Type for orders.user_id').fill('integer');
     await button(article,'Attributes and tags').click();
@@ -266,7 +290,23 @@ async function legacy(browser) {
     expect((await readProject(root)).model).toEqual(model);
     const active = input(article,'Name for orders.account');
     await expect(active).toBeFocused();
+    // Hold a real manual reload between the user action and the host response.
+    let release;
+    const gate = new Promise(resolve=>{release=resolve});
+    await page.route('**/api/project',async route=>{
+      const response = await route.fetch();
+      await gate;
+      await route.fulfill({response});
+    },{times:1});
+    const request = page.waitForRequest('**/api/project');
+    const finished = page.locator('#reloadProject').evaluate(button=>button.onclick());
+    await request;
     await active.fill('unfinished');
+    release();
+    await finished;
+    await expect(active).toHaveValue('unfinished');
+    await expect(active).toBeFocused();
+    console.log('Manual reload preserves new cell text entered during the read');
     const external = await readProject(root);
     external.model.objects[0].description='External update';
     await writeProject(root,{revision:external.revision,files:[...Lore.pack(external.model)]});
@@ -289,6 +329,7 @@ async function legacy(browser) {
   let browser;
   try {
     browser = await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'});
+    await directNavigation(browser,app.url);
     await project(browser,app.url);
     await conflict(browser,app.url);
     await temporary(browser,app.url);

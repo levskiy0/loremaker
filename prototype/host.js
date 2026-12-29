@@ -50,7 +50,7 @@ function connectPreview(){
 
 const desktop=window.loreDesktop;
 const host=desktop||connectPreview();
-let activeProject=null, refreshing=false, lastWarning='';
+let activeProject=null, refreshing=false, lastWarning='', columnInput=0;
 function pendingFiles(){
   return activeProject?ProjectFS.plan(activeProject.base,Lore.pack(world)):null;
 }
@@ -105,8 +105,9 @@ function hostStatus(){
     if(writing||!activeProject)return;
     if(isDirty()&&!confirm('Reload the folder and discard local edits?'))return;
     // Opening or saving replaces activeProject. Each applied edit replaces world.
-    const project=activeProject,draft=world;
-    const current=()=>project===activeProject&&draft===world&&!writing&&!dialog.open;
+    // A new in-cell draft does not replace world until it commits.
+    const project=activeProject,draft=world,input=columnInput;
+    const current=()=>project===activeProject&&draft===world&&input===columnInput&&!writing&&!dialog.open;
     try{
       const data=await host.load();
       if(current())applySnapshot(data,true);
@@ -203,6 +204,7 @@ async function startHosted(){
       return;
     }
   }
+  document.addEventListener('input',e=>{if(e.target.closest('.li-columns'))columnInput++});
   new MutationObserver(updateDirty).observe(document,{subtree:true,attributes:true,attributeFilter:['data-draft']});
   host.onChange(refresh);
   document.addEventListener('visibilitychange',refresh);
