@@ -46,9 +46,14 @@ function request<T>(operation:IDBRequest<T>) {
   });
 }
 
-async function transact<T>(stores:string[], mode:IDBTransactionMode, run:(tx:IDBTransaction)=>Promise<T>) {
-  const opening = indexedDB.open('lore.projects', 1);
+async function transact<T>(stores:string[], mode:IDBTransactionMode, run:(tx:IDBTransaction)=>Promise<T>,
+  name:'lore.projects'|'lore.covers'='lore.projects') {
+  const opening = indexedDB.open(name, 1);
   opening.onupgradeneeded = ()=>{
+    if (name==='lore.covers') {
+      opening.result.createObjectStore('thumbnails');
+      return;
+    }
     opening.result.createObjectStore('summaries', {keyPath:'id'});
     opening.result.createObjectStore('files');
   };
@@ -72,6 +77,22 @@ async function transact<T>(stores:string[], mode:IDBTransactionMode, run:(tx:IDB
     database.close();
   }
 }
+
+// Only read the current page. Covers live in the local Home library, so
+// changing one never writes project files or invalidates a draft revision.
+export const covers = {
+  read:(ids:string[])=>transact(['thumbnails'],'readonly',async tx=>{
+    const store=tx.objectStore('thumbnails');
+    const entries=await Promise.all(ids.map(async id=>
+      [id,await request<Blob|undefined>(store.get(id))] as const));
+    return new Map(entries);
+  },'lore.covers'),
+  save:(id:string,image?:Blob)=>transact(['thumbnails'],'readwrite',async tx=>{
+    const store=tx.objectStore('thumbnails');
+    if (image) await request(store.put(image,id));
+    else await request(store.delete(id));
+  },'lore.covers')
+};
 
 async function summary(tx:IDBTransaction, id:string):Promise<Summary> {
   const entry = await request(tx.objectStore('summaries').get(id));

@@ -3,6 +3,7 @@ const { chromium, expect } = require('playwright/test');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { home, preview } = require('../../core/preview.cjs');
+const { covers, coverFailures } = require('./covers.cjs');
 const example = path.resolve(__dirname, '../../examples/approval');
 
 async function check(browser, url, width) {
@@ -333,6 +334,8 @@ async function isolated(browser) {
   try {
     browser = await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars'],
       ...(process.env.CHROMIUM_PATH ? { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' })});
+    for (const width of [390,1411]) await covers(browser,app.url,width);
+    await coverFailures(browser,app.url);
     await exportOwnership(browser, app.url);
     await importErrors(browser, app.url);
     for (const width of [390,1024,1440]) await check(browser, app.url, width);

@@ -179,6 +179,31 @@ const mutations = [
     }
   },
   {
+    id:'cover', file:'studio/home/Home.tsx', browser:true,
+    from:'image={library.images.get(project.id)}', to:'image={[...library.images.values()].find(Boolean)}',
+    assertion:'Projects from one starter have independent covers',
+    async check(message) {
+      await withPage(async (page,expect,url)=>{
+        const button=name=>page.getByRole('button',{name,exact:true});
+        await page.goto(url);
+        for (const name of ['One','Two']) {
+          await button('Story').click();
+          await page.getByLabel('Project name').fill(name);
+          await button('Create project').click();
+          await expect(page.locator('#projectName')).toHaveText(name);
+          await button('Home').click();
+        }
+        await button('Change cover for Two').click();
+        await page.getByLabel('Cover image file').setInputFiles(path.resolve('sketches/atlas.png'));
+        await button('Save cover').click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await page.reload();
+        await expect(page.getByRole('listitem').filter({has:button('Two')}).locator('.lh-preview img')).toBeVisible();
+        expect(await page.locator('.lh-rows .lh-preview img').count(),message).toBe(1);
+      });
+    }
+  },
+  {
     id:'graph-switch', file:'studio/kit/GraphSettings.tsx', browser:true,
     from:'onChange(patch);', to:"if (!('bridges' in patch)) onChange(patch);",
     assertion:'Disabling links between categories removes lines from the graph',

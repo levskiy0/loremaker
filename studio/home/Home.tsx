@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ArrowDown, ChevronLeft, ChevronRight, Clock3, Folder, FolderOpen, Folders, House, LayoutGrid,
+  ArrowDown, Camera, ChevronLeft, ChevronRight, Clock3, Folder, FolderOpen, Folders, House, LayoutGrid,
   List, Menu, Monitor, PanelsTopLeft, Plus, Search, Star, X
 } from 'lucide-react';
 import { projectsPage, type HomeAdapter, type Project, type Section, type Starter, type View } from './library';
 import { Preview } from './Previews';
+import { CoverDialog, useCovers } from './CoverDialog';
 
 const sections = { Home:House, Starred:Star, Browse:Folders, Search };
 const viewKey = 'lore.home.view';
@@ -92,6 +93,8 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
   const title = useRef<HTMLHeadingElement>(null);
   const recent = useRef<HTMLHeadingElement>(null);
   const {rows,index,pages} = projectsPage(projects,section,query,page);
+  const library=useCovers(rows);
+  const [cover,setCover]=useState<Project|null>(null);
   const starters = adapter.starters.map(item=>item.id==='blank'?{...item,name:'Blank project'}:item);
 
   async function run(action:()=>Promise<void>) {
@@ -144,7 +147,7 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
 
   useEffect(()=>{
     function key(event:KeyboardEvent) {
-      if (starter||busy) return;
+      if (starter||cover||busy) return;
       if ((event.ctrlKey||event.metaKey)&&event.code==='KeyK') {
         event.preventDefault();navigate('Search');
       }
@@ -275,12 +278,16 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
           <ul aria-label="Projects" className={'lh-rows lh-'+view}>
             {rows.map(project=><li key={project.id}>
               <button className="lh-open" aria-label={project.name} onClick={()=>open(project.id)}>
-                <Preview kind={project.starter}/>
+                <Preview kind={project.starter} image={library.images.get(project.id)}/>
                 <strong title={project.name}>{project.name}</strong>
                 <span>{project.detail}</span>
                 <time dateTime={new Date(project.opened).toISOString()} title={new Date(project.opened).toLocaleString()}>
                   {lastOpened(project.opened,now)}
                 </time>
+              </button>
+              <button className="lh-icon lh-cover" aria-label={'Change cover for '+project.name}
+                title="Change cover" aria-haspopup="dialog" disabled={busy} onClick={()=>setCover(project)}>
+                <Camera size={17}/>
               </button>
               <button className="lh-icon lh-star" aria-label={(project.starred?'Unstar ':'Star ')+project.name}
                 aria-pressed={project.starred} onClick={()=>run(async()=>{
@@ -297,6 +304,8 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
         </>}
       </section>
     </div>
+    {cover&&<CoverDialog project={cover} current={library.images.get(cover.id)} close={()=>setCover(null)}
+      saved={()=>{library.refresh();setCover(null);}}/>}
     {starter&&<NameDialog starter={starter} busy={busy} error={error} close={()=>{setStarter(null);setError('');}}
       localFolders={adapter.localFolders} onSubmit={(name,choose)=>run(()=>adapter.create(name,starter.id,choose))}/>}
   </div>;

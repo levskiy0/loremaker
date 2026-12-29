@@ -32,6 +32,7 @@ settings and the checkout's dependencies.
 | wiki-json | Formatting an API request preserves the literal 9007199254740993 after saving the Wiki article. |
 | save | An obsolete revision cannot overwrite a newer project on disk. |
 | home | Page two of Home excludes the 50 newer records. |
+| cover | Uploading a cover for one project leaves a second project from the same starter on its default drawing after reload. |
 | decimal | Type `+2,5` in the catalog and press Tab. Cancel a new draft with Escape to recover the committed `2.5`. |
 | column | Change `orders.user_id` to `INTEGER` in the inspector, return Home, reload the browser and reopen the project. The Wiki must retain `INTEGER` on the original row. |
 | weight | Editing, saving and reopening a real relation keeps weight 5. |

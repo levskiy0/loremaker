@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useLayoutEffect, useRef } from 'react';
 import { Boxes, Database, File, Globe, KeyRound, Plus, Server, Ticket } from 'lucide-react';
 
 function Architecture() {
@@ -83,11 +83,21 @@ function Story() {
   </>;
 }
 
-export function Preview({kind, starter=false}:{kind?:string, starter?:boolean}) {
+function Cover({image}:{image:Blob}) {
+  const ref=useRef<HTMLImageElement>(null);
+  useLayoutEffect(()=>{
+    const url=URL.createObjectURL(image);
+    ref.current!.src=url;
+    return ()=>URL.revokeObjectURL(url);
+  },[image]);
+  return <img ref={ref} alt="" loading="lazy" draggable={false}/>;
+}
+
+export function Preview({kind, starter=false, image}:{kind?:string, starter?:boolean, image?:Blob}) {
   const Drawing = kind==='architecture'?Architecture:kind==='database'?Schema:
     kind==='process'?Process:kind==='story'?Story:null;
   return <span className={'lh-preview '+(starter&&kind==='blank'?'lh-blank':'')} aria-hidden="true">
-    {Drawing?<svg viewBox="0 0 200 120" className="lh-art"><Drawing/></svg>:
+    {image?<Cover image={image}/>:Drawing?<svg viewBox="0 0 200 120" className="lh-art"><Drawing/></svg>:
       starter?<Plus size={36} strokeWidth={1.6}/>:<File size={24} strokeWidth={1.5}/>}
   </span>;
 }
