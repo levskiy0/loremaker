@@ -54,6 +54,7 @@ export function CoverDialog({project,current,close,saved}:{
   project:Project, current?:Blob, close:()=>void, saved:()=>void
 }) {
   const picker=useRef<HTMLInputElement>(null);
+  const upload=useRef<HTMLButtonElement>(null);
   const canvas=useRef<HTMLCanvasElement>(null);
   const [source,setSource]=useState<ImageBitmap>();
   const [offset,move]=useState(.5);
@@ -96,14 +97,22 @@ export function CoverDialog({project,current,close,saved}:{
   async function save(){
     if(busy||(!source&&!reset)) return;
     setBusy('saving');setError('');
+    let image:Blob|undefined;
     try{
-      const image=source?await encode(canvas.current!):undefined;
+      if(source)image=await encode(canvas.current!);
+    }catch{
+      setError('Could not create a cover. Try another image.');
+      setBusy(undefined);
+      return;
+    }
+    try{
       await covers.save(project.id,image);
-      saved();
     }catch{
       setError('Could not save the cover. Check available storage and try again.');
       setBusy(undefined);
+      return;
     }
+    saved();
   }
   const dismiss=()=>{if(busy!=='saving')close();};
   const position=(value:number)=>move(Math.max(0,Math.min(1,value)));
@@ -145,10 +154,11 @@ export function CoverDialog({project,current,close,saved}:{
         <div className="lh-cover-buttons">
           <input type="file" ref={picker} hidden aria-label="Cover image file" accept="image/png,image/jpeg,image/webp"
             onChange={e=>{const file=e.target.files?.[0];e.target.value='';void choose(file);}}/>
-          <Button variant="secondary" data-initial-focus disabled={!!busy} onClick={()=>picker.current?.click()}>
+          <Button ref={upload} variant="secondary" data-initial-focus disabled={!!busy} onClick={()=>picker.current?.click()}>
             <ImagePlus size={16}/>{busy==='loading'?'Preparing…':source||current&&!reset?'Replace image':'Upload image'}
           </Button>
           {(source||current&&!reset)&&<Button disabled={!!busy} onClick={()=>{
+            upload.current?.focus();
             setSource(undefined);setReset(!!current);setError('');
           }}><RotateCcw size={14}/>Use default</Button>}
         </div>

@@ -29,6 +29,15 @@ async function covers(browser,url,width){
   const modal=page.getByRole('dialog',{name:'Project cover'});
   const upload=modal.locator('input[type=file]');
   const picture=card('North').locator('.lh-preview img');
+  const southHash=()=>card('South').locator('.lh-preview img').evaluate(async img=>{
+    await img.decode();
+    const canvas=document.createElement('canvas');
+    canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;
+    const brush=canvas.getContext('2d');
+    brush.drawImage(img,0,0);
+    const data=brush.getImageData(0,0,canvas.width,canvas.height).data;
+    return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)));
+  });
   const color=async()=>picture.evaluate(async img=>{
     await img.decode();
     const canvas=document.createElement('canvas');
@@ -62,15 +71,25 @@ async function covers(browser,url,width){
     expect(await color()).toEqual([768,384,false,true,false]);
     await expect(card('South').locator('.lh-art')).toHaveCount(1);
     await expect(button('Story').locator('.lh-art')).toHaveCount(1);
+    await cover('South').click();
+    await upload.setInputFiles(await sample(page,'webp'));
+    await modal.locator('canvas').press('Home');
+    await button('Save cover').click();
+    await expect(modal).toHaveCount(0);
+    const south=await southHash();
     await button('Star North').click();
     await expect(button('Unstar North')).toBeVisible();
     await page.reload();
     await button('List view').click();
     expect(await color()).toEqual([768,384,false,true,false]);
+    expect(await southHash()).toEqual(south);
     await cover('North').click();
-    await button('Use default').click();
+    await page.keyboard.press('Control+k');
+    await button('Use default').press('Enter');
+    await expect(button('Upload image')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(modal).toHaveCount(0);
+    await expect(page.getByRole('heading',{name:'Recent projects'})).toBeVisible();
     await cover('North').click();
     await expect(modal.locator('img')).toBeVisible();
     await upload.setInputFiles(await sample(page,'jpeg'));
@@ -82,13 +101,17 @@ async function covers(browser,url,width){
     await button('Home').click();
     await expect(button('Unstar North')).toBeVisible();
     expect(await color()).toEqual([768,384,true,false,false]);
+    expect(await southHash()).toEqual(south);
     await cover('North').click();
     await button('Use default').click();
     await button('Save cover').click();
     await expect(modal).toHaveCount(0);
+    await expect(card('North').locator('.lh-art')).toHaveCount(1);
+    expect(await southHash()).toEqual(south);
     await page.reload();
     await expect(card('North').locator('.lh-art')).toHaveCount(1);
     await expect(picture).toHaveCount(0);
+    expect(await southHash()).toEqual(south);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
     expect(errors).toEqual([]);
     console.log('Custom covers, crop, persistence, cancel and reset passed at '+width+' px');
@@ -177,18 +200,33 @@ async function coverFailures(browser,url){
     expect(initial.length).toBe(1);
     await open(page);
     const padded=await sample(page);
+    const incomplete={...padded,buffer:padded.buffer.subarray(0,56)};
     padded.buffer=Buffer.concat([padded.buffer],10*1024*1024+1);
     for(const [file,reason] of [
       [padded,'10 MB'],
       [{name:'wrong.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')},'PNG, JPEG or WebP'],
       [{name:'truncated.png',mimeType:'image/png',buffer:Buffer.from('89504e470d0a1a0a0000000d494844520000001000000010','hex')},'Cannot read'],
-      [{name:'too-large.png',mimeType:'image/png',buffer:Buffer.from('89504e470d0a1a0a0000000d494844520000271000002710','hex')},'40 megapixels']
+      [{name:'too-large.png',mimeType:'image/png',buffer:Buffer.from('89504e470d0a1a0a0000000d494844520000271000002710','hex')},'40 megapixels'],
+      [incomplete,'Cannot read']
     ]){
       await input(page).setInputFiles(file);
       await expect(page.getByRole('alert')).toContainText(reason);
       await expect(button(page,'Save cover')).toBeDisabled();
     }
     await button(page,'Cancel').click();
+    await open(page);
+    await page.evaluate(()=>{
+      const read=window.createImageBitmap;
+      window.createImageBitmap=(...args)=>new Promise(resolve=>{
+        window.resumeDecode=()=>{window.createImageBitmap=read;resolve(read(...args));};
+      });
+    });
+    await input(page).setInputFiles(await sample(page));
+    await expect(button(page,'Preparing…')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(()=>!!window.resumeDecode);
+    await page.evaluate(()=>window.resumeDecode());
+    expect(await stored()).toEqual(initial);
     await open(page);
     await input(page).setInputFiles(await sample(page));
     await expect(preview).toBeVisible();
@@ -197,6 +235,20 @@ async function coverFailures(browser,url){
     await open(page);
     const webp=await sample(page,'webp');
     await input(page).setInputFiles(webp);
+    await page.evaluate(()=>{
+      const canvas=HTMLCanvasElement.prototype;
+      const encode=canvas.toBlob;
+      canvas.toBlob=function(cb){
+        canvas.toBlob=encode;
+        window.finishSave=()=>cb(null);
+      };
+    });
+    await button(page,'Save cover').click();
+    await page.keyboard.press('Escape');
+    await expect(button(page,'Saving…')).toBeVisible();
+    await page.evaluate(()=>window.finishSave());
+    await expect(page.getByRole('alert')).toContainText('create a cover');
+    expect(await stored()).toEqual(initial);
     await page.evaluate(()=>{
       const put=IDBObjectStore.prototype.put;
       IDBObjectStore.prototype.put=function(...args){
@@ -210,7 +262,22 @@ async function coverFailures(browser,url){
     await button(page,'Save cover').click();
     await expect(page.getByRole('alert')).toContainText('Could not save');
     expect(await stored()).toEqual(initial);
-    await button(page,'Cancel').click();
+    await page.evaluate(()=>{
+      const put=IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put=function(...args){
+        const req=put.apply(this,args);
+        if(this.name==='thumbnails'){
+          IDBObjectStore.prototype.put=put;
+          req.addEventListener('success',()=>this.transaction.abort());
+        }
+        return req;
+      };
+    });
+    await button(page,'Save cover').click();
+    await expect(page.getByRole('alert')).toContainText('Could not save');
+    expect(await stored()).toEqual(initial);
+    await save(page);
+    expect(await stored()).not.toEqual(initial);
 
     const other=await context.newPage();
     await other.goto(url);
@@ -227,6 +294,14 @@ async function coverFailures(browser,url){
     // Even a background tab must not keep displaying the losing save.
     await expect.poll(async()=> (await colors(page))[1][1]).toBeGreaterThan(240);
     expect(await stored()).not.toEqual(middle);
+    // Exercise the focus fallback separately, without a channel notification.
+    await other.evaluate(()=>{BroadcastChannel.prototype.postMessage=()=>{};});
+    await open(other);
+    await input(other).setInputFiles(webp);
+    await other.getByRole('dialog').locator('canvas').press('Home');
+    await save(other);
+    await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+    await expect.poll(async()=> (await colors(page))[1][2]).toBeGreaterThan(240);
     await other.close();
 
     const wide=await page.evaluate(()=>{

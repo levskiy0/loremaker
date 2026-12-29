@@ -119,6 +119,7 @@
 .lh-grid :is(strong,time){margin:0 52px 0 15px}
 .lh-grid .lh-star{top:auto;bottom:17px;right:10px;transform:none}
 .lh-preview>img{width:100%;height:100%;object-fit:cover}
+.lh-preview:has(>img){background:#14161c}
 .lh-rows .lh-preview:has(>img){aspect-ratio:2;border:0;outline:1px solid #ffffff14;outline-offset:-1px}
 .lh-list .lh-cover{position:absolute;right:43px;top:50%;transform:translateY(-50%);color:#9ca5b5}
 .lh .lh-grid .lh-cover{position:absolute;right:46px;bottom:17px;color:#9ca5b5}

@@ -6,7 +6,7 @@ Use Node.js 22.18 or later and install the pinned dependencies with `npm ci`. On
 
 In Home, use the camera beside a project's star in either grid or list view. Choose **Upload image** or drop a PNG, JPEG or WebP file up to 10 MB and 40 megapixels. Drag the image or focus the preview and use the arrow keys to adjust the crop. **Save cover** applies it to that project. **Cancel** or Escape leaves the last saved cover in place. Choose **Use default** and save to restore the starter drawing or file icon.
 
-Home stores a 768 × 384 WebP in the local library per project ID. The original stays on your device. The image is separate from the project files, ZIP exports and node artwork. Clearing the cover store restores the defaults. Browser profiles and the desktop app have separate libraries. If two tabs replace a cover, the last completed save wins. Refocusing Home refreshes the thumbnails.
+Home stores a 768 × 384 WebP in the local library per project ID. The original stays on your device. The image is separate from the project files, ZIP exports and node artwork. Clearing only the cover store restores the defaults and leaves project content intact. Clearing all browser site data also deletes browser drafts. Export a backup first. Browser profiles and the desktop app have separate libraries. If two tabs replace a cover, the last completed save wins. Refocusing Home refreshes the thumbnails.
 
 ## Node appearance
 

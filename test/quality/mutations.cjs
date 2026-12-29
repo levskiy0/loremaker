@@ -204,6 +204,36 @@ const mutations = [
     }
   },
   {
+    id:'cover-reset', file:'studio/home/library.ts', browser:true,
+    from:'else await request(store.delete(id));', to:'else await request(store.clear());',
+    assertion:'Reset affects only the chosen project',
+    async check(message) {
+      await withPage(async (page,expect,url)=>{
+        const button=name=>page.getByRole('button',{name,exact:true});
+        await page.goto(url);
+        for (const name of ['One','Two']) {
+          await button('Story').click();
+          await page.getByLabel('Project name').fill(name);
+          await button('Create project').click();
+          await expect(page.locator('#projectName')).toHaveText(name);
+          await button('Home').click();
+          await button('Change cover for '+name).click();
+          await page.getByLabel('Cover image file').setInputFiles(path.resolve('sketches/atlas.png'));
+          await button('Save cover').click();
+          await expect(page.getByRole('dialog')).toHaveCount(0);
+        }
+        await expect(page.locator('.lh-rows .lh-preview img')).toHaveCount(2);
+        await button('Change cover for One').click();
+        await button('Use default').click();
+        await button('Save cover').click();
+        await expect(page.getByRole('dialog')).toHaveCount(0);
+        await page.reload();
+        await expect(page.getByRole('listitem')).toHaveCount(2);
+        await expect(page.locator('.lh-rows .lh-preview img'),message).toHaveCount(1,{timeout:2000});
+      });
+    }
+  },
+  {
     id:'graph-switch', file:'studio/kit/GraphSettings.tsx', browser:true,
     from:'onChange(patch);', to:"if (!('bridges' in patch)) onChange(patch);",
     assertion:'Disabling links between categories removes lines from the graph',
