@@ -10,7 +10,7 @@
 .lc a:focus-visible{outline:2px solid var(--lk-focus)}
 .lc-rail{
   display:flex;flex-direction:column;padding:0 14px 16px;background:var(--lc-nav);
-  border-right:1px solid var(--lk-divider);overflow:auto;scrollbar-width:thin;
+  border-right:1px solid var(--lk-divider);overflow:auto;
 }
 .lc-brand{flex:none;height:84px;gap:14px;padding-left:10px}
 .lc-brand img{width:84px;filter:brightness(0) invert(1)}
@@ -25,7 +25,7 @@
 .lc-search input::-webkit-search-cancel-button{display:none}
 .lc .lc-search button{width:24px}
 .lc kbd{border:1px solid var(--lk-border);border-radius:4px;padding:1px 5px;font:11px/1.4 -apple-system,sans-serif;color:var(--lk-secondary)}
-.lc-rail nav{margin-block:14px;overflow:auto;scrollbar-width:thin;padding:2px;overscroll-behavior:contain}
+.lc-rail nav{margin-block:14px;overflow:auto;padding:2px;overscroll-behavior:contain}
 .lc-rail nav h3:first-child{margin-top:10px}
 .lc-rail h3{font-size:11px;text-transform:uppercase;letter-spacing:.95px;font-weight:580;color:var(--lk-muted);margin:30px 11px 9px}
 .lc-rail p{color:var(--lk-muted);margin:16px 10px}
@@ -35,7 +35,7 @@
 .lc-rail nav a[aria-current]{background:#273055;color:#c6d0ff;font-weight:550}
 .lc-rail nav a[aria-current] svg{color:var(--lk-accent)}
 .lc-rail .lc-home{flex:none;margin-top:auto}
-.lc-main{overflow:auto;scrollbar-width:thin;scroll-padding-top:110px}
+.lc-main{overflow:auto;scroll-padding-top:110px}
 .lc-content{max-width:1310px;margin:auto;padding:0 var(--lc-gap) 56px}
 .lc-head{
   position:sticky;top:0;z-index:1;gap:18px;background:var(--lc-paper);
@@ -110,7 +110,7 @@
 .lc-notes,.lc-files{list-style:none;margin:0;padding:0;font-size:var(--lk-small);color:var(--lk-secondary)}
 .lc-notes{
   margin:16px 0 5px;max-height:142px;overflow:auto;min-height:80px;
-  border:1px solid var(--lk-divider);border-radius:8px;background:var(--lk-panel);scrollbar-width:thin;
+  border:1px solid var(--lk-divider);border-radius:8px;background:var(--lk-panel);
 }
 .lc-notes[data-layout=grid]{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
 .lc-notes li,.lc-files li{min-height:38px;padding:7px 12px}

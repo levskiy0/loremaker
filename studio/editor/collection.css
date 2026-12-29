@@ -21,7 +21,7 @@ dialog.lk-collection-dialog {
 .lc-root>footer .lk-button{min-height:36px;min-width:72px;font-size:14px}
 .lc-body{
   display:flex;flex-direction:column;gap:14px;min-height:0;padding:16px var(--lk-gutter) 22px;
-  overflow:auto;overscroll-behavior:contain;scrollbar-width:thin
+  overflow:auto;overscroll-behavior:contain
 }
 .lc-body>*{flex:none}
 .lc-views .lk-combo{max-width:330px}
@@ -68,7 +68,7 @@ dialog.lk-collection-dialog {
 .lc-links{flex-wrap:wrap;padding:6px;position:sticky;left:7px;max-width:calc(100cqi - 14px)}
 .lc-links .lk-button{max-width:100%;overflow-wrap:anywhere}
 .lc-paste textarea{font:13px/1.5 ui-monospace,monospace;tab-size:12;white-space:pre}
-.lc-preview{overflow:auto;scrollbar-width:thin}
+.lc-preview{overflow:auto}
 .lc-preview table{border-collapse:collapse;width:100%}
 .lc-preview :is(th,td){padding:7px 9px;text-align:left;font-size:13px;overflow-wrap:anywhere}
 .lc-preview th{min-width:175px;font-weight:500}

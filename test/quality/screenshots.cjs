@@ -250,6 +250,8 @@ async function main({update,probe}) {
   let browser;
   try {
     browser = await chromium.launch({
+      // Include both axes of the kit's scrollbars in the visual contract.
+      ignoreDefaultArgs:['--hide-scrollbars'],
       // Partial rasterization can round the same border differently after scrolling.
       args:['--disable-gpu','--disable-partial-raster','--force-color-profile=srgb'],
       ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {channel:'chrome'})

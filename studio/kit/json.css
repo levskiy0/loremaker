@@ -8,7 +8,7 @@
 .lj-tools .lk-icon{width:28px}
 .lj-editor .cm-editor{font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;background:#141720;max-height:216px;min-height:84px}
 .lj-editor .cm-editor.cm-focused{outline:0}
-.lj-editor .cm-scroller{font:inherit;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.lj-editor .cm-scroller{font:inherit;overflow:auto;overscroll-behavior:contain}
 .lj-editor .cm-gutters{background:#141720;color:#818aa0;border-right:1px solid var(--lk-divider)}
 .lj-editor .cm-activeLine,.lj-editor .cm-activeLineGutter{background:#96adff10}
 .lj-editor .cm-content{padding:9px 0}

@@ -31,7 +31,7 @@ dialog :is(h2,h3){margin:0;font-size:18px;font-weight:590;letter-spacing:-.25px}
 dialog h2{overflow-wrap:anywhere}
 dialog h3{font-size:15px;margin:8px 0}
 dialog footer{justify-content:flex-end;border:0;border-top:1px solid var(--line)}
-dialog section{display:flex;flex-direction:column;gap:15px;overflow:auto;scrollbar-width:thin;padding:20px 22px}
+dialog section{display:flex;flex-direction:column;gap:15px;overflow:auto;padding:20px 22px}
 dialog section>*{flex:none}
 dialog label{display:grid;gap:7px;color:#babfce;font-size:13px;min-width:0}
 dialog :is(input,select,textarea){border:1px solid #3d4352;border-radius:7px;background:#161921;padding:10px 11px;color:#f4f6fd;font:14px -apple-system,BlinkMacSystemFont,Arial,sans-serif;width:100%;min-width:0}
@@ -113,7 +113,7 @@ dialog .error{color:#ffa799;background:#4f2b2b55;padding:10px 22px;max-height:90
 .mapfoot{inset:auto 20px 18px;color:#99a2b6;font-size:12px}
 .mapfoot .dock{position:static;padding:3px}
 #scaleGame{padding:0 4px;min-width:44px}
-#gameSide{background:#1c1f27;border-left:1px solid #343946;overflow:auto;scrollbar-width:thin}
+#gameSide{background:#1c1f27;border-left:1px solid #343946;overflow:auto}
 #gameSide h2{font-size:23px;letter-spacing:-.6px;font-weight:600;margin:6px 0 14px;overflow-wrap:anywhere}
 #gameSide h3{font-size:14px;font-weight:580;padding-top:16px;margin:20px 0 11px;border-top:1px solid var(--line)}
 .profile,.focusBody{padding:20px 23px}
@@ -171,7 +171,7 @@ dialog .error{color:#ffa799;background:#4f2b2b55;padding:10px 22px;max-height:90
 #folderStatus{display:block;color:#a1acc2;padding:8px 12px 9px;overflow:hidden;text-overflow:ellipsis}
 .files{display:grid;grid-template-columns:225px minmax(0,1fr);gap:14px}
 .file-list,.file-view{display:flex;flex-direction:column;gap:8px;min-width:0;height:58dvh}
-.file-list nav{overflow:auto;scrollbar-width:thin}
+.file-list nav{overflow:auto}
 .file-list button{width:100%;padding:10px;text-align:left;border-radius:6px;overflow-wrap:anywhere}
 .file-list button[aria-pressed=true]{background:#384361;color:#ced9ff}
 .file-list button:hover{background-color:#323949}

@@ -63,7 +63,9 @@ Chrome build for reproductions, or review a separate set for another platform.
 
 Each fresh context uses English (US), UTC, dark mode, reduced motion and device
 scale 1. Chrome uses software rendering and sRGB. Partial rasterization is
-disabled to keep rounded borders stable after scrolling. Screenshots wait for images,
+disabled to keep rounded borders stable after scrolling. The runner removes
+Playwright's default `--hide-scrollbars` flag so scrollbar thumbs and the
+space they occupy in drawers, grids and menus stay visible. Screenshots wait for images,
 fonts and layout and hide the text caret. The widths are 390, 1024 and 1440
 CSS pixels with height 844. After Home artwork loads, after the compact grid
 updates and when opening a method directly, the test hides the document for

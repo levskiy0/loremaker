@@ -55,7 +55,7 @@
 .lh-sidebar nav button[aria-current]{color:#b7c5ff;background:#273153;font-weight:570}
 .lh-sidebar kbd{margin-left:auto;color:var(--subtle);font:500 12px -apple-system,BlinkMacSystemFont,sans-serif}
 .lh-sidebar .lh-dropdown button{height:35px;margin:0}
-.lh-projects{margin:22px 0 12px;padding:22px 0 0;border-top:1px solid var(--stroke);overflow-y:auto;scrollbar-width:thin}
+.lh-projects{margin:22px 0 12px;padding:22px 0 0;border-top:1px solid var(--stroke);overflow-y:auto}
 .lh-projects h2{margin:0 13px 10px;font-size:13px;color:#aeb4c1;font-weight:580}
 .lh-projects p{margin:0 13px;color:#959baa;font-size:13px}
 .lh-sidebar .lh-projects button{height:34px;margin:1px 0;font-weight:430}

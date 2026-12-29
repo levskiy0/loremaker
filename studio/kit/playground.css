@@ -1,5 +1,5 @@
 .lp{
-  height:100dvh;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;background:#181a20;
+  height:100dvh;overflow:auto;overscroll-behavior:contain;background:#181a20;
   padding:0 clamp(24px,5vw,64px) 40px;
 }
 .lp-content{max-width:680px;margin-inline:auto}

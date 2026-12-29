@@ -173,7 +173,7 @@ input{accent-color:#788dff;margin:0}
 .reading .top-right{height:48px}
 #wiki{position:absolute;inset:81px 0 0;display:grid;grid-template-columns:clamp(250px,22vw,335px) 1fr;border-top:1px solid var(--line);background:#17191f}
 .library{background:#1b1e25;border-right:1px solid var(--line);padding:18px 10px 0;display:flex;flex-direction:column;min-height:0}
-#tree{overflow:auto;padding:0 3px 25px;scrollbar-width:thin;scrollbar-color:#3a3e4a transparent}
+#tree{overflow:auto;padding:0 3px 25px}
 #toggleTree,#tree summary,#tree button,.crumbs{display:flex;gap:10px;align-items:center}
 #toggleTree{padding:8px 13px 18px;font-size:14px;font-weight:600}
 #toggleTree .icon:last-child{margin-left:auto;width:15px}
@@ -330,7 +330,7 @@ img.portrait{background-image:none;object-fit:cover}
 .filter-actions{display:flex;justify-content:space-between;gap:2px;padding:2px 0 6px;border-bottom:1px solid #383c46}
 #categoryMenu .filter-actions button{height:29px;font-size:12px;color:#bac9ff;padding-inline:9px}
 #categoryMenu button:disabled{opacity:.48;cursor:default;background:none}
-#categoryList{overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#525866 transparent;padding-top:4px;min-height:0}
+#categoryList{overflow-y:auto;overscroll-behavior:contain;padding-top:4px;min-height:0}
 .filter-row{display:flex;align-items:center;gap:5px;border-radius:7px;position:relative}
 .filter-row:hover,.filter-row:focus-within{background:#ffffff0d}
 #types .toggle-kind{flex:1;min-width:0;gap:10px;justify-content:flex-start;padding:0 8px 0 10px;height:37px;background:transparent;font-size:13px;text-align:left;font-weight:450}

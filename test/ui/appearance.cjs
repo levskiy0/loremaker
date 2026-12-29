@@ -51,6 +51,30 @@ async function gallery(browser,url,width){
     const form=page.locator('#wikiEditor');
     await button(form,'Change image').click();
     await button(form,'Icons').click();
+    const results=form.locator('.ln-results');
+    const thumb=await results.evaluate(el=>{
+      const style=getComputedStyle(el,'::-webkit-scrollbar-thumb');
+      return {color:style.backgroundColor, radius:parseFloat(style.borderRadius),
+        track:getComputedStyle(el,'::-webkit-scrollbar-track').backgroundColor,
+        fits:el.scrollWidth===el.clientWidth, overflows:el.scrollHeight>el.clientHeight};
+    });
+    expect(thumb.fits&&thumb.overflows).toBe(true);
+    expect(thumb.color).not.toBe('rgba(0, 0, 0, 0)');
+    expect(thumb.radius).toBeGreaterThan(0);
+    expect(thumb.track).toBe('rgba(0, 0, 0, 0)');
+    if(width===1328){
+      await results.scrollIntoViewIfNeeded();
+      const box=await results.boundingBox();
+      await page.mouse.move(box.x+box.width-6,box.y+12);
+      await page.mouse.down();
+      await page.mouse.move(box.x+box.width-6,box.y+90,{steps:6});
+      await page.mouse.up();
+      await expect.poll(()=>results.evaluate(el=>el.scrollTop)).toBeGreaterThan(100);
+      await results.evaluate(el=>el.scrollTop=0);
+      await page.emulateMedia({forcedColors:'active'});
+      expect(await results.evaluate(el=>getComputedStyle(el,'::-webkit-scrollbar-thumb').borderRadius)).toBe('0px');
+      await page.emulateMedia({forcedColors:'none'});
+    }
     const lookup=form.getByRole('searchbox',{name:'Search icons'});
     await lookup.press('Enter');
     await expect(form.locator('.ln-preview .portrait')).toBeVisible();
@@ -256,7 +280,8 @@ async function disk(browser){
   const app=await home(0);
   let browser;
   try{
-    browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'});
+    browser=await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars'],
+      ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'})});
     for(const width of [1328,1024,390,320])await gallery(browser,app.url,width);
     await disk(browser);
   } finally {await browser?.close();await app.close()}
