@@ -1,10 +1,15 @@
-import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Ellipsis, Plus, Trash2, Undo2 } from 'lucide-react';
 import { Button, Pager, pageSize, pageStart } from './Controls';
 import { Checkbox } from './Inputs';
 import './grid.css';
 
 type Row = {id:string, name:string};
+type Edit = {draft?:string,error?:string};
+type Focus = {key:string,input:HTMLInputElement};
+const DetailCell = createContext<{
+  key:string, focus:RefObject<Focus | undefined>, edit?:Edit, update:(edit?:Edit)=>void
+} | null>(null);
 export type GridColumn<T> = {
   id:string, label:string, render:(row:T)=>ReactNode, detail?:boolean
 };
@@ -18,6 +23,8 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
   onRemove,onAdd,detailLabel,addLabel='Add row',onUndo,canUndo}:GridProps<T>) {
   const [page,setPage] = useState(0);
   const [expanded,expand] = useState<string>();
+  const [edits,setEdits] = useState(new Map<string,Edit>());
+  const focus = useRef<Focus>(undefined);
   const table = useRef<HTMLTableElement>(null);
   const undo = useRef<HTMLButtonElement>(null);
   const add = useRef<HTMLButtonElement>(null);
@@ -60,6 +67,22 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
     for (const row of group) value ? ids.add(row.id) : ids.delete(row.id);
     onSelect?.([...ids]);
   }
+  // Detail fields change parents between the table and the expanded row.
+  // Keep their text edits above both layouts, keyed independently of labels.
+  function render(row:T,column:GridColumn<T>) {
+    if (!column.detail) return column.render(row);
+    const key = JSON.stringify([row.id,column.id]);
+    function update(edit?:Edit) {
+      setEdits(previous=>{
+        if (!edit && !previous.has(key)) return previous;
+        const next = new Map(previous);
+        if (edit) next.set(key,edit);
+        else next.delete(key);
+        return next;
+      });
+    }
+    return <DetailCell value={{key,focus,edit:edits.get(key),update}}>{column.render(row)}</DetailCell>;
+  }
   return <div className="lk-grid" data-compact={!!compact}>
     <div className="lk-grid-bar">
       {title}
@@ -87,7 +110,8 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
             <tr data-row={row.id} data-selected={selected.includes(row.id)}>
               {onSelect && <td className="lk-select"><Checkbox label={'Select '+row.name} hideLabel
                 checked={selected.includes(row.id)} onChange={value=>select([row],value)}/></td>}
-              {fields.map(c=><td key={c.id} data-field={c.id}>{c.render(row)}</td>)}
+              {fields.map(c=><td key={c.id} data-field={c.id}
+                onFocus={c.detail?()=>expand(row.id):undefined}>{render(row,c)}</td>)}
               {!!details.length && <td className="lk-expand">
                 <Button variant="icon" aria-expanded={expanded===row.id} aria-label={detailLabel?.(row) ?? 'Details for '+row.name}
                   title={'Details for '+row.name} onClick={()=>expand(expanded===row.id?undefined:row.id)}>
@@ -97,7 +121,7 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
             </tr>
             {!!details.length && expanded===row.id && <tr><td colSpan={span}>
               <div className="lk-details">{details.map(c=><div key={c.id} data-field={c.id}>
-                <span>{c.label}</span>{c.render(row)}
+                <span>{c.label}</span>{render(row,c)}
               </div>)}</div>
             </td></tr>}
           </Fragment>)}
@@ -112,23 +136,32 @@ export function TextCell({label,value,placeholder,commit}:{
   label:string, value:string, placeholder?:string, commit:(value:string)=>void|string
 }) {
   const id = useId();
-  const [draft,setDraft] = useState<string>();
-  const [error,setError] = useState<string>();
-  function cancel() {
-    setDraft(undefined);
-    setError(undefined);
-  }
+  const input = useRef<HTMLInputElement>(null);
+  const detail = useContext(DetailCell);
+  const [local,setLocal] = useState<Edit>();
+  const {draft,error} = (detail ? detail.edit : local) ?? {};
+  const update = detail?.update ?? setLocal;
+  useLayoutEffect(()=>{
+    const previous = detail?.focus.current;
+    if (!previous || previous.key!==detail?.key || previous.input.isConnected) return;
+    const {selectionStart,selectionEnd,selectionDirection} = previous.input;
+    input.current!.focus();
+    input.current!.setSelectionRange(selectionStart,selectionEnd,selectionDirection ?? undefined);
+  },[detail]);
+  function cancel() {update(undefined)}
   function save() {
     if (draft===undefined || draft===value) return cancel();
     const message = commit(draft);
-    if (message) return setError(message);
+    if (message) return update({draft,error:message});
     cancel();
   }
   return <div>
-    <input type="text" title={value} data-draft={draft!==undefined && draft!==value || undefined}
+    <input ref={input} type="text" title={value} data-draft={draft!==undefined && draft!==value || undefined}
       spellCheck={false} aria-label={label} aria-invalid={!!error}
       aria-describedby={error?id:undefined} value={draft ?? value} placeholder={placeholder}
-      onChange={event=>{setDraft(event.target.value);setError(undefined)}} onBlur={save}
+      onFocus={event=>{if (detail) detail.focus.current={key:detail.key,input:event.currentTarget}}}
+      onChange={event=>update({draft:event.target.value})}
+      onBlur={()=>{if (detail) detail.focus.current=undefined;save()}}
       onKeyDown={event=>{
         if (event.nativeEvent.isComposing) return;
         if (event.key==='Escape' && draft!==undefined) {

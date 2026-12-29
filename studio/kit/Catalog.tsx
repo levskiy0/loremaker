@@ -139,7 +139,7 @@ export function Catalog() {
   const [open,setOpen] = useState(false);
   const [search,setSearch] = useState('');
   const [destination,setDestination] = useState<{id:string}>();
-  const active = destination?.id ?? 'table';
+  const active = destination?.id ?? sections[0].id;
   const [version,setVersion] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const firstMatch = useRef<HTMLAnchorElement>(null);
@@ -186,13 +186,13 @@ export function Catalog() {
   },[narrow,open]);
   useEffect(()=>{
     function hash() {
-      const id = location.hash.slice(1);
+      const id = location.hash.slice(1) || sections[0].id;
       if (sections.some(item=>item.id===id)) jump(id);
     }
-    hash();
+    if (location.hash) hash();
     window.addEventListener('hashchange',hash);
     return ()=>window.removeEventListener('hashchange',hash);
-  },[narrow]);
+  },[]);
   function close() {
     setOpen(false);
     requestAnimationFrame(()=>menu.current?.focus());

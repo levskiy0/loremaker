@@ -125,7 +125,10 @@ function boot(w,state={},trial){
     $(id).onclick=()=>showGame(id==='questsMode'?'quests':'skills');
   }
   if(state.view)showGame(state.view,state.quest,state.selected);
-  else if(state.wiki&&w.objects.length)$('wikiMode').click();
+  else if(state.wiki&&w.objects.length){
+    exitGame();
+    graph.reading(true,panels?.table??w.objects[state.index]?.id);
+  }
   $('projectButton').onclick=()=>menu($('projectMenu').hidden);
   $('projectMenu').onclick=()=>menu(false);
   $('newProject').onclick=newProject;
@@ -254,6 +257,7 @@ function sessionView(next){
   return {...view,index,board:graph.layout()};
 }
 function source(){
+  if(!flushColumns())return;
   const files=Lore.pack(world),paths=[...files.keys()].sort();
   const current=world.objects[graph.current().index];
   let selected=current?Lore.objectPath(world,current):'project.md';

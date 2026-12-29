@@ -202,6 +202,74 @@ async function directNavigation(browser,url) {
     console.log('First graph and Wiki tree clicks commit pending text and navigate');
   } finally {await page.close()}
 }
+async function filteredWiki(browser,url) {
+  const page = await open(browser,url+'?kit=inspector');
+  try {
+    const tree = page.locator('#tree'), article = page.locator('#article');
+    await page.locator('#close').click();
+    await page.locator('#overview').click();
+    await page.locator('#categoryButton').click();
+    await role(page,'checkbox','Tables').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#viewport .node:visible')).toHaveCount(3);
+    await page.locator('#wikiMode').click();
+    await tree.locator('summary').filter({hasText:'Tables'}).click();
+    const orders = button(tree,'orders');
+    await orders.click();
+    const type = input(article,'Type for orders.user_id');
+    await enter(type,'INTEGER');
+    await expect(role(article,'heading','orders')).toBeVisible();
+    await expect(orders).toHaveAttribute('aria-current','page');
+    await expect(type).toHaveValue('INTEGER');
+    await expect(type).toBeFocused();
+    await button(article,'Undo').click();
+    await expect(orders).toHaveAttribute('aria-current','page');
+    await expect(type).toHaveValue('BIGINT');
+    await expect(button(article,'Add column')).toBeFocused();
+    await button(article,'Open users.id from orders.user_id').click();
+    await expect(role(article,'heading','users.id')).toBeVisible();
+    await page.locator('#network').click();
+    await page.locator('#overview').click();
+    await expect(page.locator('#viewport .node:visible')).toHaveCount(3);
+    await page.locator('#categoryButton').click();
+    await expect(role(page,'checkbox','Columns')).toBeChecked();
+    await expect(role(page,'checkbox','Tables')).not.toBeChecked();
+    console.log('A table excluded by graph filters keeps Wiki selection and focus through edit and undo');
+  } finally {await page.close()}
+}
+async function resizeWiki(browser,url) {
+  const page = await open(browser,url+'?kit=inspector');
+  try {
+    const panel = page.locator('#drawer'), article = page.locator('#article');
+    await button(panel,'orders').click();
+    await button(panel,'Open in Wiki').click();
+    const field = input(article,'Default for orders.user_id');
+    const undo = button(article,'Undo');
+    await field.fill('uncommitted');
+    await field.press('ArrowLeft');
+    await page.setViewportSize({width:390,height:844});
+    await expect(article.locator('.lk-grid')).toHaveAttribute('data-compact','true');
+    await expect(field).toHaveValue('uncommitted');
+    await expect(field).toBeFocused();
+    await expect(undo).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(field).toHaveValue('');
+    await expect(undo).toBeDisabled();
+    await field.fill('計算()');
+    await field.press('ArrowLeft');
+    await page.setViewportSize({width:1440,height:1000});
+    await expect(article.locator('.lk-grid')).toHaveAttribute('data-compact','false');
+    await expect(field).toHaveValue('計算()');
+    await expect(field).toBeFocused();
+    await expect(input(article,'Default for orders.id')).toHaveValue('');
+    await page.keyboard.type('3');
+    await page.keyboard.press('Enter');
+    await expect(field).toHaveValue('計算(3)');
+    await undo.click();
+    await expect(field).toHaveValue('');
+    console.log('Wiki drafts, focus, cancellation and keyboard commit survive both density changes');
+  } finally {await page.close()}
+}
 async function temporary(browser,url) {
   const page = await open(browser,url+'?kit=inspector',390);
   try {
@@ -240,6 +308,8 @@ async function legacy(browser) {
     model.groups[1].name = 'Fields';
     model.objects[1].name = '注文';
     model.objects.push({...model.objects[2],id:'alternate',parent:'orders'});
+    model.objects.push({...model.objects[2],id:'authored',name:'users.id · users-id'});
+    model.objects.push({...model.objects[2],id:'none-column',name:'None'});
     model.values = [{owner:'orders-user',key:'sqlType',value:'varchar(27)'}];
     model.links[0].weight = '5';
     model.links.push({from:'orders-user',verb:'uses',to:'users-id',weight:'2'});
@@ -256,6 +326,24 @@ async function legacy(browser) {
     await enter(input(article,'Type for orders.user_id'),'timestamp with time zone');
     const reference = role(article,'combobox','Reference for orders.user_id');
     await expect(reference).toHaveText('users.id · users-id');
+    await reference.click();
+    const options = page.getByRole('option');
+    await expect(options).toHaveCount(6);
+    const labels = await options.allTextContents();
+    expect(new Set(labels).size).toBe(labels.length);
+    await role(page,'option','None · none-column').click();
+    await expect(reference).toHaveText('None · none-column');
+    await choose(page,reference,'None');
+    await expect(button(article,'Open None · none-column from orders.user_id')).toHaveCount(0);
+    await button(article,'Undo').click();
+    await expect(reference).toHaveText('None · none-column');
+    await choose(page,reference,'users.id · users-id · authored');
+    await button(article,'Open users.id · users-id · authored from orders.user_id').click();
+    await expect(role(article,'heading','users.id · users-id')).toBeVisible();
+    const tree = page.locator('#tree');
+    await tree.locator('summary').filter({hasText:'Tables'}).click();
+    await button(tree,'注文').click();
+    console.log('FK choices distinguish generated labels, authored matches and None by ID');
     await choose(page,reference,'users.id · alternate');
     await expect(reference).toHaveText('users.id · alternate');
     await choose(page,reference,'orders.id');
@@ -329,6 +417,8 @@ async function legacy(browser) {
   let browser;
   try {
     browser = await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'});
+    await resizeWiki(browser,app.url);
+    await filteredWiki(browser,app.url);
     await directNavigation(browser,app.url);
     await project(browser,app.url);
     await conflict(browser,app.url);

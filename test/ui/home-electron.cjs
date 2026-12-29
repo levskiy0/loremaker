@@ -86,6 +86,8 @@ async function run(){
     await page.locator('#projectButton').click();
     await page.locator('#'+id).click();
   }
+  const projectCommand=label=>app.evaluate(({Menu},label)=>Menu.getApplicationMenu().items.find(m=>m.label==='Project')
+    .submenu.items.find(m=>m.label===label).click(),label);
   async function delayedReload(){
     await app.evaluate(()=>{globalThis.delayRead=true;globalThis.resumeRead=null});
     await page.locator('#reloadProject').evaluate(button=>{
@@ -173,11 +175,26 @@ async function run(){
     await expect(sql).toHaveValue('BIGINT');
     await sql.fill('INT8');
     await dirty(true);
-    await app.evaluate(({Menu})=>Menu.getApplicationMenu().items.find(m=>m.label==='Project')
-      .submenu.items.find(m=>m.label==='Save').click());
+    await projectCommand('Save');
     await dirty(false);
     await expect(sql).toBeFocused();
     expect((await readProject(second)).model.values).toContainEqual({owner:'users-id',key:'sqlType',value:'INT8'});
+    const columnName=page.getByRole('textbox',{name:'Name for users.id',exact:true});
+    await columnName.fill(' ');
+    await projectCommand('Project files');
+    await expect(columnName).toHaveAttribute('aria-invalid','true');
+    await expect(columnName).toBeFocused();
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await columnName.press('Escape');
+    await expect(columnName).toHaveValue('users.id');
+    await sql.fill('INTEGER');
+    await projectCommand('Project files');
+    await page.locator('[data-path$="/users-id.md"]').click();
+    await expect(page.locator('#md')).toHaveValue(/INTEGER/);
+    await button('Apply').click();
+    await expect(sql).toHaveValue('INTEGER');
+    expect((await readProject(second)).model.values).toContainEqual({owner:'users-id',key:'sqlType',value:'INT8'});
+    console.log('Native Project files applies focused edits to the draft and stops on invalid cells');
     await page.locator('#close').click();
     console.log('Native dirty indicator tracks pending column text, cancellation and menu Save');
     await page.locator('#viewport').getByRole('button',{name:'users',exact:true}).press('Shift+F10');

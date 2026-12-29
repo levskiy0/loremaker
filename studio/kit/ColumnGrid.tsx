@@ -23,6 +23,17 @@ const typeIcons = new Map([
 function includeCurrent(options:Option[],id:string) {
   return options.some(o=>o.id===id)?options:[{id,name:id||'None'},...options];
 }
+function referenceOptions(targets:Option[]) {
+  // An authored name can itself match a generated label or the clear action.
+  const none = {id:'',name:'None'};
+  const used = new Set([none.name]);
+  return [none,...targets.map(target=>{
+    let name = target.name;
+    while (used.has(name)) name+=' · '+target.id;
+    used.add(name);
+    return {...target,name};
+  })];
+}
 export function validateColumn(rows:Column[],id:string,patch:ColumnPatch) {
   if (patch.name===undefined) return;
   const name = patch.name.trim().toLowerCase();
@@ -30,8 +41,9 @@ export function validateColumn(rows:Column[],id:string,patch:ColumnPatch) {
   if (rows.some(row=>row.id!==id && row.name.trim().toLowerCase()===name)) return 'Name already in use.';
 }
 
-export function ColumnGrid({onEdit,targets,hidden=[],types=sqlTypes,keyOptions=keys,keyLabel='Key',onOpen,...props}:Props) {
+export function ColumnGrid({onEdit,targets:choices,hidden=[],types=sqlTypes,keyOptions=keys,keyLabel='Key',onOpen,...props}:Props) {
   const [error,setError] = useState<{id:string,field:string,message:string}>();
+  const targets = referenceOptions(choices);
   function edit(row:Column,patch:ColumnPatch) {
     try {
       return validateColumn(props.rows,row.id,patch) || onEdit(row.id,patch);
@@ -49,7 +61,7 @@ export function ColumnGrid({onEdit,targets,hidden=[],types=sqlTypes,keyOptions=k
   }
   function reference(row:Column,compact=false) {
     const target = targets.find(t=>t.id===row.target);
-    if (!target || !onOpen || row.referenceLocked) return;
+    if (!target?.id || !onOpen || row.referenceLocked) return;
     const label = 'Open '+target.name+(compact?'':' from '+row.name);
     return <Button className="lk-fk" aria-label={label} title={label} onClick={()=>onOpen(target.id)}>
       <Link2 size={13}/>FK{compact && <span>{target.name}</span>}<ArrowUpRight size={13}/>
@@ -94,7 +106,7 @@ export function ColumnGrid({onEdit,targets,hidden=[],types=sqlTypes,keyOptions=k
       <div className="lk-reference">
         {!props.compact && reference(row)}
         <Combobox label={'Reference for '+row.name}
-          options={includeCurrent([{id:'',name:'None'},...targets.filter(t=>t.id!==row.id)],row.target)}
+          options={includeCurrent(targets.filter(t=>t.id!==row.id || t.id===row.target),row.target)}
           value={row.target} onChange={target=>change(row,'target',{target})}/>
       </div>)}
   ];

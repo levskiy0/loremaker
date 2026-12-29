@@ -91,6 +91,29 @@ async function check(browser,url,width) {
     }
     await shot();
     await noOverflow();
+    if (width===1328) {
+      await link('Radio group').click();
+      await expect(link('Radio group')).toHaveAttribute('aria-current','location');
+      await page.goBack();
+      await expect(page).toHaveURL(url+'?kit');
+      await expect(link('Editable table')).toHaveAttribute('aria-current','location');
+      await expect(table).toBeInViewport();
+      console.log('Back to a hashless catalog restores the editable table');
+      await link('Editable table').click();
+      const field = input('Default for status');
+      await field.fill('in progress');
+      for (const next of [390,1328]) {
+        await page.setViewportSize({width:next,height:1100});
+        await expect(page.locator('.lk-grid')).toHaveAttribute('data-compact',String(next===390));
+        await expect(field).toHaveValue('in progress');
+        await expect(field).toBeFocused();
+        await expect(button('Undo')).toBeDisabled();
+      }
+      await page.keyboard.press('Escape');
+      await expect(field).toHaveValue("'pending'");
+      await expect(button('Undo')).toBeDisabled();
+      console.log('Catalog keeps the focused draft through compact and full layouts');
+    }
     const name = input('Name for user_id');
     await draft(name,'','Enter');
     await expect(table.getByRole('alert')).toContainText(/required/i);

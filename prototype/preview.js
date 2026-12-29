@@ -1155,7 +1155,7 @@ function addGroup(group,container){
   box.insertAdjacentHTML('beforeend',items.map(i=>'<button data-index="'+i+'">'+entityIcon(i)+nodes[i][0]+'</button>').join(''));
 }
 for(const root of w.groups.filter(g=>!g.parent))addGroup(root,$('tree'));
-function setWiki(open){
+function setWiki(open,article){
   board.close();
   wiki=open;
   $('wiki').hidden=!wiki;
@@ -1164,7 +1164,8 @@ function setWiki(open){
   if(!open){dictionary?.dispose();dictionary=null;return}
   stopSimulation();panel(false);options(false);
   pressed('network',false);pressed('clusters',false);
-  readArticle(focusId);
+  // A restored article can belong to a category hidden on the graph.
+  readArticle(index.get(article)??focusId);
 }
 $('wikiMode').onclick=()=>setWiki(true);
 function showTree(open){
