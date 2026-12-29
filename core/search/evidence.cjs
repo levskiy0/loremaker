@@ -201,17 +201,33 @@ function policy(index, access, source, map, q, query) {
   return { items, status: conflict ? 'conflict' : 'ok', truncated, excluded, verify };
 }
 
-// The index recognizes ATX headings inside each physical part. Check the
-// real line boundaries too. A mid-line marker is not a heading and a
-// clipped last line may have a qualifier in the next part.
-function headingEdge(chunk, first, heading) {
-  const start = first ? 0 : Math.max(chunk.lastIndexOf(10), chunk.lastIndexOf(13)) + 1;
-  const match = /^ {0,3}#{1,6}[ \t]+([^\r\n]+)/.exec(chunk.toString('utf8', start));
-  if (!match) return false;
-  const label = match[1].replace(/[ \t]+#+[ \t]*$/, '').trim();
-  return Array.from(label).slice(0, 256).join('') === heading;
+// Match the index's multiline ATX syntax. U+2028 and U+2029 each need
+// three UTF-8 bytes. Passage order disambiguates repeated display labels.
+function headingCuts(db, project) {
+  const earlier = db.prepare(`SELECT 1 FROM passages WHERE project=? AND id=? AND part=?
+    AND kind='heading' AND rowid<? ORDER BY rowid DESC LIMIT 1 OFFSET ?`);
+  const later = db.prepare(`SELECT 1 FROM passages WHERE project=? AND id=? AND part=?
+    AND kind='heading' AND rowid>? LIMIT 1`);
+  return ({ id, kind, part, source }, chunk, prev, next) => {
+    if (prev && !/[\r\n\u2028\u2029]$/.test(Buffer.from(prev).toString())) {
+      const marker = /^ {0,3}#{1,6}[ \t]+([^\r\n]+)/.exec(chunk.toString());
+      // The first heading starts mid-line. For a dependent body, skip
+      // its owner and check whether there was an earlier heading too.
+      if (marker) {
+        const owner = kind === 'body' && marker[1].trim() ? 1 : 0;
+        if (!earlier.get(project, id, part, source, owner)) return true;
+      }
+    }
+    if (kind !== 'heading' || !next || /^[\r\n\u2028\u2029]/.test(Buffer.from(next).toString())) return false;
+    const text = chunk.toString();
+    for (const hit of text.matchAll(/^ {0,3}#{1,6}[ \t]+([^\r\n]+)/gm)) {
+      if (hit.index + hit[0].length === text.length && hit[1].trim() && !/[\u2028\u2029]$/.test(hit[1])) {
+        return !later.get(project, id, part, source);
+      }
+    }
+    return false;
+  };
 }
-const midline = byte => byte && byte[0] !== 10 && byte[0] !== 13;
 
 function lexical(index, access, source, q, query) {
   const parsed = lexicalFilters.safeParse(q.filters ?? {});
@@ -225,9 +241,10 @@ function lexical(index, access, source, q, query) {
   const label = db.prepare(`SELECT value FROM passages WHERE project=? AND id=? AND rowid<?
     AND kind='heading' ORDER BY rowid DESC LIMIT 1`);
   const facet = db.prepare('SELECT origin FROM facets WHERE project=? AND id=? AND field=? AND explicit=1');
+  const clipped = headingCuts(db, project);
   const edges = db.prepare(`SELECT text,
-    (SELECT substr(p.text,-1) FROM chunks p WHERE p.project=c.project AND p.id=c.id AND p.part=c.part-1) AS prev,
-    (SELECT substr(n.text,1,1) FROM chunks n WHERE n.project=c.project AND n.id=c.id AND n.part=c.part+1) AS next
+    (SELECT substr(p.text,-3) FROM chunks p WHERE p.project=c.project AND p.id=c.id AND p.part=c.part-1) AS prev,
+    (SELECT substr(n.text,1,3) FROM chunks n WHERE n.project=c.project AND n.id=c.id AND n.part=c.part+1) AS next
     FROM chunks c WHERE project=? AND id=? AND part=?`);
   const items = [];
   let truncated = result.truncated;
@@ -241,10 +258,9 @@ function lexical(index, access, source, q, query) {
     if (kind === 'body' || kind === 'heading') {
       const { text, prev, next } = edges.get(project, id, part);
       const chunk = Buffer.from(text.buffer, text.byteOffset, text.byteLength);
-      const cut = kind === 'body'
-        ? prev && bytes.equals(chunk.subarray(0, bytes.length)) || next && bytes.equals(chunk.subarray(-bytes.length))
-        : midline(next) && headingEdge(chunk, false, row.heading);
-      if (cut || midline(prev) && headingEdge(chunk, true, row.heading)) {
+      const cut = kind === 'body' && (prev && bytes.equals(chunk.subarray(0, bytes.length)) ||
+        next && bytes.equals(chunk.subarray(-bytes.length)));
+      if (cut || clipped(row, chunk, prev, next)) {
         truncated = true;
         continue;
       }

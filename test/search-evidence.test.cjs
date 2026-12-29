@@ -323,6 +323,49 @@ test('preserves whole headings at EOF and on both sides of physical newline boun
   }
 });
 
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  for (const separator of ['\u2028', '\u2029']) {
+    test(engine + ' handles clipped and whole headings around U+' + separator.codePointAt(0).toString(16), async t => {
+      const pad = 'x'.repeat(65522) + separator;
+      const f = await fixture(t, [
+        policy('cut', {}, { body: pad + '## Refunds ' + 'only if sealed\nRefundable if unused.' }),
+        policy('before', {}, { body: pad + '## Warranty' + separator + 'Plain text.' }),
+        policy('after', {}, { body: 'x'.repeat(65533) + separator + '## Exchanges\nReplacements.' })
+      ], null, fts5);
+      for (const text of ['Refunds', 'Refundable']) {
+        const result = f.ask({ text });
+        assert.deepEqual(result.evidence, []);
+        assert.equal(result.truncated, true);
+      }
+      for (const text of ['Warranty', 'Exchanges', 'Replacements']) {
+        const result = f.ask({ text });
+        assert.equal(result.truncated, false);
+        assert.equal(result.evidence[0].heading, text === 'Warranty' ? text : 'Exchanges');
+      }
+    });
+  }
+
+  test(engine + ' distinguishes repeated heading occurrences around physical cuts', async t => {
+    const first = '## Warranty\r\n';
+    const last = '\r\n## Warranty ';
+    const f = await fixture(t, [
+      policy('repeated', {}, { body: 'x'.repeat(65536) + '   ## Rebates\nIgnore.\n## Rebates\nReimbursable.' }),
+      policy('terminal', {}, { body: first + 'x'.repeat(65536 - first.length - last.length) + last + 'only if sealed.' })
+    ], null, fts5);
+    const invalid = f.ask({ text: 'ignore' });
+    assert.deepEqual(invalid.evidence, []);
+    assert.equal(invalid.truncated, true);
+    const valid = f.ask({ text: 'reimbursable' });
+    assert.equal(valid.evidence[0].heading, 'Rebates');
+    assert.equal(valid.evidence[0].quote.trim(), 'Reimbursable.');
+    assert.equal(valid.truncated, false);
+    const original = f.ask({ text: 'warranty' });
+    assert.equal(original.evidence[0].heading, 'Warranty');
+    assert.equal(original.truncated, false);
+  });
+}
+
 test('requires every mapped field grant without leaking the excluded key or value', async t => {
   const f = await fixture(t, [policy('one', {}, { body: '30 days', name: '30 days' })]);
   const fields = category().attributes.slice(0, 6).map(attr => attr.key);
