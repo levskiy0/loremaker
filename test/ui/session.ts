@@ -6,8 +6,8 @@ import {tmpdir} from 'node:os';
 const {initProject} = require('../../core/v2/import.cjs');
 const {preview} = require('../../core/preview.cjs');
 
-type Options = {host:'browser'|'electron', root:string, home?:boolean, profile?:string,cacheDir?:string,grant?:Record<string,unknown>};
-export async function studio({host,root,home,profile,cacheDir,grant}:Options) {
+type Options = {workspace?:string[],host:'browser'|'electron', root:string, home?:boolean, profile?:string,cacheDir?:string,grant?:Record<string,unknown>};
+export async function studio({host,root,home,profile,cacheDir,grant,workspace}:Options) {
   const sandbox = await mkdtemp(join(tmpdir(),'lore-ui-'));
   profile ??= join(sandbox,'profile');
   cacheDir ??= join(sandbox,'cache');
@@ -38,7 +38,7 @@ export async function studio({host,root,home,profile,cacheDir,grant}:Options) {
       };
       page=await app.firstWindow();
     } else {
-      const server=await preview(root,0,grant,{cacheDir});
+      const server=await preview(root,0,grant,{cacheDir,workspace});
       shutdown=()=>server.close();
       const url=new URL(server.url);
       origin=url.origin;

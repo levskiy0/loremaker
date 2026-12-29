@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {ArrowLeft, Boxes, BookOpen, Check, Command, FolderOpen, FolderPlus, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
+import {ArrowLeft, Boxes, BookOpen, Check, Command, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
@@ -14,7 +14,8 @@ import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
 import {Schema} from './schema/Schema';
 import {Catalog} from './kit/Catalog';
-import {readDocument,type SessionClient,type Manifest,type Page} from './host';
+import {Workspace} from './Workspace';
+import {readDocument,type Ref,type SessionClient,type Manifest,type Page} from './host';
 
 type Editor={kind:'project'|'category'|'schema',base:string,project:string,name:string,paused?:boolean};
 type Action={id:string,name:string,run:()=>void};
@@ -121,6 +122,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const [version,reload]=useState(0);
   const [editor,setEditor]=useState<Editor>();
   const [commands,setCommands]=useState(false);
+  const [linked,showWorkspace]=useState<{target?:Ref}>();
   const [catalog,setCatalog]=useState(false);
   const [notice,setNotice]=useState('');
   const {desktop}=client;
@@ -131,7 +133,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const board=useEditing(client,manifest,editable,setNotice);
   const {view,selection}=board;
   const openSearch=(text:string)=>{setSearch(text);setResultCursor(null);setMatches(undefined);showResults(!!text)};
-  const workspace={...board,client,readerVersion,createCategory:()=>edit('category'),records:records?.items??[],search:openSearch,notice:setNotice};
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),records:records?.items??[],search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -143,6 +145,7 @@ export function ProjectShell({client}:{client:SessionClient}){
       setNotice('');
       setSearch('');
       setCommands(false);
+      showWorkspace(undefined);
       setEditor(draft=>draft&&!revoked?{...draft,paused:true}:undefined);
       setError(revoked?'Project access denied. Reopen it from LORE.':'Connection unavailable. Reopen the project or retry.');
     }
@@ -174,6 +177,7 @@ export function ProjectShell({client}:{client:SessionClient}){
       }
     }
     const off=client.subscribe(event=>{
+      if(event.workspaceChanged){invalidateReader(n=>n+1);return}
       if(event.state==='offline'||event.state==='forbidden') {
         generation++;
         unavailable(event.state==='forbidden');
@@ -235,6 +239,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
     ...(editable?[{id:'entity',name:'Create entity',run:createEntity}]:[]),
+    {id:'workspace',name:'Workspace',run:()=>showWorkspace({})},
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
   ];
   useEffect(()=>{
@@ -304,6 +309,8 @@ export function ProjectShell({client}:{client:SessionClient}){
                 </div>}
               </div>}
               {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
+              <Button variant="icon" aria-label="Workspace" title="Workspace" disabled={!manifest?.complete||!!error}
+                onClick={()=>showWorkspace({})}><FolderSymlink size={17}/></Button>
               <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
                 onClick={()=>setCommands(true)}><Command size={17}/></Button>
             </div>
@@ -331,6 +338,7 @@ export function ProjectShell({client}:{client:SessionClient}){
           </>}
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
+        {linked&&manifest?.revision&&!failed&&<Workspace client={board.guarded} initial={linked.target} close={()=>showWorkspace(undefined)}/>}
         {commands&&<Commands actions={actions} close={()=>setCommands(false)}/>}
         {editor&&<ModalStack paused={!!editor.paused}>{editor.kind==='project'?
           <ProjectEditor client={board.guarded} editor={editor} editable={editable} close={()=>setEditor(undefined)}

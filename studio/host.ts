@@ -4,6 +4,9 @@ import type {Shape} from './editor/Appearance';
 // The renderer can address records only within its host-issued session. It never
 // selects filesystem paths, sends credentials to another origin or acquires grants.
 export type Ref = {project:string,id:string};
+export type Resolved = {state:'ready',ref:Ref,kind:'entity'|'project'|'sheet',name?:string,projectName?:string,body?:string,next?:string|null} |
+  {state:'ambiguous'|'denied'|'unavailable',reason?:'missing'|'unsupported'};
+export type Attachment = {ref:Ref,state:'ready'|'ambiguous'};
 export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,tags?:string[],icon?:string|null};
 export type Header = {lore:2,id:string,kind:string,name?:string,[key:string]:unknown};
 export type Operation = {op:'put',doc:Header & {body:string}} |
@@ -17,12 +20,17 @@ export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,pare
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
+  ({type:'workspace',limit?:number} & Cursor) |
+  {type:'workspaceDetach',project:string} |
+  {type:'workspaceLabels',refs:Ref[]} |
+  ({type:'workspaceResolve',ref:Ref,article?:boolean} & Cursor) |
+  ({type:'workspacePage',project:string,targets?:string[],text?:string,limit?:number} & Cursor) |
   ({type:'editFields',owner:string,source?:string,ids?:string[],compact?:boolean,seek?:string} & Cursor) |
   {type:'faces',ids:string[],targets?:string[]} |
   ({type:'definitionFields',parent?:string,bundles?:string[]} & Cursor) |
   ({type:'definitions',kind:DefinitionKind,text?:string,ids?:string[],limit?:number} & Cursor) |
   ({type:'page',category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
-  ({type:'search',text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
+  ({type:'search',targets?:string[],text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
   {type:'context',text:string,filters?:Record<string,unknown>,asOf?:string,receiver?:string,maxTokens?:number} |
   {type:'get',ref:Ref} |
   ({type:'section'|'impact',ref:Ref} & Cursor) |
@@ -31,12 +39,15 @@ export type Query = {requestId?:string,fresh?:boolean} & (
 );
 export type Status = {revision:string|null,stale:boolean,state:string,complete:boolean,docs?:number,title?:string,error?:string};
 export type Manifest = Status & {version:2,project:string,editable:boolean};
-export type Delta = Status & {changedIds?:string[],removedIds?:string[],invalidatedIds?:string[],truncated?:boolean};
+export type Delta = Status & {workspaceChanged?:boolean,changedIds?:string[],removedIds?:string[],invalidatedIds?:string[],truncated?:boolean};
 type Result = {revision:string,stale:boolean};
 export type Page<T=Summary> = Result & {items:T[],next:string|null,complete:boolean,total:number|null};
 export type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number}[],
   paths:Ref[][],next:string|null,complete:boolean,reason?:string,total:number|null};
 type Responses = {
+  workspace:Page<Attachment>,workspaceDetach:Page<Attachment>,
+  workspaceLabels:Result & {items:Resolved[]},
+  workspaceResolve:Result & {resolved:Resolved,next:string|null},workspacePage:Page & {state:Resolved['state']},
   editFields:Page<EditField> & {types:Record<string,Definition>,name:string,target?:string[],start:number}, faces:Page<Face>,
   manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
@@ -49,6 +60,7 @@ export type Review = {reviewId:string,base:string,touchedPaths:string[],counts:R
   blocking:Issue[],review:Issue[],preview:Ref[]};
 type Receipt = {revision:string};
 type Launcher = {
+  attach?:(expected?:string)=>Promise<Attachment|null>,
   open:()=>Promise<unknown>,home:()=>Promise<boolean>,browser:()=>Promise<unknown>,
   dirty:(flag:boolean)=>void,onCommand:(fn:(name:string)=>void)=>()=>void
 };
@@ -80,6 +92,14 @@ function status(value:unknown):value is Status {
     typeof value.complete==='boolean' && (value.title===undefined||typeof value.title==='string') &&
     (digest(value.revision)||(!value.complete && value.revision===null));
 }
+function resolved(value:unknown,ref:Ref) {
+  if(!record(value))return false;
+  if(value.state!=='ready')return ['ambiguous','denied','unavailable'].includes(String(value.state));
+  return record(value.ref)&&value.ref.project===ref.project&&value.ref.id===ref.id&&
+    ['entity','project','sheet'].includes(String(value.kind))&&
+    (value.projectName===undefined||typeof value.projectName==='string')&&
+    (value.name===undefined||typeof value.name==='string')&&(value.body===undefined||typeof value.body==='string');
+}
 function validate(query:Query,id:string,value:unknown) {
   check(record(value) && value.requestId===id && typeof value.stale==='boolean');
   if (query.type==='manifest') {
@@ -87,12 +107,18 @@ function validate(query:Query,id:string,value:unknown) {
     return;
   }
   check(digest(value.revision));
-  if (query.type==='get') {
+  if(query.type==='workspaceResolve')check(resolved(value.resolved,query.ref));
+  else if(query.type==='workspaceLabels')check(Array.isArray(value.items)&&value.items.length===query.refs.length&&
+    value.items.every((item,i)=>resolved(item,query.refs[i])));
+  else if (query.type==='get') {
     check(record(value.item) && record(value.item.ref) && value.item.ref.id===query.ref.id &&
       value.item.ref.project===query.ref.project && typeof value.item.kind==='string');
     if (value.header!==undefined) check(record(value.header) && value.header.id===query.ref.id && value.header.kind===value.item.kind);
   } else if (query.type==='context') check(Array.isArray(value.evidence));
   else {
+    if(query.type==='workspacePage')check(Array.isArray(value.items)&&value.items.every(item=>item?.ref?.project===query.project));
+    if(query.type==='workspace'||query.type==='workspaceDetach')check(Array.isArray(value.items)&&
+      value.items.every(item=>item?.ref?.project===item?.ref?.id&&['ready','ambiguous'].includes(item.state)));
     check(typeof value.complete==='boolean' && (value.next===null||typeof value.next==='string'));
     if (query.type==='editFields') check(record(value.types) && typeof value.name==='string' &&
       Array.isArray(value.items) && value.items.length<=50 && value.items.every(item=>record(item?.field)&&record(item.values)));
@@ -192,7 +218,7 @@ export async function connectHost():Promise<SessionClient> {
   }
   return {
     desktop:desktop && {
-      dirty:desktop.dirty,onCommand:desktop.onCommand,browser:desktop.browser,
+      attach:desktop.attach,dirty:desktop.dirty,onCommand:desktop.onCommand,browser:desktop.browser,
       async open(){active();if(await desktop.open()) await switchPage();},
       async home(){active();if(!await desktop.home())return false;await switchPage();return true;}},
     async query<Q extends Query>(q:Q,signal?:AbortSignal,slot?:string) {

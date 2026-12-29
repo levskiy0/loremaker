@@ -77,3 +77,10 @@ dialog::backdrop{background:#07091080}
   .ls-shell[data-inspect=true] .la-inspector{height:auto;min-height:0;width:100%}
   .ls-shell[data-inspect=true] .la-editor{height:100%}
 }
+.ls-workspace{display:grid;gap:14px;overflow-wrap:anywhere}
+.ls-workspace p,.ls-workspace h3{margin:0}
+.ls-workspace p,.ls-workspace small{line-height:1.55;color:var(--lk-secondary)}
+.ls-workspace .ls-linked-article{white-space:pre-wrap}
+.ls-workspace>.lk-button{justify-self:start}
+.ls-workspace .li-section{min-width:0}
+.ls-workspace .li-actions{margin-top:6px}

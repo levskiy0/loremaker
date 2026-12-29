@@ -5,9 +5,9 @@ const {spawn} = require('node:child_process');
 const {existsSync, mkdtempSync, writeFileSync, realpathSync, unlinkSync, rmdirSync} = require('node:fs');
 const os = require('node:os');
 
-function privateLink(session) {
+function privateLink(session, workspace = []) {
   const temp = realpathSync.native(os.tmpdir());
-  if (temp === session.root || temp.startsWith(session.root + path.sep)) throw Error('Choose a temporary directory outside this project.');
+  if ([session.root,...workspace.map(dir=>realpathSync.native(dir))].some(root=>temp===root || temp.startsWith(root+path.sep))) throw Error('Choose a temporary directory outside this project.');
   const dir = mkdtempSync(path.join(temp, 'lore-preview-'));
   const file = path.join(dir, 'link');
   try {
@@ -29,14 +29,16 @@ function openURL(url) {
 
 async function main(){
   const {positionals:[cmd,dir,...extra],values}=parseArgs({allowPositionals:true, options:{
-    port:{type:'string'},out:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
+    port:{type:'string'},workspace:{type:'string',multiple:true},out:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
   }});
   if (!cmd||values.help){
-    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--port 4000] [--no-open] [--json]\n  Defaults to the current project. Choose an example with lore preview examples/sea-of-glass.\nlore mcp <project>\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
+    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--workspace <dir>] [--port 4000] [--no-open] [--json]\n  Repeat --workspace for each other v2 project to read during this session.\n  Defaults to the current project. Choose an example with lore preview examples/sea-of-glass.\nlore mcp <project>\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
     return;
   }
   if(extra.length)throw Error('Specify one project directory.');
   if(values.out!==undefined&&cmd!=='import-v1')throw Error('Only import-v1 accepts --out.');
+  if(values.workspace && cmd!=='preview')throw Error('Only preview accepts --workspace.');
+  if(values.workspace?.some(dir=>!dir.trim()))throw Error('Specify a workspace folder.');
   const root=path.resolve(dir||'.');
   if(cmd==='init'){
     if(!dir)throw Error('Usage: lore init <dir>');
@@ -69,12 +71,12 @@ async function main(){
   } else {
     if (!dir&&!existsSync(path.join(root,'project.md')))
       throw Error('Choose lore preview <dir>, create a project with lore init <dir>, or open lore home.');
-    session=await preview(root,port);
+    session=await preview(root,port,undefined,{workspace:values.workspace});
   }
   let link;
   if(session.version===2){
     const url=session.url.split('#')[0];
-    try { if(values['no-open'])link=privateLink(session); }
+    try { if(values['no-open'])link=privateLink(session,values.workspace); }
     catch(error){ await session.close(); throw error; }
     const instruction=link?'Open the private URL stored in '+link.file+' in your browser.':'Opening '+url;
     console.log(values.json?JSON.stringify({version:2,url,urlFile:link?.file}):instruction+'\nCtrl+C to stop');

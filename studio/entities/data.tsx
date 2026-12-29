@@ -1,5 +1,5 @@
 import {createContext,useContext,useEffect,useState} from 'react';
-import type {Query,ResponseFor,SessionClient,Summary} from '../host';
+import type {Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Drafts} from './Drafts';
@@ -7,7 +7,7 @@ import type {Drafts} from './Drafts';
 export type Point={x:number,y:number};
 export type View='Graph'|'Table'|'Wiki';
 export type Workspace={
-  client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
+  openWorkspace:(ref?:Ref)=>void,refreshWorkspace:()=>void,client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
   onSelect:(id?:string,view?:View)=>void,edit:(id:string,field?:string)=>void,addRelation:(id:string)=>void,
   create:(parent?:string,point?:Point)=>void,createCategory:()=>void,
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
@@ -86,6 +86,9 @@ export function useWindow<Q extends Query & {cursor?:string|null}>(query:Q|undef
   const [attempt,retry]=useState(0);
   const result=useRequest(query&&{...query,cursor:trail.at(-1)},attempt);
   const next=result?.data&&'next' in result.data?result.data.next:null;
+  useEffect(()=>{
+    if(trail.length&&result?.error?.includes('CURSOR_EXPIRED'))set({key,trail:[]});
+  },[key,trail.length,result?.error]);
   return {data:result?.data,error:result?.error,retry:()=>retry(n=>n+1),
     previous:trail.length?()=>set({key,trail:trail.slice(0,-1)}):undefined,
     next:next?()=>set({key,trail:[...trail,next]}):undefined};

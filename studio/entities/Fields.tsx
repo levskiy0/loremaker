@@ -1,9 +1,11 @@
 import {lazy,Suspense,useId,useState} from 'react';
 import {ArrowDown,ArrowUp,ArrowUpRight,Plus,Trash2,X} from 'lucide-react';
 import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart} from '../kit/Controls';
+import {Dialog} from '../kit/Overlays';
 import {DefinitionPicker,Select,TextField,useSchema} from '../schema/controls';
 import {asList,descriptor,isPrimitive,optionKey,optionName,type Descriptor,type Definition} from '../schema/model';
-import type {Ref,ResponseFor} from '../host';
+import {address,compactId,projectLabels} from '../Workspace';
+import type {Ref,Resolved,ResponseFor} from '../host';
 import {More,useFields,useRequest,useWindow} from './data';
 import {newEdge,pendingNumber,type Attributes,type Edge} from './Drafts';
 
@@ -26,8 +28,8 @@ function initial(field:Descriptor):unknown{
   }
 }
 
-export function Reference({label,value,onChange,exclude,target,names}:{
-  label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[],names?:Map<string,string>
+export function Reference({label,value,onChange,exclude,target,names,resolved}:{
+  label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[],names?:Map<string,string>,resolved?:Resolved
 }){
   const {project}=useSchema();
   if(value&&(typeof value.project!=='string'||typeof value.id!=='string'))value=undefined;
@@ -36,26 +38,66 @@ export function Reference({label,value,onChange,exclude,target,names}:{
   const targets=asList(target);
   const allowProject=targets.includes('project');
   const onlyProject=allowProject&&targets.length===1;
-  const list=useWindow(!open||onlyProject?undefined:text?{type:'search',text,limit:49}:{type:'page',limit:49});
-  const current=useRequest(!names&&value?.project===project&&!onlyProject?{type:'page',ids:[value.id]}:undefined);
+  // Parent ownership is always local. Other references keep both identity
+  // components, including while browsing a project with colliding IDs.
+  const projects=useWindow(exclude?undefined:{type:'workspace',limit:49} as const);
+  const [choosing,showProjects]=useState(false);
+  const [browse,setBrowse]=useState<string>();
+  const [filter,setFilter]=useState('');
+  const selected=browse??value?.project??project;
+  const local=selected===project;
+  const refs=(projects.data?.items??[]).filter(item=>item.state==='ready').map(item=>item.ref);
+  const namesPage=useRequest((choosing||browse)&&refs.length?{type:'workspaceLabels',refs}:undefined);
+  const titles=projectLabels(refs,namesPage?.data?.items);
+  const choices=[{id:project,name:'This project'},...refs.map((ref,i)=>({id:ref.project,name:titles[i],detail:compactId(ref.project)}))];
   const restrict=target!==undefined&&!targets.includes('entity');
-  const matches=useRequest(restrict&&list.data?.items.length?
-    {type:'faces',ids:list.data.items.map(item=>item.ref.id),targets}:undefined);
-  const allowed=new Set(matches?.data?.items.map(item=>item.ref.id));
-  const options=(list.data?.items??[]).filter(item=>item.ref.id!==exclude&&(!restrict||allowed.has(item.ref.id)))
-    .map(({ref,name})=>({id:ref.id,name:name??ref.id,detail:ref.id}));
-  if(allowProject&&!list.previous&&'this project'.includes(text.toLowerCase()))options.unshift({id:project,name:'This project',detail:project});
+  const constraints=restrict?targets:undefined;
+  const list=useWindow(!open||onlyProject?undefined:local?
+    {type:'search',text,targets:constraints,limit:49} as const:
+    {type:'workspacePage',project:selected,text,targets:constraints,limit:49} as const);
+  const current=useRequest(!names&&value?.project===project&&!onlyProject?{type:'page',ids:[value.id]}:undefined);
+  const options=(list.data?.items??[]).filter(item=>!local||item.ref.id!==exclude)
+    .map(({ref,name})=>({id:ref.id,name:name??ref.id,detail:compactId(ref.id)}));
+  const attribute=useRequest(!names&&value&&value.project!==project?{type:'workspaceLabels',refs:[value]}:undefined);
+  const linked=resolved??attribute?.data?.items[0];
+  const title=linked?.state==='ready'&&linked.ref.project===selected?
+    linked.kind==='project'?linked.name:linked.projectName:undefined;
+  const projectLabel=title??choices.find(item=>item.id===selected)?.name??compactId(selected);
+  if(allowProject&&!list.previous&&projectLabel.toLowerCase().includes(text.toLowerCase()))
+    options.unshift({id:selected,name:projectLabel,detail:compactId(selected)});
   const id=useId();
   const display=value?.project===project?(value.id===project?'This project':names?.get(value.id)??current?.data?.items[0]?.name??value.id):
-    value?value.project+'/'+value.id:undefined;
-  return <Field label={label} htmlFor={id}>
-    <div className="la-line">
-      <Combobox id={id} label={label} value={value?.id??''} options={options} open={open} onOpenChange={toggle}
-        onChange={id=>onChange({project,id})} remote={{search,display,next:list.next,previous:list.previous,
-          status:list.error||matches?.error?'Unavailable':!onlyProject&&(!list.data||restrict&&!!list.data.items.length&&!matches)?'Loading…':undefined}}/>
-      {value&&<Button variant="icon" aria-label={'Clear '+label} onClick={()=>onChange()}><X size={14}/></Button>}
+    value?linked?.state==='ready'?linked.name??compactId(value.id):compactId(value.id):undefined;
+  const unavailable=list.error||list.data&&'state' in list.data&&list.data.state!=='ready';
+  const switching=!!value&&selected!==value.project;
+  const cancel=()=>{setBrowse(undefined);toggle(false);search('')};
+  const picker=<Field label={label} htmlFor={id}>
+    <div className="la-line" title={value&&!switching?address(value):undefined}>
+      <Combobox id={id} label={label} initialFocus={switching} value={value?.project===selected?value.id:''}
+        options={options} open={open} onOpenChange={toggle}
+        onChange={id=>{onChange({project:selected,id});setBrowse(undefined)}} remote={{search,
+          display:switching?undefined:display,next:list.next,previous:list.previous,
+          status:unavailable?'Unavailable':!onlyProject&&!list.data?'Loading…':undefined}}/>
+      {value&&!switching&&<Button variant="icon" aria-label={'Clear '+label}
+        onClick={()=>{onChange();setBrowse(undefined)}}><X size={14}/></Button>}
     </div>
   </Field>;
+  return <>
+    {!exclude&&(choices.length>1||!local||projects.previous||projects.next)&&<Field label={label+' project'}>
+      <Combobox label={label+' project'} value={selected} open={choosing} onOpenChange={showProjects}
+        options={choices.filter(item=>item.name.toLowerCase().includes(filter.toLowerCase()))}
+        remote={{search:setFilter,display:projectLabel,next:projects.next,previous:projects.previous}}
+        onChange={id=>{
+          if(onlyProject){onChange({project:id,id});setBrowse(undefined)}
+          else setBrowse(id===value?.project?undefined:id);
+        }}/>
+    </Field>}
+    {switching?<Dialog open title={'Choose target in '+projectLabel} onOpenChange={cancel}>
+      <p>Current target · {display}</p>
+      {picker}
+      <Button onClick={cancel}>Cancel target change</Button>
+    </Dialog>:picker}
+  </>;
 }
 
 function Collection({field,value,change,types}:EditorProps) {
@@ -206,16 +248,16 @@ export function Fields({schema,values={},onChange,id,original={},focus}:{
 }
 
 type LinkProps={
-  edge:Edge,source?:string,ids:string[],names:Map<string,string>,original?:Edge,focused:boolean,
+  edge:Edge,source?:string,ids:string[],names:Map<string,string>,resolved?:Resolved,original?:Edge,focused:boolean,
   update:(edge:Edge)=>void,remove:()=>void
 };
-function LinkEditor({edge,source,ids,names,original,focused,update,remove}:LinkProps) {
+function LinkEditor({edge,source,ids,names,resolved,original,focused,update,remove}:LinkProps) {
   const schema=useFields(edge.type,ids,false,undefined,ids.length?source:undefined);
   const choices=edge.type?[{id:edge.type,name:schema.data?.name??edge.type}]:[];
   return <div className="le-relation" data-active-field={focused||undefined}>
     <DefinitionPicker label="Relation type" kind="relation" value={edge.type} options={choices} exclude={edge.type}
       onChange={id=>{if(id!==edge.type)update({...edge,type:id})}}/>
-    <Reference label="Target" value={edge.target} names={names} target={schema.data?.target} onChange={target=>update({...edge,target})}/>
+    <Reference label="Target" value={edge.target} names={names} resolved={resolved} target={schema.data?.target??['entity','project']} onChange={target=>update({...edge,target})}/>
     <Field label="Weight"><Weight value={String(edge.weight)} onChange={n=>update({...edge,weight:+n})}/></Field>
     {schema.error&&<div role="alert">Relation properties unavailable. <Button onClick={schema.retry}>Retry properties</Button></div>}
     {schema.data&&<Fields schema={schema.data} id={edge.id} values={edge.attributes} original={original?.attributes}
@@ -234,6 +276,9 @@ export function Relations({edges,onChange,source,original,focus}:{
   const targets=[...new Set(visible.flatMap(({target})=>target?.project===project?[target.id]:[]))];
   const names=useWindow(targets.length?{type:'page',ids:targets}:undefined);
   const labels=new Map(names.data?.items.map(item=>[item.ref.id,item.name??item.ref.id]));
+  const remote=visible.flatMap(({target})=>target&&target.project!==project?[target]:[]);
+  const linked=useRequest(remote.length?{type:'workspaceLabels',refs:remote}:undefined);
+  const byAddress=new Map(remote.map((ref,i)=>[address(ref),linked?.data?.items[i]]));
   const existing=new Map((Array.isArray(original)?original:[]).filter(Boolean).map(edge=>[edge.id,edge]));
   const byType=new Map<string,string[]>();
   for(const edge of visible){
@@ -250,7 +295,8 @@ export function Relations({edges,onChange,source,original,focus}:{
       }}><Plus size={15}/>Add relation</Button></div>
     {names.error&&<div role="alert">Target names unavailable. <Button onClick={names.retry}>Retry names</Button></div>}
     <Pager offset={offset} total={edges.length} onChange={setPage}/>
-    {visible.map(edge=><LinkEditor key={edge.id} edge={edge} names={labels} original={existing.get(edge.id)}
+    {visible.map(edge=><LinkEditor key={edge.id} edge={edge} names={labels}
+      resolved={edge.target&&byAddress.get(address(edge.target))} original={existing.get(edge.id)}
       source={source} ids={byType.get(edge.type)??[]} focused={focus==='relation:'+edge.id}
       update={next=>onChange(edges.map(old=>old===edge?next:old))} remove={()=>onChange(edges.filter(old=>old!==edge))}/>)}
   </section>;

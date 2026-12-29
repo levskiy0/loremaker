@@ -284,6 +284,14 @@ function pool(data, firstMember) {
   touch();
   return {
     root, project, cacheDir, members, touch, status, ready, work, close,
+    // An explicit navigation may beat the OS notification for an external
+    // save. Probe the indexed target only and queue its normal delta.
+    async refreshTarget(id) {
+      const row = index.db.prepare('SELECT path FROM documents WHERE id=?').get(id);
+      if (!index.observed('project.md')) watcher.enqueue('project.md');
+      if (row && !index.observed(row.path)) watcher.enqueue(row.path);
+      if (watcher.busy) await ready();
+    },
     get closing() { return closing; },
     cancel(member) {
       if (member !== buildOwner || !controller || controller.signal.aborted) return false;

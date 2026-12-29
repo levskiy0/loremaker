@@ -168,7 +168,7 @@ async function preview(input, port = 0, profile, options) {
   if (options?.expectedVersion !== undefined && version !== options.expectedVersion)
     throw Error('Reopen the folder to switch project formats.');
   if (version === 1) {
-    if (profile !== undefined) throw Error('A scoped preview requires a v2 project.');
+    if (profile !== undefined || options?.workspace?.length) throw Error('A scoped preview requires a v2 project.');
     await readProject(root);
   }
   const files = version === 2 ? studioAssets() : new Map(assets);

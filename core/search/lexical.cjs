@@ -6,6 +6,7 @@ const { summaries } = require('../query/page.cjs');
 const { terms, tokens, fold } = require('./terms.cjs');
 
 const searchFields = {
+  targets: z.array(z.string().refine(isId)).max(100).optional(),
   text: z.string().max(8256).optional(), category: z.string().refine(isId).optional(),
   tags: z.array(z.string().min(1).max(256)).max(32).optional(),
   limit: z.int().positive().optional(), cursor: z.string().max(128).nullable().optional()
@@ -58,6 +59,15 @@ function filters(context, q) {
   if (q.category !== undefined) {
     where.push('e.category=?');
     args.push(q.category);
+  }
+  // Apply relation target constraints before browsing, ranking or computing
+  // a continuation. Never filter an already paginated result in the renderer.
+  if (q.targets && !q.targets.includes('entity')) {
+    if (!grant.field('category')) return;
+    const categories = q.targets.filter(id => id !== 'project' && grant.category(id) && context.document(id));
+    if (!categories.length) return;
+    where.push('e.category IN (SELECT category FROM ancestry WHERE project=? AND ancestor IN (SELECT value FROM json_each(?)))');
+    args.push(project, JSON.stringify(categories));
   }
   // Probe the structural indexes alone, before adding any tag checks.
   // The join decision must be independent of the per-passage result cap.

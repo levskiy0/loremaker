@@ -11,6 +11,7 @@ const { isId } = require('./v2/value.cjs');
 const { compileScope, fail } = require('./query/access.cjs');
 const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
+const { createRegistry } = require('./workspace/registry.cjs');
 const { acquire } = require('./session-pool.cjs');
 
 const id = z.string().refine(isId);
@@ -24,6 +25,12 @@ const variant = (type, fields = {}) => z.strictObject({
 const querySchema = z.discriminatedUnion('type', [
   variant('manifest', { retry: z.boolean().optional() }),
   variant('search', searchFields),
+  variant('workspace', { cursor, limit: z.int().min(1).max(100).optional() }),
+  variant('workspaceLabels', { refs: z.array(ref).max(50) }),
+  variant('workspaceResolve', { ref, article: z.boolean().optional(), cursor }),
+  variant('workspacePage', { project: id, text: z.string().max(256).optional(), cursor,
+    limit: z.int().min(1).max(100).optional(), targets: z.array(id).max(100).optional() }),
+  variant('workspaceDetach', { project: id }),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
@@ -102,14 +109,16 @@ function localSession(info, profile, options) {
   return connect(info, profile === undefined ? {
     principal: 'local-editor', roots: { [project]: root }, operations: ['read', 'preview', 'commit'],
     allowedCategories: '*', allowedFields: '*', audiences: '*', epoch: 0
-  } : profile, options);
+  } : profile, options, profile === undefined);
 }
 
-async function connect(info, profile, options = {}) {
+async function connect(info, profile, options = {}, local = false) {
   const { root, project } = info;
   if (info.version !== 2) fail('INVALID_PROJECT');
   const state = process.env.LORE_STATE_DIR || path.join(os.homedir(), '.lore', 'state');
   const cacheDir = path.resolve(options.cacheDir || path.join(state, 'indexes', sha(JSON.stringify([root, project]))));
+  if (options.registry && (!local || !options.registry.belongsTo(root, project))) fail('ACCESS_DENIED');
+  const registry = options.registry ?? createRegistry(project, local, root);
   const listeners = new Set(), requests = new Map(), waits = new Set();
   let idleWatch, idleTimer;
   let closed, dormant, opening, scope, owner, broad, review, warmTimer, shared;
@@ -142,6 +151,7 @@ async function connect(info, profile, options = {}) {
   const member = { notify, expire };
   shared = await acquire({ root, project, cacheDir, hash: info.hash }, member);
   shared.members.add(member);
+  const unsubscribe = registry.subscribe(() => notify({ workspaceChanged: true }));
   warm();
   // Release all SQLite connections at expiry. A subscribed binding keeps
   // a lightweight OS notification until the user acts or the source changes.
@@ -198,6 +208,8 @@ async function connect(info, profile, options = {}) {
   async function close() {
     if (closed) return shared.closing;
     closed = true;
+    unsubscribe();
+    if (!options.registry) await registry.close();
     stopIdleWatch();
     expire();
     listeners.clear();
@@ -214,7 +226,10 @@ async function connect(info, profile, options = {}) {
   function notify(delta) {
     try {
       const token = grant();
-      const event = status();
+      // A detached target also disappears from other idle views. Their
+      // SQLite handles are closed, so this invalidation carries no snapshot.
+      const event = delta?.workspaceChanged ?
+        { workspaceChanged: true, state: 'workspace', complete: false, revision: null, stale: false } : status();
       if (delta?.complete && delta.revision === event.revision && event.complete) {
         if (broad) {
           for (const key of ['changedIds', 'removedIds', 'invalidatedIds']) {
@@ -294,6 +309,31 @@ async function connect(info, profile, options = {}) {
     } finally { waits.delete(cancel); }
   }
   const retry = () => ready(false, true);
+  // Host-only entry point. A renderer cannot supply or discover the root.
+  async function attach(input, expected) {
+    const token = grant();
+    const provider = local ? undefined : profile;
+    const result = expected === undefined ? await registry.attach(input, provider)
+      : await registry.relink(expected, input, provider);
+    grant('read', token);
+    return result;
+  }
+  async function workspace(q, signal) {
+    const current = status();
+    if (!current.complete || current.stale) fail('INDEX_PENDING');
+    const base = { revision: current.revision, stale: false };
+    if (q.type === 'workspaceLabels') return { ...base, items: await registry.labels(q.refs, signal) };
+    if (q.type === 'workspaceResolve') {
+      const resolved = await registry.resolve(q.ref, undefined, { ...q, signal });
+      return { ...base, resolved, next: resolved.next ?? null };
+    }
+    if (q.type === 'workspacePage') {
+      const page = await registry.page(q, signal);
+      return { ...base, items: [], next: null, complete: true, total: null, ...page };
+    }
+    if (q.type === 'workspaceDetach') await registry.detach(q.project);
+    return { ...base, ...registry.list(q.cursor, q.limit) };
+  }
   async function query(input, signal) {
     const token = grant();
     if (signal?.aborted) fail('ABORTED');
@@ -324,6 +364,9 @@ async function connect(info, profile, options = {}) {
         const editable = current.complete && !current.stale && broad &&
           scope.operations.includes('preview') && scope.operations.includes('commit');
         result = { version: 2, project, ...current, editable };
+      } else if (['workspace','workspaceResolve','workspaceLabels','workspacePage','workspaceDetach'].includes(q.type)) {
+        result = await workspace(q, controller.signal);
+        if (status().revision !== result.revision) fail('INDEX_PENDING');
       } else {
         const current = status();
         const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
@@ -367,7 +410,14 @@ async function connect(info, profile, options = {}) {
     review = undefined;
     return work({ type: 'commit', reviewId }, undefined, true, base, token, paths);
   }
-  return { query, preview, commit, subscribe, close, ready, retry, cancel, verify: () => ready(true) };
+  try {
+    for (const folder of options.workspace ?? []) await attach(folder);
+  } catch (error) {
+    await close();
+    throw error;
+  }
+  return { query, preview, commit, subscribe, close, ready, retry, cancel, verify: () => ready(true),
+    attach, registry, refreshTarget: id => shared.refreshTarget(id) };
 }
 
 module.exports = { identify, openSession, localSession, dispatch };

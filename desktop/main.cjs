@@ -72,6 +72,7 @@ async function bind(project,starter,requested=selection){
   // Remember only validated reads or completed writes. A history failure must not undo a save.
   latestRead++;
   if(project.version===2){
+    await v2?.registry.release();
     const bound=await require('../core/session.cjs').localSession(project);
     if(requested===selection)await unbind();
     if(requested!==selection){await bound.close();return null}
@@ -200,6 +201,15 @@ route('create',async(name,starter,chooseFolder=false)=>{
   if(starter==='legacy')starter='blank';
   return saveCopy({files:[...Lore.pack(Starters.create(name,starter))]},starter);
 },true);
+route('v2:attach',async expected=>{
+  const bound=v2;
+  if(!bound || expected!==undefined&&!require('../core/v2/value.cjs').isId(expected))
+    throw Object.assign(Error('INVALID_QUERY'),{code:'INVALID_QUERY'});
+  const folder=await choose();
+  if(!folder || bound!==v2)return null;
+  const handle=await bound.attach(folder,expected);
+  return bound===v2?handle:null;
+},true);
 for(const operation of ['query','preview','commit','cancel']){
   route('v2:'+operation,async payload=>{
     const bound=v2;
@@ -220,7 +230,7 @@ route('saveAs',payload=>{
 },true);
 route('browser',async()=>{
   const root=activeRoot(), expectedVersion=v2?2:1;
-  const candidate=studio??await preview(root,0,undefined,{expectedVersion});
+  const candidate=studio??await preview(root,0,undefined,{expectedVersion,registry:v2?.registry});
   try{
     const version=studio?(await require('../core/session.cjs').identify(root)).version:candidate.version;
     if(version!==expectedVersion||candidate.version!==expectedVersion||root!==current)

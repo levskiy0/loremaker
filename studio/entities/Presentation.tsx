@@ -1,6 +1,7 @@
 import {useState,type ReactNode} from 'react';
 import {ArrowDownLeft,ArrowUpRight,BookOpen,Camera,ChartNoAxesColumnIncreasing,CheckSquare,ChevronRight,
   CornerLeftUp,Hash,Layers3,Link2,List,LocateFixed,Pencil,Plus,Rows3,Shapes,Tags,Trash2,Type,X} from 'lucide-react';
+import {address,compactId,projectLabels,targetLabel} from '../Workspace';
 import {Button,Field,Pager,pageSize} from '../kit/Controls';
 import {Breadcrumb} from '../kit/Patterns';
 import {Confirmation} from '../kit/Overlays';
@@ -49,6 +50,8 @@ export function Property({field,origin,file,value,types,resolvedDefault}:{
   return <Field label={name} icon={icon}>
     {value?.state==='needs_review'?<div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>:
       value?.state==='missing_required'?<span className="lk-error">Required value missing</span>:
+      type==='reference'&&isRef(raw)&&raw.project!==project?
+        <Button title={address(raw)} onClick={()=>workspace.openWorkspace(raw)}>{compactId(raw.project)}{raw.id===raw.project?'':'/'+compactId(raw.id)}<ArrowUpRight size={14}/></Button>:
       type==='reference'&&isRef(raw)&&raw.project===project&&raw.id!==project?
         <button className="li-ref" onClick={()=>workspace?.onSelect(raw.id)}>{raw.id}<ArrowUpRight size={14}/></button>:
         <span className="li-value">{formatValue(raw,field,types)}{raw!==undefined&&unit&&' '+unit}</span>}
@@ -65,6 +68,35 @@ function Related({title,children,count,incoming}:{
     <div className="le-heading"><Icon size={16}/><h3>{title}</h3><span>{count}</span></div>
     {children}
   </section>;
+}
+function LinkedRelations({doc}:{doc:Entity}){
+  const {openWorkspace}=useWorkspace();
+  const {project}=useSchema();
+  const [offset,set]=useState(0);
+  const linked=Array.isArray(doc.relations)?doc.relations.flatMap(edge=>
+    isRef(edge?.target)&&edge.target.project!==project?[{...edge,target:edge.target}]:[]):[];
+  const entries=linked.slice(offset,offset+pageSize);
+  const labels=useRequest(entries.length?{type:'workspaceLabels',refs:entries.map(edge=>edge.target)}:undefined);
+  const types=useNames('relation',entries.map(edge=>edge.type));
+  const titles=projectLabels(entries.map(edge=>edge.target),labels?.data?.items);
+  if(!linked.length)return null;
+  return <Related title="Links to other projects" count={linked.length}>
+    <Pager offset={offset} total={linked.length} label="linked relations" onChange={set}/>
+    {entries.map(({id,target,type,weight},i)=>{
+      const result=labels?.data?.items[i];
+      const projectLink=target.project===target.id;
+      const label=labels?.error?'Unavailable':result?.state==='ready'&&projectLink?titles[i]:targetLabel(result);
+      const detail=[types.get(type)??compactId(type)];
+      if(!projectLink||result?.state!=='ready')detail.push(titles[i]);
+      if(!projectLink&&result?.state!=='ready')detail.push(compactId(target.id));
+      detail.push('Weight '+weight);
+      return <Button key={id} className="li-row" title={address(target)} onClick={()=>openWorkspace(target)}>
+        <Link2 size={15}/><span className="li-target">{label}
+          <span>{detail.join(' · ')}</span>
+        </span><ArrowUpRight size={14}/>
+      </Button>;
+    })}
+  </Related>;
 }
 function RelationList({graph,id,incoming,doc,full}:{graph:Graph,id:string,incoming?:boolean,doc?:Entity,full:boolean}){
   const {onSelect}=useWorkspace();
@@ -223,6 +255,7 @@ export function Presentation({refId,full=false,children}:{refId:string,full?:boo
           {row.category&&(childrenFaces.get(row.ref.id)?.categoryName??row.category)}<ChevronRight size={14}/></Button>)}
         <More {...rows} label="children"/>
       </Related>}
+      {doc&&<LinkedRelations doc={doc}/>}
       {links.data&&<>
         <RelationList graph={links.data} id={refId} doc={doc} full={full}/>
         <RelationList graph={links.data} id={refId} incoming full={full}/>

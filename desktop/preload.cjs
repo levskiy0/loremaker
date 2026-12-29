@@ -27,7 +27,7 @@ contextBridge.exposeInMainWorld('loreDesktop', {
       return () => ipcRenderer.removeListener('project:v2:events', listener);
     }
   },
-  render:invoke('render'), list:invoke('list'), star:invoke('star'), openRecent:select('openRecent'),
+  attach:operation('attach'), render:invoke('render'), list:invoke('list'), star:invoke('star'), openRecent:select('openRecent'),
   create:select('create'),
   async home(){
     if(!await invoke('home')())return false;
