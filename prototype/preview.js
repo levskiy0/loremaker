@@ -263,10 +263,11 @@ function toggleMenu(id){
   }
 }
 function pickDepth(n){
+  if(n!==depth){
+    depth=n;
+    refresh(false);
+  }
   closeMenu(true);
-  if(n===depth)return;
-  depth=n;
-  refresh(false);
 }
 $('depth').onclick=()=>toggleMenu('depthMenu');
 $('depth').onkeydown=e=>{
@@ -450,6 +451,7 @@ function refresh(reset=true){
   pressed('wikiMode',wiki);
   $('depth').hidden=!local;
   $('returnNode').hidden=local&&!trail.length;
+  $('returnNode').dataset.key=trail.length?'Esc':'';
   if(!empty)$('returnNode').dataset.tip=trail.length?'Previous step':'Back to object “'+w.objects[focusId].name+'”';
   $('toggleMinor').hidden=!minorCount;
   pressed('toggleMinor',expanded);
@@ -1059,7 +1061,7 @@ listen(document,'keydown',e=>{
   if(e.key==='Escape'){
     if(!$('matches').hidden)$('matches').hidden=true;
     else if(!$('options').hidden){options(false);$('settings').focus({preventScroll:true})}
-    else if(!tip.hidden)hideTip();
+    else if(!tip.hidden&&!trail.length)hideTip();
     else if(!$('drawer').hidden)dismissInspector();
     else if(wiki)return;
     else if(trail.length)$('returnNode').click();

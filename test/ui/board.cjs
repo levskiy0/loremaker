@@ -255,8 +255,14 @@ async function check(browser, width) {
     await page.keyboard.press('Enter');
     await expect(rail.locator('#depthValue')).toHaveText('1');
     await expect(depth).toBeFocused();
+    await expect(page.getByRole('tooltip')).not.toContainText('2 steps');
     await depth.click();
     await list.locator('[data-depth="2"]').click();
+    await button('Entire project').click();
+    await button('Back').hover();
+    await expect(page.getByRole('tooltip')).toContainText('Back to object');
+    await expect(page.getByRole('tooltip')).not.toContainText('Esc');
+    await button('Back').click();
     await button('Graph settings').click();
     await expect(page.locator('#options')).toBeVisible();
     await page.keyboard.press('Escape');
