@@ -408,3 +408,20 @@ test('a release error after unlink keeps copies referenced by an already publish
   assert.equal(fs.readFileSync(path.join(dest, 'notes/memo.md'), 'utf8'), 'Owned notes');
   assert.equal(cli('validate', dest).title, 'Published');
 });
+
+test('validate reads compact headers as authored and ignores large unmarked notes outside the old byte budget', t => {
+  const root = fixture(t)('compact');
+  cli('init', root);
+  const category = { lore: 2, kind: 'category', id: 'rows', body: '' };
+  const entity = { lore: 2, kind: 'entity', id: 'a', category: 'rows',
+    tags: Array.from({ length: 9100 }, (_, i) => String(i).padStart(9, '0')) };
+  const compact = Buffer.from('---\n' + JSON.stringify(entity) + '\n---\nArticle\n');
+  put(root, pathFor(category), formatDoc(category));
+  put(root, pathFor(entity), compact);
+  assert.equal(cli('validate', root).objects, 1);
+  const note = path.join(root, 'categories/rows/large.md');
+  fs.writeFileSync(note, 'Ordinary text');
+  fs.truncateSync(note, 65 * 1024 * 1024);
+  assert.equal(cli('validate', root).objects, 1);
+  assert.deepEqual(fs.readFileSync(path.join(root, pathFor(entity))), compact);
+});

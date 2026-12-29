@@ -152,6 +152,7 @@ function projection(catalog, staged) {
   const view = {
     projectId, get,
     getRef: r => catalog.getRef?.(r),
+    unmounted: project => catalog.unmounted?.(project),
     *children(id) {
       for (const child of catalog.children(id)) if (!docs.has(child.id)) yield child;
       for (const d of docs.values()) if (d?.kind === 'entity' && d.parent === id) yield d;
@@ -191,6 +192,14 @@ function* references(doc, catalog, projectId) {
   // Match a shortcut to the same sheet, link and destination. Consume each
   // match once so a second copy cannot inherit the original's review state.
   const prior = doc.kind === 'sheet' && Array.isArray(doc.links) && catalog.get(doc.id)?.links;
+  if (doc.kind === 'sheet' && Array.isArray(doc.links)) {
+    const seen = new Set();
+    for (const link of doc.links) {
+      if (link?.id === undefined) continue;
+      if (seen.has(link.id)) fail('DUPLICATE_SHORTCUT');
+      seen.add(link.id);
+    }
+  }
   const destinations = new Map();
   if (Array.isArray(prior)) {
     for (const link of prior) if (isId(link?.id)) destinations.set(link.id, link.to);
@@ -217,7 +226,9 @@ function* references(doc, catalog, projectId) {
 function checkUse(ctx, result, source, targetId, field, shortcut) {
   const target = ctx.get(targetId);
   const issue = { ref: ctx.ref(source.id), file: pathFor(source), path: typeof field === 'string' ? field : targetId };
-  if (!target) {
+  if (target?.kind === 'proposal') {
+    result.block({ ...issue, code: 'REFERENCED' });
+  } else if (!target) {
     if (source.kind === 'sheet' && shortcut && field === undefined &&
         (ctx.acknowledgments.has(targetId) || !ctx.catalog.get(targetId))) {
       result.review({ ...issue, code: 'BROKEN_SHORTCUT' });
@@ -272,13 +283,17 @@ function valueIssue(doc, issue) {
   return [JSON.stringify([scope, path, issue.code]), raw];
 }
 
+function reviewable(issue) {
+  return ['NEEDS_REVIEW', 'MISSING_REQUIRED', 'TARGET_TYPE'].includes(issue.code);
+}
+
 function validateEntity(ctx, result, doc) {
   const { schema, view, catalog } = ctx;
   const old = ctx.docs.has(doc.id) ? catalog.get(doc.id) : doc;
   const options = { withSource: true };
-  const reviewable = issue => ['NEEDS_REVIEW', 'MISSING_REQUIRED', 'TARGET_TYPE'].includes(issue.code);
   let original;
   for (const issue of schema.validate(doc, view, options)) {
+    if (issue.code === 'UNRESOLVED_REFERENCE') continue;
     const item = { ...issue, file: pathFor(doc), ref: ctx.ref(doc.id) };
     if (old && reviewable(issue)) {
       // Only a definition change may introduce review. Apply the projected
@@ -300,10 +315,11 @@ function checkDefaults(doc, ctx) {
   function check(def, value) {
     const type = typeof def === 'string' ? def : def.type;
     if (type === 'reference') {
+      ctx.onReference?.(value);
       const target = def.target ?? 'entity';
       const code = targetError(value, Array.isArray(target) ? target : [target],
         { schema: ctx.schema, catalog: ctx.view });
-      if (code) fail(code);
+      if (code && code !== 'UNRESOLVED_REFERENCE') fail(code);
     } else if (type === 'list' || type === 'map') {
       for (const item of Object.values(value)) check(type === 'list' ? def.items : def.values, item);
     } else if (isMap(value)) {
@@ -319,6 +335,31 @@ function checkDefaults(doc, ctx) {
     if (def.type === 'map') visit(def.values);
   }
   visit(doc);
+}
+
+// Validate existing headers directly. Nothing here formats a replacement,
+// binds an installable diff or retains the articles for a later review.
+function validateStored(doc, schema, catalog, result, onValue) {
+  const ctx = {
+    schema, catalog, view: catalog, get: id => catalog.get(id), acknowledgments: new Set(),
+    onReference: result.use,
+    ref: id => ({ project: schema.projectId, id })
+  };
+  if (doc.kind === 'entity') {
+    for (const issue of schema.validate(doc, catalog, { withSource: true, onValue, onReference: result.use })) {
+      if (issue.code === 'UNRESOLVED_REFERENCE') continue;
+      const item = { ...issue, file: pathFor(doc), ref: ctx.ref(doc.id) };
+      if (reviewable(issue)) result.review(item);
+      else result.block(item);
+    }
+  } else if (definitions.has(doc.kind) && doc.kind !== 'project') {
+    checkDefaults(doc, ctx);
+  } else {
+    for (const use of references(doc, catalog, schema.projectId)) {
+      if (use.project === schema.projectId) checkUse(ctx, result, doc, use.id, use.field, use.shortcut);
+      result.use(use);
+    }
+  }
 }
 
 async function previewPatch(catalog, base, ops, options = {}) {
@@ -363,4 +404,4 @@ async function verifyReview(diff) {
   return { projectId, checkBase() { if (catalog.revision !== diff.base) fail('CONFLICT'); } };
 }
 
-module.exports = { previewPatch, changesFor, verifyReview };
+module.exports = { previewPatch, changesFor, verifyReview, validateStored };

@@ -46,7 +46,11 @@ function targetError(ref, targets, ctx) {
   if (targets?.length && targets.every(t => t === 'project') && ref.project !== ref.id) return 'TARGET_TYPE';
   if (!ctx.catalog) return;
   const target = lookup(ref, ctx.schema, ctx.catalog);
-  if (!target) return 'TARGET_MISSING';
+  if (!target || target.kind === 'proposal') {
+    const local = ctx.schema.projectId ?? ctx.catalog.projectId;
+    if (local && ref.project !== local && ctx.catalog.unmounted?.(ref.project)) return 'UNRESOLVED_REFERENCE';
+    return 'TARGET_MISSING';
+  }
   if (target.id !== ref.id || (target.kind === 'project' && target.id !== ref.project) ||
       !accepts(target, targets, ctx.schema)) return 'TARGET_TYPE';
 }
@@ -134,6 +138,7 @@ function read(field, raw, ctx, path, depth, explicit, segments = []) {
   if (depth > 16) return invalid('DEPTH');
   if (!matches(field, value)) return invalid('NEEDS_REVIEW');
   if (field.type === 'reference') {
+    if (result.explicit) ctx.onReference?.(value);
     const error = targetError(value, field.targets, ctx);
     if (error) return invalid(error);
   }
@@ -157,6 +162,9 @@ function read(field, raw, ctx, path, depth, explicit, segments = []) {
     resolved = Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
   }
   if (ctx.issues.length > count) return invalid();
+  // Only category fields carry a defining origin. Relation attributes have
+  // a separate scope, even when their escaped paths happen to coincide.
+  if (ctx.origin && ctx.onValue) ctx.onValue(field, encodePath(path), resolved, ctx.origin, result.explicit);
   return { ...result, state: 'valid', value: resolved };
 }
 
@@ -212,7 +220,7 @@ function* branchUsages(category, catalog) {
 function duplicate({ schema, catalog, entity, origin, budget }, field, path, value) {
   // These candidates are local category members, independent of qualified reference resolution.
   const local = schema.projectId ?? catalog.projectId;
-  const refs = catalog.uniqueCandidates?.(origin, encodePath(path), value) ??
+  const refs = catalog.uniqueCandidates?.(origin, encodePath(path), value, field.type) ??
     branchUsages(schema.categories.get(origin), catalog);
   for (const ref of refs) {
     if (ref.id === entity.id || (local && ref.project !== local)) continue;
@@ -303,10 +311,10 @@ function relations(entity, ctx) {
   }
 }
 
-function validateEntity(entity, schema, catalog, { withSource = false } = {}) {
+function validateEntity(entity, schema, catalog, { withSource = false, onValue, onReference } = {}) {
   const category = schema.categories.get(entity.category);
   if (!category) return [{ code: 'UNKNOWN_CATEGORY', path: 'category' }];
-  const ctx = { schema, entity, catalog, issues: [], budget: readBudget() };
+  const ctx = { schema, entity, catalog, onValue, onReference, issues: [], budget: readBudget() };
   containment(entity, category, ctx);
   if (entity.order !== undefined && !Number.isFinite(entity.order)) issue(ctx, 'INVALID_ORDER', 'order');
   try {

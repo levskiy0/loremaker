@@ -275,12 +275,13 @@ test('only existing shortcuts retain a broken destination after a sheet edit', a
   assert.deepEqual(rename.blocking, []);
   assert.deepEqual(rename.review.map(i => [i.code, i.path]), [['BROKEN_SHORTCUT', 'gone']]);
   for (const change of [
-    { id: 'copy' }, { links: [{ ...link, id: 'new' }] }, { links: [link, link] },
+    { id: 'copy' }, { links: [{ ...link, id: 'new' }] },
     { links: [{ ...link, to: ref('different') }] }, { links: [{ ...other, to: ref('elsewhere') }] },
     { links: [{ ...link, focus: ref('gone') }] }, { 'links.0.to': ref('gone') }
   ]) {
     assert.equal((await edit(change)).blocking[0]?.code, 'REFERENCED');
   }
+  assert.equal((await edit({ links: [link, link] })).blocking[0]?.code, 'DUPLICATE_SHORTCUT');
   assert.equal((await edit({ links: [] })).counts.brokenShortcuts, 0);
 });
 
@@ -436,4 +437,20 @@ test('malformed primitive members produce a blocked preview instead of a thrown 
   const diff = await previewPatch(index, 'r1', [put(bad)]);
   assert.equal(diff.blocking[0]?.code, 'INVALID_FIELD');
   assert.throws(() => changesFor(diff));
+});
+
+test('a sheet cannot reuse a shortcut ID even for a live or remote second destination', async () => {
+  const target = doc('sheet', 'target');
+  const link = { id: 'go', to: ref('target') };
+  const from = doc('sheet', 'from', { links: [link] });
+  const index = catalog([project, target, from], { target: [ref('from')] });
+  const deletion = { ...remove('target'), acknowledgeBrokenShortcuts: true };
+  for (const to of [ref('from'), ref('elsewhere', 'remote')]) {
+    const other = { id: 'go', to };
+    for (const links of [[link, other], [other, link]]) {
+      const diff = await previewPatch(index, 'r1', [deletion, put({ ...from, links })]);
+      assert.equal(diff.blocking[0]?.code, 'DUPLICATE_SHORTCUT');
+      assert.throws(() => changesFor(diff));
+    }
+  }
 });

@@ -5,7 +5,7 @@ const Lore = require('../../prototype/lore.js');
 const { readProject, projectRoot } = require('../project.cjs');
 const { manifest, pathFor, parseDoc, isSafeKey } = require('./document.cjs');
 const { previewPatch } = require('./patch.cjs');
-const { commitPatch, reconcile, revisionFor } = require('./commit.cjs');
+const { commitPatch, revisionFor } = require('./commit.cjs');
 const { read, sha, fingerprint, writeNew, conflict, receiptFor } = require('./recovery.cjs');
 
 // Every copy gets its own project ID. Within the project a legacy identity
@@ -266,16 +266,14 @@ function counts(docs) {
   return result;
 }
 
-// Stage all published documents. Only an existing disk catalog can have
-// prior review issues. Never authorize them for a brand-new import.
-async function review(docs, hashes, verify = () => {}) {
+// New imports have no prior values that could be accepted for review.
+async function review(docs, verify) {
   if (new Set(docs.map(d => d.id)).size !== docs.length) throw Error('DUPLICATE_ID');
-  const prior = hashes ? new Map(docs.map(d => [d.id, d])) : new Map();
-  const base = revisionFor(hashes ?? []);
+  const base = revisionFor([]);
   const catalog = {
     get revision() { verify(); return base; },
     definitions: () => [], usages: () => [], children: () => [],
-    get: id => prior.get(id), hash: key => hashes?.get(key) ?? null
+    get: () => undefined, hash: () => null
   };
   const diff = await previewPatch(catalog, base, docs.map(doc => ({ op: 'put', doc })));
   if (diff.counts.blocking) throw Error('Invalid project ' + JSON.stringify(diff.blocking));
@@ -302,12 +300,8 @@ function readBarrier(root) {
   return check;
 }
 
-// Walk only the known v2 trees for validation. Legacy notes may also live
-// elsewhere. Reject links, even on a directory, before descending.
-const trees = new Set(['types', 'fields', 'categories', 'relations', 'cohorts', 'sheets', 'assets',
-  'templates', 'plans', 'proposals']);
-
-function scan(root, visit, legacy = false) {
+// Legacy import alone stages a bounded copy of unmanaged notes and files.
+function scan(root, visit) {
   const seen = new Map();
   let budget = 64 * 1024 * 1024, entries = 50000;
   function walk(dir, prefix, depth) {
@@ -319,13 +313,12 @@ function scan(root, visit, legacy = false) {
       for (let e; (e = entriesHere.readSync());) {
         if (--entries < 0) throw Error('Project exceeds the scan limit');
         if (e.name.startsWith('.')) continue;
-        if (!legacy && !prefix && e.name !== 'project.md' && !trees.has(fold(e.name))) continue;
         const key = prefix + e.name;
         if (e.isSymbolicLink() || e.name.includes('\\')) throw Error('Unsafe link or name ' + key);
         const file = path.join(dir, e.name);
         if (e.isDirectory()) {
           walk(file, key + '/', depth + 1);
-        } else if (e.isFile() && (legacy || key.endsWith('.md'))) {
+        } else if (e.isFile()) {
           const size = stat(file).size;
           if ((budget -= size) < 0) throw Error('Project exceeds the scan byte budget');
           seen.set(file, fingerprint(file));
@@ -370,29 +363,17 @@ async function validateProject(input) {
     return { valid: true, title: model.title, revision, objects: model.objects.length, links: model.links.length };
   }
   stable();
-  let result;
-  await reconcile(root, async dir => {
-    const docs = [], hashes = new Map(), ids = new Set();
-    const verify = scan(dir, (key, file) => {
-      const { hash, bytes } = readLocal(file);
-      const doc = parseDoc(key, bytes);
-      if (!doc) return;
-      if (ids.has(doc.id)) throw Error('DUPLICATE_ID: ' + doc.id);
-      ids.add(doc.id);
-      hashes.set(key, hash);
-      if (doc.kind !== 'proposal') docs.push(doc);
-    });
-    const project = docs.find(d => d.kind === 'project');
-    if (!project || hashes.get('project.md') !== marker.hash) conflict('Manifest changed');
-    const diff = await review(docs, hashes);
-    const summary = counts(docs);
-    result = { valid: true, title: project.name, revision: diff.base, objects: summary.objects, links: summary.links,
-      counts: summary, reviewCounts: diff.counts, review: diff.review };
-    verify();
-    return diff.base;
-  });
-  if (stat(path.join(root, lock))) conflict('Pending project write');
-  return result;
+  const { buildIndex } = require('../index/worker.cjs');
+  const parent = canonical(os.tmpdir());
+  if (inside(root, parent)) throw Error('Choose a temporary directory outside the project');
+  const cache = fs.mkdtempSync(path.join(parent, 'lore-validate-'));
+  try {
+    const built = await buildIndex(root, cache, undefined, undefined, { manifestHash: marker.hash });
+    if (!built.complete) throw Error('Invalid project ' + JSON.stringify(built.diagnostics));
+    if (stat(path.join(root, lock))) conflict('Pending project write');
+    const { title, revision, counts, reviewCounts, review } = built;
+    return { valid: true, title, revision, objects: counts.objects, links: counts.links, counts, reviewCounts, review };
+  } finally { fs.rmSync(cache, { recursive: true, force: true }); }
 }
 
 // Resolve the existing prefix before creating anything. In particular, a
@@ -444,7 +425,7 @@ function extrasFor(source, docs, warnings) {
       throw Error('Document collision ' + key);
     }
     extras.push({ key, bytes, hash });
-  }, true);
+  });
   if (unseen.size) conflict('Source changed while reading');
   return { extras, verify };
 }
@@ -476,7 +457,7 @@ function checkDestination(root, copied, installed) {
 }
 
 async function publish(root, docs, extras = [], verify = () => {}) {
-  const diff = await review(docs, undefined, verify);
+  const diff = await review(docs, verify);
   fs.mkdirSync(root, { recursive: true });
   if (canonical(root) !== root || fs.readdirSync(root).length) throw Error('Choose an empty directory');
   const identity = fingerprint(root).id;
@@ -544,4 +525,4 @@ async function importV1(source, destinationPath) {
   return { receipt, idMap, warnings, counts: counts(docs) };
 }
 
-module.exports = { initProject, importV1, validateProject };
+module.exports = { initProject, importV1, validateProject, counts };

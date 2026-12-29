@@ -67,9 +67,12 @@ lock, reconciles the private revision and leaves the authored bytes alone.
 Existing incompatible or missing required values appear in `review` (first
 50) and `reviewCounts`. Structural errors or pending writes fail validation.
 Draft proposals reserve their IDs and stay outside the published revision.
-The initial CLI scan covers up to 50,000 entries, 64 directory levels and
-64 MiB of Markdown for v2 validation or of visible files for a v1 import.
-The v1 reader's existing limits also apply.
+V2 validation builds a temporary index outside the project, validates the
+original headers and removes the index on exit. It reads at most four files
+at once, without a total entry or Markdown byte limit. The scan descends at
+most 64 directory levels and rejects redirected paths. V1 import retains the
+legacy reader limits and a copy budget of 50,000 entries, 64 directory
+levels and 64 MiB of visible files.
 
 ## Manifest
 
@@ -288,11 +291,21 @@ including direct category members. A catalog can provide `projectId` when
 the manifest is omitted. A reference uses `get(id)` only if its project
 matches that known local ID. For foreign or unknown project identities,
 the host must supply a scoped `getRef({project, id})` to resolve the target.
-Without a scoped result, the target stays unresolved.
+Without a scoped result, the target stays unresolved. An optional
+`unmounted(project)` callback distinguishes a disconnected project from a
+missing target. A well-formed reference to an unmounted project reports
+`UNRESOLVED_REFERENCE` and has no typed value. It can remain in the project.
+Mounting a project requires a scoped resolver and an updated callback.
+A missing local typed target or a proposal used as a target blocks validation.
 
-An indexed catalog can supply `uniqueCandidates(categoryId, path, value)`
-returning references to local branch members. Otherwise validation checks
-local category usages lazily, only for fields declaring uniqueness.
+An indexed catalog can supply `uniqueCandidates(categoryId, path, value, type)`
+returning references to local branch members. The optional type argument
+supports exact decimal comparisons. Otherwise validation checks local
+category usages lazily, only for fields declaring uniqueness. Validation
+accepts an optional `onValue(field, path, value, origin, explicit)` callback
+for indexing resolved category fields and their nested values. The optional
+`onReference(ref)` callback receives explicit typed references, including
+those inside relation attributes and nested values.
 
 Each compilation, validation or resolution allows up to 131,072 typed
 field and item reads, including repeated defaults and uniqueness checks.
@@ -316,8 +329,10 @@ typed operations and derives every path with `pathFor`.
 - `{ op: 'remove', id }` removes a document. Resolve incoming references
   in the same patch. For a sheet only, `acknowledgeBrokenShortcuts: true`
   can leave incoming navigation links broken. Validation and later edits
-  report an unchanged link ID and destination as `BROKEN_SHORTCUT`. A link
-  without an ID must stay unchanged in its original slot. A new shortcut
+  report an unchanged link ID and destination as `BROKEN_SHORTCUT`. Link IDs
+  must be unique within each sheet, including links to other projects.
+  Reusing one blocks preview and validation with `DUPLICATE_SHORTCUT`.
+  A link without an ID must stay unchanged in its original slot. A new shortcut
   to a missing sheet still blocks a patch.
 
 Operations on the same ID compose in order. Validation uses the final set
@@ -357,6 +372,41 @@ Supply the validation catalog described above and the following information.
   edges. In saved views and other untyped metadata it recognizes nested
   `{project, id}` and `{category, field}` entries, including sheet
   `links[].to`. Article text does not supply references.
+
+### Opening a disposable index
+
+Choose a private cache directory outside the project, dedicated to its
+canonical root and manifest ID. Keep it separate from the writer state.
+Call `await buildIndex(root, cacheDir, signal, onProgress)` from
+`core/index/worker.cjs`. The signal and progress callback are optional.
+The worker holds the project writer lock during verification and checks
+the fingerprints of files and directories again before reconciling the
+private revision. The callback receives counts during reading, validation
+and verification. Return promptly or abort the signal to cancel.
+
+Only a successful build publishes a complete generation. Inspect `complete`
+and `diagnostics` before using its `revision`, `docs`, `entities` and `edges`.
+The separate `proposalDigest` changes with draft bytes. `unresolved` counts
+distinct source and unmounted target pairs. Review counts cover the whole
+generation. The `review` sample includes at most 50 issues. The worker uses
+SQLite FTS5 where available and indexed term postings otherwise.
+
+Call `openIndex(cacheDir)` from `core/index/store.cjs` in the trusted host.
+It returns a catalog with `generation`, `projectId`, `root`, `revision` and
+the methods above. Close it with `close()`. Use `header(id)` to skip the
+article. Only `get(id)` joins the UTF-8 article chunks of up to 64 KiB.
+Definitions and child iterators yield headers. The raw `db` connection
+and the catalog can see private fields and proposals. Keep them behind
+authorization and return only scoped results.
+
+Use `index.read(catalog => ...)` for a synchronous, consistent group of
+queries. It rejects pending writes and changes to the root during the read.
+A cancelled or failed build returns `complete: false`. An existing catalog
+can still hold the previous complete generation. Require independent
+freshness verification before releasing a current answer. After a crash,
+recover pending project writes before retrying. SQLite rolls back abandoned
+index transactions on reopen. A rebuild sets aside corrupt cache files
+with a `.bad-` suffix. Never discard writer state to repair an index.
 
 ### Diff and commit boundary
 
