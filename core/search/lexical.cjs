@@ -180,9 +180,9 @@ function evaluate(row, query) {
   const { kind, id, field, part, heading } = row;
   let tier = 0;
   if (whole && kind === 'id') tier = 10;
-  else if (kind !== 'body' && kind !== 'heading' && (whole || query.identifiers.has(normalized))) tier = 9;
-  else if (identifier !== undefined) tier = 8;
-  else if (whole) tier = 7;
+  else if (kind !== 'body' && (whole || query.identifiers.has(normalized))) tier = kind === 'heading' ? 8 : 9;
+  else if (identifier !== undefined) tier = 7;
+  else if (whole) tier = 6;
   else if (split || full !== undefined) tier = kind === 'body' ? 2 : kind === 'heading' ? 4 : 5;
   else tier = 1;
   return { id, kind, field, part, heading, excerpt: excerpt(text, full ?? identifier ?? offset ?? partial ?? 0), tier, counts, length };
@@ -234,14 +234,14 @@ function retrieve(context, q, query, fts5) {
     }
     const base = condition.join(' AND ');
     if (prefix) return collect(source, base, bindings, limit);
-    // In entity-first order thousands of earlier mentions can crowd out
-    // a later exact title or SKU. Seek whole metadata before headings or
-    // embedded terms, sharing one cap and one lookahead across both scans.
-    const used = collect(source, base + " AND p.priority IN (0,1) AND s.kind!='heading'", bindings, limit);
-    if (used <= limit) {
-      collect(source, base + " AND p.priority IN (1,2,3) AND (p.priority!=1 OR s.kind='heading')",
-        bindings, limit - used);
+    // Reserve whole metadata and whole headings in ranking order before
+    // any embedded mentions can exhaust the window. Every scan spends
+    // the same budget. A negative balance means we saw the lookahead.
+    limit -= collect(source, base + " AND p.priority IN (0,1) AND s.kind!='heading'", bindings, limit);
+    if (limit >= 0 && grant.field('body')) {
+      limit -= collect(source, base + " AND p.priority=1 AND p.field='body' AND s.kind='heading'", bindings, limit);
     }
+    if (limit >= 0) collect(source, base + ' AND p.priority IN (2,3)', bindings, limit);
   }
   // An earlier entity can have hundreds of headings equal to a later ID.
   // Seek the authorized ID before it can be crowded out of the window.

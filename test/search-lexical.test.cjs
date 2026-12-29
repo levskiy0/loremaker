@@ -501,3 +501,35 @@ for (const fts5 of [true, false]) {
     assert.deepEqual(selection(), before);
   });
 }
+
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(engine + ' ranks whole headings below direct IDs and metadata but above repeated mentions', async t => {
+    const f = await fixture(t, fts5, [
+      entity('a', { body: '## A-10 A-10\n' }), entity('z', { body: '## A-10\n' }),
+      entity('a-10', { name: 'Direct' }), entity('title', { name: 'A-10' })
+    ]);
+    const scope = { ...f.scope, allowedDocuments: { shop: ['a', 'z'] } };
+    for (const text of ['A-10', 'a-10']) {
+      const result = f.find(text, { category: 'items' }, scope);
+      assert.deepEqual(identifiers(result), ['z', 'a']);
+      assert.equal(result.items[0].heading, 'A-10');
+      assert.ok(result.items[0].rank > result.items[1].rank);
+      assert.deepEqual(identifiers(f.find(text)), ['a-10', 'title', 'z', 'a']);
+    }
+  });
+
+  test(engine + ' reserves a whole heading before 256 embedded mentions under one cap', async t => {
+    const f = await fixture(t, fts5, [
+      entity('a', { body: '## A-10 A-10\n'.repeat(256) }),
+      entity('z', { body: '## A-10\n' }), entity('sku', { attributes: { sku: 'A-10' } })
+    ]);
+    const grant = { ...f.scope, allowedDocuments: { shop: ['a', 'z', 'sku'] } };
+    const result = f.find('A-10', { category: 'items' }, grant);
+    assert.deepEqual(identifiers(result), ['sku', 'z', 'a']);
+    assert.equal(result.items[1].heading, 'A-10');
+    assert.equal(result.truncated, true);
+    assert.equal(result.complete, false);
+    assert.equal(result.total, null);
+  });
+}
