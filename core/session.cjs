@@ -34,6 +34,8 @@ const querySchema = z.discriminatedUnion('type', [
   variant('workspaceDetach', { project: id }),
   variant('members', { cohort: z.unknown(), limit: z.int().positive().optional(), cursor }),
   variant('aggregate', { view: z.unknown() }),
+  variant('widget', { widget: z.unknown(), cursor, limit: z.int().min(1).max(100).optional() }),
+  variant('dashboards', { cursor }), variant('dashboard', { ref }),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
@@ -419,12 +421,13 @@ async function connect(info, profile, options = {}, local = false) {
       } else if (['workspace','workspaceResolve','workspaceLabels','workspacePage','workspaceDetach'].includes(q.type)) {
         result = await workspace(q, controller.signal);
         if (status().revision !== result.revision) fail('INDEX_PENDING');
-      } else if (ops.handles(q.type)) {
+      } else if (ops.handles(q)) {
         result = ops.query(q);
       } else {
         const current = status();
         const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
         result = await work(q, controller.signal, requireFresh, current.revision, token);
+        if (q.type === 'widget' && broad) ops.decorate(q.widget, result);
       }
       if (controller.signal.aborted) fail('ABORTED');
       if (requestId) result.requestId = requestId;

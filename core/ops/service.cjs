@@ -8,6 +8,7 @@ const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
 const { connect } = require('./provider.cjs');
 const { openLedger, createEvents } = require('./events.cjs');
+const { parseWidget, level } = require('./widgets.cjs');
 
 const id = z.string().max(128).refine(isId);
 const ref = z.strictObject({ project: id, id });
@@ -94,9 +95,31 @@ function createService({ root, project, connectors, credentials, authorize, chan
     if (state.provider && !links.has(state.provider)) return { ...state, state: 'unavailable', connected: false };
     return state;
   }
+  // A widget bound to a connector shows what that source reported.
+  function external(input) {
+    const def = parseWidget(input);
+    const link = links.get(def.binding.connector);
+    const head = { id: def.id, kind: def.kind, complete: true, next: null };
+    if (!link) return { ...head, state: 'unavailable', reason: 'CONNECTOR' };
+    const { cursor, provider: _, ...source } = events.health(def.binding.connector);
+    const items = events.current(def.binding.connector)
+      .map(item => observe(item.ref, def.ttl)).filter(item => item.provider === def.binding.connector);
+    const state = source.error ? 'disconnected' : source.lastSuccess === null ? 'unknown' : 'ok';
+    return { ...head, state, ...source, total: items.length, items: items.slice(0, 100), ...level(def.threshold, items.length) };
+  }
+  // Live state sits beside indexed rows. It never replaces a stored value.
+  function decorate(input, result) {
+    if (!result.items?.length) return;
+    open();
+    for (const item of result.items) {
+      const state = observe(item.ref, input.ttl);
+      if (state.provider) item.live = state;
+    }
+  }
   function query(input) {
     authorize();
     open();
+    if (input.type === 'widget') return external(input.widget);
     if (input.type === 'connectors') return { items: connectorList() };
     return { items: (input.refs ?? []).map(target => observe(target, input.ttl)) };
   }
@@ -108,7 +131,8 @@ function createService({ root, project, connectors, credentials, authorize, chan
     db?.close();
     db = events = undefined;
   }
-  return { query, close, handles: type => Object.hasOwn(queries, type) };
+  const handles = q => Object.hasOwn(queries, q.type) || q.type === 'widget' && !!q.widget?.binding?.connector;
+  return { query, decorate, close, handles };
 }
 
 module.exports = { createService, variants };

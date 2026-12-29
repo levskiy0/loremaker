@@ -94,6 +94,8 @@ function createEvents({ db, project, now = Date.now, days = 30, limit = 100000 }
       kind: row.kind, sourceTime: new Date(row.sourceTime).toISOString(), receivedAt: row.received,
       ...row.sequence !== null && { sequence: row.sequence }, summary: row.summary };
   }
+  const subjects = db.prepare('SELECT subject FROM current WHERE provider=? ORDER BY subject LIMIT 101');
+  const current = provider => subjects.all(provider).map(row => ({ ref: { project, id: row.subject } }));
   // Poll while the dashboard service runs. Back off from 30 s to 5 min.
   async function sync(provider, signal, { sleep = (ms, signal) => delay(ms, undefined, { signal, ref: false }),
     changed } = {}) {
@@ -118,7 +120,7 @@ function createEvents({ db, project, now = Date.now, days = 30, limit = 100000 }
       catch { return; }
     }
   }
-  return { ingest, observe, health, fail, sweep, sync };
+  return { ingest, observe, health, current, fail, sweep, sync };
 }
 
 module.exports = { openLedger, createEvents };
