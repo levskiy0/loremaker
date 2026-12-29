@@ -11,6 +11,36 @@ const Starters = (() => {
     options:'', ref:'', cost:'', needs:'', rank:'', description:''
   });
 
+  function storyCast() {
+    const profiles=[
+      {owner:'tess',role:'Retired conductor',dateOfBirth:'1864-09-14',charisma:'8',perception:'5',
+        motivation:'Trade places with her brother at Platform Zero.',
+        secret:'The brass ticket bore her name. She scratched it out and wrote his.'},
+      {owner:'ori',role:'Station keeper',dateOfBirth:'1876-02-29',charisma:'4',perception:'9',
+        motivation:'Keep Tess off the midnight train.',
+        secret:'The last entry in Ori’s log reads “I promised her brother I’d stop her.”'}
+    ];
+    const attributes=[
+      ['role','Role','text'],['dateOfBirth','Date of birth','date'],
+      ['charisma','Charisma','integer'],['perception','Perception','integer'],
+      ['motivation','Motivation','text'],['secret','Secret','text']
+    ];
+    return {
+      fields:attributes.map(([key,name,editor])=>({
+        ...columnField(key,name,editor==='integer'?'число':'текст',''),group:'characters',
+        ...(editor==='integer'?{min:'1',max:'10'}:{})
+      })),
+      values:profiles.flatMap(({owner,...data})=>Object.entries(data).map(([key,value])=>({owner,key,value}))),
+      views:[
+        {id:'all',owner:'',name:'All entities',source:'category',group:'',
+          columns:[{key:'name',label:'Name',type:'text'},{key:'description',label:'Description',type:'text'}]},
+        {id:'cast',owner:'',name:'Cast',source:'category',group:'characters',
+          columns:[{key:'name',label:'Name',type:'text'},
+            ...attributes.map(([key,label,type])=>({key:'attr:characters/'+key,label,type}))]}
+      ]
+    };
+  }
+
   function architecture() {
     const param=(name,location,type,description,required=true)=>({name,in:location,type,required,description});
     const bookingId=param('bookingId','path','string','Booking number returned by POST /bookings.');
@@ -141,6 +171,7 @@ const Starters = (() => {
           entity('platform', 'places', 'Platform Zero', 'A hidden stop that appears for one minute at midnight.'),
           entity('ticket', 'items', 'Brass ticket', 'Stamping the ticket makes the next stop appear.')
         ],
+        ...storyCast(),
         links:[link('tess', 'seeks help from', 'ori'), link('tess', 'carries', 'ticket'),
           link('ori', 'guards', 'depot'), link('ticket', 'reveals', 'platform')]
       })

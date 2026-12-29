@@ -183,6 +183,7 @@ async function training(browser) {
   let app,page;
   try {
     const model = Starters.create('Training','story');
+    delete model.views;
     model.fields = [
       {group:'characters',key:'level',name:'Level',type:'число',min:'1',initial:'1'},
       {group:'characters',key:'guard',name:'Guard',type:'число',min:'0',initial:'0',max:'3',cost:'1'}
@@ -192,7 +193,7 @@ async function training(browser) {
     const duration = {...model.fields[0],key:'duration',name:'Duration',type:'текст',
       unit:'hours',initial:'two',options:'legacy',max:'9',cost:'0',rank:'3'};
     model.fields.push(duration,{...duration,key:'approval',name:'Approved'});
-    model.values.push({owner:'tess',key:'protocol',value:'tcp'});
+    model.values = [{owner:'tess',key:'protocol',value:'tcp'}];
     model.games = [{hero:'tess',level:'level'}];
     await writeProject(root,{files:[...Lore.pack(model)]},true);
     app = await preview(root);

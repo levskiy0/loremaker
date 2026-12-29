@@ -51,9 +51,11 @@ test('Rejecting any typed input leaves records, links, custom metadata and view 
   p.extra = {untouched:true};
   const types = ['integer','decimal','date','checkbox','reference'];
   p.fields = types.map(type=>newField('characters',type,type));
+  p.values = [];
   const columns = [{key:'name',label:'Employee',type:'text'},
     ...p.fields.map((f,i)=>({key:attrKey(f),label:f.name,type:types[i]}))];
   const v = {id:'staff',name:'Team',owner:'depot',group:'characters',source:'related',columns};
+  p.views = [v];
   const keys = columns.map(c=>c.key);
   const good = ['Drew','2','-0,75','2024-02-29','yes','Tess'];
   const original = structuredClone(p);
@@ -108,7 +110,7 @@ test('Discard only a new row, preserving other edits and protecting rows referen
   const updated = editCell(next,ada,columns.find(c=>c.key===attrKey(ref)),'tess');
   const result = discardRow(p,updated,lin.id);
   assert.deepEqual(result.objects,[...p.objects,ada]);
-  assert.deepEqual(result.values,[{owner:ada.id,key:ref.key,value:'tess'}]);
+  assert.deepEqual(result.values,[...p.values,{owner:ada.id,key:ref.key,value:'tess'}]);
   assert.deepEqual(result.links,[...p.links,{from:'depot',to:ada.id,verb:'related to',weight:'2'}]);
   assert.equal(next.objects.length,p.objects.length+2);
   Lore.validate(result);
