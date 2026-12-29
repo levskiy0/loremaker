@@ -78,9 +78,12 @@ export function Schema({client,base,project,editable,create,close,saved}:Props) 
   function select(kind:DefinitionKind,item?:Summary){
     entry.current=document.activeElement;
     void run(async()=>{
-      const doc=item?await readDocument(client,item.ref,base) as Definition:createDefinition(kind);
+      const doc=item?await readDocument(client,item.ref,base):createDefinition(kind);
       if(doc.kind!==kind)throw Error('STALE_BASE');
-      setNew(!item);setDraft(doc);
+      // Only project headers require a name. Keep nameless definitions blank
+      // until the author supplies a display label, retaining their original ID.
+      setNew(!item);
+      setDraft({...doc,kind,name:typeof doc.name==='string'?doc.name:''});
     });
   }
   async function commit({diff,doc}:Preview){

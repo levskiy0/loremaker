@@ -193,9 +193,11 @@ test('relation endpoints, inverse, weight and typed edge fields persist through 
   await input('4').check();
   await click('Add field');
   await input('Field name').fill('Reviewers');
+  await expect(page.getByRole('switch',{name:'Unique'})).toHaveCount(0);
   await choose('Field type','List');
   await choose('List item type','Map');
   await choose('Map value type','Reference');
+  await expect(page.getByRole('switch',{name:'Unique'})).toHaveCount(0);
   await choose('Target categories','Teams');
   await page.keyboard.press('Escape');
   await click('Apply field');
@@ -280,4 +282,88 @@ test('discarding an inline caller removes its private types, not a sibling draft
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   expect(await fixture.markdownFiles()).toHaveLength(2);
+});
+
+async function seedDefinitions(root:string,page:Page,definitions:Record<string,unknown>[]){
+  const put=async(value:Record<string,unknown>)=>{
+    const doc={lore:2,body:'Original article.\n',...value};
+    const file=join(root,pathFor(doc));
+    await mkdir(join(file,'..'),{recursive:true});
+    await writeFile(file,formatDoc(doc));
+  };
+  for(const definition of definitions)await put(definition);
+  await put({kind:'category',id:'records',name:'Records'});
+  await put({kind:'entity',id:'ready',name:'Ready',category:'records'});
+  await expect(controls(page).button('Ready')).toBeVisible();
+}
+
+test('a scalar child restriction can be extended and removed without splitting its ID',async({fixture:{page,root}})=>{
+  await seedDefinitions(root,page,[
+    {kind:'category',id:'child-one',name:'Child one'},
+    {kind:'category',id:'child-two',name:'Child two'},
+    {kind:'category',id:'owner',name:'Owner',allowedChildren:'child-one'}
+  ]);
+  const {click,choose,button}=controls(page);
+  await click('Schema');
+  await click('Owner');
+  const children=page.getByRole('combobox',{name:'Allowed children'});
+  await expect(children).toHaveText('Child one');
+  await choose('Allowed children','Child one');
+  await page.keyboard.press('Escape');
+  await expect(children).toHaveText('No child entities');
+  await click('Cancel');
+  await click('Discard');
+  await click('Owner');
+  await choose('Allowed children','Child two');
+  await page.keyboard.press('Escape');
+  await expect(children).toHaveText('Child one, Child two');
+  await choose('Allowed children','Child one');
+  await page.keyboard.press('Escape');
+  await expect(children).toHaveText('Child two');
+  await click('Review changes');
+  await expect(button('Confirm changes')).toBeEnabled();
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const file='categories/owner/category.md';
+  expect(parseDoc(file,await readFile(join(root,file))).allowedChildren).toEqual(['child-two']);
+});
+
+test('a nameless type opens under its ID and can be named without losing data',async({fixture:{page,root}})=>{
+  const original={kind:'type',id:'type-cost',attributes:[{key:'amount',name:'Amount',type:'decimal',precision:2}]};
+  await seedDefinitions(root,page,[original]);
+  const {click,input,button}=controls(page);
+  await click('Schema');
+  await input('Data types').check();
+  await click('type-cost');
+  await expect(button('Edit Amount')).toBeVisible();
+  await expect(input('Type name')).toHaveValue('');
+  await input('Type name').fill('Cost');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const file='types/type-cost.md';
+  expect(parseDoc(file,await readFile(join(root,file)))).toEqual({...original,name:'Cost',lore:2,body:'Original article.\n'});
+});
+
+test('only named category members offer uniqueness inside a collection',async({fixture:{page}})=>{
+  const {click,input,choose}=controls(page);
+  await click('Create category');
+  await input('Category name').fill('Products');
+  await click('Add field');
+  await input('Field name').fill('Parts');
+  await choose('Field type','List');
+  await choose('List item type','Map');
+  await expect(input('Default')).toHaveCount(0);
+  await choose('Map value type','Composite');
+  const unique=page.getByRole('switch',{name:'Unique'});
+  await expect(unique).toHaveCount(1);
+  await expect(page.getByRole('switch',{name:'Required'})).toHaveCount(1);
+  await click('Add field');
+  await input('Field name').fill('Serial number');
+  await unique.check();
+  await click('Apply field');
+  await click('Apply field');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

@@ -1,4 +1,4 @@
-import {useEffect,useId,useState} from 'react';
+import {createContext,useContext,useEffect,useId,useState} from 'react';
 import {ArrowDown,ArrowUp,Boxes,ChevronRight,Plus,SlidersHorizontal,Trash2} from 'lucide-react';
 import {Button,Field,Pager,TagInput,pageSize,pageStart} from '../kit/Controls';
 import {RadioGroup,Switch} from '../kit/Inputs';
@@ -6,6 +6,10 @@ import {DefinitionPicker,Navigation,SchemaContext,Select,Sheet,TextField,message
 import {asList,createDefinition,dependencies,descriptor,fieldType,isPrimitive,keyFor,optionKey,optionName,primitiveNames,
   type Attribute,type Definition,type Descriptor,type EnumOption} from './model';
 import type {ResponseFor} from '../host';
+
+// The value resolver checks uniqueness only for named members with a
+// category origin. Propagate relation scope through nested composites.
+export const FieldScope=createContext<'category'|'relation'>('category');
 
 const choices=Object.entries(primitiveNames).map(([id,name])=>({id,name}));
 const numeric=(type:string)=>['number','integer','decimal'].includes(type);
@@ -17,14 +21,15 @@ function EnumOptions({value=[],onChange}:{value?:EnumOption[],onChange:(options:
   </Field>;
 }
 
-function Rules({value,onChange}:{value:Partial<Descriptor>,onChange:(next:Partial<Descriptor>)=>void}){
+function Rules({value,onChange,member}:{value:Descriptor,onChange:(next:Partial<Descriptor>)=>void,member:boolean}){
+  const scope=useContext(FieldScope);
   const {type='composite'}=value;
   function bound(text:string){return !text?undefined:type==='decimal'?text:Number(text)}
   return <>
-    <div className="ls-line">
+    {member&&<div className="ls-line">
       <Switch label="Required" checked={!!value.required} onChange={required=>onChange({required})}/>
-      <Switch label="Unique" checked={!!value.unique} onChange={unique=>onChange({unique})}/>
-    </div>
+      {scope==='category'&&<Switch label="Unique" checked={!!value.unique} onChange={unique=>onChange({unique})}/>}
+    </div>}
     {numeric(type)&&<>
       {type==='decimal'&&<TextField label="Precision" type="number" min="0" step="1" value={value.precision}
         onChange={text=>onChange({precision:text?Number(text):undefined})}/>}
@@ -33,7 +38,7 @@ function Rules({value,onChange}:{value:Partial<Descriptor>,onChange:(next:Partia
         value={value[key]} onChange={text=>onChange({[key]:bound(text)})}/>)}
       <TextField label="Unit" value={value.unit} onChange={unit=>onChange({unit:unit||undefined})}/>
     </>}
-    {type==='boolean'?<Select label="Default" value={value.default===undefined?'':String(value.default)}
+    {member&&(type==='boolean'?<Select label="Default" value={value.default===undefined?'':String(value.default)}
       options={[{id:'',name:'Unset'},{id:'true',name:'True'},{id:'false',name:'False'}]}
       onChange={v=>onChange({default:v?v==='true':undefined})}/>:
     type==='enum'?<Select label="Default" value={String(value.default??'')}
@@ -42,8 +47,8 @@ function Rules({value,onChange}:{value:Partial<Descriptor>,onChange:(next:Partia
     isPrimitive(type)&&!['reference','map','list','composite'].includes(type)&&
       <TextField label="Default" type={type==='date'?'date':type==='integer'||type==='number'?'number':'text'}
         step={type==='integer'?1:'any'} value={String(value.default??'')} placeholder="Unset"
-        onChange={text=>onChange({default:numeric(type)?bound(text):text||undefined})}/>}
-    {value.default!==undefined&&<Button onClick={()=>onChange({default:undefined})}>Clear default</Button>}
+        onChange={text=>onChange({default:numeric(type)?bound(text):text||undefined})}/>)}
+    {member&&value.default!==undefined&&<Button onClick={()=>onChange({default:undefined})}>Clear default</Button>}
   </>;
 }
 
@@ -98,7 +103,7 @@ function ValueEditor({value,onChange,label='Field type',depth=0}:{
       <ValueEditor label={nested==='items'?'List item type':'Map value type'} depth={depth+1} value={descriptor(value[nested])}
         onChange={next=>patch({[nested]:next})}/>
     </div>}
-    <Rules value={value} onChange={patch}/>
+    <Rules value={value} onChange={patch} member={depth===0}/>
   </>;
 }
 
@@ -120,9 +125,9 @@ function FieldForm({draft,onSave,onCancel,existing}:{draft:Attribute,onSave:(fie
   </Sheet>;
 }
 
-function constraints(field:Attribute) {
+function constraints(field:Attribute,category:boolean) {
   const info=[field.required?'Required':'Optional'];
-  if(field.unique)info.push('Unique');
+  if(category&&field.unique)info.push('Unique');
   if(field.precision!==undefined)info.push(field.precision+' decimal places');
   if(field.min!==undefined)info.push('Min '+field.min);
   if(field.max!==undefined)info.push('Max '+field.max);
@@ -134,6 +139,7 @@ function constraints(field:Attribute) {
 export function Fields({fields=[],onChange,title='Fields',single=false,validation=false}:{
   fields?:Attribute[],title?:string,onChange:(fields:Attribute[])=>void,single?:boolean,validation?:boolean
 }){
+  const scope=useContext(FieldScope);
   const [editing,setEditing]=useState<{index:number,draft:Attribute}>();
   const [start,setStart]=useState(0);
   const {staged}=useSchema();
@@ -163,7 +169,7 @@ export function Fields({fields=[],onChange,title='Fields',single=false,validatio
       const index=offset+i;
       return <div className="ls-line ls-definition" key={JSON.stringify([field.key,visible.slice(0,i).filter(item=>item.key===field.key).length])}>
         <Button className="ls-expand" aria-label={'Edit '+field.name} onClick={()=>setEditing({index,draft:field})}>
-          <span>{field.name}<small>{validation?constraints(field):fieldType(field,names)+(field.required?' · Required':'')}</small></span><ChevronRight size={14}/>
+          <span>{field.name}<small>{validation?constraints(field,scope==='category'):fieldType(field,names)+(field.required?' · Required':'')}</small></span><ChevronRight size={14}/>
         </Button>
         {!single&&!validation&&<>
           <Button variant="icon" aria-label={'Move '+field.name+' up'} title="Move up" disabled={!index}
@@ -254,7 +260,7 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
   const preview=renderTemplate(template,fields,samples);
   const invalid=enumeration?!doc.options?.length:preview===undefined;
   return <Sheet title={inline||isNew?'New type':'Edit type'} icon={Boxes} action={inline?'Use type':'Review changes'}
-    dirty={doc!==draft} busy={busy} error={error} onClose={onCancel} disabled={!editable||busy||!doc.name.trim()||invalid||doc===draft}
+    dirty={doc!==draft} busy={busy} error={error} onClose={onCancel} disabled={!editable||busy||!doc.name?.trim()||invalid||doc===draft}
     onSubmit={()=>onSave({...doc,name:doc.name.trim()})}>
     <TextField initial label="Type name" required value={doc.name} onChange={name=>update({name})}/>
     <RadioGroup segmented label="Type settings" value={tab} onChange={setTab}
@@ -290,7 +296,7 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
     {tab==='Validation'&&<>
       {enumeration?<><p>Only the listed option keys are valid.</p>
         <EnumOptions value={doc.options} onChange={options=>update({options})}/></>:<>
-        <p>Open a field to edit its rules. Set Required and Unique separately on each use of this type.</p>
+        <p>Open a field to edit its rules. Set uniqueness on named category fields.</p>
         <Fields validation title="Field rules" fields={doc.attributes} onChange={attributes=>update({attributes})}/>
       </>}
     </>}

@@ -5,7 +5,7 @@ import {Switch} from '../kit/Inputs';
 import type {FieldSummary,Page,SessionClient} from '../host';
 import {DefinitionPicker,Navigation,Select,Sheet,TextField,message,useSchema} from './controls';
 import {Fields,type EditorProps} from './TypeBuilder';
-import {isPrimitive,names,primitiveNames,type Attribute,type Definition} from './model';
+import {asList,isPrimitive,names,primitiveNames,type Attribute,type Definition} from './model';
 
 function Origin({source,close}:{source:FieldSummary,close:()=>void}){
   const {client,base}=useSchema();
@@ -91,7 +91,7 @@ export function CategoryEditor({category,onSave,onCancel=()=>{},isNew,busy,error
       <h3>Child entities</h3>
       <Switch label="Restrict child categories" checked={doc.allowedChildren!==undefined}
         onChange={restrict=>patch({allowedChildren:restrict?[]:undefined})}/>
-      {doc.allowedChildren!==undefined&&<DefinitionPicker multiple label="Allowed children" kind="category" value={doc.allowedChildren}
+      {doc.allowedChildren!==undefined&&<DefinitionPicker multiple label="Allowed children" kind="category" value={asList(doc.allowedChildren)}
         placeholder="No child entities" onChange={allowedChildren=>patch({allowedChildren})}/>}
       <h3>Appearance</h3>
       <Select label="Renderer" value={doc.renderer??''} options={[{id:'',name:'Inherit'},{id:'circle',name:'Circle'},
