@@ -111,17 +111,17 @@ function lookup(ref) {
   });
 }
 
-function read({ type, ...params }) {
+function read({ type, relay, ...params }) {
   switch (type) {
     case 'editFields': return editFields(index, scope, params);
     case 'faces': return faces(index, scope, params);
     case 'definitionFields': return definitionFields(index, scope, params);
     case 'definitions': return definitions(index, scope, params);
-    case 'search': return search(index, scope, params);
+    case 'search': return search(index, scope, params, relay);
     case 'context': return context(index, scope, params);
     case 'page': return page(index, scope, params);
     case 'get': return lookup(params.ref);
-    case 'section': return section(index, scope, params.ref, params.cursor ?? 0);
+    case 'section': return section(index, scope, params.ref, params.cursor ?? 0, relay);
     case 'neighbors': return neighbors(index, scope, params);
     case 'impact': return impact(index, scope, params.ref, params.cursor);
     case 'warm':
@@ -162,6 +162,7 @@ parentPort.on('message', async message => {
       owner = message.owner;
     }
     const result = editor ? await write(message.query) : read(message.query);
+    if (message.query.relay?.next) result.relay = message.query.relay.next;
     parentPort.postMessage({ result });
   } catch (error) {
     parentPort.postMessage({ error: error.code || 'SESSION_FAILED' });

@@ -147,14 +147,14 @@ function page(index, scope, input = {}) {
 
 // 0 opens an article. Subsequent offsets are opaque continuation handles,
 // never a caller-controlled byte position or an unbound chunk number.
-function section(index, scope, ref, offset = 0) {
+function section(index, scope, ref, offset = 0, relay) {
   if (!reference.safeParse(ref).success ||
       (offset !== 0 && (typeof offset !== 'string' || offset.length > 128))) fail('INVALID_QUERY');
   const cursor = offset === 0 ? null : offset;
   return readScope(index, scope, context => {
     const { project, db, revision, grant } = context;
     if (ref.project !== project) fail('ACCESS_DENIED');
-    const resume = continuation(context, ['section', ref.id], cursor);
+    const resume = continuation(context, ['section', ref.id], cursor, relay);
     if (!grant.field('body') || !context.document(ref.id)) fail('NOT_FOUND');
     const part = resume.state?.part ?? 0;
     const key = 'section:' + context.key + ':' + ref.id + ':' + part;

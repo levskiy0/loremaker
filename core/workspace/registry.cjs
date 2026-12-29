@@ -1,10 +1,23 @@
 // A registry belongs to one explicitly opened workspace. Keep folder identities
 // and grant providers here, never in Markdown, renderer state or IPC payloads.
+const { randomUUID } = require('node:crypto');
+const { cache, cursorBytes } = require('../query/cache.cjs');
 const { isDeepStrictEqual } = require('node:util');
 const { authorize, compileScope, fail } = require('../query/access.cjs');
-const { fingerprint } = require('../v2/recovery.cjs');
+const { fingerprint, sha } = require('../v2/recovery.cjs');
 const { isId } = require('../v2/value.cjs');
 
+// One bounded host LRU, namespaced by the lifetime of each explicit
+// attachment. It holds sort keys and article positions, never article text.
+const continuations = cache(cursorBytes);
+function cursorStore() {
+  const prefix = randomUUID() + ':';
+  return {
+    get: token => continuations.get(prefix + token),
+    put: (token, state) => continuations.put(prefix + token, state),
+    clear: () => continuations.invalidatePrefix(prefix)
+  };
+}
 const issued = provider => compileScope(typeof provider === 'function' ? provider() : provider);
 function present(entry) {
   try { return fingerprint(entry.root).id === entry.identity; }
@@ -27,7 +40,8 @@ function createRegistry(primary, local = false, origin) {
     active = undefined;
     await previous?.session.close();
   }
-  function grant(entry, requested) {
+  function grant(entry, requested, document) {
+    if (entry.ambiguous) grant(entry.other, undefined, document);
     const scope = issued(entry.provider);
     if (scope.roots[entry.project] !== entry.root || !scope.operations.includes('read') ||
         typeof scope.epoch === 'number' && scope.epoch < entry.epoch) fail('ACCESS_DENIED');
@@ -40,8 +54,14 @@ function createRegistry(primary, local = false, origin) {
     if (read.epoch !== scope.epoch || read.principal !== scope.principal || read.roots[entry.project] !== entry.root ||
         !read.operations.includes('read') || !subset(documents(read), documents(scope)) ||
         ['allowedFields','allowedCategories','audiences'].some(key => !subset(read[key],scope[key]))) fail('ACCESS_DENIED');
+    const ids = documents(read);
+    if (!ids.length || document && ids !== '*' && !ids.includes(document)) fail('ACCESS_DENIED');
     // No raw headers, definitions, preview or commit on an attached root.
-    return compileScope({ ...read, operations: ['read'], roots: { [entry.project]: entry.root } });
+    const target = compileScope({ ...read, operations: ['read'], roots: { [entry.project]: entry.root } });
+    const stamp = sha(JSON.stringify(target));
+    if (entry.stamp && stamp !== entry.stamp) entry.cursors.clear();
+    entry.stamp = stamp;
+    return target;
   }
   async function select(input, provider, expected) {
     if (closed) fail('CLOSED');
@@ -53,13 +73,14 @@ function createRegistry(primary, local = false, origin) {
       principal: 'local-editor', roots: { [project]: root }, operations: ['read'],
       allowedCategories: '*', allowedFields: '*', audiences: '*', epoch: 0
     };
-    const entry = { project, root, identity: fingerprint(root).id, provider };
+    const entry = { project, root, identity: fingerprint(root).id, provider, cursors: cursorStore() };
     grant(entry);
     const old = entries.get(project);
+    old?.cursors.clear();
     if (!expected && old && (old.ambiguous || old.root !== root || old.identity !== entry.identity)) {
-      // Do not retain a usable grant for either clone. A deliberate relink
-      // must choose the folder, even if a clone subsequently goes offline.
-      entries.set(project, { ambiguous: true });
+      // Keep the original permission check and the conflict, never an
+      // active session. Only an explicit relink makes either clone readable.
+      entries.set(project, { ...old, ambiguous: true, other: entry });
     } else entries.set(project, entry);
     changed();
     if (old) await enqueue(async () => { if (active?.entry === old) await release(); });
@@ -68,35 +89,38 @@ function createRegistry(primary, local = false, origin) {
   function detach(project) {
     const old = entries.get(project);
     if (!entries.delete(project)) return;
+    old.cursors.clear();
     changed();
     return enqueue(async () => { if (active?.entry === old) await release(); });
   }
   function list(cursor, limit = 50) {
     const items = [];
-    let next = null;
+    let next = null, total = 0;
     for (const [project,entry] of entries) {
+      try { grant(entry); } catch { entry.cursors.clear(); continue; }
+      total++;
       if (cursor && project <= cursor) continue;
-      if (!entry.ambiguous) {
-        try { grant(entry); } catch { continue; }
-      }
       items.push({ ref: { project, id: project }, state: entry.ambiguous ? 'ambiguous' : 'ready' });
     }
     items.sort((a,b) => a.ref.id < b.ref.id ? -1 : 1);
     if (items.length > limit) next = items[limit-1].ref.id;
-    return { items: items.slice(0,limit), next, complete: !next, total: items.length };
+    return { items: items.slice(0,limit), next, complete: !next, total };
   }
-  function read(project, provider, signal, load) {
+  function read(project, provider, signal, load, document) {
     const entry = entries.get(project);
     return enqueue(async () => {
       if (signal?.aborted) fail('ABORTED');
       if (closed || !entry || entry !== entries.get(project)) return { state: 'unavailable' };
-      if (entry.ambiguous) return { state: 'ambiguous' };
       try {
+        if (entry.ambiguous) {
+          grant(entry, provider, document);
+          return { state: 'ambiguous' };
+        }
         if (!present(entry)) fail('OFFLINE');
         const scope = grant(entry, provider);
         if (active?.entry !== entry || !isDeepStrictEqual(scope, active.scope)) {
           await release();
-          const session = await require('../session.cjs').openSession(entry.root, scope);
+          const session = await require('../session.cjs').openSession(entry.root, scope, { cursors: entry.cursors });
           active = { entry, session, scope };
         }
         await active.session.ready();
@@ -108,6 +132,7 @@ function createRegistry(primary, local = false, origin) {
         return response;
       } catch (error) {
         if (error.code === 'ABORTED' || error.code === 'CURSOR_EXPIRED' || error.code === 'INVALID_QUERY') throw error;
+        entry.cursors.clear();
         if (active?.entry === entry) await release();
         if (error.code === 'ACCESS_DENIED') return { state: 'denied' };
         return { state: 'unavailable' };
@@ -145,7 +170,7 @@ function createRegistry(primary, local = false, origin) {
         target.next = part.next;
       }
       return target;
-    });
+    }, ref.id);
   }
   async function labels(refs, signal) {
     const start = generation;
@@ -182,6 +207,7 @@ function createRegistry(primary, local = false, origin) {
   async function close() {
     closed = true;
     listeners.clear();
+    for (const entry of entries.values()) entry.cursors.clear();
     entries.clear();
     await enqueue(release);
   }

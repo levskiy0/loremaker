@@ -140,6 +140,11 @@ function read(field, raw, ctx, path, depth, explicit, segments = []) {
   if (field.type === 'reference') {
     if (result.explicit) ctx.onReference?.(value);
     const error = targetError(value, field.targets, ctx);
+    // Only the editor may display an unresolved, structurally valid Ref.
+    // It is not a validated value for filters, defaults or computations.
+    if (error === 'UNRESOLVED_REFERENCE' && ctx.editor && depth === 0) {
+      return { ...result, state: 'unresolved', value };
+    }
     if (error) return invalid(error);
   }
   if (segments.length) {

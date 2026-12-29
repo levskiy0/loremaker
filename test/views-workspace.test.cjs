@@ -294,3 +294,100 @@ test('detachment in another view invalidates an idle workspace without opening i
   assert.ok(events.some(event=>event.workspaceChanged));
   assert.equal((await desktop.query(read)).resolved.state,'unavailable');
 });
+
+test('a remote reference remains navigable while malformed typed values still need review', async t => {
+  const {roots,write,seat,opened,scope} = fixture(t);
+  write('a',doc('category','items',{attributes:[
+    {key:'upstream',name:'Upstream',type:'reference'},
+    {key:'broken',name:'Broken',type:'reference'}
+  ]}));
+  write('a',{...seat('Source'),attributes:{upstream:ref('b','seat'),broken:'seat'}});
+  const source = await openSession(roots.a,scope,{workspace:[roots.b]});
+  opened.push(source);
+  await source.ready();
+  const query = {type:'editFields',owner:'items',ids:['seat']};
+  const result = await source.query(query);
+  assert.deepEqual(result.items[0].values.seat,{explicit:true,origin:'items',state:'unresolved',value:ref('b','seat')});
+  assert.deepEqual(result.items[1].values.seat,{explicit:true,origin:'items',state:'needs_review',raw:'seat'});
+  scope.allowedFields=['upstream'];
+  await assert.rejects(source.query(query),/ACCESS_DENIED/);
+});
+
+test('article, picker and ranked continuations survive remote rotation and reject mismatched contexts',async t=>{
+  const {roots,write,seat,scope,opened} = fixture(t);
+  write('b',{...seat('Seat b'),body:'x '.repeat(36000)+'Ending'});
+  write('b',doc('entity','z',{category:'items',name:'Seat z'}));
+  const source = await openSession(roots.a,scope,{workspace:[roots.b,roots.c]});
+  opened.push(source);
+  await source.ready();
+  const article={type:'workspaceResolve',ref:ref('b','seat'),article:true};
+  const picker={type:'workspacePage',project:'b',limit:1};
+  const search={...picker,text:'Seat'};
+  const first = await source.query(picker);
+  const ranked = await source.query(search);
+  const part = await source.query(article);
+  assert.ok(first.next && ranked.next && part.next);
+  assert.equal(first.relay,undefined);
+  await assert.rejects(source.query({...picker,relay:{previous:{}}}),/INVALID_QUERY/);
+  const elsewhere = await source.query({type:'workspaceResolve',ref:ref('c','seat')});
+  assert.equal(elsewhere.resolved.name,'Seat c');
+  const rows=await source.query({...picker,cursor:first.next});
+  assert.deepEqual(rows.items,[{ref:ref('b','z'),name:'Seat z'}]);
+  assert.equal(rows.next,null);
+  const last = await source.query({...search,cursor:ranked.next});
+  assert.deepEqual(new Set([ranked.items[0].ref.id,last.items[0].ref.id]),new Set(['seat','z']));
+  const next = await source.query({...article,cursor:part.next});
+  assert.equal(part.resolved.body+next.resolved.body,'x '.repeat(36000)+'Ending');
+  const expired = async q => assert.rejects(source.query(q),/CURSOR_EXPIRED/);
+  await expired({...article,cursor:first.next});
+  await expired({...picker,cursor:ranked.next});
+  await expired({...picker,cursor:first.next,project:'c'});
+  scope.epoch++;
+  await expired({...picker,cursor:first.next});
+  const beforeRestriction=await source.query(picker);
+  scope.allowedFields=['name'];
+  await expired({...picker,cursor:beforeRestriction.next});
+  scope.allowedFields='*';
+  await expired({...picker,cursor:beforeRestriction.next});
+  const renewed=await source.query(picker);
+  await source.attach(roots.b,'b');
+  await expired({...picker,cursor:renewed.next});
+  const current = await source.query(article);
+  write('b',seat('Renamed'));
+  await expired({...article,cursor:current.next});
+  const before = await source.query(picker);
+  await source.query({type:'workspaceDetach',project:'b'});
+  await source.attach(roots.b);
+  await expired({...picker,cursor:before.next});
+});
+
+test('revocation hides ambiguous projects without selecting either clone',async t=>{
+  const {roots,scope,base,opened}=fixture(t);
+  const registry=require('../core/workspace/registry.cjs').createRegistry();
+  opened.push(registry);
+  await registry.attach(roots.b,scope);
+  const clone=path.join(base,'clone');
+  fs.cpSync(roots.b,clone,{recursive:true});
+  await registry.attach(clone,{...scope,roots:{b:clone}});
+  assert.equal(registry.list().items[0].state,'ambiguous');
+  assert.equal((await registry.resolve(ref('b','seat'),scope)).state,'ambiguous');
+  scope.allowedDocuments={b:['b']};
+  assert.deepEqual(await registry.resolve(ref('b','seat'),scope),{state:'denied'});
+  delete scope.allowedDocuments;
+  delete scope.roots.b;
+  scope.epoch++;
+  assert.deepEqual(registry.list().items,[]);
+  assert.deepEqual(await registry.resolve(ref('b','seat'),scope),{state:'denied'});
+});
+
+test('workspace totals count all authorized attachments on every page',async t=>{
+  const {roots,scope,opened}=fixture(t);
+  const source=await openSession(roots.a,scope,{workspace:[roots.b,roots.c]});
+  opened.push(source);
+  await source.ready();
+  const first=await source.query({type:'workspace',limit:1});
+  const last=await source.query({type:'workspace',limit:1,cursor:first.next});
+  assert.equal(first.total,2);
+  assert.equal(last.total,2);
+  assert.deepEqual(last.items.map(item=>item.ref.project),['c']);
+});

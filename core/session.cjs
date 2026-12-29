@@ -267,6 +267,12 @@ async function connect(info, profile, options = {}, local = false) {
       if (current.revision !== revision) fail(write ? 'STALE_BASE' : 'INDEX_PENDING');
       return current;
     }
+    // Only a host-created workspace session can supply continuation state.
+    // Attach after strict query validation and strip it before returning.
+    const cursors = options.cursors;
+    if (cursors && (query.type === 'search' || query.type === 'section')) {
+      query = { ...query, relay: { previous: query.cursor && cursors.get(query.cursor) } };
+    }
     const result = await shared.work({ query, owner: token, scope, signal, check, revision, paths }, write);
     if (query.type === 'commit') {
       grant('commit', token);
@@ -275,6 +281,10 @@ async function connect(info, profile, options = {}, local = false) {
     const current = check();
     if (write || query.type === 'warm') return result;
     if (result.revision !== revision) fail('INDEX_PENDING');
+    if (result.relay) {
+      cursors.put(result.next, result.relay);
+      delete result.relay;
+    }
     return { ...result, stale: current.stale };
   }
   function warm() {

@@ -114,16 +114,23 @@ function authorize(scope, ref, operation) {
 }
 
 // Keep sort keys on the host. Eviction expires the opaque continuation.
-function continuation(context, query, cursor) {
+function continuation(context, query, cursor, relay) {
   const prefix = 'cursor:' + context.key + ':' + digest(query) + ':';
-  const state = cursor == null ? null : payloads.get(prefix + cursor);
+  // The host can keep a workspace continuation across worker rotation.
+  // Its original binding still has to match this authorized snapshot.
+  let state = null;
+  if (cursor != null) {
+    const key = prefix + cursor;
+    state = relay ? (relay.previous?.key === key ? relay.previous.value : undefined) : payloads.get(key);
+  }
   if (state === undefined) fail('CURSOR_EXPIRED');
   return {
     state,
     release() { if (cursor != null) payloads.invalidate(prefix + cursor); },
     next(value) {
       const token = randomBytes(24).toString('base64url');
-      payloads.put(prefix + token, value);
+      if (relay) relay.next = { key: prefix + token, value };
+      else payloads.put(prefix + token, value);
       return token;
     }
   };

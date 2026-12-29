@@ -125,3 +125,70 @@ test('workspace links keep stable identities across projects, relinking and deta
     await rm(base,{recursive:true,force:true});
   }
 });
+
+test('a saved reference attribute opens the other project and invalid data stays in review',async({},info)=>{
+  const host=info.project.name as 'browser'|'electron';
+  const base=await realpath(await mkdtemp(join(tmpdir(),'lore-attribute-')));
+  const root=join(base,'primary'),target=join(base,'remote');
+  const old=process.env.LORE_STATE_DIR;
+  process.env.LORE_STATE_DIR=join(base,'state');
+  const entityPath='categories/items/objects/seat.md';
+  try {
+    for(const folder of [root,target]){
+      const local=folder===root;
+      const docs=[
+        {kind:'project',id:local?'a':'b',name:local?'Origin':'Destination'},
+        {kind:'category',id:'items',name:'Items',attributes:local?[
+          {key:'upstream',name:'Upstream',type:'reference'},
+          {key:'legacy',name:'Legacy',type:'reference'}]:[]},
+        {kind:'entity',id:'seat',name:local?'Local seat':'Remote seat',category:'items',
+          attributes:local?{legacy:'seat'}:{},body:local?'Local article':'External article'}
+      ];
+      for(const value of docs){
+        const doc={lore:2,body:'',...value};
+        const file=join(folder,pathFor(doc));
+        await mkdir(join(file,'..'),{recursive:true});
+        await writeFile(file,formatDoc(doc));
+      }
+    }
+    const server=await studio({host,root,workspace:[target]});
+    const {page,pick,app}=server;
+    const click=async(name:string)=>page.getByRole('button',{name,exact:true}).click({timeout:5000});
+    const choose=async(name:string,option:string)=>{
+      await page.getByRole('combobox',{name,exact:true}).click();
+      await page.getByRole('option',{name:option,exact:true}).click();
+    };
+    try{
+      if(app){
+        await pick(target);
+        await click('Workspace');
+        await click('Attach project');
+        await expect(page.getByRole('button',{name:'Open Destination'})).toBeVisible();
+        await click('Close');
+      }
+      await page.locator('[data-entity="seat"]').first().click();
+      await click('Edit');
+      await expect(page.getByText('Legacy · Needs review')).toBeVisible();
+      await choose('Upstream project','Destination');
+      await choose('Upstream','Remote seat');
+      await click('Save');
+      await expect(page.getByRole('heading',{name:'Local seat'})).toBeVisible();
+      expect(parseDoc(entityPath,await readFile(join(root,entityPath))).attributes)
+        .toEqual({legacy:'seat',upstream:{project:'b',id:'seat'}});
+      await click('Close inspector');
+      await page.locator('[data-entity="seat"]').first().click();
+      await click('b/seat');
+      const drawer=page.getByRole('dialog');
+      await expect(drawer).toContainText('External article');
+      await expect(drawer).not.toContainText('Local article');
+      await click('Close');
+      await expect(page.getByText('Needs review',{exact:false})).toHaveCount(1);
+      await click('Edit');
+      await expect(page.getByRole('combobox',{name:'Upstream',exact:true})).toContainText('Remote seat');
+      await expect(page.getByText('Legacy · Needs review')).toBeVisible();
+    }finally{await server.close()}
+  }finally{
+    if(old===undefined)delete process.env.LORE_STATE_DIR;else process.env.LORE_STATE_DIR=old;
+    await rm(base,{recursive:true,force:true});
+  }
+});

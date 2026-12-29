@@ -16,6 +16,9 @@ function cache(maxBytes) {
   return {
     get bytes() { return bytes; },
     invalidate,
+    invalidatePrefix(prefix) {
+      for (const key of entries.keys()) if (key.startsWith(prefix)) invalidate(key);
+    },
     get(key) {
       const entry = entries.get(key);
       if (!entry) return;
@@ -40,7 +43,8 @@ function cache(maxBytes) {
   };
 }
 
-// One reader per root, at most two active roots. Article sections and
-// opaque continuations share the reader's half of the host payload budget.
-const payloads = cache(16 * 1024 * 1024);
-module.exports = { cache, payloads };
+// Leave 512 KiB of the 32 MiB budget on the host for workspace cursors
+// that outlive a rotated reader. At most two readers share the rest.
+const cursorBytes = 512 * 1024;
+const payloads = cache((32 * 1024 * 1024 - cursorBytes) / 2);
+module.exports = { cache, payloads, cursorBytes };

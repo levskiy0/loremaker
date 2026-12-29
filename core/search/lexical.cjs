@@ -312,11 +312,11 @@ function retrieve(context, q, query, fts5) {
 // continuations within a bounded, deterministic result window. Exhausting
 // that window leaves truncated=true, complete=false and total=null: clients
 // can narrow an overly broad query without mistaking it for an exhaustive one.
-function search(index, scope, input = {}) {
-  return readSearch(index, scope, input);
+function search(index, scope, input = {}, relay) {
+  return readSearch(index, scope, input, undefined, relay);
 }
 
-function readSearch(index, scope, input, exact) {
+function readSearch(index, scope, input, exact, relay) {
   const parsed = schema.safeParse(input);
   if (!parsed.success) fail('INVALID_QUERY');
   const { cursor, ...q } = parsed.data;
@@ -325,7 +325,7 @@ function readSearch(index, scope, input, exact) {
   const query = parse(q.text);
   return readScope(index, scope, context => {
     const { grant, db, revision } = context;
-    const resume = continuation(context, ['search', q], cursor);
+    const resume = continuation(context, ['search', q], cursor, relay);
     const allowed = grant.categories.length &&
       (q.category === undefined || grant.field('category') && grant.category(q.category)) &&
       (!q.tags?.length || grant.field('tags'));
