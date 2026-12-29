@@ -169,6 +169,24 @@ test('an empty folder supports manifest creation, interrupted install, and deter
   assert.equal(revisionFor([['proposals/draft.md', sha('draft')], ['sheets/missing.md', null]]), index.revision);
 });
 
+test('validation preserves an acknowledged broken shortcut after committing a sheet deletion', async t => {
+  const { validateProject } = require('../core/v2/import.cjs');
+  const from = { ...a, links: [{ id: 'go', to: { project: 'shop', id: 'b' } }] };
+  const { root, index } = await fixture(t, [project, from, b]);
+  index.usages = id => id === 'b' ? [{ project: 'shop', id: 'a' }] : [];
+  const before = read(root, from);
+  const diff = await preview(index, [{ op: 'remove', id: 'b', acknowledgeBrokenShortcuts: true }]);
+  const receipt = await commitPatch(root, diff);
+  assert.equal(fs.existsSync(file(root, b)), false);
+  const checked = await validateProject(root);
+  assert.equal(checked.revision, receipt.revision);
+  assert.equal(checked.reviewCounts.brokenShortcuts, 1);
+  assert.deepEqual(checked.review.map(i => [i.code, i.file, i.path]), [['BROKEN_SHORTCUT', 'sheets/a.md', 'b']]);
+  assert.deepEqual(read(root, from), before);
+  fs.writeFileSync(file(root, from), formatDoc({ ...from, placements: [{ ref: { project: 'shop', id: 'b' } }] }));
+  await assert.rejects(validateProject(root), /REFERENCED/);
+});
+
 test('moves, additions and deletes are reversible and use identity rather than path in receipts', async t => {
   const item = doc('entity', 'item', { category: 'left', body: '\r\n```\r\n雪  \r\n```\r\n' });
   const moved = { ...item, category: 'right' };
@@ -364,6 +382,47 @@ test('recovery verifies a touched manifest before changing any other path', asyn
   assert.deepEqual(read(root, project), formatDoc(other));
   assert.deepEqual(read(root, a), formatDoc(updated(a)));
   assert.deepEqual(read(root, b), formatDoc(b));
+});
+
+test('a reused directory cannot publish a stale review or bypass a pending journal', async t => {
+  const { initProject } = require('../core/v2/import.cjs');
+  const { root, dir, index } = await fixture(t);
+  const stale = await preview(index, [put(doc('sheet', 'new'))]);
+  const moved = path.join(dir, 'moved');
+  await interrupt(root);
+  fs.renameSync(root, moved);
+  await assert.rejects(initProject(root, 'New'), /CONFLICT/);
+  assert.deepEqual(fs.readdirSync(root), []);
+  fs.rmdirSync(root);
+  fs.renameSync(moved, root);
+  assert.equal(await recover(root), 'recovered');
+  assert.deepEqual(read(root, a), formatDoc(a));
+
+  fs.renameSync(root, moved);
+  await initProject(root, 'New');
+  await assert.rejects(commitPatch(root, stale), /CONFLICT/);
+  assert.deepEqual(fs.readdirSync(root), ['project.md']);
+});
+
+test('a competing install at a reused path rolls back a fresh manifest and keeps manual files', async t => {
+  const { initProject } = require('../core/v2/import.cjs');
+  const { root, dir } = await fixture(t);
+  fs.renameSync(root, path.join(dir, 'moved'));
+  const original = fs.linkSync;
+  const manual = path.join(root, '.manual');
+  const hook = t.mock.method(fs, 'linkSync', (from, to) => {
+    const result = original(from, to);
+    if (to === file(root, project)) {
+      hook.mock.restore();
+      fs.writeFileSync(manual, 'keep me');
+    }
+    return result;
+  });
+  await assert.rejects(initProject(root, 'New'), /CONFLICT/);
+  assert.deepEqual(fs.readdirSync(root), ['.manual']);
+  assert.equal(fs.readFileSync(manual, 'utf8'), 'keep me');
+  assert.equal(await recover(root), 'clean');
+  await assert.rejects(initProject(root, 'Another'), /empty/);
 });
 
 test('a root replaced by a symlink is a conflict for both publish and recovery', async t => {

@@ -204,6 +204,33 @@ test('refuse occupied destinations, overlaps, aliased paths and collisions witho
   await assert.rejects(importV1(root, at('unsafe')), /link|unsafe/i);
 });
 
+test('init and copy import can reuse a vacated path with independent identities and receipts', async t => {
+  const at = fixture(t), root = at('workspace');
+  const { initProject, importV1, validateProject } = require('../core/v2/import.cjs');
+  await initProject(root, 'First');
+  const first = inspect(root).project;
+  const original = digest(root);
+  fs.renameSync(root, at('first'));
+
+  const second = await initProject(root, 'Second');
+  assert.equal((await validateProject(root)).revision, second.revision);
+  assert.deepEqual(files(root), ['project.md']);
+  const next = inspect(root).project;
+  assert.notEqual(next.id, first.id);
+  const secondHash = digest(root);
+  fs.renameSync(root, at('second'));
+
+  fs.mkdirSync(root);
+  draft(at('source'), Starters.create('Third', 'database'));
+  put(at('source'), 'notes/memo.md', 'Keep this');
+  const { receipt } = await importV1(at('source'), root);
+  assert.equal((await validateProject(root)).revision, receipt.revision);
+  assert.equal(new Set([first.id, next.id, inspect(root).project.id]).size, 3);
+  assert.equal(fs.readFileSync(at('workspace/notes/memo.md'), 'utf8'), 'Keep this');
+  assert.equal(digest(at('first')), original);
+  assert.equal(digest(at('second')), secondHash);
+});
+
 test('validate detects marked errors and pending saves, preserves manual edits and original v1 behavior', async t => {
   const at = fixture(t);
   const { importV1 } = require('../core/v2/import.cjs');

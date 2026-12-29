@@ -1,3 +1,4 @@
+const { isSafeKey } = require('./document.cjs');
 const { compareDecimal, isDecimal, isId, isMap, readBudget, resolve, validDefault, validateEntity } = require('./value.cjs');
 
 const primitives = new Set(['text', 'markdown', 'integer', 'number', 'decimal', 'boolean', 'url',
@@ -140,7 +141,7 @@ function compileSchema(definitions) {
   function members(attributes, path, types, depth = 0) {
     const fields = new Map();
     for (const [index, def] of list(attributes, path).entries()) {
-      if (!isMap(def) || typeof def.key !== 'string' || !def.key || def.key.includes('.') ||
+      if (!isMap(def) || !isSafeKey(def.key) || !def.key || def.key.includes('.') ||
           typeof def.name !== 'string' || !def.name) fail('INVALID_FIELD', path);
       add(fields, descriptor(def, `${path}.attributes[${index}].${def.key}`, types, depth));
     }

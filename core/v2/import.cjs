@@ -3,7 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const Lore = require('../../prototype/lore.js');
 const { readProject, projectRoot } = require('../project.cjs');
-const { manifest, pathFor, parseDoc } = require('./document.cjs');
+const { manifest, pathFor, parseDoc, isSafeKey } = require('./document.cjs');
 const { previewPatch } = require('./patch.cjs');
 const { commitPatch, reconcile, revisionFor } = require('./commit.cjs');
 const { read, sha, fingerprint, writeNew, conflict, receiptFor } = require('./recovery.cjs');
@@ -97,7 +97,7 @@ function convert(model) {
     return raw;
   }
   for (const f of model.fields) {
-    const unsafe = ['constructor', 'prototype'].includes(f.key);
+    const unsafe = !isSafeKey(f.key);
     const key = unsafe ? 'v1:' + f.key : f.key;
     const def = field(key, f.name, fieldTypes.get(f.type));
     definitions.set(f, def);

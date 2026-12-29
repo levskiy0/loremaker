@@ -69,6 +69,22 @@ test('a new definition changes the default, preserves overrides and protects inc
   assert.throws(() => compileSchema([weapons({ ...newField, default: 20 }), money, currency]), /INVALID_DEFAULT/);
 });
 
+test('definitions reject keys that cannot be written to an attributes map', () => {
+  for (const key of ['constructor', 'prototype', '__proto__', '<<']) {
+    const reserved = field(key, 'text', { required: true });
+    for (const definition of [
+      category('items', [reserved]),
+      doc('field', 'single', reserved),
+      doc('field', 'bundle', { attributes: [reserved] }),
+      doc('relation', 'edge', { attributes: [reserved] }),
+      doc('type', 'part', { attributes: [reserved] }),
+      category('rows', [field('parts', 'list', { items: { type: 'composite', attributes: [reserved] } })])
+    ]) {
+      assert.throws(() => compileSchema([definition]), /INVALID_FIELD/, definition.id + '.' + key);
+    }
+  }
+});
+
 test('typed composition', () => {
   const goods = category('goods', [
     field('selling_price', 'type-money'), field('purchase_price', 'type-money'),

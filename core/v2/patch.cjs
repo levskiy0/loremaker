@@ -188,22 +188,38 @@ function hasField(schema, target, path) {
 function* references(doc, catalog, projectId) {
   if (catalog.references) yield* catalog.references(doc);
   if (doc.kind === 'entity' || definitions.has(doc.kind) && doc.kind !== 'project') return;
+  // Match a shortcut to the same sheet, link and destination. Consume each
+  // match once so a second copy cannot inherit the original's review state.
+  const prior = doc.kind === 'sheet' && Array.isArray(doc.links) && catalog.get(doc.id)?.links;
+  const destinations = new Map();
+  if (Array.isArray(prior)) {
+    for (const link of prior) if (isId(link?.id)) destinations.set(link.id, link.to);
+  }
+  function retainedShortcut(path, value) {
+    if (!Array.isArray(prior) || path.length !== 3 || path[0] !== 'links' ||
+        path[2] !== 'to' || Object.keys(value).length !== 2) return false;
+    const link = doc.links[path[1]];
+    // Without an ID only an unchanged link in its original slot can match.
+    if (link.id === undefined) return isDeepStrictEqual(prior[path[1]], link);
+    return isDeepStrictEqual(destinations.get(link.id), value) && destinations.delete(link.id);
+  }
   function* visit(value, path) {
     if (!value || typeof value !== 'object') return;
     if (isId(value.project) && isId(value.id)) {
-      yield { project: value.project, id: value.id, shortcut: doc.kind === 'sheet' && /^links\.\d+\.to$/.test(path) };
+      yield { project: value.project, id: value.id, shortcut: retainedShortcut(path, value) };
     }
     if (isId(value.category)) yield { project: projectId, id: value.category, field: value.field };
-    for (const [key, child] of Object.entries(value)) yield* visit(child, path ? path + '.' + key : key);
+    for (const [key, child] of Object.entries(value)) yield* visit(child, [...path, key]);
   }
-  yield* visit(doc, '');
+  yield* visit(doc, []);
 }
 
 function checkUse(ctx, result, source, targetId, field, shortcut) {
   const target = ctx.get(targetId);
   const issue = { ref: ctx.ref(source.id), file: pathFor(source), path: typeof field === 'string' ? field : targetId };
   if (!target) {
-    if (source.kind === 'sheet' && shortcut && ctx.acknowledgments.has(targetId)) {
+    if (source.kind === 'sheet' && shortcut && field === undefined &&
+        (ctx.acknowledgments.has(targetId) || !ctx.catalog.get(targetId))) {
       result.review({ ...issue, code: 'BROKEN_SHORTCUT' });
     } else result.block({ ...issue, code: 'REFERENCED' });
   } else if (field !== undefined && (typeof field !== 'string' || !hasField(ctx.schema, target, field))) {

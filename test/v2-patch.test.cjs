@@ -265,6 +265,54 @@ test('acknowledgment applies only to incoming sheet shortcuts and survives no re
   assert.equal((await previewPatch(index, 'r1', [removeSheet, put(target)])).counts.brokenShortcuts, 0);
 });
 
+test('only existing shortcuts retain a broken destination after a sheet edit', async () => {
+  const link = { id: 'go', to: ref('gone') };
+  const other = { id: 'there', to: ref('elsewhere', 'remote') };
+  const from = doc('sheet', 'from', { links: [link, other] });
+  const index = catalog([project, from]);
+  const edit = data => previewPatch(index, 'r1', [put({ ...from, ...data })]);
+  const rename = await edit({ name: 'Renamed', links: [other, structuredClone(link)] });
+  assert.deepEqual(rename.blocking, []);
+  assert.deepEqual(rename.review.map(i => [i.code, i.path]), [['BROKEN_SHORTCUT', 'gone']]);
+  for (const change of [
+    { id: 'copy' }, { links: [{ ...link, id: 'new' }] }, { links: [link, link] },
+    { links: [{ ...link, to: ref('different') }] }, { links: [{ ...other, to: ref('elsewhere') }] },
+    { links: [{ ...link, focus: ref('gone') }] }, { 'links.0.to': ref('gone') }
+  ]) {
+    assert.equal((await edit(change)).blocking[0]?.code, 'REFERENCED');
+  }
+  assert.equal((await edit({ links: [] })).counts.brokenShortcuts, 0);
+});
+
+test('a shortcut without a link ID can be retained in place but cannot be copied', async () => {
+  const target = doc('sheet', 'target');
+  const link = { to: ref('target') };
+  const from = doc('sheet', 'from', { links: [link] });
+  const before = catalog([project, target, from], { target: [ref('from')] });
+  const removeSheet = { ...remove('target'), acknowledgeBrokenShortcuts: true };
+  assert.equal((await previewPatch(before, 'r1', [removeSheet])).counts.brokenShortcuts, 1);
+  const after = catalog([project, from]);
+  assert.equal((await previewPatch(after, 'r1', [put(from)])).counts.brokenShortcuts, 1);
+  const copy = await previewPatch(after, 'r1', [put({ ...from, links: [link, link] })]);
+  assert.equal(copy.blocking[0].code, 'REFERENCED');
+});
+
+test('acknowledging a deletion cannot authorize any new incoming shortcut', async () => {
+  const target = doc('sheet', 'target');
+  const link = { id: 'go', to: ref('target') };
+  const from = doc('sheet', 'from', { links: [link] });
+  const index = catalog([project, target, from], { target: [ref('from')] });
+  const removeSheet = { ...remove('target'), acknowledgeBrokenShortcuts: true };
+  const edit = data => previewPatch(index, 'r1', [removeSheet, put({ ...from, ...data })]);
+  assert.equal((await edit({ id: 'copy' })).blocking[0]?.code, 'REFERENCED');
+  assert.equal((await edit({ links: [link, { ...link, id: 'two' }] })).blocking[0]?.code, 'REFERENCED');
+  const renamed = await edit({ name: 'Renamed' });
+  assert.deepEqual(renamed.blocking, []);
+  assert.equal(renamed.counts.brokenShortcuts, 1);
+  const unconfirmed = await previewPatch(index, 'r1', [remove('target'), put(from)]);
+  assert.equal(unconfirmed.blocking[0]?.code, 'REFERENCED');
+});
+
 test('projected ownership and unique candidates include new local writes and exclude moved rows', async () => {
   const group = category('group', [field('sku', 'text', { unique: true })], { allowedChildren: ['group'] });
   const old = entity('one', 'group', { sku: 'a' });

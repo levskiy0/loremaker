@@ -173,7 +173,9 @@ A category may declare one `parent` category. Its `attributes` list adds fields
 to the inherited schema. Each field needs a stable string `key` without dots, a
 display `name` and a `type`. Rename the label by editing only `name`. Keys must
 be unique across the category chain and its selected bundles. Unrelated
-categories can reuse a key.
+categories can reuse a key. Every key must be safe to write in a YAML mapping.
+This excludes `constructor`, `prototype`, `__proto__` and `<<` in field
+definitions, including nested composites, bundles and relation attributes.
 
 For example, save this composite in `types/type-money.md`.
 
@@ -313,7 +315,10 @@ typed operations and derives every path with `pathFor`.
   parent ID or `null` to detach it. A category change can touch two paths.
 - `{ op: 'remove', id }` removes a document. Resolve incoming references
   in the same patch. For a sheet only, `acknowledgeBrokenShortcuts: true`
-  can leave incoming navigation links broken. The review lists them.
+  can leave incoming navigation links broken. Validation and later edits
+  report an unchanged link ID and destination as `BROKEN_SHORTCUT`. A link
+  without an ID must stay unchanged in its original slot. A new shortcut
+  to a missing sheet still blocks a patch.
 
 Operations on the same ID compose in order. Validation uses the final set
 of documents. A schema change can make an old explicit value incompatible.
@@ -445,6 +450,11 @@ The directory `writers/<sha256(canonicalRoot)>/` holds
 and transaction receipts. Keep this database when removing query indexes.
 The project contains the temporary `.lore-write.lock` and hidden sibling
 files only while a write or its recovery is pending.
+
+After moving a project, you can use `init` or `import-v1` at its old
+path. Creation requires an empty folder and a fresh project ID. The writer
+checks the destination again under lock before replacing the old generation.
+Resolve any interrupted save at its original path before reusing it.
 
 1. The writer acquires the exclusive lock, assigns a transaction ID and
    persists the previous and proposed hashes. It flushes the sibling

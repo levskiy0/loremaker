@@ -53,8 +53,7 @@ async function reconcile(input, verify) {
   });
 }
 
-function prepare(ctx, diff, projectId, changes) {
-  const head = ctx.get('head');
+function prepare(ctx, diff, projectId, changes, head) {
   const current = manifest(ctx.root);
   if (head ? head.revision !== diff.base || head.projectId !== current.projectId ||
       head.manifestHash !== current.manifestHash : current.projectId || diff.base !== revisionFor([])) {
@@ -111,13 +110,23 @@ async function commitPatch(input, diff, { verifyInitial } = {}) {
   const changes = changesFor(diff);
   return withWriter(input, async ctx => {
     const { projectId, checkBase } = await verifyReview(diff);
-    const { journal, receipt } = prepare(ctx, diff, projectId, changes);
+    const head = ctx.get('head');
+    // Only init and copy import verify the entire empty destination under
+    // this lock. An ordinary patch must still match the last generation.
+    const creating = verifyInitial && changes.some(e => e.path === 'project.md' && e.expectedHash === null);
+    if (creating) {
+      if (head?.projectId === projectId || changes.some(e => e.expectedHash !== null)) conflict('Invalid initial save');
+      verifyInitial(ctx.root, ctx.transactionId, false);
+    }
+    const { journal, receipt } = prepare(ctx, diff, projectId, changes, creating ? null : head);
     const { entries, manifestHash, revision, transactionId } = journal;
-    // Only a host creating a new manifest needs to verify an entire empty
-    // destination. Existing projects retain the incremental writer path.
-    const creating = verifyInitial && entries.some(e => e.path === 'project.md' && e.expectedHash === null);
-    if (creating) verifyInitial(ctx.root, transactionId, false);
-    ctx.set('journal', journal);
+    verifyOwner(ctx);
+    ctx.atomic(() => {
+      // A vacated path may have belonged to a different project. Recovery
+      // must see the empty base and the new journal together.
+      if (creating && head) ctx.set('head', null);
+      ctx.set('journal', journal);
+    });
     for (const entry of entries) {
       if (entry.hash) {
         const { after } = names(ctx, entry, { create: true });

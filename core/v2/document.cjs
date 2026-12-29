@@ -46,8 +46,12 @@ function checkHeader(header) {
   return pathFor(header);
 }
 
+function isSafeKey(key) {
+  return typeof key === 'string' && !unsafeKeys.has(key);
+}
+
 function checkKey(key) {
-  if (typeof key !== 'string' || unsafeKeys.has(key)) fail('UNSAFE_KEY', 'Expected a safe string key');
+  if (!isSafeKey(key)) fail('UNSAFE_KEY', 'Expected a safe string key');
 }
 
 function checkScalar(value) {
@@ -157,4 +161,4 @@ function manifest(name) {
   return { lore: 2, kind: 'project', id: 'project-' + randomUUID(), name, modules: [], body: '' };
 }
 
-module.exports = { parseDoc, formatDoc, pathFor, manifest };
+module.exports = { parseDoc, formatDoc, pathFor, manifest, isSafeKey };
