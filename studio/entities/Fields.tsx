@@ -1,0 +1,215 @@
+import {lazy,Suspense,useId,useState} from 'react';
+import {ArrowDown,ArrowUp,ArrowUpRight,Plus,Trash2,X} from 'lucide-react';
+import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart} from '../kit/Controls';
+import {DefinitionPicker,Select,TextField,useSchema} from '../schema/controls';
+import {asList,descriptor,isPrimitive,optionKey,optionName,type Descriptor,type Definition} from '../schema/model';
+import type {Ref,ResponseFor} from '../host';
+import {More,useFields,useRequest,useWindow} from './data';
+import type {Attributes,Edge} from './Drafts';
+
+const Structured=lazy(()=>import('./Structured'));
+type Schema=ResponseFor<{type:'editFields',owner:string}>;
+type Change=(value:unknown)=>void;
+const map=(v:unknown):v is Attributes=>!!v&&typeof v==='object'&&!Array.isArray(v);
+function changed(values:Attributes,key:string,value:unknown){
+  const next={...values,[key]:value};
+  if(value===undefined)delete next[key];
+  return next;
+}
+function initial(field:Descriptor):unknown{
+  switch(field.type){
+    case 'list':return [];
+    case 'map':case 'composite':return {};
+    case 'boolean':return false;
+    case 'number':case 'integer':return 0;
+    default:return '';
+  }
+}
+
+export function Reference({label,value,onChange,exclude,target}:{
+  label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[]
+}){
+  const {project}=useSchema();
+  const [open,toggle]=useState(false);
+  const [text,search]=useState('');
+  const targets=asList(target);
+  const allowProject=targets.includes('project');
+  const onlyProject=allowProject&&targets.length===1;
+  const list=useWindow(!open||onlyProject?undefined:text?{type:'search',text,limit:49}:{type:'page',limit:49});
+  const current=useRequest(value?.project===project&&!onlyProject?{type:'page',ids:[value.id]}:undefined);
+  const restrict=target!==undefined&&!targets.includes('entity');
+  const matches=useRequest(restrict&&list.data?.items.length?
+    {type:'faces',ids:list.data.items.map(item=>item.ref.id),targets}:undefined);
+  const allowed=new Set(matches?.data?.items.map(item=>item.ref.id));
+  const options=(list.data?.items??[]).filter(item=>item.ref.id!==exclude&&(!restrict||allowed.has(item.ref.id)))
+    .map(({ref,name})=>({id:ref.id,name:name??ref.id,detail:ref.id}));
+  if(allowProject&&!list.previous&&'this project'.includes(text.toLowerCase()))options.unshift({id:project,name:'This project',detail:project});
+  const id=useId();
+  const display=value?.project===project?(value.id===project?'This project':current?.data?.items[0]?.name??value.id):
+    value?value.project+'/'+value.id:undefined;
+  return <Field label={label} htmlFor={id}>
+    <div className="la-line">
+      <Combobox id={id} label={label} value={value?.id??''} options={options} open={open} onOpenChange={toggle}
+        onChange={id=>onChange({project,id})} remote={{search,display,next:list.next,previous:list.previous,
+          status:list.error||matches?.error?'Unavailable':!onlyProject&&(!list.data||restrict&&!!list.data.items.length&&!matches)?'Loading…':undefined}}/>
+      {value&&<Button variant="icon" aria-label={'Clear '+label} onClick={()=>onChange()}><X size={14}/></Button>}
+    </div>
+  </Field>;
+}
+
+function Collection({field,value,change,types}:EditorProps) {
+  const list=field.type==='list';
+  const item=descriptor(list?field.items:field.values);
+  const child=resolveType(item,types);
+  const [key,setKey]=useState('');
+  const [start,setStart]=useState(0);
+  const data=list&&Array.isArray(value)?value:map(value)?value:list?[]:{};
+  const keys=Object.keys(data);
+  const offset=Math.min(start,pageStart(keys.length-1));
+  const blocked=!list&&(!key||Object.hasOwn(data,key)||['__proto__','constructor','prototype','<<'].includes(key));
+  function move(index:number,to:number){
+    if(!Array.isArray(data))return;
+    const next=[...data];
+    next.splice(to,0,...next.splice(index,1));
+    change(next);setStart(pageStart(to));
+  }
+  return <div className="la-nested">
+    <Pager total={keys.length} offset={offset} onChange={setStart}/>
+    {keys.slice(offset,offset+pageSize).map((key,i)=>{
+      const index=offset+i;
+      const label=list?'Item '+(index+1):key;
+      function update(next:unknown){
+        if(Array.isArray(data)){
+          const copy=[...data];
+          if(next===undefined)copy.splice(index,1);else copy[index]=next;
+          change(copy);
+        }else change(changed(data,key,next));
+      }
+      return <div key={key} className="la-member">
+        <Editor label={label} field={item} value={Array.isArray(data)?data[index]:data[key]} change={update} types={types}/>
+        <div className="la-line">
+          {list&&<>
+            <Button variant="icon" aria-label={'Move '+label+' up'} disabled={!index} onClick={()=>move(index,index-1)}><ArrowUp size={14}/></Button>
+            <Button variant="icon" aria-label={'Move '+label+' down'} disabled={index===keys.length-1} onClick={()=>move(index,index+1)}><ArrowDown size={14}/></Button>
+          </>}
+          <Button variant="icon" aria-label={'Remove '+label} onClick={()=>update(undefined)}><Trash2 size={14}/></Button>
+        </div>
+      </div>;
+    })}
+    {!list&&<TextField label="Map key" value={key} onChange={setKey}/>}
+    <Button disabled={blocked} onClick={()=>{
+      const next=initial(child);
+      change(Array.isArray(data)?[...data,next]:changed(data,key,next));
+      setStart(pageStart(keys.length));setKey('');
+    }}><Plus size={14}/>Add {list?'item':'entry'}</Button>
+  </div>;
+}
+export function resolveType(field:Descriptor,types:Record<string,Definition>):Descriptor{
+  const named=types[field.type];
+  return !isPrimitive(field.type)&&Object.hasOwn(types,field.type)?
+    {...field,type:named.options?'enum':'composite',attributes:named.attributes,options:named.options}:field;
+}
+type EditorProps={label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
+function Editor(props:EditorProps) {
+  const {label,value,change,types,original}=props;
+  const id=useId();
+  const field=resolveType(props.field,types);
+  const text=typeof value==='string'||typeof value==='number'?String(value):'';
+  const {type}=field;
+  const [open,toggle]=useState(!!value);
+  const [offset,setOffset]=useState(0);
+  if(type==='composite'){
+    const entries=map(value)?value:{};
+    const members=field.attributes??[];
+    return <details className="la-nested" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
+      <summary>{label}{field.required&&!value?' · Required':''}</summary>
+      {open&&<Pager label={label} offset={offset} total={members.length} onChange={setOffset}/>}
+      {open&&members.slice(offset,offset+pageSize).map(item=><div key={item.key}>
+        <Editor label={item.name} field={item} value={Object.hasOwn(entries,item.key)?entries[item.key]:item.default}
+          types={types} change={v=>change(changed(entries,item.key,v))}/>
+        {Object.hasOwn(entries,item.key)&&<Button onClick={()=>change(changed(entries,item.key,undefined))}>
+          {item.default!==undefined?'Use default':'Unset'} {item.name}</Button>}
+      </div>)}
+      {!value&&<Button onClick={()=>change({})}>Set {label}</Button>}
+    </details>;
+  }
+  if(type==='list'||type==='map')return <details className="la-nested" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
+    <summary>{label}{field.required&&!value?' · Required':''}</summary>{open&&<Collection {...props} field={field}/>}
+    {!value&&<Button onClick={()=>change(initial(field))}>Set empty {type}</Button>}
+  </details>;
+  if(type==='reference')return <Reference label={label} target={field.target} value={map(value)?value as Ref:undefined} onChange={change}/>;
+  if(type==='boolean')return <Select label={label} value={value===undefined?'':String(value)}
+    options={[{id:'true',name:'Yes'},{id:'false',name:'No'}]} onChange={v=>change(v==='true')}/>;
+  if(type==='enum')return <Select label={label} value={text} onChange={change}
+    options={(field.options??[]).map(o=>({id:optionKey(o),name:optionName(o)}))}/>;
+  if(type==='text'&&/\bjson\b/i.test(label)){
+    return <Suspense fallback={<small>Loading JSON editor…</small>}>
+      <Structured id={id} label={label} value={text} validate={original!==value} onChange={change}/>
+    </Suspense>;
+  }
+  if(type==='markdown')return <Field label={label} htmlFor={id}>
+    <textarea id={id} className="lk-input" rows={4} value={text} onChange={event=>change(event.target.value)}/>
+  </Field>;
+  const numeric=type==='number'||type==='integer';
+  const precision=field.precision;
+  const error=type==='decimal'&&text&&(!/^-?\d+(?:\.\d+)?$/.test(text)||
+    precision!==undefined&&(text.split('.')[1]?.length??0)>precision)?'Enter a decimal'+(precision===undefined?'': ' with up to '+precision+' fractional digits')+'.':undefined;
+  return <TextField label={label} type={numeric?'number':type==='date'?'date':type==='url'?'url':'text'}
+    step={type==='integer'?1:numeric?'any':undefined} min={numeric?field.min:undefined} max={numeric?field.max:undefined}
+    inputMode={type==='decimal'?'decimal':undefined} value={text} error={error}
+    placeholder={type==='datetime'?'YYYY-MM-DDThh:mm±hh:mm':field.unit}
+    onChange={v=>change(numeric?(v===''?undefined:Number(v)):v)}/>;
+}
+
+export function Fields({schema,values={},onChange,id,original={},focus}:{
+  schema:Schema,values?:Attributes,onChange:(values:Attributes)=>void,id?:string,original?:Attributes,focus?:string
+}){
+  return schema.items.map(({field,origin,file,values:resolved})=>{
+    const {key,name}=field;
+    const explicit=Object.hasOwn(values,key);
+    const status=id?resolved[id]:undefined;
+    const value=explicit?values[key]:field.default;
+    const review=status?.state==='needs_review'&&explicit&&JSON.stringify(values[key])===JSON.stringify(status.raw);
+    const change=(next:unknown)=>onChange(changed(values,key,next));
+    return <div className="la-attribute" key={key} data-active-field={focus===key||undefined}>
+      {review?<div className="la-review"><strong>{name} · Needs review</strong>
+        <code>{JSON.stringify(status.raw)}</code>
+        <Button variant="secondary" onClick={()=>change(initial(resolveType(field,schema.types)))}>Set value</Button>
+      </div>:<Editor label={name} field={field} value={value} types={schema.types} change={change} original={original[key]}/>}
+      <div className="la-hint">
+        <span title={file+' · '+key}>{origin} · {explicit?'Override':field.default!==undefined?'Default':field.required?'Required':'Optional'}
+          {field.unit&&' · '+field.unit}</span>
+        {explicit?<Button onClick={()=>change(undefined)}>{field.default!==undefined?'Use default':'Unset'}</Button>:
+          value!==undefined&&<Button onClick={()=>change(value)}>Set value</Button>}
+      </div>
+    </div>;
+  });
+}
+
+function LinkEditor({edge,update,remove}:{edge:Edge,update:(edge:Edge)=>void,remove:()=>void}) {
+  const schema=useFields(edge.type);
+
+  return <div className="le-relation">
+    <DefinitionPicker label="Relation type" kind="relation" value={edge.type}
+      onChange={id=>{if(id!==edge.type)update({...edge,type:id})}}/>
+    <Reference label="Target" value={edge.target} target={schema.data?.target} onChange={target=>update({...edge,target})}/>
+    <Field label="Weight"><Weight value={String(edge.weight)} onChange={n=>update({...edge,weight:+n})}/></Field>
+    {schema.data&&<Fields schema={schema.data} values={edge.attributes} onChange={attributes=>update({...edge,attributes})}/>}
+    <More {...schema} label="edge fields"/>
+    <Button onClick={remove}><Trash2 size={14}/>Remove relation</Button>
+  </div>;
+}
+export function Relations({edges,onChange}:{edges:Edge[],onChange:(edges:Edge[])=>void}){
+  const [start,setPage]=useState(0);
+  const offset=Math.min(start,pageStart(edges.length-1));
+  return <section className="le-relations">
+    <div className="le-heading"><ArrowUpRight size={16}/><h3>Outgoing relations</h3>
+      <Button className="le-add" onClick={()=>{
+        setPage(pageStart(edges.length));
+        onChange([...edges,{type:'',id:'edge-'+crypto.randomUUID(),weight:3}]);
+      }}><Plus size={15}/>Add relation</Button></div>
+    <Pager offset={offset} total={edges.length} onChange={setPage}/>
+    {edges.slice(offset,offset+pageSize).map(edge=><LinkEditor key={edge.id} edge={edge}
+      update={next=>onChange(edges.map(old=>old===edge?next:old))} remove={()=>onChange(edges.filter(old=>old!==edge))}/>)}
+  </section>;
+}

@@ -1,3 +1,6 @@
+import type {Attribute,Definition} from './schema/model';
+import type {Shape} from './editor/Appearance';
+
 // The renderer can address records only within its host-issued session. It never
 // selects filesystem paths, sends credentials to another origin or acquires grants.
 export type Ref = {project:string,id:string};
@@ -7,9 +10,15 @@ export type Operation = {op:'put',doc:Header & {body:string}} |
   {op:'move',id:string,category:string,parent:string|null} | {op:'remove',id:string,acknowledgeBrokenShortcuts?:boolean};
 export type FieldSummary = {ref:Ref,origin:string,name:string,key:string,type:string};
 export type DefinitionKind = 'category'|'type'|'relation'|'field';
+export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review',explicit:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
+export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,values:Record<string,Value>};
+export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,parentShape?:Shape,ownShape?:Shape,
+  color?:string,art?:number,symbol?:string};
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
+  ({type:'editFields',owner:string,ids?:string[],compact?:boolean,seek?:string} & Cursor) |
+  {type:'faces',ids:string[],targets?:string[]} |
   ({type:'definitionFields',parent?:string,bundles?:string[]} & Cursor) |
   ({type:'definitions',kind:DefinitionKind,text?:string,ids?:string[],limit?:number} & Cursor) |
   ({type:'page',category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
@@ -25,12 +34,13 @@ export type Manifest = Status & {version:2,project:string,editable:boolean};
 export type Delta = Status & {changedIds?:string[],removedIds?:string[],invalidatedIds?:string[],truncated?:boolean};
 type Result = {revision:string,stale:boolean};
 export type Page<T=Summary> = Result & {items:T[],next:string|null,complete:boolean,total:number|null};
-type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number}[],
+export type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number}[],
   paths:Ref[][],next:string|null,complete:boolean,reason?:string,total:number|null};
 type Responses = {
+  editFields:Page<EditField> & {types:Record<string,Definition>,name:string,target?:string[],start:number}, faces:Page<Face>,
   manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
-  get:Result & {item:Summary & {kind:string},header?:Header}, section:Omit<Page<string>,'total'>,
+  get:Result & {item:Summary & {kind:string},header?:Header,file?:string}, section:Omit<Page<string>,'total'>,
   neighbors:Graph,impact:Graph
 };
 export type ResponseFor<Q extends Query> = Responses[Q['type']] & {requestId:string};
@@ -84,6 +94,8 @@ function validate(query:Query,id:string,value:unknown) {
   } else if (query.type==='context') check(Array.isArray(value.evidence));
   else {
     check(typeof value.complete==='boolean' && (value.next===null||typeof value.next==='string'));
+    if (query.type==='editFields') check(record(value.types) && typeof value.name==='string' &&
+      Array.isArray(value.items) && value.items.length<=50 && value.items.every(item=>record(item?.field)&&record(item.values)));
     if (query.type==='neighbors'||query.type==='impact') {
       check(Array.isArray(value.nodes) && value.nodes.length<=200 && Array.isArray(value.edges) && value.edges.length<=400);
     } else {

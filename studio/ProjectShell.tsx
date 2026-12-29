@@ -1,12 +1,20 @@
 import {useEffect, useRef, useState} from 'react';
-import {ArrowLeft, Boxes, BookOpen, Check, Command, FolderOpen, FolderPlus, Network, Pencil, Search, X} from 'lucide-react';
+import {ArrowLeft, Boxes, BookOpen, Check, Command, FolderOpen, FolderPlus, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
-import {Dialog, Drawer, Toast} from './kit/Overlays';
+import {Dialog, Drawer, Toast, Menu} from './kit/Overlays';
 import {Feedback} from './kit/Collection';
+import {SchemaContext} from './schema/controls';
+import {Inspector} from './entities/Inspector';
+import {WorkspaceContext} from './entities/data';
+import {useEditing} from './entities/useEditing';
+import {entity} from './entities/Drafts';
+import {Neighborhood} from './views/Neighborhood';
+import {Table} from './entities/Table';
+import {Wiki} from './entities/Wiki';
 import {Schema} from './schema/Schema';
 import {Catalog} from './kit/Catalog';
-import {readDocument,type SessionClient,type Manifest,type Page,type Summary} from './host';
+import {readDocument,type SessionClient,type Manifest,type Page} from './host';
 
 type Editor={kind:'project'|'category'|'schema',base:string,project:string,name:string};
 type Action={id:string,name:string,run:()=>void};
@@ -97,22 +105,14 @@ function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClien
   </Drawer>;
 }
 
-function Inspector({item,close}:{item:Summary,close:()=>void}) {
-  return <aside className="ls-inspector" aria-label="Inspector">
-    <Button aria-label="Close inspector" variant="icon" onClick={close}><X size={17}/></Button>
-    <h2>{item.name??item.ref.id}</h2>
-    {item.category&&<p>Category · {item.category}</p>}
-    {item.tags?.length?<p>{item.tags.join(' · ')}</p>:null}
-  </aside>;
-}
-
 export function ProjectShell({client}:{client:SessionClient}){
   const [manifest,setManifest]=useState<Manifest>();
-  const [records,setRecords]=useState<Page & {truncated?:boolean}>();
-  const [view,setView]=useState('Graph');
-  const [selected,setSelected]=useState<string>();
+  const [records,setRecords]=useState<Page>();
+  const [results,showResults]=useState(false);
+  const [matches,setMatches]=useState<Page & {truncated?:boolean}>();
   const [search,setSearch]=useState('');
   const [cursor,setCursor]=useState<string|null>(null);
+  const [resultCursor,setResultCursor]=useState<string|null>(null);
   const [error,setError]=useState('');
   const [version,reload]=useState(0);
   const [editor,setEditor]=useState<Editor>();
@@ -123,7 +123,11 @@ export function ProjectShell({client}:{client:SessionClient}){
   const name=manifest?.title??'Project';
   const editable=!!manifest?.complete && !manifest.stale && manifest.editable===true && !error;
   const trigger=useRef<HTMLButtonElement>(null);
-  const item=records?.items.find(item=>item.ref.id===selected);
+  const authorized=useRef(false);
+  const board=useEditing(client,manifest,editable,setNotice);
+  const {view,selection}=board;
+  const openSearch=(text:string)=>{setSearch(text);setResultCursor(null);setMatches(undefined);showResults(!!text)};
+  const workspace={...board,client,records:records?.items??[],search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -133,6 +137,12 @@ export function ProjectShell({client}:{client:SessionClient}){
       try {
         const next=await client.query({type:'manifest',retry},controller.signal,'manifest');
         if(current!==generation)return;
+        if(authorized.current&&next.complete&&!next.editable&&!next.stale){
+          setRecords(undefined);
+          setMatches(undefined);
+          setNotice('');
+        }
+        if(next.complete&&!next.stale)authorized.current=next.editable;
         setManifest(next);
         setError('');
       } catch(error) {
@@ -147,6 +157,8 @@ export function ProjectShell({client}:{client:SessionClient}){
       if(event.state==='offline'||event.state==='forbidden') {
         generation++;
         setRecords(undefined);
+        setMatches(undefined);
+        setNotice('');
         setManifest(undefined);
         setError('Connection unavailable. Reopen the project or retry.');
       } else {
@@ -157,24 +169,46 @@ export function ProjectShell({client}:{client:SessionClient}){
     void refresh(version>0);
     return ()=>{generation++;off();controller.abort()};
   },[client,version]);
-  useEffect(()=>{setCursor(null)},[manifest?.revision]);
+  useEffect(()=>{setCursor(null);setResultCursor(null)},[manifest?.revision]);
   useEffect(()=>{
     if(!manifest?.revision)return;
     const controller=new AbortController();
-    const query=search?{type:'search',text:search,cursor} as const:{type:'page',cursor} as const;
+    const query={type:'page',cursor} as const;
     client.query(query,controller.signal,'records').then(page=>{
       if(controller.signal.aborted||page.revision!==manifest.revision)return;
       setRecords(page);
-      setSelected(current=>page.items.some(row=>row.ref.id===current)?current:undefined);
     },error=>{
       if(controller.signal.aborted||/ABORTED|INDEX_PENDING/.test(String(error)))return;
       if(cursor&&String(error).includes('CURSOR_EXPIRED'))setCursor(null);
       else setError('Could not load entities. Check your search and try again.');
     });
     return ()=>controller.abort();
-  },[client,manifest,cursor,search]);
+  },[client,manifest,cursor]);
+  useEffect(()=>{
+    setMatches(undefined);
+    if(!manifest?.revision||!search)return;
+    const abort=new AbortController();
+    client.query({type:'search',text:search,cursor:resultCursor},abort.signal,'search').then(page=>{
+      if(!abort.signal.aborted&&page.revision===manifest.revision)setMatches(page);
+    },()=>{if(!abort.signal.aborted)setNotice('Search is unavailable. Try a shorter query.')});
+    return ()=>abort.abort();
+  },[manifest,client,search,resultCursor]);
+  useEffect(()=>{
+    if(!notice)return;
+    const timeout=setTimeout(()=>setNotice(''),4500);
+    return ()=>clearTimeout(timeout);
+  },[notice]);
   function edit(kind:Editor['kind']){
     if(editable&&manifest.revision)setEditor({kind,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
+  }
+  async function createEntity(){
+    if(!editable||!manifest?.revision)return;
+    if(records?.items.length){board.create();return}
+    try{
+      const categories=await client.query({type:'definitions',kind:'category',limit:1},undefined,'create');
+      if(categories.revision!==manifest.revision)throw Error('STALE_BASE');
+      if(categories.items.length)board.create();else edit('category');
+    }catch{setNotice('Unable to load categories. Check the latest revision.')}
   }
   async function launch(action:()=>Promise<unknown>) {
     try{await action()}
@@ -184,82 +218,113 @@ export function ProjectShell({client}:{client:SessionClient}){
     ...(editable?[{id:'category',name:'Create category',run:()=>edit('category')},{id:'rename',name:'Rename project',run:()=>edit('project')},{id:'schema',name:'Schema',run:()=>edit('schema')}]:[]),
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
+    ...(editable?[{id:'entity',name:'Create entity',run:createEntity}]:[]),
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
   ];
   useEffect(()=>{
     function key(event:KeyboardEvent){
-      if(event.defaultPrevented||editor||catalog||commands||document.querySelector('dialog[open]'))return;
+      if(event.defaultPrevented||editor||catalog||commands||document.querySelector('dialog[open]:not(.lj-large)'))return;
+      if(document.querySelector('.lj-large[open]')&&event.code!=='KeyS')return;
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyK') {
         event.preventDefault();
         trigger.current?.focus();
         setCommands(true);
-      } else if(event.key==='Escape')setSelected(undefined);
+      }else if(event.altKey&&event.key==='ArrowLeft'){
+        event.preventDefault();board.back();
+      }else if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'&&board.current){
+        event.preventDefault();board.save();
+      }else if(event.key==='Escape'&&!document.querySelector('.lk-menu')){
+        if(results)showResults(false);else if(selection)board.onSelect();
+      }
     }
     window.addEventListener('keydown',key);
     const off=desktop?.onCommand(id=>{
-      if(!desktop||editor||commands||document.querySelector('dialog[open]'))return;
+      if(!desktop||editor||commands||catalog||document.querySelector('dialog[open]:not(.lj-large)'))return;
+      if(id==='saveFile'&&board.current)board.save();
       if(id==='goHome')void launch(desktop.home);
       if(id==='openFile')void launch(desktop.open);
       if(id==='openBrowser')void launch(desktop.browser);
     });
     return ()=>{off?.();window.removeEventListener('keydown',key)};
-  },[desktop,editor,commands,catalog]);
+  });
   if(catalog)return <Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>;
   const create=editable&&<Button variant="primary" onClick={()=>edit('category')}><FolderPlus size={17}/>Create category</Button>;
   const open=desktop&&<Button variant="secondary" onClick={()=>launch(desktop.open)}><FolderOpen size={17}/>Open project</Button>;
   const failed=error||manifest?.state==='degraded'||manifest?.state==='cancelled';
-  return <main className="lk-kit ls-shell" data-view={view}>
-    <header className="ls-toolbar">
-      <div className="ls-dock">
-        {desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><ArrowLeft size={17}/></Button>}
-        <img src={logo} alt="LORE"/>
-        <Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
-          <span>{name}</span>{editable&&<Pencil size={13}/>}
-        </Button>
-        <div className="ls-modes" role="group" aria-label="Project view">
-          <Button aria-pressed={view==='Graph'} onClick={()=>setView('Graph')}><Network size={15}/>Graph</Button>
-          <Button aria-pressed={view==='Wiki'} onClick={()=>setView('Wiki')}><BookOpen size={15}/>Wiki</Button>
+  return <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
+    staged:[],stage:()=>{},dirty:()=>{}}}>
+    <WorkspaceContext.Provider value={workspace}>
+      <main className="lk-kit ls-shell" data-view={view} data-inspect={!!selection&&view!=='Wiki'}>
+        <div className="la-main">
+          <header className="ls-toolbar">
+            <div className="ls-dock">
+              {desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><ArrowLeft size={17}/></Button>}
+              <Button variant="icon" title="Back (Alt + Left)" aria-label="Back" disabled={!board.canBack} onClick={board.back}><ChevronLeft size={17}/></Button>
+              <img src={logo} alt="LORE"/>
+              <Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
+                <span>{name}</span>{editable&&<Pencil size={13}/>}
+              </Button>
+              <div className="ls-modes" role="group" aria-label="Project view">
+                <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>
+                <Button aria-pressed={view==='Wiki'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
+                <Button aria-pressed={view==='Table'} onClick={()=>board.onSelect(selection,'Table')}><Table2 size={15}/>Table</Button>
+              </div>
+            </div>
+            <div className="ls-tools">
+              {!!board.drafts.all.length&&manifest?.editable&&<Menu label="Drafts" commands={board.drafts.all.map((draft,i)=>({
+                name:(entity(draft).name||'New entity')+' · '+(i+1),run:()=>board.onSelect(draft.ref.id)}))}/>}
+              {editable&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
+              {(!!records?.items.length||search)&&<div className="ls-search">
+                <Search size={16}/><input type="search" aria-label="Search entities" placeholder="Search entities" value={search}
+                  onFocus={()=>showResults(!!search)} onChange={event=>openSearch(event.target.value)}
+                  onKeyDown={e=>{if(e.key==='Enter'&&matches?.items.length){showResults(false);board.onSelect(matches.items[0].ref.id)}}}/>
+                {results&&search&&matches&&<div className="la-matches">
+                  {!matches.items.length&&<p>No matching entities</p>}
+                  {matches.items.map(item=><Button key={item.ref.id} onClick={()=>{showResults(false);board.onSelect(item.ref.id)}}>
+                    {item.name??item.ref.id}</Button>)}
+                  {resultCursor&&<Button onClick={()=>setResultCursor(null)}>First page</Button>}
+                  {matches.next&&<Button onClick={()=>setResultCursor(matches.next)}>Next page</Button>}
+                  <Button onClick={()=>openSearch('')}>Clear search</Button>
+                </div>}
+              </div>}
+              {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
+              <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger}
+                onClick={()=>setCommands(true)}><Command size={17}/></Button>
+            </div>
+          </header>
+          {search&&matches&&!matches.next&&(matches.truncated||!matches.complete)&&
+            <div className="lk-status" role="status">Partial results. Narrow your search to see more matches.</div>}
+          {manifest?.stale&&<Feedback state="Stale">Checking for changes. Editing is paused.</Feedback>}
+          {failed?<div className="ls-empty">
+            <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
+            <Button variant="secondary" onClick={()=>reload(n=>n+1)}>Retry</Button>
+          </div>:!records?<div className="ls-empty"><Feedback state="Loading">Opening project…</Feedback></div>:
+          !records.items.length && !records.next&&!selection?<div className="ls-empty">
+            <div className="ls-symbol">{search?<Search size={32}/>:<Network size={35}/>}</div>
+            <h1>No entities yet</h1>
+            <p>{editable?'Group related entities in a category.':'There are no visible entities in this project.'}</p>
+            <div className="ls-actions">{create}{open}</div>
+          </div>:<>
+            {view==='Graph'?<>
+              <Neighborhood/>
+              {(cursor||records.next)&&<div className="la-step">
+                {cursor&&<Button onClick={()=>setCursor(null)}>First page</Button>}
+                {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
+              </div>}
+            </>:view==='Table'?<Table/>:<Wiki/>}
+          </>}
         </div>
-      </div>
-      <div className="ls-tools">
-        {(!!records?.items.length||search)&&<label className="ls-search">
-          <Search size={16}/><input type="search" aria-label="Search entities" placeholder="Search entities" value={search}
-            onChange={event=>{setSearch(event.target.value);setCursor(null);setError('')}}/>
-        </label>}
-        {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
-        <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger}
-          onClick={()=>setCommands(true)}><Command size={17}/></Button>
-      </div>
-    </header>
-    {search&&records&&!records.next&&(records.truncated||!records.complete)&&
-      <div className="lk-status" role="status">Partial results. Narrow your search to see more matches.</div>}
-    {manifest?.stale&&<Feedback state="Stale">Checking for changes. Editing is paused.</Feedback>}
-    {failed?<div className="ls-empty">
-      <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
-      <Button variant="secondary" onClick={()=>reload(n=>n+1)}>Retry</Button>
-    </div>:!records?<div className="ls-empty"><Feedback state="Loading">Opening project…</Feedback></div>:
-    !records.items.length && !records.next?<div className="ls-empty">
-      <div className="ls-symbol">{search?<Search size={32}/>:<Network size={35}/>}</div>
-      <h1>{search?'No matching entities':'No entities yet'}</h1>
-      <p>{search?'Try another name or clear the search.':editable?'Group related entities in a category.':'There are no visible entities in this project.'}</p>
-      <div className="ls-actions">{search?<Button variant="secondary" onClick={()=>setSearch('')}>Clear search</Button>:<>{create}{open}</>}</div>
-    </div>:<section className="ls-records" aria-label="Entities">
-      <div className="ls-actions">{create}{open}
-        {cursor&&<Button onClick={()=>setCursor(null)}>First page</Button>}
-        {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
-      </div>
-      <div className="ls-items">{records.items.map(row=>
-        <Button key={row.ref.id} variant="secondary" aria-pressed={row.ref.id===selected}
-          onClick={()=>setSelected(row.ref.id)}>{row.name??row.ref.id}</Button>)}</div>
-      {item&&<Inspector item={item} close={()=>setSelected(undefined)}/>}
-    </section>}
-    {commands&&<Commands actions={actions} close={()=>setCommands(false)}/>}
-    {editor&&(editor.kind==='project'?
-      <ProjectEditor client={client} editor={editor} editable={editable} close={()=>setEditor(undefined)}
-        saved={()=>{setEditor(undefined);setNotice('Project renamed')}}/>:
-      <Schema client={client} project={editor.project} base={editor.base} create={editor.kind==='category'}
-        editable={editable} close={()=>setEditor(undefined)}
-        saved={notice=>{setEditor(undefined);setNotice(notice)}}/>)}
-    {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}
-  </main>;
+        {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
+        {commands&&<Commands actions={actions} close={()=>setCommands(false)}/>}
+        {/* A writer lock can temporarily leave no revision. Pause the form until the grant is known again. */}
+        {editor&&manifest&&(!manifest.complete||manifest.stale||manifest.editable)&&(editor.kind==='project'?
+          <ProjectEditor client={board.guarded} editor={editor} editable={editable} close={()=>setEditor(undefined)}
+            saved={()=>{setEditor(undefined);setNotice('Project renamed')}}/>:
+          <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'}
+            editable={editable} close={()=>setEditor(undefined)}
+            saved={notice=>{setEditor(undefined);setNotice(notice)}}/>)}
+        {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}
+      </main>
+    </WorkspaceContext.Provider>
+  </SchemaContext.Provider>;
 }

@@ -1045,3 +1045,91 @@ test('definition fields include parent and bundle origins without exposing value
   f.profile.operations = ['read'];
   await assert.rejects(session.query(q), { code: 'ACCESS_DENIED' });
 });
+
+test('editor fields bind one category or edge, keep raw overrides out of restricted pages and preserve defaults', async t => {
+  const field = (key, type, value) => ({ key, name: key, type, default: value });
+  const f = fixture(t, [
+    doc('category', 'base', { name: 'Base', shape: 'diamond', attributes: [
+      field('name', 'boolean', false), field('body', 'integer', 0), { key: 'price', name: 'Price', type: 'money' }
+    ] }),
+    doc('type', 'money', { attributes: [{ key: 'amount', name: 'Amount', type: 'decimal', precision: 2 }] }),
+    doc('category', 'items', { parent: 'base', attributes: Array.from({ length: 48 }, (_, i) => field('f'+i,'integer',i)) }),
+    doc('relation','uses',{ attributes: [field('note','text','Details')] }),
+    entity('apple', { name: 'A', body: 'Not a field', art: 7, symbol: 'box', attributes: { name: 150, price: { amount: '0.10' } } }),
+    entity('berry', { category: 'base' })
+  ]);
+  const query = { type: 'editFields', owner: 'items', ids: ['apple'] };
+  const faces = { type: 'faces', ids: ['apple'] };
+  const session = await f.open();
+  await session.ready();
+  const first = await session.query(query);
+  assert.equal(first.items.length,50);
+  const [name,body,price] = first.items;
+  assert.equal(name.origin,'Base');
+  assert.equal(name.ref.id,'base');
+  assert.equal(name.file,'categories/base/category.md');
+  assert.deepEqual(name.values.apple,{ explicit:true, state:'needs_review', raw:150, origin:'base' });
+  assert.deepEqual(body.values.apple,{ explicit:false, state:'valid', value:0, origin:'base' });
+  assert.equal(price.values.apple.value.amount,'0.10');
+  assert.equal(first.types.money.attributes[0].precision,2);
+  assert.ok(!JSON.stringify(first).includes('Not a field'));
+  assert.equal((await session.query({...query,cursor:first.next})).items[0].field.key,'f47');
+  await assert.rejects(session.query({...query,ids:[],cursor:first.next}),{code:'CURSOR_EXPIRED'});
+  const relation = await session.query({type:'editFields',owner:'uses'});
+  assert.equal(relation.items[0].field.default,'Details');
+  const picture = (await session.query(faces)).items[0];
+  assert.equal(picture.shape,'diamond');
+  assert.equal(picture.categoryName,'items');
+  assert.equal(picture.art,7);
+  assert.equal(picture.symbol,'box');
+  for (const q of [query, faces]) {
+    await assert.rejects(session.query({...q,ids:Array(101).fill('apple')}),{code:'INVALID_QUERY'});
+    for (const change of [{allowedFields:['name','body']}, {allowedFields:['attributes.name']},
+      {allowedCategories:['items']},{allowedDocuments:{shop:['apple']}},{operations:['read']},{audiences:['local']}]) {
+      const restricted = await f.open({...f.profile,...change});
+      await assert.rejects(restricted.query(q),{code:'ACCESS_DENIED'});
+    }
+  }
+  await assert.rejects(session.query({...query,ids:['berry']}),{code:'NOT_FOUND'});
+  f.profile.epoch++;
+  await assert.rejects(session.query({...query,cursor:first.next}),{code:'CURSOR_EXPIRED'});
+});
+
+test('grid mode bounds 50 large values, keeping the original text available to the editor',async t=>{
+  const text='x'.repeat(24000)+'Ω';
+  const f=fixture(t,[doc('category','items',{attributes:[{key:'note',name:'Note',type:'text'}]}),
+    ...Array.from({length:50},(_,i)=>entity('e-'+i,{attributes:{note:text}}))]);
+  const session=await f.open();
+  await session.ready();
+  const query={type:'editFields',owner:'items',ids:Array.from({length:50},(_,i)=>'e-'+i)};
+  const grid=await session.query({...query,compact:true});
+  assert.equal(Object.keys(grid.items[0].values).length,50);
+  assert.equal(grid.items[0].values['e-49'].truncated,true);
+  assert.ok(Buffer.byteLength(JSON.stringify(grid))<1024*1024);
+  assert.equal((await session.query({...query,ids:['e-49']})).items[0].values['e-49'].value,text);
+});
+
+test('editor field seek restores a late column and never crosses an owner or cursor boundary',async t=>{
+  const f=fixture(t,[doc('category','items',{attributes:Array.from({length:105},(_,i)=>({
+    key:'n'+i,name:'N'+i,type:'integer',default:i}))}),entity('record')]);
+  const session=await f.open();
+  await session.ready();
+  const query={type:'editFields',owner:'items',ids:['record'],seek:'n78'};
+  const result=await session.query(query);
+  assert.equal(result.items[0].field.key,'n50');
+  assert.equal(result.items[28].values.record.value,78);
+  assert.equal(result.items.length,50);
+  await assert.rejects(session.query({...query,seek:'n0',cursor:result.next}),{code:'CURSOR_EXPIRED'});
+});
+
+test('reference lookup includes a category and its descendants without leaking unrelated target hints',async t=>{
+  const f=fixture(t,[doc('category','items'),doc('category','tools',{parent:'items'}),doc('category','staff'),
+    entity('a'),entity('b',{category:'tools'}),entity('c',{category:'staff'})]);
+  const session=await f.open();
+  await session.ready();
+  const q={type:'faces',ids:['a','b','c'],targets:['items']};
+  assert.deepEqual((await session.query(q)).items.map(item=>item.ref.id),['a','b']);
+  assert.deepEqual((await session.query({...q,targets:['tools','staff']})).items.map(item=>item.ref.id),['b','c']);
+  const restricted=await f.open({...f.profile,allowedFields:['name']});
+  await assert.rejects(restricted.query(q),{code:'ACCESS_DENIED'});
+});

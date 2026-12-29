@@ -2,11 +2,13 @@ import { useState } from 'react';
 import type { Meta } from '@storybook/react-vite';
 import { FileText } from 'lucide-react';
 import { CatalogExamples, useNarrow } from './Catalog';
-import { Button, Combobox, DateInput, Field, MultiSelect } from './Controls';
+import { Button, Combobox, DateInput, Field, MultiSelect, TagInput } from './Controls';
 import { EdgeEditor, Feedback, GraphLegend } from './Collection';
 import { Switch } from './Inputs';
 import { JsonEditor, jsonError } from './JsonEditor';
 import { Dialog, Drawer, Menu } from './Overlays';
+import { Cap, Identity, Property } from '../entities/Presentation';
+import { DraftWarning } from '../entities/Inspector';
 import { CategoryEditor } from '../schema/CategoryEditor';
 import { RelationEditor } from '../schema/RelationEditor';
 import { TypeBuilder } from '../schema/TypeBuilder';
@@ -181,4 +183,38 @@ export function DefinitionReview(){
       review:[{code:'NEEDS_REVIEW',ref,path:'damage',file:'categories/swords/objects/sword.md'}]}}
       onCancel={()=>setOpen(false)} onConfirm={()=>setOpen(false)}/>}
   </>;
+}
+
+export function TagPicker(){
+  const [value,set]=useState(['auction','active']);
+  return <Field label="Tags" htmlFor="story-tags"><TagInput id="story-tags" value={value} onChange={set}/></Field>;
+}
+
+export function Inspector(){
+  const [action,set]=useState('');
+  return <aside className="lk-kit lk-drawer li-inspector la-inspector">
+    <Cap category="Swords"/>
+    <div className="lk-body">
+      <Identity name="Excalibur" category="Swords" editable body="A gift from the lake."
+        edit={focus=>set(focus?'Appearance':'Edit')} showWiki={()=>set('Open in Wiki')}
+        locate={()=>set('Locate in graph')} copy={()=>set('Copy link')}/>
+      <Property origin="Weapons" file="categories/weapons/category.md" field={{key:'damage',name:'Damage',type:'integer'}}
+        value={{explicit:true,state:'valid',value:150}} types={{}}/>
+      {action&&<p role="status">{action}</p>}
+    </div>
+  </aside>;
+}
+
+export function EntityErrors(){
+  const [reload,setReload]=useState(false);
+  return <section className="lk-kit lk-drawer li-inspector la-inspector">
+    <Cap category="Edit swords"/>
+    {reload?<p role="status">Reload requested</p>:<DraftWarning reload={()=>setReload(true)}/>}
+    <div className="lk-body">
+      <Property origin="Weapons" file="categories/weapons/category.md" field={{key:'damage',name:'Damage',type:'composite'}}
+        value={{explicit:true,state:'needs_review',raw:150}} types={{}}/>
+      <Property origin="Swords" file="categories/swords/category.md" field={{key:'maker',name:'Maker',type:'text'}}
+        value={{explicit:false,state:'missing_required'}} types={{}}/>
+    </div>
+  </section>;
 }

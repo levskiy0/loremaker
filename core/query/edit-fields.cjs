@@ -1,0 +1,118 @@
+const { readScope, continuation, fail } = require('./access.cjs');
+const { canReadDefinitions } = require('./definitions.cjs');
+const { resolve, readBudget } = require('../v2/value.cjs');
+const { pathFor } = require('../v2/document.cjs');
+
+const bytes = value => Buffer.byteLength(JSON.stringify(value));
+const maxBytes = 1024 * 1024;
+
+// Keep named types as a shared dictionary. Expanding repeated nested type
+// definitions in each cell would make a small type graph grow exponentially.
+function collectTypes(field, index, types, pending) {
+  const stack = [field];
+  let size = 0;
+  while (stack.length) {
+    const item = stack.pop();
+    if (item.item) stack.push(item.item);
+    if (!item.members && !item.keys) continue;
+    const id = item.def.type;
+    if (types.has(id) || pending.has(id)) continue;
+    if (item.members) stack.push(...item.members.values());
+    if (id === 'enum' || id === 'composite') continue;
+    const doc = index.header(id);
+    pending.set(id, doc);
+    size += bytes(doc);
+    if (size > maxBytes || pending.size > 100) break;
+  }
+  return size;
+}
+
+// Resolve a page for one editor or an entire grid window in one consistent
+// snapshot. No article body, unrelated schema or unrequested entity header
+// crosses the bridge. Only an unrestricted raw-header editor may use this.
+function editFields(index, scope, { cursor, ...query }) {
+  return readScope(index, scope, context => {
+    const { project, revision, grant } = context;
+    if (!canReadDefinitions(grant, scope)) fail('ACCESS_DENIED');
+    const resume = continuation(context, ['editFields', query], cursor);
+    const { owner, ids = [] } = query;
+    const schema = context.schema();
+    const entry = schema.categories.get(owner) ?? schema.relations.get(owner);
+    if (!entry) fail('NOT_FOUND');
+    const rows = ids.map(id => {
+      if (context.entity(id)?.category !== owner) fail('NOT_FOUND');
+      return index.header(id);
+    });
+    const types = new Map(), items = [], catalog = { get: index.header, unmounted: index.unmounted };
+    const fields = [...entry.fields.values()];
+    const indexOfField = query.seek ? fields.findIndex(item => item.def.key === query.seek) : 0;
+    const start = resume.state?.after ?? Math.floor(Math.max(0, indexOfField) / 50) * 50;
+    let after = start, size = 0;
+    const budgets = rows.map(() => readBudget());
+    while (after < fields.length && items.length < 50) {
+      const descriptor = fields[after], field = descriptor.def;
+      const source = index.header(descriptor.origin);
+      const pending = new Map();
+      const cost = collectTypes(descriptor, index, types, pending);
+      const item = { ref: { project, id: source.id }, origin: typeof source.name === 'string' ? source.name : source.id,
+        file: pathFor(source), field, values: Object.create(null) };
+      for (const [i, row] of rows.entries()) {
+        const value = resolve(row, [field.key], schema, { editor: true, catalog }, budgets[i]);
+        if (query.compact && bytes(value) > 512) {
+          const preview = value.raw ?? value.value;
+          item.values[row.id] = { state: value.state, explicit: value.explicit, truncated: true,
+            value: (typeof preview === 'string' ? preview : JSON.stringify(preview)).slice(0, 128) + '…' };
+        } else item.values[row.id] = value;
+      }
+      size += cost + bytes(item);
+      if (size > maxBytes || pending.size + types.size > 100) {
+        if (!items.length) fail('INVALID_QUERY');
+        break;
+      }
+      for (const [id, type] of pending) types.set(id, type);
+      items.push(item);
+      after++;
+    }
+    const next = after < fields.length ? resume.next({ after }) : null;
+    const definition = index.header(owner);
+    return { revision, items, types: Object.fromEntries(types), start, next, complete: !next, total: fields.length,
+      name: typeof definition.name === 'string' ? definition.name : owner,
+      target: definition.kind === 'relation' ? entry.target : undefined };
+  });
+}
+
+function faces(index, scope, { ids, targets }) {
+  return readScope(index, scope, context => {
+    const { grant, revision, project, db } = context;
+    if (!canReadDefinitions(grant, scope)) fail('ACCESS_DENIED');
+    const inherited = db.prepare(`SELECT d.header->>'shape' AS shape FROM ancestry a
+      JOIN documents d ON d.id=a.ancestor WHERE a.project=? AND a.category=? AND a.depth>0
+      AND d.header->>'shape' IN ('circle','square','diamond','hexagon') ORDER BY a.depth LIMIT 1`);
+    const allowed = targets && db.prepare(`SELECT 1 FROM ancestry WHERE project=? AND category=?
+      AND ancestor IN (SELECT value FROM json_each(?)) LIMIT 1`);
+    const selected = JSON.stringify(targets);
+    const categories = new Map();
+    const items = [];
+    for (const id of ids) {
+      const doc = index.header(id);
+      if (!doc || !['entity','category'].includes(doc.kind)) continue;
+      const category = doc.kind === 'entity' ? doc.category : id;
+      if (allowed && (doc.kind !== 'entity' || !allowed.get(project, category, selected))) continue;
+      if (!categories.has(category)) {
+        const { name, shape, parent, color } = index.header(category);
+        const parentShape = parent ? inherited.get(project, category)?.shape ?? 'circle' : undefined;
+        const ownShape = ['circle','square','diamond','hexagon'].includes(shape) ? shape : undefined;
+        categories.set(category, {
+          category, categoryName: typeof name === 'string' ? name.slice(0,256) : category,
+          ownShape, parentShape, shape: ownShape ?? parentShape ?? 'circle',
+          color: typeof color === 'string' && /^#[\da-f]{6}$/i.test(color) ? color : undefined
+        });
+      }
+      items.push({ ref: { project, id }, ...categories.get(category),
+        art: typeof doc.art === 'number' || (typeof doc.art === 'string' && /^\d{1,2}$/.test(doc.art)) ? Number(doc.art) : undefined,
+        symbol: typeof doc.symbol === 'string' ? doc.symbol.slice(0,80) : undefined });
+    }
+    return { revision, items, next: null, complete: true, total: items.length };
+  });
+}
+module.exports = { editFields, faces };

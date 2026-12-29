@@ -1,0 +1,244 @@
+import {useState,type ReactNode} from 'react';
+import {ArrowDownLeft,ArrowUpRight,BookOpen,Camera,ChartNoAxesColumnIncreasing,CheckSquare,ChevronRight,
+  CornerLeftUp,Hash,Layers3,Link2,List,LocateFixed,Pencil,Plus,Rows3,Shapes,Tags,Trash2,Type,X} from 'lucide-react';
+import {Button,Field,Pager,pageSize} from '../kit/Controls';
+import {Breadcrumb} from '../kit/Patterns';
+import {Confirmation} from '../kit/Overlays';
+import {useNames,useSchema} from '../schema/controls';
+import {renderTemplate} from '../schema/TypeBuilder';
+import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
+import type {Face,Graph,Ref,Summary,Value} from '../host';
+import {More,useFaces,useFields,useRequest,useWindow,useWorkspace} from './data';
+import {resolveType} from './Fields';
+import {Glyph,tint} from './Picture';
+import type {Entity} from './Drafts';
+import '../editor/editor.css';
+import '../editor/inspector.css';
+import './entities.css';
+
+function isRef(value:unknown):value is Ref{
+  return !!value&&typeof value==='object'&&'project' in value&&typeof value.project==='string'&&
+    'id' in value&&typeof value.id==='string';
+}
+export function formatValue(value:unknown,field?:Attribute,types:Record<string,Definition>={}):string{
+  if(value===undefined)return '—';
+  if(typeof value==='boolean')return value?'Yes':'No';
+  if(isRef(value))return value.id;
+  if(field){
+    const resolved=resolveType(field,types);
+    const option=resolved.options?.find(o=>optionKey(o)===value);
+    if(option)return optionName(option);
+    const named=types[field.type];
+    if(named?.display&&typeof named.display==='string'&&value&&typeof value==='object'){
+      const samples=new Map(Object.entries(value).map(([key,v])=>[key,String(v)]));
+      const text=renderTemplate(named.display,named.attributes??[],samples);
+      if(text)return text;
+    }
+  }
+  return typeof value==='object'?JSON.stringify(value):value===''?'“”':String(value);
+}
+
+export function Property({field,origin,file,value,types}:{
+  field:Attribute,origin:string,file:string,value?:Value,types:Record<string,Definition>
+}){
+  const workspace=useWorkspace();
+  const {project}=useSchema();
+  const {key,name,type,unit}=field;
+  const icon=type==='boolean'?CheckSquare:type==='reference'?Link2:['integer','decimal','number'].includes(type)?
+    Hash:['enum','list','map'].includes(type)?List:Type;
+  const raw=value?.value;
+  return <Field label={name} icon={icon}>
+    {value?.state==='needs_review'?<div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>:
+      value?.state==='missing_required'?<span className="lk-error">Required value missing</span>:
+      type==='reference'&&isRef(raw)&&raw.project===project&&raw.id!==project?
+        <button className="li-ref" onClick={()=>workspace?.onSelect(raw.id)}>{raw.id}<ArrowUpRight size={14}/></button>:
+        <span className="li-value">{formatValue(raw,field,types)}{raw!==undefined&&unit&&' '+unit}</span>}
+    <details className="la-origin"><summary>{origin} · {value?.explicit?'Override':value?.state==='valid'?'Default':'Unset'}</summary>
+      <code>{file} · {key}</code></details>
+  </Field>;
+}
+
+function Related({title,children,count,incoming}:{
+  title:string,children:ReactNode,count:number,incoming?:boolean
+}){
+  const Icon=title==='Children'?Rows3:incoming?ArrowDownLeft:ArrowUpRight;
+  return <section className="li-section" aria-label={title}>
+    <div className="le-heading"><Icon size={16}/><h3>{title}</h3><span>{count}</span></div>
+    {children}
+  </section>;
+}
+function RelationList({graph,id,incoming,doc,full}:{graph:Graph,id:string,incoming?:boolean,doc?:Entity,full:boolean}){
+  const {onSelect}=useWorkspace();
+  const {project}=useSchema();
+  const [offset,set]=useState(0);
+  const edges=graph.edges.filter(edge=>(incoming?edge.target:edge.source).id===id&&edge.family==='relation');
+  const entries=edges.slice(offset,offset+pageSize);
+  const labels=useNames('relation',entries.flatMap(edge=>edge.type?[edge.type]:[]));
+  const nodes=new Map(graph.nodes.map(item=>[item.ref.id,item]));
+  const faces=useFaces(entries.map(edge=>(incoming?edge.source:edge.target).id));
+  if(!edges.length)return null;
+  const title=incoming?'Incoming relations':'Outgoing relations';
+  return <Related title={title} count={edges.length} incoming={incoming}>
+    {incoming&&full&&<small>Backlinks</small>}
+    <Pager offset={offset} total={edges.length} label={title} onChange={set}/>
+    {entries.map(edge=>{
+      const other=incoming?edge.source:edge.target;
+      const values=!incoming&&doc?.relations?.find(link=>link.id===edge.id)?.attributes;
+      return <div key={edge.source.id+'/'+edge.id}>
+        <Button className="li-row" disabled={other.id===project} onClick={()=>onSelect(other.id)}>
+          <Glyph face={faces.get(other.id)}/><span className="li-target">{nodes.get(other.id)?.name??other.id}
+            <span>{edge.type?labels.get(edge.type)??edge.type:'Relation'}</span>
+          </span>
+          <span className="li-weight"><ChartNoAxesColumnIncreasing size={14}/>Weight {edge.weight}</span>
+          <ChevronRight size={14}/>
+        </Button>
+        {values&&Object.keys(values).length>0&&<small>{Object.entries(values).map(([k,v])=>k+' · '+formatValue(v)).join(' · ')}</small>}
+      </div>;
+    })}
+  </Related>;
+}
+
+// React emits text nodes only. No HTML parser, executable links, embedded
+// images or project-provided handlers participate in article rendering.
+function inline(text:string){
+  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((s,i)=>i%2===0?s:s.startsWith('**')?
+    <strong key={i}>{s.slice(2,-2)}</strong>:<code key={i}>{s.slice(1,-1)}</code>);
+}
+export function Markdown({source}:{source:string}){
+  const [raw,toggle]=useState(false);
+  const headings:{text:string,id:string}[]=[];
+  const blocks:ReactNode[]=[];
+  let fence=false,lines:string[]=[];
+  function flush(){
+    const text=lines.join('\n');
+    if(lines.length)blocks.push(fence?<pre key={blocks.length}><code>{text}</code></pre>:<p key={blocks.length}>{inline(text)}</p>);
+    lines=[];
+  }
+  for(const line of source.split(/\r?\n/)){
+    const match=/^(#{1,6})\s+(.+)$/.exec(line);
+    if(line.startsWith('```')){flush();fence=!fence}
+    else if(fence)lines.push(line);
+    else if(match){
+      flush();
+      const id='section-'+headings.length;
+      headings.push({id,text:match[2]});
+      blocks.push(<h3 id={id} tabIndex={-1} key={id} aria-level={Math.min(6,match[1].length+1)}>{inline(match[2])}</h3>);
+    }else if(line.trim())lines.push(line);else flush();
+  }
+  flush();
+  return <section className="li-section la-prose">
+    <div className="le-heading"><BookOpen size={15}/><h3>Article</h3>
+      <Button aria-pressed={raw} onClick={()=>toggle(!raw)}>{raw?'Preview':'Source'}</Button></div>
+    {raw?<pre>{source}</pre>:<>
+      {headings.length>1&&<nav aria-label="Contents">{headings.map(({text,id})=>
+        <a key={id} href={'#'+id} onClick={event=>{event.preventDefault();document.getElementById(id)?.focus()}}>{text}</a>)}</nav>}
+      {blocks.length?blocks:<p>No article yet.</p>}
+    </>}
+  </section>;
+}
+
+export function Cap({category,face,children}:{category:string,face?:Face,children?:ReactNode}){
+  return <header><Layers3 size={17} style={{color:tint(face?.category,face?.color)}}/>
+    <strong>{category}</strong>{children}</header>;
+}
+
+export function Identity({name,face,category,body,more,editable,doc,full,edit,showWiki,locate,copy}:{
+  name:string,face?:Face,category:string,body?:string,more?:boolean,editable:boolean,doc?:Entity,full?:boolean,
+  edit:(focus?:string)=>void,showWiki:()=>void,locate:()=>void,copy:()=>void
+}){
+  return <div className="le-intro">
+    {full&&<small>{category}</small>}
+    <div className="li-identity">
+      <button className="li-picture" aria-label="Change image" disabled={!editable} onClick={()=>edit('appearance')}>
+        <Glyph face={face} doc={doc}/>{editable&&<Camera size={16}/>}
+      </button>
+      <h2>{name}</h2>
+    </div>
+    {!full&&body&&<p>{body.slice(0,220).split(/\r?\n\s*\r?\n/)[0]}{body.length>220||more?'…':''}</p>}
+    <div className="li-actions">
+      {editable&&<Button variant="primary" onClick={()=>edit()}><Pencil size={15}/>Edit</Button>}
+      {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
+      {editable&&<Button onClick={()=>edit('appearance')}><Shapes size={16}/>Appearance</Button>}
+      <Button onClick={()=>locate()}><LocateFixed size={15}/>Locate in graph</Button>
+      <Button variant="icon" aria-label="Copy link" title="Copy link" onClick={copy}><Link2 size={15}/></Button>
+    </div>
+  </div>;
+}
+
+// Single resolver for either density. Keep the slot adjacent to the same
+// source and selection so a domain presentation can mount a shared grid.
+export function Presentation({refId,full=false,children}:{refId:string,full?:boolean,children?:ReactNode}){
+  const {project,editable}=useSchema();
+  const {edit,onSelect,create,remove,search,notice,busy,error,focus}=useWorkspace();
+  const [confirm,setConfirm]=useState(false);
+  const ref={project,id:refId};
+  const result=useRequest({type:'get',ref});
+  const item=result?.data?.item;
+  const doc=result?.data?.header as Entity|undefined;
+  const face=useFaces([refId]).get(refId);
+  const schema=useFields(item?.category,[refId],false,focus);
+  const section=useWindow({type:'section',ref});
+  const links=useWindow({type:'neighbors',ref,depth:1});
+  const rows=useWindow({type:'page',parent:refId});
+  const parent=useRequest(item?.parent?{type:'page',ids:[item.parent]}:undefined)?.data?.items[0];
+  const childrenFaces=useFaces(rows.data?.items.map(row=>row.ref.id)??[]);
+  const [tagPage,setTagPage]=useState(0);
+  const name=item?.name??refId;
+  const category=face?.categoryName??item?.category??'Entity';
+  const body=section.data?.items.join('');
+  const close=()=>onSelect();
+  const visit=(target:Summary)=>onSelect(target.ref.id);
+  const tags=item?.tags??[];
+  async function copy(){
+    const link='lore://'+project+'/'+refId;
+    try{await navigator.clipboard.writeText(link);notice('Link copied')}catch{notice(link)}
+  }
+  if(!item)return <div className="lk-body"><p>{result?.error?'Entity unavailable.':'Opening entity…'}</p>
+    <Button onClick={close}>Close inspector</Button></div>;
+  return <>
+    {!full&&<Cap category={category} face={face}>
+      <Button variant="icon" aria-label="Close inspector" title="Close inspector" onClick={close}><X size={18}/></Button>
+    </Cap>}
+    <div className={full?'la-article':'lk-body'}>
+      {full&&<Breadcrumb path={[...(parent?[{id:parent.ref.id,name:parent.name??parent.ref.id}]:[]),{id:refId,name}]}
+        onChange={id=>onSelect(id)}/>}
+      <Identity name={name} face={face} category={category} body={body} more={!!section.next}
+        editable={editable} doc={doc} full={full} edit={focus=>edit(refId,focus)}
+        showWiki={()=>onSelect(refId,'Wiki')} locate={()=>onSelect(refId,'Graph')} copy={copy}/>
+      {children}
+      <div className="le-properties">
+        {parent&&<Field label="Parent" icon={CornerLeftUp}><button className="li-ref" onClick={()=>visit(parent)}>{parent.name??parent.ref.id}<ArrowUpRight size={14}/></button></Field>}
+        {!!tags.length&&<Field label="Tags" icon={Tags}>
+          <div className="li-tags">{tags.slice(tagPage,tagPage+pageSize).map(tag=>
+            <button className="lk-tag" key={tag} onClick={()=>search(tag)}>#{tag}</button>)}</div>
+          <Pager offset={tagPage} total={tags.length} onChange={setTagPage}/>
+        </Field>}
+        {schema.data?.items.map(item=><Property {...item} key={item.field.key} types={schema.data!.types} value={item.values[refId]}/>)}
+        {schema.error&&<p role="alert">Properties unavailable. Try again after the project refreshes.</p>}
+        <More {...schema} label="properties"/>
+      </div>
+      {full&&body!==undefined&&<><Markdown source={body}/><More {...section} label="article section"/></>}
+      {!!rows.data?.items.length&&<Related title="Children" count={rows.data.total??rows.data.items.length}>
+        {rows.data.items.map(row=><Button key={row.ref.id} className="li-row" onClick={()=>visit(row)}>
+          <Glyph face={childrenFaces.get(row.ref.id)}/><span className="li-target">{row.name??row.ref.id}</span>
+          {row.category&&(childrenFaces.get(row.ref.id)?.categoryName??row.category)}<ChevronRight size={14}/></Button>)}
+        <More {...rows} label="children"/>
+      </Related>}
+      {links.data&&<>
+        <RelationList graph={links.data} id={refId} doc={doc} full={full}/>
+        <RelationList graph={links.data} id={refId} incoming full={full}/>
+        {links.next&&<Button onClick={links.next}>More relations</Button>}
+      </>}
+      <div className="li-section la-origin">
+        {editable&&<div className="la-line">
+          <Button onClick={()=>create(refId)}><Plus size={15}/>Add child</Button>
+          <Button onClick={()=>setConfirm(true)}><Trash2 size={15}/>Delete</Button>
+        </div>}
+        {error&&<p role="alert">{error}</p>}
+        <small>Source</small><code>{result?.data?.file??project+'/'+refId}</code>
+      </div>
+    </div>
+    {confirm&&<Confirmation title="Delete this entity?" action="Delete entity" onCancel={()=>setConfirm(false)}
+      onConfirm={()=>{setConfirm(false);if(!busy)remove()}}><p>Delete {name} and its outgoing relations?</p></Confirmation>}
+  </>;
+}

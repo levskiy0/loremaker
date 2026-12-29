@@ -1,0 +1,187 @@
+import {useEffect,useRef,useState,type CSSProperties,type MouseEvent,type KeyboardEvent} from 'react';
+import * as Popover from '@radix-ui/react-popover';
+import {Hand,Layers,Maximize,Minus,MousePointer2,Plus,Settings2,SlidersHorizontal,TableOfContents} from 'lucide-react';
+import {Button,MultiSelect,Pager,pageSize} from '../kit/Controls';
+import {Switch} from '../kit/Inputs';
+import {TooltipButton} from '../kit/Overlays';
+import {useNames,useSchema} from '../schema/controls';
+import type {Summary} from '../host';
+import {Picture,tint} from '../entities/Picture';
+import {useFaces,useWindow,useWorkspace} from '../entities/data';
+import './graph.css';
+
+type Point={x:number,y:number};
+function location(index:number,count:number,width:number,height:number):Point{
+  if(width<560&&count<=7){
+    const x=Math.min(114,(width-160)/4);
+    const y=Math.min(155,(height-200)/(count<=5?2:3));
+    if(count<=3)return [{x:0,y:0},{x:-x/2,y:-y},{x:x/2,y}][index];
+    return [{x:0,y:0},{x:-x,y:-y},{x,y:-y},{x,y},{x:-x,y},{x:-x,y:0},{x,y:0}][index];
+  }
+  if(!index)return {x:0,y:0};
+  let ring=1;
+  while(index>ring*7){index-=ring*7;count-=ring*7;ring++}
+  const angle=2*Math.PI*(index-1)/Math.min(count-1,ring*7)+.31*ring;
+  return {x:Math.cos(angle)*192*ring,y:Math.sin(angle)*164*ring};
+}
+function boundary(shape:string|undefined,x:number,y:number){
+  const a=Math.abs(x),b=Math.abs(y);
+  if(shape==='square')return 31/Math.max(a,b);
+  if(shape==='diamond')return 31/(a+b);
+  if(shape==='hexagon')return 31/Math.max(a+b/2,b);
+  return 31;
+}
+type MenuState={item:Summary,trigger:HTMLElement,x:number,y:number};
+export function Neighborhood(){
+  const {selection,records,onSelect,create,edit}=useWorkspace();
+  const {editable,project}=useSchema();
+  const surface=useRef<HTMLElement>(null);
+  const [bounds,setBounds]=useState({width:900,height:750});
+  useEffect(()=>{
+    if(typeof ResizeObserver==='undefined')return;
+    const observer=new ResizeObserver(([entry])=>setBounds(entry.contentRect));
+    observer.observe(surface.current!);
+    return ()=>observer.disconnect();
+  },[]);
+  const [depth,setDepth]=useState<1|2|3>(2);
+  const [showWeak,setWeak]=useState(false);
+  const [list,setList]=useState(false);
+  const [hand,setHand]=useState(false);
+  const [offset,setOffset]=useState(0);
+  const [filters,setFilters]=useState<string[]>([]);
+  const [scale,zoom]=useState(1);
+  const [pan,move]=useState<Point>({x:0,y:0});
+  const [hover,setHover]=useState<string>();
+  const [menu,setMenu]=useState<MenuState>();
+  const [positions,setPositions]=useState(new Map<string,Point>());
+  const drag=useRef<{id?:string,x:number,y:number,origin:Point,active:boolean}>(undefined);
+  const ref={project,id:selection??records[0]?.ref.id};
+  const graph=useWindow(ref.id?{type:'neighbors',ref,depth,includeContainment:true}:undefined);
+  const window=graph.data;
+  const all=new Map<string,Summary>();
+  for(const item of [...window?.nodes??[],...records])if(all.size<200&&!all.has(item.ref.id)&&item.ref.id!==project)all.set(item.ref.id,item);
+  const faces=useFaces([...all.keys()]);
+  const categories=new Map<string,string>();
+  for(const item of all.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??item.category);
+  const visible=[...all.values()].filter(item=>!filters.length||filters.includes(item.category??''));
+  const anchors=new Map(visible.map(({ref},i)=>[ref.id,positions.get(ref.id)??location(i,visible.length,bounds.width,bounds.height)]));
+  const edges=window?.edges??[];
+  const labels=useNames('relation',edges.flatMap(edge=>edge.type?[edge.type]:[]));
+  function select(id:string){if(!drag.current?.active)onSelect(id);drag.current=undefined}
+  function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item:Summary){
+    event.preventDefault();
+    const trigger=event.currentTarget;
+    trigger.focus();
+    const rect=trigger.getBoundingClientRect();
+    setMenu({trigger,item,x:rect.left+rect.width/2,y:rect.bottom});
+  }
+  function reset(){setPositions(new Map());move({x:0,y:0});zoom(1)}
+  const actions=menu?[
+    ...editable?[{label:'Edit',run:()=>edit(menu.item.ref.id)},{label:'Add child',run:()=>create(menu.item.ref.id)}]:[],
+    {label:'Open in Wiki',run:()=>onSelect(menu.item.ref.id,'Wiki')},
+    {label:'Locate in graph',run:()=>{onSelect(menu.item.ref.id);reset()}}
+  ]:[];
+  const step=(by:number)=>zoom(value=>Math.max(.25,Math.min(2,value+by)));
+  return <section ref={surface} className="la-board" aria-label="Neighborhood">
+    <div className="la-rail">
+      <TooltipButton label="Pointer" aria-pressed={!hand} onClick={()=>setHand(false)}><MousePointer2 size={16}/></TooltipButton>
+      <TooltipButton label="Hand" aria-pressed={hand} onClick={()=>setHand(true)}><Hand size={16}/></TooltipButton>
+      {editable&&<TooltipButton label="Create entity" onClick={()=>create()}><Plus size={17}/></TooltipButton>}
+      <TooltipButton label="Entity list" aria-pressed={list} onClick={()=>setList(!list)}><TableOfContents size={16}/></TooltipButton>
+      <Popover.Root><Popover.Trigger asChild><Button variant="icon" aria-label="Graph scope" title="Graph scope"><SlidersHorizontal size={16}/></Button></Popover.Trigger>
+        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
+          <strong>Categories</strong>
+          <MultiSelect label="Categories" placeholder="All categories" value={filters} onChange={setFilters}
+            options={[...categories].map(([id,name])=>({id,name,color:tint(id)}))}/>
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
+      <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph depth" aria-label="Graph depth"><Layers size={15}/>{depth}</Button></Popover.Trigger>
+        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
+          <strong>Depth</strong>
+          {([1,2,3] as const).map(n=><Button key={n} aria-pressed={depth===n} onClick={()=>setDepth(n)}>{n} {n===1?'step':'steps'}</Button>)}
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
+      <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph settings" aria-label="Graph settings"><Settings2 size={16}/></Button></Popover.Trigger>
+        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
+          <Switch label="Show weak links" checked={showWeak} onChange={setWeak}/>
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
+    </div>
+    <div className={list?'la-node-list':'la-canvas'} data-hand={hand} onPointerDown={event=>{
+      drag.current=undefined;
+      if(list||event.button!==0)return;
+      const id=hand?undefined:(event.target as HTMLElement).closest<HTMLElement>('[data-entity]')?.dataset.entity;
+      drag.current={id,x:event.clientX,y:event.clientY,origin:id?anchors.get(id)!:pan,active:false};
+    }} onPointerMove={event=>{
+      const state=drag.current;
+      if(!state||!event.buttons)return;
+      const dx=event.clientX-state.x,dy=event.clientY-state.y;
+      if(!state.active&&Math.hypot(dx,dy)<5)return;
+      state.active=true;event.currentTarget.setPointerCapture(event.pointerId);
+      if(state.id)setPositions(new Map(positions).set(state.id,{x:state.origin.x+dx/scale,y:state.origin.y+dy/scale}));
+      else move({x:state.origin.x+dx,y:state.origin.y+dy});
+    }} onPointerUp={()=>{drag.current=undefined}} onWheel={e=>{if(!list)step(e.deltaY>0?-.1:.1)}}>
+      <div className={list?'la-list-items':'la-world'} style={list?{}:{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+scale+')'}}>
+        {!list&&<svg className="la-edges" aria-hidden="true">
+          <defs><marker id="edge-tip" orient="auto" refX="7" refY="3" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="6">
+            <path d="M0 0 L8 3 L0 6 L2 3 Z" fill="#88b9d1"/></marker></defs>
+          {edges.map(edge=>{
+            const a=edge.source.id,b=edge.target.id,start=anchors.get(a),end=anchors.get(b);
+            const active=!![a,b].find(id=>id===selection||id===hover);
+            if(!start||!end||(!showWeak&&!active&&edge.weight===1))return null;
+            const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
+            if(length<65)return null;
+            const x=dx/length,y=dy/length,r=boundary(faces.get(a)?.shape,x,y),s=boundary(faces.get(b)?.shape,x,y);
+            const label=edge.type?(labels.get(edge.type)??edge.type)+' · '+edge.weight:'Parent';
+            return <g key={edge.family+'/'+a+'/'+edge.id}>
+              <line x1={start.x+x*r} y1={start.y+y*r} x2={end.x-x*s} y2={end.y-y*s} markerEnd="url(#edge-tip)"
+                stroke={active?'#8acde4':'#59677f'} strokeWidth={.6+(edge.weight??1)*.42}/>
+              {(active||edges.length<15)&&<text x={(start.x+end.x)/2} y={(start.y+end.y)/2-5}>{label.slice(0,24)}</text>}
+            </g>;
+          })}
+        </svg>}
+        {(list?visible.slice(offset,offset+pageSize):visible).map(item=>{
+          const id=item.ref.id,point=anchors.get(id)!,face=faces.get(id);
+          return <button type="button" key={id} className={list?'la-list-row':'la-node'} data-entity={id}
+            aria-label={item.name??id} aria-pressed={selection===id} data-shape={face?.shape??'circle'}
+            onClick={()=>select(id)} onPointerEnter={()=>setHover(id)} onPointerLeave={()=>setHover(undefined)}
+            onFocus={()=>setHover(id)} onBlur={()=>setHover(undefined)}
+            onContextMenu={e=>context(e,item)} onKeyDown={e=>{
+              if(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey))context(e,item);
+              if(e.key==='Enter'&&e.altKey){e.preventDefault();onSelect(id,'Wiki')}
+            }}
+            style={{'--tint':tint(item.category,face?.color),left:point.x,top:point.y} as CSSProperties}>
+            <span className="la-frame"><span><Picture art={face?.art} symbol={face?.symbol}/></span></span>
+            <span className="la-caption" title={item.name??id}>{item.name??id}</span>
+            {list&&item.category&&<small>{face?.categoryName??item.category}</small>}
+          </button>;
+        })}
+      </div>
+      {list&&<Pager offset={offset} total={visible.length} onChange={setOffset}/>}
+      {!visible.length&&<Button onClick={()=>setFilters([])}>Clear category filters</Button>}
+    </div>
+    <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
+      {window?.reason&&<small>{window.reason.replaceAll('_',' ')}</small>}
+      {graph.next&&<Button onClick={graph.next}>More neighbors</Button>}
+    </div>
+    {!list&&<div className="la-zoom">
+      <TooltipButton label="Zoom out" onClick={()=>step(-.15)}><Minus size={14}/></TooltipButton>
+      <Button onClick={reset}>{Math.round(scale*100)}%</Button>
+      <TooltipButton label="Zoom in" onClick={()=>step(.15)}><Plus size={14}/></TooltipButton>
+      <TooltipButton label="Reset layout" onClick={reset}><Maximize size={14}/></TooltipButton>
+    </div>}
+    {menu&&<Popover.Root open onOpenChange={open=>{if(!open)setMenu(undefined)}}>
+      <Popover.Anchor style={{position:'fixed',left:menu.x,top:menu.y}}/>
+      <Popover.Portal><Popover.Content role="menu" className="lk-kit lk-menu lk-commands" collisionPadding={10}
+        onCloseAutoFocus={e=>{e.preventDefault();menu.trigger.focus()}} onKeyDown={event=>{
+          const buttons=[...event.currentTarget.querySelectorAll('button')];
+          const i=buttons.indexOf(document.activeElement as HTMLButtonElement);
+          if(['ArrowUp','ArrowDown'].includes(event.key)){
+            event.preventDefault();buttons[(buttons.length+i+(event.key==='ArrowUp'?-1:1))%buttons.length].focus();
+          }
+        }}>
+        {actions.map(action=><Button role="menuitem" key={action.label} onClick={()=>{setMenu(undefined);action.run()}}>{action.label}</Button>)}
+      </Popover.Content></Popover.Portal>
+    </Popover.Root>}
+  </section>;
+}

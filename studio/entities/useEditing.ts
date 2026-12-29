@@ -1,0 +1,148 @@
+import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
+import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
+import {Drafts,entity,modified,type Entity} from './Drafts';
+import type {View} from './data';
+
+type Position={selection?:string,view:View,focus?:string};
+type Step={position:Position,trigger:Element|null};
+export function useEditing(client:SessionClient,manifest:Manifest|undefined,editable:boolean,notice:(text:string)=>void){
+  const [drafts]=useState(()=>new Drafts());
+  useSyncExternalStore(drafts.subscribe,drafts.snapshot);
+  const [position,move]=useState<Position>({view:'Graph'});
+  const [history,setHistory]=useState<Step[]>([]);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const running=useRef(false);
+  const active=useRef<AbortController>(undefined);
+  const {selection,view}=position;
+  const project=manifest?.project??'';
+  const base=manifest?.revision;
+  const writable=useRef(editable);
+  writable.current=editable;
+  const ref=(id:string):Ref=>({project,id});
+  const current=selection?drafts.read(ref(selection)):undefined;
+  const dirty=drafts.all.some(modified);
+  const modalDirty=useRef(false);
+  const guarded=useMemo(()=>client.desktop?{...client,desktop:{...client.desktop,dirty:(flag:boolean)=>{
+    modalDirty.current=flag;
+    client.desktop?.dirty?.(flag||drafts.all.some(modified));
+  }}}:client,[client,drafts]);
+  useEffect(()=>{
+    client.desktop?.dirty?.(dirty||modalDirty.current);
+    function warn(e:BeforeUnloadEvent){if(dirty&&!client.desktop){e.preventDefault();e.returnValue=true}}
+    window.addEventListener('beforeunload',warn);
+    return ()=>window.removeEventListener('beforeunload',warn);
+  },[client,dirty]);
+  useEffect(()=>()=>active.current?.abort(),[]);
+  // A filtered list cannot decide if an ID still exists. Check the selected
+  // ID separately on a revision change, retaining a locally modified copy.
+  useEffect(()=>{
+    if(!selection||!base||!manifest.complete||current&&!current.original)return;
+    const abort=new AbortController();
+    client.query({type:'page',ids:[selection]},abort.signal).then(result=>{
+      if(abort.signal.aborted||result.revision!==base)return;
+      const draft=drafts.read(ref(selection));
+      if(draft&&!modified(draft)&&draft.base!==base)drafts.drop(draft.ref);
+      if(!result.items.length&&(!draft||!modified(draft)))move(previous=>({...previous,selection:undefined}));
+    },()=>{});
+    return ()=>abort.abort();
+  },[client,base,selection,manifest?.complete]);
+  function navigate(next:Position){
+    if(running.current)return;
+    active.current?.abort();
+    if(current&&!modified(current)&&selection!==next.selection)drafts.drop(current.ref);
+    if(position.view!==next.view||position.selection!==next.selection){
+      const step={position,trigger:document.activeElement};
+      setHistory([...history.slice(-49),step]);
+    }
+    setError('');
+    move(next);
+  }
+  function select(id?:string,next=view){
+    navigate({selection:id,view:next,focus:id===selection?position.focus:undefined});
+    if(!id&&selection)requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-entity="'+selection+'"]')?.focus());
+  }
+  function back(){
+    const last=history.at(-1);
+    if(!last||running.current)return;
+    active.current?.abort();
+    if(current&&!modified(current)&&last.position.selection!==selection)drafts.drop(current.ref);
+    setHistory(history.slice(0,-1));move(last.position);setError('');
+    requestAnimationFrame(()=>{
+      if(last.trigger instanceof HTMLElement&&last.trigger.isConnected)last.trigger.focus();
+      else document.querySelector<HTMLElement>('.la-editor [data-initial-focus],.ls-modes [aria-pressed=true]')?.focus();
+    });
+  }
+  function create(parent?:string){
+    if(!editable||!base||busy)return;
+    const id='ent-'+crypto.randomUUID();
+    try{
+      drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category:'',body:'',parent});
+      navigate({view,selection:id});
+    }catch(e){notice((e as Error).message)}
+  }
+  async function edit(id:string,focus?:string){
+    if(!editable||!base||busy)return;
+    const existing=drafts.read(ref(id));
+    active.current?.abort();
+    const controller=new AbortController();
+    active.current=controller;
+    try{
+      if(!existing){
+        const doc=await readDocument(client,ref(id),base,controller.signal);
+        if(controller.signal.aborted||!writable.current||doc.kind!=='entity')return;
+        drafts.put(ref(id),base,{},doc as Entity);
+      }
+      navigate({selection:id,view,focus});
+    }catch(e){if(!controller.signal.aborted)notice(String(e).includes('Eight pending')?(e as Error).message:'Cannot open this entity. Check the latest revision.')}
+  }
+  function discard(){
+    if(!current||busy)return;
+    drafts.drop(current.ref);
+    setError('');
+    if(!current.original)back();
+    else move({view,selection});
+  }
+  async function publish(remove=false){
+    if(!selection||!editable||!base||running.current||!remove&&!current)return;
+    const change=drafts.read(ref(selection));
+    if(change&&change.base!==base)return;
+    setBusy(true);running.current=true;setError('');
+    try{
+      const ops:Operation[]=[];
+      if(remove)ops.push({op:'remove',id:selection});
+      else if(change){
+        const doc=entity(change);
+        const invalid=document.querySelector<HTMLElement>('.la-editor [aria-invalid=true],.la-editor :invalid');
+        if(invalid){invalid.focus();throw Error('invalid')}
+        if(!doc.name?.trim()||!doc.category)throw Error('invalid');
+        if(change.patch.categoryShape!==undefined){
+          const category=await readDocument(client,ref(doc.category),change.base);
+          ops.push({op:'put',doc:{...category,shape:change.patch.categoryShape||undefined}});
+        }
+        ops.push({op:'put',doc});
+      }
+      const review=await client.preview(JSON.parse(JSON.stringify(ops)),change?.base??base);
+      if(review.counts.blocking){
+        setError(review.blocking.map(issue=>(issue.path?issue.path+' · ':'')+issue.code.toLowerCase().replaceAll('_',' ')).join(', '));
+        return;
+      }
+      if(!writable.current)throw Error('paused');
+      const receipt=await client.commit(review.reviewId);
+      if(ops.length===1&&!remove)drafts.committed(ref(selection),review.base,receipt.revision);
+      else drafts.drop(ref(selection));
+      move({view,selection:remove?undefined:selection,focus:remove?undefined:position.focus});
+      notice(remove?'Entity deleted':'Entity saved');
+    }catch(e){
+      setError(/STALE_BASE|CONFLICT|UNREVIEWED_PATCH|INDEX_PENDING/.test(String(e))?
+        'External changes. Your draft is still here. Review the latest version.':'Check the required fields, values and project access.');
+    }finally{running.current=false;setBusy(false)}
+  }
+  function save(){
+    const active=document.activeElement;
+    if(active instanceof HTMLInputElement&&active.closest('.lk-add-tag'))active.blur();
+    void publish();
+  }
+  return {...position,canBack:!!history.length,back,onSelect:select,create,edit,discard,save,remove:()=>publish(true),
+    drafts,busy,error,guarded,current};
+}

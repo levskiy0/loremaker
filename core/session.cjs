@@ -28,6 +28,8 @@ const querySchema = z.discriminatedUnion('type', [
     kind: z.enum(['category', 'type', 'relation', 'field']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
   }),
+  variant('editFields', { owner: id, ids: z.array(id).max(50).optional(), compact: z.boolean().optional(), seek: z.string().max(128 * 1024).optional(), cursor }),
+  variant('faces', { ids: z.array(id).max(100), targets: z.array(id).max(100).optional() }),
   variant('definitionFields', { parent: id.optional(), bundles: z.array(id).max(100).optional(), cursor }),
   variant('context', contextFields),
   variant('page', {
@@ -297,7 +299,7 @@ async function connect(info, profile, options = {}) {
     if (signal?.aborted) fail('ABORTED');
     if (Array.isArray(input?.ids) && input.ids.length > 1000) fail('INVALID_QUERY');
     const { requestId, fresh, ...q } = checked(querySchema, input);
-    const definitions = q.type === 'definitions' || q.type === 'definitionFields';
+    const definitions = q.type === 'definitions' || q.type === 'definitionFields' || q.type === 'editFields' || q.type === 'faces';
     if (definitions) grant('preview', token);
     const key = requestId ?? Symbol();
     if (key === 'index' || Buffer.byteLength(JSON.stringify(q)) > 1024 * 1024) fail('INVALID_QUERY');

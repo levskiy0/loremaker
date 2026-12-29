@@ -8,6 +8,7 @@ const { fingerprint } = require('./v2/recovery.cjs');
 const { openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, fail } = require('./query/access.cjs');
 const { page, section, summaries } = require('./query/page.cjs');
+const { editFields, faces } = require('./query/edit-fields.cjs');
 const { definitions, definitionFields, canReadDefinitions } = require('./query/definitions.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
@@ -102,13 +103,18 @@ function lookup(ref) {
     const result = { revision, item };
     // A raw header can include arbitrary nested references, hidden fields
     // and links. Only an unrestricted editor gets that representation.
-    if (canReadDefinitions(grant, scope)) result.header = header;
+    if (canReadDefinitions(grant, scope)) {
+      result.header = header;
+      result.file = context.db.prepare('SELECT path FROM documents WHERE id=?').get(ref.id).path;
+    }
     return result;
   });
 }
 
 function read({ type, ...params }) {
   switch (type) {
+    case 'editFields': return editFields(index, scope, params);
+    case 'faces': return faces(index, scope, params);
     case 'definitionFields': return definitionFields(index, scope, params);
     case 'definitions': return definitions(index, scope, params);
     case 'search': return search(index, scope, params);
