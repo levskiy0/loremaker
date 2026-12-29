@@ -204,6 +204,16 @@ test('temporary verification preserves the staged editor but revoked access tear
   }finally{instance.unmount();client.close();vi.unstubAllGlobals()}
 });
 
+test('a derived window preserves both explicit placements of one visible entity',()=>{
+  const second={...placement,id:'second',renderer:'table',x:305,y:-170};
+  const first={...placement,renderer:'icon',x:-310,y:-200};
+  const scene=project({nodes:[item],edges:[],derive:true},{...sheet,placements:[first,second]});
+  expect(scene.placements.map(p=>[p.id,p.x,p.y,p.appearance.renderer.name])).toEqual([
+    ['p',-310,-200,'icon'],['second',305,-170,'table']
+  ]);
+  expect(new Set(scene.placements.map(p=>p.key)).size).toBe(2);
+});
+
 test('an explicit placement cannot steal a derived ID from a different ref',()=>{
   const other={ref:{...ref,id:'second'},category:'tools'};
   const result=project({nodes:[item,other],edges:[],derive:true},
