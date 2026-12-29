@@ -1,0 +1,246 @@
+const fs = require('node:fs');
+const path = require('node:path');
+const { z } = require('zod');
+const { readScope, fail } = require('../query/access.cjs');
+const { isSafeKey } = require('../v2/document.cjs');
+const { isId } = require('../v2/value.cjs');
+const { read } = require('../v2/recovery.cjs');
+const { fold } = require('./terms.cjs');
+const { searchFields, parseSearch, rankedPassages } = require('./lexical.cjs');
+const { fitEvidence, citationCap } = require('./budget.cjs');
+
+const key = z.string().min(1).max(256).refine(k => isSafeKey(k) && !k.includes('.') && !k.includes('\0'));
+const scalar = z.union([z.string().min(1).max(1024).refine(s => s.isWellFormed() && !s.includes('\0')),
+  z.number(), z.boolean()]);
+const timestamp = z.union([z.iso.date(), z.iso.datetime({ offset: true })])
+  .refine(value => Number.isFinite(Date.parse(value)));
+const contextFields = {
+  text: z.string().max(8256).trim().min(1),
+  filters: z.record(key, z.union([scalar, searchFields.tags.unwrap()])).optional(),
+  asOf: timestamp.optional(), receiver: z.string().min(1).max(256).optional(),
+  maxTokens: z.int().positive().optional()
+};
+const request = z.strictObject(contextFields);
+const lexicalFilters = z.strictObject({ category: searchFields.category, tags: searchFields.tags });
+
+// project.md can declare evidence: {category: policies, identity: sku,
+// audience: {field: publication, value: public}, dimensions: [region],
+// effectiveFrom: start, effectiveTo: end, value: window}. Query with
+// filters: {sku: 'A-10', region: 'EU'}. These keys name category attributes,
+// never grants. A mapping limits support context to this source even in
+// mixed projects. Other entities remain available through scoped search.
+const mapping = z.strictObject({
+  category: z.string().refine(isId), identity: key, dimensions: z.array(key).max(16).default([]),
+  audience: z.strictObject({ field: key, value: scalar }),
+  effectiveFrom: key.optional(), effectiveTo: key.optional(), value: key
+});
+
+// Compare UTC seconds plus the original fractional digits. Date.parse
+// alone drops sub-millisecond precision at a half-open interval boundary.
+function instant(value) {
+  const seconds = new Date(value).toISOString().split('.')[0];
+  return seconds + '.' + (value.match(/\.(\d+)/)?.[1] ?? '').replace(/0+$/, '');
+}
+
+function sources(index, access) {
+  const { db, project, grant } = access;
+  const locate = db.prepare('SELECT path,hash FROM documents WHERE project=? AND id=?');
+  const dependencies = new Set([project]);
+  const origins = new WeakMap();
+  function citation(id, quote, heading, fieldPath, origin) {
+    const { path, hash } = locate.get(project, id);
+    const visible = grant.field('category');
+    const item = { ref: { project, id }, path: visible ? path : null, heading, revision: hash, quote };
+    if (fieldPath !== undefined) {
+      item.fieldPath = fieldPath;
+      origins.set(item, origin);
+      item.origin = visible && access.document(origin) ? origin : null;
+    } else item.origin = origin;
+    return item;
+  }
+  function verify(evidence) {
+    for (const item of evidence) {
+      dependencies.add(item.ref.id);
+      if (origins.has(item)) dependencies.add(origins.get(item));
+    }
+    try {
+      const root = index.root;
+      for (const id of dependencies) {
+        const source = locate.get(project, id);
+        const file = path.join(root, source.path);
+        if (!file.startsWith(root + path.sep) || fs.realpathSync.native(file) !== file ||
+            read(file)?.hash !== source.hash || !index.observed(source.path)) fail('INDEX_PENDING');
+      }
+    } catch { fail('INDEX_PENDING'); }
+  }
+  return { citation, verify, dependencies };
+}
+
+const insufficient = (excluded = false) => ({ items: [], status: 'insufficient_evidence', excluded });
+
+// Seek the complete scoped identity posting, independently of lexical
+// ranking. A built-in and a same-named attribute can share a posting key.
+// Stream IDs in stable order and retain only a bounded set of witnesses.
+function policy(index, access, source, map, q, query) {
+  const { db, grant, project } = access;
+  const { category, identity, dimensions, audience, effectiveFrom, effectiveTo, value } = map;
+  const fields = [identity, ...dimensions, audience.field, effectiveFrom, effectiveTo, value].filter(Boolean);
+  if (new Set(fields).size !== fields.length || !fields.every(grant.attribute)) return insufficient(true);
+  if (!grant.category(category)) return insufficient();
+  if (!db.prepare("SELECT 1 FROM documents WHERE id=? AND kind='category'").get(category)) return insufficient(true);
+  source.dependencies.add(category);
+  const filters = q.filters ?? {};
+  if (Object.keys(filters).some(k => k !== identity && !dimensions.includes(k) || Array.isArray(filters[k]))) {
+    fail('INVALID_QUERY');
+  }
+  const explicit = Object.hasOwn(filters, identity);
+  const keys = explicit ? [fold(String(filters[identity]).trim())] :
+    new Set([query.exact, ...query.groups.map(group => group.exact)]);
+  const members = access.scoped ? 'temp.permitted e' : 'entities e';
+  const join = grant.direct ? members + ' CROSS JOIN postings p' : 'postings p CROSS JOIN ' + members;
+  const ids = db.prepare(`SELECT p.id, d.path FROM ${join}
+    CROSS JOIN passages s ON s.rowid=p.source AND s.kind='attribute'
+    CROSS JOIN documents d ON d.id=p.id
+    WHERE e.category=? AND e.id=p.id AND p.project=? AND p.term=? AND p.priority=1 AND p.field=?
+    ORDER BY p.id`);
+  // An external edit can turn yesterday's draft or another region's policy
+  // into a competitor. Check all permitted identities before trusting their
+  // indexed filters and again after tokenization, without reading articles.
+  function scan(visit) {
+    for (const term of keys) {
+      for (const { id, path } of ids.iterate(category, project, term, identity)) {
+        if (!index.observed(path)) fail('INDEX_PENDING');
+        visit?.(id, term);
+      }
+    }
+  }
+  const values = db.prepare(`SELECT field,origin,type,text,number FROM facets
+    WHERE project=? AND id=? AND explicit=1 AND field IN (SELECT value FROM json_each(?))`);
+  const requested = JSON.stringify(fields);
+  const asOf = instant(q.asOf ?? new Date().toISOString());
+  const items = [];
+  let first, conflict = false, ambiguous = false, excluded = false, truncated = false;
+  scan((id, term) => {
+    const record = new Map();
+    for (const row of values.iterate(project, id, requested)) {
+      row.value = row.type === 'boolean' ? !!row.number : row.text ?? row.number;
+      record.set(row.field, row);
+    }
+    const get = k => record.get(k)?.value;
+    if (get(audience.field) !== audience.value || explicit && typeof get(identity) !== typeof filters[identity] ||
+        dimensions.some(k => Object.hasOwn(filters, k) && get(k) !== filters[k])) return;
+    if ([effectiveFrom, effectiveTo].some(k => k && !timestamp.safeParse(get(k)).success)) {
+      excluded = true;
+      return;
+    }
+    if (effectiveFrom && asOf < instant(get(effectiveFrom)) || effectiveTo && asOf >= instant(get(effectiveTo))) return;
+    if (fields.some(k => get(k) == null || String(get(k)).trim() === '')) {
+      excluded = true;
+      return;
+    }
+    const group = JSON.stringify([term, ...dimensions.map(get)]);
+    const answer = get(value);
+    first ??= { group, answer };
+    if (group !== first.group) ambiguous = true;
+    const dissent = !conflict && answer !== first.answer;
+    if (dissent) conflict = true;
+    if (items.length === citationCap) {
+      truncated = true;
+      if (!dissent) return;
+      items.pop();
+    }
+    const item = source.citation(id, String(answer), null, value, record.get(value).origin);
+    item.conditions = Object.fromEntries([identity, ...dimensions, audience.field].map(k => [k, get(k)]));
+    if (effectiveFrom) item.effectiveFrom = get(effectiveFrom);
+    if (effectiveTo) item.effectiveTo = get(effectiveTo);
+    if (dissent) items.splice(1, 0, item);
+    else items.push(item);
+  });
+  if (ambiguous) return { items: [], status: 'clarify' };
+  if (!first || excluded && !conflict) return insufficient(excluded);
+  function verify() {
+    scan();
+    // A newly created policy has no posting yet. Notice additions and
+    // renames via the indexed directory fingerprint, without enumerating it.
+    if (!index.observed('categories/' + category + '/objects', true)) fail('INDEX_PENDING');
+  }
+  return { items, status: conflict ? 'conflict' : 'ok', truncated, excluded, verify };
+}
+
+function lexical(index, access, source, q, query) {
+  const parsed = lexicalFilters.safeParse(q.filters ?? {});
+  if (!parsed.success) fail('INVALID_QUERY');
+  const { grant, project, db } = access;
+  const { category, tags } = parsed.data;
+  if (!grant.categories.length || category && !grant.category(category)) return insufficient();
+  if (category && !grant.field('category') || tags?.length && !grant.field('tags')) return insufficient(true);
+  const result = rankedPassages(access, parsed.data, query, index.generation.fts5);
+  const passage = db.prepare('SELECT value FROM passages WHERE rowid=?');
+  const label = db.prepare(`SELECT value FROM passages WHERE project=? AND id=? AND rowid<?
+    AND kind='heading' ORDER BY rowid DESC LIMIT 1`);
+  const facet = db.prepare('SELECT origin FROM facets WHERE project=? AND id=? AND field=? AND explicit=1');
+  const edges = db.prepare(`SELECT substr(text,1,?) AS head, substr(text,-?) AS tail,
+    EXISTS(SELECT 1 FROM chunks WHERE project=? AND id=? AND part=?) AS more
+    FROM chunks WHERE project=? AND id=? AND part=?`);
+  const items = [];
+  let truncated = result.truncated;
+  for (const row of result.rows) {
+    const { id, kind, field, part } = row;
+    const bytes = Buffer.from(passage.get(row.source).value);
+    const quote = bytes.toString('utf8');
+    let heading = kind === 'heading' ? quote : row.heading;
+    // The search snippet and the physical chunk boundary can both split a
+    // condition. Cite a whole authored passage or omit it altogether.
+    if (kind === 'body') {
+      const { head, tail, more } = edges.get(bytes.length, bytes.length, project, id, part + 1, project, id, part);
+      if (part > 0 && bytes.equals(head) || more && bytes.equals(tail)) {
+        truncated = true;
+        continue;
+      }
+      // Search stores at most 256 display characters on the body row.
+      if (heading && Array.from(heading).length === 256) {
+        const full = label.get(project, id, row.source);
+        const text = full && Buffer.from(full.value).toString('utf8');
+        if (!text?.startsWith(heading)) {
+          truncated = true;
+          continue;
+        }
+        heading = text;
+      }
+    }
+    const attribute = kind === 'attribute';
+    const origin = attribute ? facet.get(project, id, field).origin : kind;
+    const item = source.citation(id, quote, heading, attribute ? field : undefined, origin);
+    if (part >= 0) item.part = part;
+    items.push(item);
+  }
+  return { items, status: 'ok', truncated };
+}
+
+function context(index, scope, input, tokenizers) {
+  const parsed = request.safeParse(input);
+  if (!parsed.success) fail('INVALID_QUERY');
+  const q = parsed.data;
+  const query = parseSearch(q.text);
+  const tokenizer = q.receiver && tokenizers?.get(q.receiver);
+  return readScope(index, scope, access => {
+    const source = sources(index, access);
+    const config = index.header(access.project).evidence;
+    let result;
+    if (config === undefined) result = lexical(index, access, source, q, query);
+    else {
+      const map = mapping.safeParse(config);
+      result = map.success ? policy(index, access, source, map.data, q, query) : insufficient(true);
+    }
+    const budget = fitEvidence(result.items, tokenizer?.id === q.receiver ? tokenizer : undefined, q.maxTokens);
+    const truncated = !!result.truncated || budget.truncated;
+    const excluded = !!result.excluded || budget.evidence.some(item => !item.path || !item.origin);
+    const status = result.status === 'ok' && !budget.evidence.length ? 'insufficient_evidence' : result.status;
+    source.verify(budget.evidence);
+    result.verify?.();
+    return { status, ...budget, revision: access.revision, next: null, truncated, excluded,
+      complete: status !== 'insufficient_evidence' && status !== 'clarify' && !truncated && !excluded };
+  }, null, 'search');
+}
+
+module.exports = { context, contextFields };

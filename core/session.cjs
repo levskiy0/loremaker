@@ -10,6 +10,7 @@ const { parseDoc } = require('./v2/document.cjs');
 const { isId } = require('./v2/value.cjs');
 const { compileScope, fail } = require('./query/access.cjs');
 const { searchFields } = require('./search/lexical.cjs');
+const { contextFields } = require('./search/evidence.cjs');
 const { acquire } = require('./session-pool.cjs');
 
 const id = z.string().refine(isId);
@@ -23,6 +24,7 @@ const variant = (type, fields = {}) => z.strictObject({
 const querySchema = z.discriminatedUnion('type', [
   variant('manifest', { retry: z.boolean().optional() }),
   variant('search', searchFields),
+  variant('context', contextFields),
   variant('page', {
     category: id.optional(), parent: id.nullable().optional(), ids: z.array(id).max(1000).optional(),
     seek: id.optional(), limit: z.int().positive().optional(), cursor
@@ -311,7 +313,8 @@ async function connect(info, profile, options = {}) {
         result = { version: 2, project, ...current };
       } else {
         const current = status();
-        result = await work(q, controller.signal, fresh || !broad || current.complete, current.revision, token);
+        const requireFresh = q.type === 'context' || fresh || !broad || current.complete;
+        result = await work(q, controller.signal, requireFresh, current.revision, token);
       }
       grant('read', token);
       if (controller.signal.aborted) fail('ABORTED');

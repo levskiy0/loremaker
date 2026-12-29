@@ -185,7 +185,8 @@ function evaluate(row, query) {
   else if (whole) tier = 6;
   else if (split || full !== undefined) tier = kind === 'body' ? 2 : kind === 'heading' ? 4 : 5;
   else tier = 1;
-  return { id, kind, field, part, heading, excerpt: excerpt(text, full ?? identifier ?? offset ?? partial ?? 0), tier, counts, length };
+  return { id, kind, field, part, heading, source: row.rowid,
+    excerpt: excerpt(text, full ?? identifier ?? offset ?? partial ?? 0), tier, counts, length };
 }
 
 function retrieve(context, q, query, fts5) {
@@ -326,4 +327,6 @@ function search(index, scope, input = {}) {
   }, cursor, 'search');
 }
 
-module.exports = { search, searchFields };
+// The evidence reader uses the same bounded, scoped window inside its
+// transaction. Passage keys stay private to this generation of the index.
+module.exports = { search, searchFields, parseSearch: parse, rankedPassages: retrieve };
