@@ -21,7 +21,8 @@ const { commitPatch, ownsReview } = require('./v2/commit.cjs');
 const domains = [
   require('./templates/apply.cjs'),
   require('./scenarios/definition.cjs'),
-  require('./scenarios/run.cjs')
+  require('./scenarios/run.cjs'),
+  require('./progression/tree.cjs')
 ];
 
 const { root, cacheDir, project, editor } = workerData;

@@ -4,6 +4,7 @@ const { isMap } = require('../v2/value.cjs');
 const { fail } = require('../query/access.cjs');
 const { evaluate, recordContext, accepts, operand } = require('./conditions.cjs');
 const { compileFlow, moduleRead, reference } = require('./definition.cjs');
+const { compileTree, rankOf } = require('../progression/tree.cjs');
 
 // S5a limits.
 const maxTransitions = 1000, maxUninterrupted = 100, maxFrames = 8, maxRuns = 32;
@@ -11,20 +12,23 @@ const maxTransitions = 1000, maxUninterrupted = 100, maxFrames = 8, maxRuns = 32
 const declarations = flow => [...flow.inputs, ...flow.variables];
 const wrap = result => result.unit ? { value: result.value, unit: result.unit } : result.value;
 
-function progressContext(progress) {
-  const trees = Object.values(progress ?? {});
-  return {
-    progress: { milestones: trees.flatMap(t => t.milestones ?? []) },
-    rank: (tree, node) => progress?.[tree.id]?.ranks?.[node.id]
-  };
-}
-
+// `progress` is keyed by tree ID: the subject's saved state, or a trial replacing it.
 function contextFor(run, flow, frame, context) {
-  const subject = run.subject;
-  const saved = subject && context.catalog.get(subject.id)?.progress;
-  const { progress, rank } = progressContext(run.progress ?? saved);
-  return recordContext(context.catalog,
-    { subject, variables: frame.variables, declarations: declarations(flow), progress, rank });
+  const { catalog } = context;
+  const { subject } = run;
+  const progress = run.progress ?? (subject && catalog.get(subject.id)?.progress) ?? {};
+  return recordContext(catalog, {
+    subject, variables: frame.variables, declarations: declarations(flow),
+    progress: { milestones: Object.values(progress).flatMap(t => t?.milestones ?? []) },
+    rank(ref, id) {
+      // Ranks are unknown while the module is off or the tree is broken.
+      if (!subject || !catalog.get(catalog.projectId).modules?.includes('progression')) return;
+      try {
+        const tree = compileTree(ref, catalog);
+        if (Object.hasOwn(tree.nodes, id)) return rankOf(tree.nodes[id], progress[tree.id]?.ranks, catalog, subject);
+      } catch { /* Read as missing. */ }
+    }
+  });
 }
 
 function assign(flow, variables, values) {

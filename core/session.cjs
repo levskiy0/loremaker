@@ -17,7 +17,8 @@ const { createRuns } = require('./scenarios/run.cjs');
 const domains = [
   require('./templates/apply.cjs'),
   require('./scenarios/definition.cjs'),
-  require('./scenarios/run.cjs')
+  require('./scenarios/run.cjs'),
+  require('./progression/tree.cjs')
 ];
 
 const id = z.string().refine(isId);

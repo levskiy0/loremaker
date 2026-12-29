@@ -13,7 +13,7 @@ const definitions = [
   doc('category', 'rank', { role: 'rank' }),
   doc('relation', 'start', { role: 'start' }),
   doc('relation', 'next', { role: 'transition' }),
-  doc('relation', 'needs', { role: 'prerequisite' })
+  doc('relation', 'needs', { role: 'prerequisite', attributes: [field('rank', 'integer')] })
 ];
 
 // Step IDs are local to their flow in these helpers.
