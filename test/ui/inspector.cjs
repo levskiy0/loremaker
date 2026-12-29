@@ -28,8 +28,8 @@ async function bounds(page) {
   const panel = page.locator('#drawer');
   const {width,height} = page.viewportSize();
   const rect = await panel.boundingBox();
-  expect(rect.width).toBeGreaterThanOrEqual(Math.min(width-70,380));
-  expect(rect.width).toBeLessThanOrEqual(Math.min(width,420));
+  // The docked inspector uses the editor drawer width, leaving the phone rail accessible.
+  expect(rect.width).toEqual(Math.min(width-56,456));
   expect(rect.x+rect.width).toEqual(width);
   expect(rect.height).toEqual(height);
   expect(await panel.locator('header').evaluate(header=>{
@@ -90,6 +90,7 @@ async function database(browser,url,width) {
     const dialog = page.getByRole('dialog');
     const name = role(dialog,'textbox','Name');
     await edit.press('Enter');
+    if (width>=512) expect((await dialog.boundingBox()).width).toEqual((await panel.boundingBox()).width);
     await expect(name).toHaveValue('orders.user_id');
     await name.fill('Discard');
     await page.keyboard.press('Escape');

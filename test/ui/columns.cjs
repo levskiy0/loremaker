@@ -46,6 +46,22 @@ async function bounds(scope) {
     expect(await locator.evaluate(el=>el.scrollWidth-el.clientWidth)).toEqual(0);
   }
 }
+async function compactRows(panel) {
+  await bounds(panel);
+  for (const [id,key] of [['orders-id','.lk-pk'],['orders-user','.lk-fk']]) {
+    const row = panel.locator('[data-row="'+id+'"]');
+    const boxes = await Promise.all(['[data-field=name] input',key,'[data-field=sqlType] input','.lk-expand button']
+      .map(selector=>row.locator(selector).boundingBox()));
+    const center = boxes.map(b=>b.y+b.height/2);
+    expect(Math.max(...center)-Math.min(...center)).toBeLessThanOrEqual(1);
+    expect((await row.boundingBox()).height).toBeLessThanOrEqual(44);
+    for (let i=1;i<boxes.length;i++) expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i-1].x+boxes[i-1].width-1);
+  }
+  await expect(button(panel,'Open users.id')).toBeVisible();
+  for (const input of await panel.locator('tr[data-row] input').all()) {
+    expect(await input.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+  }
+}
 async function project(browser,url) {
   const page = await open(browser,url);
   try {
@@ -64,6 +80,8 @@ async function project(browser,url) {
     await expect(user).toContainText('FK');
     await expect(user).toContainText('users.id');
     await expect(panel.locator('[data-row=orders-id]')).toContainText('PK');
+    await compactRows(panel);
+    await expect(user.locator('.lk-fk span')).toBeVisible();
     await expect(button(panel,'Undo')).toBeDisabled();
     await bounds(panel);
     await shot(page,'compact');
@@ -183,6 +201,47 @@ async function conflict(browser,url) {
     console.log('Stale browser save and ordinary non-database project passed');
   } finally {await context.close()}
 }
+async function deletion(browser,url) {
+  const page = await open(browser,url+'?kit=inspector',1328);
+  try {
+    const panel = page.locator('#drawer'), article = page.locator('#article');
+    const dialog = page.getByRole('dialog',{name:'Delete column'});
+    const details = scope=>scope.getByTitle('Details for orders.user_id');
+    await button(panel,'orders').click();
+    await details(panel).click();
+    await choose(page,role(panel,'combobox','Key for orders.user_id'),'PK');
+    await compactRows(panel);
+    const keys=panel.locator('[data-row=orders-user] .lk-grid-keys');
+    expect(await keys.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
+    await choose(page,role(panel,'combobox','Key for orders.user_id'),'None');
+    await button(panel,'Delete column').click();
+    await expect(dialog).toContainText('orders.user_id');
+    await expect(dialog).toContainText('users.id');
+    expect(await dialog.locator('h2').evaluate(el=>parseFloat(getComputedStyle(el).fontSize))).toBeLessThanOrEqual(18);
+    await expect(button(dialog,'Cancel')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(button(panel,'Delete column')).toBeFocused();
+    await button(panel,'Delete column').click();
+    await button(dialog,'Delete column').click();
+    await expect(panel.locator('[data-row]')).toHaveCount(1);
+    await expect(button(panel,'Undo')).toBeFocused();
+    await button(panel,'Undo').click();
+    await expect(button(panel,'Open users.id')).toBeVisible();
+    await button(panel,'Open in Wiki').click();
+    await input(article,'Default for orders.user_id').focus();
+    await expect(button(article,'Delete column')).toHaveCount(0);
+    await details(article).click();
+    await button(article,'Delete column').click();
+    await button(dialog,'Delete column').click();
+    await expect(article.locator('[data-row]')).toHaveCount(1);
+    await expect(role(article,'heading','orders')).toBeVisible();
+    await button(article,'Undo').click();
+    await button(article,'Open users.id from orders.user_id').click();
+    await expect(role(article,'heading','users.id')).toBeVisible();
+    console.log('Delete preview, Escape, focus, table identity and undo with references passed');
+  } finally {await page.close()}
+}
 async function directNavigation(browser,url) {
   const page = await open(browser,url+'?kit=inspector');
   try {
@@ -275,6 +334,11 @@ async function temporary(browser,url) {
   try {
     const panel = page.locator('#drawer'), article = page.locator('#article');
     await button(panel,'orders').click();
+    await compactRows(panel);
+    await button(panel,'Open users.id').click();
+    await expect(role(panel,'heading','users.id')).toBeVisible();
+    await panel.getByRole('button',{name:/orders\.user_id/}).click();
+    await button(panel,'orders').click();
     await panel.getByTitle('Details for orders.user_id').click();
     const type = input(panel,'Type for orders.user_id');
     await enter(type,'DATE');
@@ -297,6 +361,40 @@ async function temporary(browser,url) {
     expect(await page.evaluate(async()=>[await indexedDB.databases(),localStorage.length,sessionStorage.length])).toEqual([[],0,0]);
     console.log('Narrow in-memory demo, cross-view undo and isolated storage passed');
   } finally {await page.close()}
+}
+async function deleteOnDisk(browser) {
+  const root=await mkdtemp(path.join(os.tmpdir(),'lore-delete-'));
+  let app,page;
+  try {
+    const model=Starters.create('Column links','database');
+    model.objects[0].history='See [[orders-id]]';
+    await writeProject(root,{files:[...Lore.pack(model)]},true);
+    app=await preview(root);
+    page=await open(browser,app.url);
+    await inspect(page,'orders');
+    await button(page.locator('#drawer'),'Open in Wiki').click();
+    const article=page.locator('#article');
+    await article.getByTitle('Details for orders.id').click();
+    await button(article,'Delete column').click();
+    await expect(article.getByRole('alert')).toContainText('users');
+    await article.getByTitle('Details for orders.user_id').click();
+    await button(article,'Delete column').click();
+    await button(page.getByRole('dialog'),'Delete column').click();
+    page.once('dialog',d=>d.accept());
+    const saved=page.waitForResponse(r=>r.request().method()==='POST');
+    await page.keyboard.press('Control+s');
+    expect((await saved).status()).toBe(200);
+    const next=(await readProject(root)).model;
+    expect(next.objects.map(o=>o.id)).toEqual(['users','orders','users-id','orders-id']);
+    expect(next.links).toHaveLength(0);
+    await page.reload();
+    await inspect(page,'orders');
+    await expect(page.locator('#drawer [data-row]')).toHaveCount(1);
+  } finally {
+    await page?.close();
+    await app?.close();
+    await rm(root,{recursive:true,force:true});
+  }
 }
 async function legacy(browser) {
   const root = await mkdtemp(path.join(os.tmpdir(),'lore-columns-'));
@@ -417,6 +515,8 @@ async function legacy(browser) {
   let browser;
   try {
     browser = await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'});
+    await deleteOnDisk(browser);
+    await deletion(browser,app.url);
     await resizeWiki(browser,app.url);
     await filteredWiki(browser,app.url);
     await directNavigation(browser,app.url);

@@ -16,7 +16,7 @@ type Project = {
   objects:Entity[], fields:Field[], values:{owner:string,key:string,value:string}[],
   links:{from:string,to:string,verb:string,weight:string}[]
 };
-export type Operation = {kind:'add',id:string} | {kind:'edit',id:string,patch:ColumnPatch};
+export type Operation = {kind:'add',id:string} | {kind:'delete',id:string} | {kind:'edit',id:string,patch:ColumnPatch};
 type Property = Exclude<keyof ColumnPatch,'name'|'target'>;
 const properties:Property[] = ['sqlType','key','nullable','defaultValue'];
 
@@ -77,6 +77,13 @@ export function applyColumn(project:Project,table:string,operation:Operation) {
   }
   const row = children.find(o=>o.id===id);
   if (!row) throw Error('This column is no longer in the table.');
+  if (operation.kind==='delete') {
+    if (project.objects.some(o=>o.parent===id)) throw Error('Move the child entities to another parent first.');
+    project.objects = project.objects.filter(o=>o.id!==id);
+    project.values = project.values.filter(v=>v.owner!==id);
+    project.links = project.links.filter(l=>l.from!==id && l.to!==id);
+    return true;
+  }
   const {patch} = operation;
   let changed = false;
   if (patch.name!==undefined) {

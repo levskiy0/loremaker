@@ -128,6 +128,9 @@ async function writeProject(input, payload, initialize = false) {
     const { write, remove } = plan(base, next);
     for (const key of remove) {
       const original = before.model.objects.find(o => Lore.objectPath(before.model, o) === key);
+      if (original?.group === 'columns' && before.model.objects.some(o => o.id === original.parent && o.group === 'tables') &&
+          !model.objects.some(o => o.id === original.id) && Array.isArray(payload.columnDeletes) &&
+          payload.columnDeletes.includes(key)) continue;
       if (!original || !model.objects.some(o => o.id === original.id) || !payload.moves?.includes(key))
         fail('Нужен подтверждённый перенос объекта — ' + key);
     }

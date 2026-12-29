@@ -193,21 +193,45 @@ function bindColumns(studio,snapshot,table,onOpen){
   }
   function commit(operation){
     current();
-    change(next=>studio.applyColumn(next,table,operation),{
-      ...graph.current(),inline:true,undo:{table,before:snapshot}
+    const state={...graph.current(),inline:true,undo:{table,before:snapshot}};
+    change(next=>{
+      const changed=studio.applyColumn(next,table,operation);
+      state.index=next.objects.findIndex(o=>o.id===table);
+      return changed;
+    },state);
+  }
+  function deletion(id){
+    current();
+    const mentioned=snapshot.objects.find(o=>o.id!==id&&[o.description,o.history].some(s=>s?.includes('[['+id+']]')));
+    if(mentioned)throw Error('Remove the link in “'+mentioned.name+'” before deleting this column.');
+    if(activeProject){
+      const saved=Lore.unpack(activeProject.base);
+      const original=by(saved.objects,id);
+      if(original&&(original.group!=='columns'||by(saved.objects,original.parent)?.group!=='tables'))
+        throw Error('Save the new column assignment before deleting this column.');
+    }
+    const next=structuredClone(snapshot);
+    studio.applyColumn(next,table,{kind:'delete',id});
+    try{Lore.validate(next)}
+    catch{throw Error('This column is still in use. Update its attribute or scenario references first.')}
+    const names=new Map(snapshot.objects.map(o=>[o.id,o.name]));
+    return snapshot.links.filter(link=>link.from===id||link.to===id).map(link=>{
+      return names.get(link.from)+' → '+(link.verb||'link')+' → '+names.get(link.to);
     });
   }
   return {...data,onOpen,canUndo:columnUndo?.table===table,
+    deletion,onDelete:id=>commit({kind:'delete',id}),
     onEdit:(id,patch)=>commit({kind:'edit',id,patch}),
     onAdd(){
-      const id=uid(snapshot.objects,'column');
+      const id='column-'+crypto.randomUUID();
       commit({kind:'add',id});
       return id;
     },
     onUndo(){
       current();
       if(columnUndo?.table!==table)throw Error('The table changed. Undo is unavailable.');
-      change(next=>Object.assign(next,columnUndo.before),{...graph.current(),inline:true});
+      const index=columnUndo.before.objects.findIndex(o=>o.id===table);
+      change(next=>Object.assign(next,columnUndo.before),{...graph.current(),index,inline:true});
     }};
 }
 function menu(open){
@@ -363,7 +387,7 @@ async function saveFolder(as=false){
         let accepted=false;
         const accept=()=>{accepted=true};
         if(remove.length){
-          modal('Move files',`<p>After saving the new files, LORE will remove the previous versions at the old paths.</p>${remove.map(p=>'<small>'+esc(p)+'</small>').join('')}`,'Move',accept);
+          modal('Remove old files',`<p>Saving removes these moved or deleted files from the folder.</p>${remove.map(p=>'<small>'+esc(p)+'</small>').join('')}`,'Save changes',accept);
         }else{
           modal('Reconnect folder?', '<p>'+esc(link.dir.name)+' · files to write after comparing with the previous version — '+write.length+'.</p>', 'Connect and save',accept);
         }
@@ -383,7 +407,7 @@ async function saveFolder(as=false){
   finally{main.inert=writing=false}
 }
 document.addEventListener('keydown',e=>{
-  if(!world||dialog.open||writing)return;
+  if(!world||document.querySelector('dialog[open]')||writing)return;
   if(e.key==='Escape'&&!$('projectMenu').hidden){e.stopImmediatePropagation();menu(false);$('projectButton').focus()}
   if(desktop||!(e.ctrlKey||e.metaKey)||!['KeyS','KeyO'].includes(e.code))return;
   if((host||librarySession)&&e.code==='KeyO')return;

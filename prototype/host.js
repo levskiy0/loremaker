@@ -141,12 +141,22 @@ function hostStatus(){
 async function saveHosted(as){
   const cell=document.activeElement.closest('.li-columns input');
   if(writing||!flushColumns())return false;
-  const moves=as?[]:pendingFiles()?.remove||[];
-  if(moves.length&&!confirm('Move objects? Previous versions of these files will be removed after saving.\n'+moves.join('\n')))return false;
+  const removed=as?[]:pendingFiles()?.remove||[];
+  const moves=[],columnDeletes=[];
+  if(removed.length){
+    const previous=Lore.unpack(activeProject.base);
+    const live=new Set(world.objects.map(o=>o.id));
+    const byPath=new Map(previous.objects.map(o=>[Lore.objectPath(previous,o),o]));
+    for(const key of removed){
+      const old=byPath.get(key);
+      (old?.group==='columns'&&!live.has(old.id)?columnDeletes:moves).push(key);
+    }
+    if(!confirm('Save changes and remove these files from the folder?\n'+removed.join('\n')))return false;
+  }
   const main=document.querySelector('main');
   writing=main.inert=true;
   try{
-    const payload={files:[...Lore.pack(world)],revision:activeProject?.revision,moves};
+    const payload={files:[...Lore.pack(world)],revision:activeProject?.revision,moves,columnDeletes};
     const data=await (as||!activeProject?desktop.saveAs(payload):host.save(payload));
     if(!data)return false;
     activeProject={name:data.name,revision:data.revision,base:Lore.pack(Lore.unpack(new Map(data.files)))};

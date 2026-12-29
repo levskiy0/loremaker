@@ -958,7 +958,7 @@ listen(document,'pointerdown',e=>{
   if(!e.target.closest('#options,#settings'))options(false);
 });
 listen(document,'keydown',e=>{
-  if($('dialog').open||!$('game').hidden||!$('projectMenu').hidden)return;
+  if(document.querySelector('dialog[open]')||!$('game').hidden||!$('projectMenu').hidden)return;
   if(e.defaultPrevented||e.target.closest('.lk-menu'))return;
   if(e.key!=='Escape'&&e.target.closest('.li-columns'))return;
   if(openMenu){
@@ -1196,15 +1196,18 @@ function readArticle(i){
   const art=$('article');
   art.style.setProperty('--tint',tint(i));
   const intro=description||'This article lists the known links for this object.';
-  if(dictionary&&columns&&panels?.dictionary===dictionary&&panels.table===columns.id){
+  const retained=dictionary&&columns&&panels?.dictionary===dictionary&&panels.table===columns.id;
+  if(retained&&panels.length===w.objects.length){
     // Child edits leave the article itself intact, including any pending
     // click on its actions. Authored references should show renamed targets.
     for(const link of art.querySelectorAll('[data-index]'))link.textContent=w.objects[link.dataset.index].name;
     dictionary.render(columns);
     return;
   }
-  dictionary?.dispose();
-  dictionary=null;
+  // Adding and removing records can renumber article links. Rebuild the prose
+  // but retain the editable grid, its page and the pending new-cell focus.
+  const existing=retained&&$('dictionary');
+  if(!existing){dictionary?.dispose();dictionary=null}
   art.innerHTML='<div class="crumbs">'+[esc(w.title),...path.map(id=>esc(Lore.byId(w.groups,id).name))].join(icon('chevron-right'))+'</div>'+
     '<div class="lead">'+portrait(i)+'<div><small>'+esc(Lore.byId(w.groups,w.objects[i].group).single)+'</small><h2>'+title+'</h2><p>'+intro+'</p></div></div>'+actions(i)+
     (fields.length?'<dl>'+fields.map(([a,b])=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>').join('')+'</dl>':'')+
@@ -1212,7 +1215,8 @@ function readArticle(i){
     (columns?'<div id="dictionary"></div>':'')+
     (columns&&!related.length?'':'<h3>Links <small>'+related.length+'</small></h3><ul>'+rows.join('')+'</ul>');
   if(columns){
-    dictionary=studio.mountColumns($('dictionary'));
+    if(existing)$('dictionary').replaceWith(existing);
+    else dictionary=studio.mountColumns($('dictionary'));
     dictionary.render(columns);
   }
   $('reading').scrollTop=0;
@@ -1259,7 +1263,7 @@ return {
   },
   dispose(inline){
     observer.disconnect();stopSimulation();lifetime.abort();
-    if(inline)return {inspector,dictionary,table:entityId(focusId)};
+    if(inline)return {inspector,dictionary,table:entityId(focusId),length:w.objects.length};
     inspector?.dispose();dictionary?.dispose();
   },
   reading:setWiki,

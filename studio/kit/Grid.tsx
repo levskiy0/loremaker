@@ -15,14 +15,17 @@ export type GridColumn<T> = {
 };
 export type GridProps<T extends Row> = {
   rows:T[], columns:GridColumn<T>[], label:string, compact?:boolean, title?:ReactNode,
+  rowActions?:(row:T)=>ReactNode,
   selected?:string[], onSelect?:(ids:string[])=>void, onRemove?:(ids:string[])=>void,
   detailLabel?:(row:T)=>string, onAdd?:()=>string|void, addLabel?:string, onUndo?:()=>void, canUndo?:boolean
 };
 
-export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[],onSelect,
+export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[],onSelect,rowActions,
   onRemove,onAdd,detailLabel,addLabel='Add row',onUndo,canUndo}:GridProps<T>) {
   const [page,setPage] = useState(0);
   const [expanded,expand] = useState<string>();
+  const focusedRow = useRef<string>(undefined);
+  const previousCompact = useRef(compact);
   const [edits,setEdits] = useState(new Map<string,Edit>());
   const focus = useRef<Focus>(undefined);
   const table = useRef<HTMLTableElement>(null);
@@ -35,9 +38,12 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
   const items = rows.slice(offset,offset+pageSize);
   const fields = columns.filter(c=>!compact || !c.detail);
   const details = compact ? columns.filter(c=>c.detail) : [];
-  const span = fields.length+Number(!!onSelect)+Number(!!details.length);
+  const expandable = !!details.length || !!rowActions;
+  const span = fields.length+Number(!!onSelect)+Number(expandable);
   const checked = items.filter(row=>selected.includes(row.id));
   useLayoutEffect(()=>{
+    if (compact && !previousCompact.current && focusedRow.current) expand(focusedRow.current);
+    previousCompact.current=compact;
     if (undoing.current) {
       undoing.current = false;
       if (undo.current?.disabled) (add.current ?? table.current)?.focus();
@@ -102,7 +108,7 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
             checked={!!items.length && checked.length===items.length} mixed={!!checked.length && checked.length<items.length}
             disabled={!items.length} onChange={value=>select(items,value)}/></th>}
           {fields.map(c=><th key={c.id} scope="col" data-field={c.id}>{c.label}</th>)}
-          {!!details.length && <th className="lk-expand" aria-label="Details"/>}
+          {expandable && <th className="lk-expand" aria-label="Details"/>}
         </tr></thead>
         <tbody>
           {!items.length && <tr><td colSpan={span} className="lk-empty">No {label}</td></tr>}
@@ -111,18 +117,19 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
               {onSelect && <td className="lk-select"><Checkbox label={'Select '+row.name} hideLabel
                 checked={selected.includes(row.id)} onChange={value=>select([row],value)}/></td>}
               {fields.map(c=><td key={c.id} data-field={c.id}
-                onFocus={c.detail?()=>expand(row.id):undefined}>{render(row,c)}</td>)}
-              {!!details.length && <td className="lk-expand">
+                onFocus={()=>{focusedRow.current=c.detail?row.id:undefined}}>{render(row,c)}</td>)}
+              {expandable && <td className="lk-expand">
                 <Button variant="icon" aria-expanded={expanded===row.id} aria-label={detailLabel?.(row) ?? 'Details for '+row.name}
                   title={'Details for '+row.name} onClick={()=>expand(expanded===row.id?undefined:row.id)}>
                   <Ellipsis size={18}/>
                 </Button>
               </td>}
             </tr>
-            {!!details.length && expanded===row.id && <tr><td colSpan={span}>
-              <div className="lk-details">{details.map(c=><div key={c.id} data-field={c.id}>
+            {expandable && expanded===row.id && <tr><td colSpan={span}>
+              {!!details.length && <div className="lk-details">{details.map(c=><div key={c.id} data-field={c.id}>
                 <span>{c.label}</span>{render(row,c)}
-              </div>)}</div>
+              </div>)}</div>}
+              {rowActions?.(row)}
             </td></tr>}
           </Fragment>)}
         </tbody>

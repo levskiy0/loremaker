@@ -45,6 +45,29 @@ test('Moves require the old path, paths outside the project and symlinks are ref
   await fs.symlink(outside,path.join(root,'categories/shortcut'),'junction');
   await assert.rejects(readProject(root),/ссылк/);
 });
+test('Deleting a column needs its own confirmation and cannot remove other objects',async t=>{
+  const root=await copy(t,true);
+  const sample=require('../prototype/starters.js').create('Orders','database');
+  const initial=await writeProject(root,{files:[...Lore.pack(sample)]},true);
+  const remove=id=>{
+    const column=Lore.byId(initial.model.objects,id);
+    const key=Lore.objectPath(initial.model,column);
+    initial.model.objects=initial.model.objects.filter(item=>item!==column);
+    initial.model.links=initial.model.links.filter(edge=>edge.from!==id&&edge.to!==id);
+    initial.model.values=initial.model.values.filter(value=>value.owner!==id);
+    return key;
+  };
+  const column=remove('orders-user');
+  await assert.rejects(writeProject(root,{...payload(initial),moves:[column]}));
+  await assert.rejects(writeProject(root,{...payload(initial),columnDeletes:['wrong.md']}));
+  const request={...payload(initial),columnDeletes:[column]};
+  const pk=remove('orders-id'),table=remove('orders');
+  await assert.rejects(writeProject(root,{...payload(initial),columnDeletes:[column,pk,table]}));
+  const saved=await writeProject(root,request);
+  assert(!saved.files.has(column));
+  assert(saved.files.has(pk)&&saved.files.has(table));
+  await assert.rejects(writeProject(root,request),{code:'PROJECT_CONFLICT'});
+});
 test('Preview authenticates reads and writes, forbids cross-origin save and shares disk revisions',async t=>{
   const root=await copy(t);
   const app=await preview(root);

@@ -58,9 +58,9 @@
 .lk-grid[data-compact=true] th[data-field]{padding-left:9px}
 .lk-grid[data-compact=true] :is(.lk-select,.lk-expand){width:34px}
 .lk-grid-name,.lk-reference,.lk-grid-keys,.lk-pk{display:flex;align-items:center;min-width:0}
-.lk-grid-name{flex-wrap:wrap}
 .lk-grid-name>div:last-child,.lk-reference>.lk-combo{min-width:0;flex:1}
-.lk-grid-keys{order:1;width:100%;padding:0 4px 4px 30px;gap:5px;flex-wrap:wrap}
+.lk-grid-keys{order:1;gap:4px;max-width:46%;margin-inline:4px 7px;white-space:nowrap}
+.lk-grid-keys .lk-pk{flex:none}
 .lk-grid-keys:empty{display:none}
 .lk-grid .lk-button.lk-visit{width:24px;min-height:28px;color:var(--lk-accent)}
 .lk-grid .lk-button.lk-fk,.lk-grid .lk-pk{
@@ -68,6 +68,8 @@
   font-size:11px;font-weight:600;min-height:21px;line-height:1.25;
 }
 .lk-grid .lk-button.lk-fk{background:#539bf11c;color:#90c3ff}
+.lk-grid-keys .lk-button.lk-fk{min-height:24px;flex:0 1 auto}
+.lk-grid-keys .lk-pk+.lk-fk :is(span,svg:first-child){display:none}
 .lk-grid .lk-fk span{font:12px ui-monospace,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lk-grid .lk-pk{background:#efa43d1c;color:#f4bd70}
 .lk-kit .lk-grid .lk-typed input[type=text]{padding-left:28px}
