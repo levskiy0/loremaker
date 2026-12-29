@@ -13,6 +13,7 @@ const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { acquire } = require('./session-pool.cjs');
+const operations = require('./ops/service.cjs');
 
 const id = z.string().refine(isId);
 const ref = z.strictObject({ project: id, id });
@@ -49,6 +50,7 @@ const querySchema = z.discriminatedUnion('type', [
     category: id.optional(), parent: id.nullable().optional(), ids: z.array(id).max(1000).optional(),
     seek: id.optional(), limit: z.int().positive().optional(), cursor
   }),
+  ...operations.variants(variant),
   variant('section', { ref, cursor }), variant('get', { ref }), variant('impact', { ref, cursor }),
   variant('neighbors', {
     ref, depth: z.int().min(1).max(3).optional(), direction: z.enum(['in', 'out', 'both']).optional(),
@@ -168,6 +170,12 @@ async function connect(info, profile, options = {}, local = false) {
     return owner;
   }
   grant();
+  // Live state and commands cross document grants, so they need a full view.
+  const ops = operations.createService({
+    root, project, connectors: options.connectors, credentials: options.credentials,
+    authorize(operation) { grant(operation); if (!broad) fail('ACCESS_DENIED'); },
+    changed: () => notify({ opsChanged: true })
+  });
   const member = { notify, expire };
   shared = await acquire({ root, project, cacheDir, hash: info.hash }, member);
   shared.members.add(member);
@@ -229,6 +237,7 @@ async function connect(info, profile, options = {}, local = false) {
     if (closed) return shared.closing;
     closed = true;
     unsubscribe();
+    await ops.close();
     if (!options.registry) await registry.close();
     stopIdleWatch();
     expire();
@@ -250,6 +259,10 @@ async function connect(info, profile, options = {}, local = false) {
       // SQLite handles are closed, so this invalidation carries no snapshot.
       const event = delta?.workspaceChanged ?
         { workspaceChanged: true, state: 'workspace', complete: false, revision: null, stale: false } : status();
+      if (delta?.opsChanged) {
+        if (!broad) return;
+        event.opsChanged = true;
+      }
       if (delta?.complete && delta.revision === event.revision && event.complete) {
         if (broad) {
           for (const key of ['changedIds', 'removedIds', 'invalidatedIds']) {
@@ -406,6 +419,8 @@ async function connect(info, profile, options = {}, local = false) {
       } else if (['workspace','workspaceResolve','workspaceLabels','workspacePage','workspaceDetach'].includes(q.type)) {
         result = await workspace(q, controller.signal);
         if (status().revision !== result.revision) fail('INDEX_PENDING');
+      } else if (ops.handles(q.type)) {
+        result = ops.query(q);
       } else {
         const current = status();
         const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
