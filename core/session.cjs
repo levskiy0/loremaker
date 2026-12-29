@@ -24,6 +24,8 @@ const variant = (type, fields = {}) => z.strictObject({
 });
 const querySchema = z.discriminatedUnion('type', [
   variant('manifest', { retry: z.boolean().optional() }),
+  variant('describe', { cursor, limit: z.int().min(1).max(100).optional() }),
+  variant('object', { ref }),
   variant('search', searchFields),
   variant('workspace', { cursor, limit: z.int().min(1).max(100).optional() }),
   variant('workspaceLabels', { refs: z.array(ref).max(50) }),

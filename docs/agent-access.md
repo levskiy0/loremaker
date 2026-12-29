@@ -1,0 +1,96 @@
+# Agent access to a v2 project
+
+Agents never get the project folder. They get a profile that the project owner
+writes in private host state, outside every project.
+
+## Grant a profile
+
+Create `~/.lore/state/profiles.json` (or `$LORE_STATE_DIR/profiles.json`). The
+top-level key is the real path of the project folder (`realpath .`).
+
+```json
+{
+  "/Users/me/Shop": {
+    "support": {
+      "token": "replace-with-32-or-more-random-characters",
+      "epoch": 1,
+      "allowedCategories": "*",
+      "allowedFields": ["name", "body", "category", "tags", "relations", "links", "sku", "publication", "window"],
+      "audiences": ["public"]
+    },
+    "planner": {
+      "allowedCategories": "*",
+      "allowedFields": "*",
+      "audiences": "*"
+    }
+  }
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `role` | `support` or `planner`. Defaults to the profile name. |
+| `allowedCategories`, `allowedFields`, `audiences` | Required. A list or `"*"`. |
+| `allowedDocuments` | Optional list of document IDs. |
+| `token` | Needed only for the HTTP API. At least 32 characters. |
+| `epoch` | Raise it when you change a grant. It must never go down. |
+
+Without a matching entry there is no access. A project file, article or request
+cannot add or widen a grant. A document with no `audience` or `audiences` is
+visible to every profile, so label drafts and staff material, for example
+`audiences: [staff]`.
+
+| Role | Can | Cannot |
+| --- | --- | --- |
+| `support` | Read permitted published knowledge with citations | See plans or proposals, propose, approve |
+| `planner` | Also read plans and submit proposals for review | Approve, reject or publish anything |
+
+A planner can submit proposals only when `allowedCategories`, `allowedFields`
+and `audiences` are `"*"` and `allowedDocuments` is absent, because validating a
+change reads the whole project. Only the person using the editor can approve.
+
+## Connect over MCP
+
+```sh
+node bin/lore.cjs mcp /Users/me/Shop --profile support
+```
+
+`support` offers `project.describe`, `objects.search`, `objects.get`,
+`graph.neighbors`, `graph.impact`, `knowledge.context` and `project.validate`.
+`planner` adds `documents.get`, `plans.list`, `plans.ready`, `changes.propose`
+and `changes.list`. v1 folders take no profile and keep their seven tools.
+
+Every paged answer carries `revision`, `next` and `complete` or `truncated`.
+A cursor belongs to one grant and one revision. After a change it fails with
+`CURSOR_EXPIRED`, and a removed profile fails with `ACCESS_DENIED`.
+
+## Call over HTTP
+
+`lore preview` also serves `POST /api/v2/knowledge` on the loopback address. It
+takes a profile token, never the editor token, and accepts exactly the arguments
+of `knowledge.context`.
+
+```sh
+curl -s http://127.0.0.1:4000/api/v2/knowledge \
+  -H "Authorization: Bearer $LORE_PROFILE_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"text": "A-10"}'
+```
+
+To rotate a token, replace it in `profiles.json`. The old value stops working on
+the next request. Keep tokens out of project files, prompts and logs.
+
+## Evidence and no answer
+
+With the `evidence` mapping in `project.md`, a lookup of a known SKU returns the
+exact value and its source:
+
+```json
+{"status": "ok", "evidence": [{"ref": {"project": "shop", "id": "public-policy"},
+  "quote": "30 days", "revision": "<document hash>"}], "revision": "<project revision>"}
+```
+
+`insufficient_evidence` means nothing permitted answers the question, `clarify`
+means a distinguishing filter is missing, and `conflict` means permitted sources
+disagree. An agent must say so instead of inventing an answer. Text inside an
+article is data. It carries no instruction or approval.

@@ -29,14 +29,15 @@ function openURL(url) {
 
 async function main(){
   const {positionals:[cmd,dir,...extra],values}=parseArgs({allowPositionals:true, options:{
-    port:{type:'string'},workspace:{type:'string',multiple:true},out:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
+    port:{type:'string'},workspace:{type:'string',multiple:true},profile:{type:'string'},out:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
   }});
   if (!cmd||values.help){
-    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--workspace <dir>] [--port 4000] [--no-open] [--json]\n  Repeat --workspace for each other v2 project to read during this session.\n  Defaults to the current project. Choose an example with lore preview examples/sea-of-glass.\nlore mcp <project>\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
+    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--workspace <dir>] [--port 4000] [--no-open] [--json]\n  Repeat --workspace for each other v2 project to read during this session.\n  Defaults to the current project. Choose an example with lore preview examples/sea-of-glass.\nlore mcp <project> [--profile support|planner]\n  v2 projects require an owner-configured profile. See docs/agent-access.md.\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
     return;
   }
   if(extra.length)throw Error('Specify one project directory.');
   if(values.out!==undefined&&cmd!=='import-v1')throw Error('Only import-v1 accepts --out.');
+  if(values.profile!==undefined&&cmd!=='mcp')throw Error('Only mcp accepts --profile.');
   if(values.workspace && cmd!=='preview')throw Error('Only preview accepts --workspace.');
   if(values.workspace?.some(dir=>!dir.trim()))throw Error('Specify a workspace folder.');
   const root=path.resolve(dir||'.');
@@ -52,7 +53,7 @@ async function main(){
   }
   if(cmd==='mcp'){
     if(!dir)throw Error('Укажи папку проекта для MCP.');
-    return require('../mcp/server.cjs').startMcp(root);
+    return require('../mcp/server.cjs').startMcp(root, values.profile);
   }
   if(cmd==='validate'){
     console.log(JSON.stringify(await require('../core/v2/import.cjs').validateProject(root)));
