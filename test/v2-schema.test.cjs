@@ -326,3 +326,26 @@ test('scoped external edges with matching local IDs do not imply a cycle', () =>
   });
   assert.deepEqual(schema.validate(source, { ...catalog(source), getRef: () => target }), []);
 });
+
+test('scoped acyclic relations detect self-loops even when each lookup returns a copy', () => {
+  const schema = compileSchema([category('users'), doc('relation', 'depends', { acyclic: true })]);
+  const source = entity('item', 'users', {}, {
+    relations: [{ id: 'out', type: 'depends', target: ref('item'), weight: 2 }]
+  });
+  const index = catalog(source);
+  index.getRef = r => r.project === 'shop' ? structuredClone(index.get(r.id)) : undefined;
+  assert.deepEqual(schema.validate(source, index), [{ code: 'RELATION_CYCLE', path: 'relations.0.target' }]);
+});
+
+test('converging paths in a scoped diamond are valid until the leaf points back to an ancestor', () => {
+  const schema = compileSchema([category('users'), doc('relation', 'depends', { acyclic: true })]);
+  const node = (id, ...targets) => entity(id, 'users', {}, {
+    relations: targets.map(to => ({ id: id + '-' + to, type: 'depends', target: ref(to), weight: 2 }))
+  });
+  const source = node('source', 'root');
+  const index = catalog(source, node('root', 'a', 'b'), node('a', 'leaf'), node('b', 'leaf'), node('leaf'));
+  index.getRef = r => r.project === 'shop' ? structuredClone(index.get(r.id)) : undefined;
+  assert.deepEqual(schema.validate(source, index), []);
+  index.get('leaf').relations = node('leaf', 'root').relations;
+  assert.deepEqual(schema.validate(source, index), [{ code: 'RELATION_CYCLE', path: 'relations.0.target' }]);
+});

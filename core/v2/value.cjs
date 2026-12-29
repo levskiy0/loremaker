@@ -245,19 +245,27 @@ function containment(entity, category, ctx) {
 
 function closesCycle(entity, edge, ctx) {
   const local = ctx.schema.projectId ?? ctx.catalog.projectId;
-  const stack = [edge.target];
-  const seen = new Set();
+  const stack = [{ ref: edge.target }];
+  // Only an active ancestor closes a cycle. Two branches may share a finished descendant.
+  const active = new Set();
+  const finished = new Set();
   while (stack.length) {
-    const ref = stack.pop();
+    const { ref, exit } = stack.pop();
+    if (exit) {
+      active.delete(exit);
+      finished.add(exit);
+      continue;
+    }
     if (ref.id === entity.id && ref.project === local) return true;
     const key = ref.project + '/' + ref.id;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    if (active.has(key)) return true;
+    if (finished.has(key)) continue;
+    active.add(key);
+    stack.push({ exit: key });
     const target = lookup(ref, ctx.schema, ctx.catalog);
-    if (!local && target === entity) return true;
     if (!Array.isArray(target?.relations)) continue;
     for (const next of target.relations) {
-      if (next?.type === edge.type && isRef(next.target)) stack.push(next.target);
+      if (next?.type === edge.type && isRef(next.target)) stack.push({ ref: next.target });
     }
   }
   return false;
