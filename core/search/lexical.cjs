@@ -66,13 +66,24 @@ function filters(context, q) {
     narrow = !db.prepare(probe + ' LIMIT 1 OFFSET ?').get(...args, seekLimit);
   }
   if (q.tags?.length) {
-    // The covering tag index can prove absence immediately. A selective tag
-    // drives the entity join, independent of the order of the caller's tags.
-    const probe = db.prepare('SELECT count(*) AS n FROM (SELECT 1 FROM tags INDEXED BY tagged ' +
-      'WHERE project=? AND tag=? LIMIT ?)');
+    // Hidden tag assignments must never switch the candidate order.
+    // For an already narrow grant, retain the entity-first lookup. For a
+    // broader selection, compare only eligible membership counts, capped
+    // at the smallest seen so far. The tag index proves absence immediately.
     let seed, smallest = seekLimit + 1;
+    const scoped = context.scoped || q.category;
+    const join = scoped ? ' CROSS JOIN ' + selection + ' ON e.id=t.id' : '';
+    const membership = scoped && where.length ? ' AND ' + where.join(' AND ') : '';
+    const probe = narrow
+      ? db.prepare('SELECT 1 FROM tags INDEXED BY tagged WHERE project=? AND tag=? LIMIT 1')
+      : db.prepare('SELECT count(*) AS n FROM (SELECT 1 FROM tags t INDEXED BY tagged' + join +
+          ' WHERE t.project=? AND t.tag=?' + membership + ' LIMIT ?)');
     for (const tag of q.tags) {
-      const { n } = probe.get(project, tag, smallest);
+      if (narrow) {
+        if (!probe.get(project, tag)) return;
+        continue;
+      }
+      const { n } = probe.get(project, tag, ...(scoped ? args : []), smallest);
       if (!n) return;
       if (n < smallest) { seed = tag; smallest = n; }
     }
@@ -145,7 +156,8 @@ function evaluate(row, query) {
   const { exact, groups, words, prefix } = query;
   const counts = new Map();
   let length = 0, offset, full, partial, identifier;
-  const whole = fold(text.trim()) === exact;
+  const normalized = fold(text.trim());
+  const whole = normalized === exact;
   for (const token of tokens(text)) {
     if (token.exact === exact) full ??= token.offset;
     if (query.identifiers.has(token.exact)) identifier ??= token.offset;
@@ -168,7 +180,7 @@ function evaluate(row, query) {
   const { kind, id, field, part, heading } = row;
   let tier = 0;
   if (whole && kind === 'id') tier = 10;
-  else if (whole && kind !== 'body') tier = 9;
+  else if (kind !== 'body' && kind !== 'heading' && (whole || query.identifiers.has(normalized))) tier = 9;
   else if (identifier !== undefined) tier = 8;
   else if (whole) tier = 7;
   else if (split || full !== undefined) tier = kind === 'body' ? 2 : kind === 'heading' ? 4 : 5;
@@ -200,6 +212,7 @@ function retrieve(context, q, query, fts5) {
       const match = evaluate(row, query);
       if (match) found.push(match);
     }
+    return n;
   }
   function key(term, limit, prefix = false) {
     const columns = narrow ? 'postings p INDEXED BY posting_source'
@@ -211,7 +224,6 @@ function retrieve(context, q, query, fts5) {
     if (!grant.allFields) {
       // Probe the field dimension of the covering key before any passage
       // reads. The empty field denotes the stable entity ID, always visible.
-      if (!prefix) condition.push('p.priority IN (0,1,2,3)');
       condition.push('p.field IN (SELECT value FROM json_each(?))');
       // A term key in existing caches can name both a built-in and an
       // attribute. Resolve that ambiguity by passage kind before LIMIT.
@@ -220,7 +232,16 @@ function retrieve(context, q, query, fts5) {
       bindings.push(JSON.stringify(['', ...grant.fields, ...grant.attributes]),
         JSON.stringify(grant.attributes), JSON.stringify(['', ...grant.fields]));
     }
-    collect(source, condition.join(' AND '), bindings, limit);
+    const base = condition.join(' AND ');
+    if (prefix) return collect(source, base, bindings, limit);
+    // In entity-first order thousands of earlier mentions can crowd out
+    // a later exact title or SKU. Seek whole metadata before headings or
+    // embedded terms, sharing one cap and one lookahead across both scans.
+    const used = collect(source, base + " AND p.priority IN (0,1) AND s.kind!='heading'", bindings, limit);
+    if (used <= limit) {
+      collect(source, base + " AND p.priority IN (1,2,3) AND (p.priority!=1 OR s.kind='heading')",
+        bindings, limit - used);
+    }
   }
   // An earlier entity can have hundreds of headings equal to a later ID.
   // Seek the authorized ID before it can be crowded out of the window.

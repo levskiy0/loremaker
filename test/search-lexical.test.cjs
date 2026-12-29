@@ -450,3 +450,54 @@ test('a 257-document grant seeks permitted IDs before reading matching passages'
   assert.equal(result.truncated, false);
   assert.equal(denied, 0);
 });
+
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(engine + ' reserves exact metadata before 256 embedded SKU mentions on a sparse grant', async t => {
+    const docs = Array.from({ length: 256 }, (_, i) =>
+      entity('a' + String(i).padStart(3, '0'), { name: 'Part A-10' }));
+    docs.push(entity('z', { name: 'Exact SKU', attributes: { sku: 'A-10' } }));
+    const f = await fixture(t, fts5, docs);
+    const grant = { ...f.scope, allowedDocuments: { shop: docs.map(doc => doc.id) },
+      allowedFields: ['sku', 'name', 'category'] };
+    for (const text of ['A-10', 'a-10', 'Return window for A-10?']) {
+      const result = f.find(text, { category: 'items', limit: 4 }, grant);
+      assert.equal(result.items[0].ref.id, 'z', text);
+      assert.equal(result.items[0].fieldPath, 'sku');
+      assert.equal(result.items[0].excerpt, 'A-10');
+      assert.ok(result.truncated);
+    }
+  });
+
+  test(engine + ' denied tags cannot alter the capped prefix window at 4096 visible members', async t => {
+    const docs = Array.from({ length: 4095 }, (_, i) => entity('a' + String(i).padStart(4, '0'), {
+      name: i < 256 ? 'azzz' : 'Other', tags: ['T']
+    }));
+    const denied = entity('private', { name: 'Restricted', audience: 'staff' });
+    docs.push(entity('z', { name: 'azaa', tags: ['T'] }), entity('other'), denied);
+    const f = await fixture(t, fts5, docs);
+    const watcher = f.watch();
+    await watcher.flush();
+    const selection = () => {
+      const pages = [];
+      let cursor;
+      do {
+        const p = f.find('az', { tags: ['T'], limit: 100, cursor });
+        pages.push({ items: p.items.map(row => [row.ref.id, row.rank]), complete: p.complete,
+          truncated: p.truncated, total: p.total });
+        cursor = p.next;
+        assert.ok(pages.length <= 3);
+      } while (cursor);
+      return pages;
+    };
+    const before = selection();
+    assert.equal(before.flatMap(p => p.items).length, 256);
+    assert.ok(before.every(p => !p.complete && p.truncated && p.total === null));
+    f.write({ ...denied, tags: ['T'] });
+    watcher.enqueue(pathFor(denied));
+    const delta = await watcher.flush();
+    assert.equal(delta.state, 'ready');
+    assert.equal(delta.metrics.reparsed, 1);
+    assert.deepEqual(selection(), before);
+  });
+}
