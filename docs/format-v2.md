@@ -306,3 +306,82 @@ current file against its expected hash, including expected absence, and
 recheck the proposed bytes against their hash. Stop on conflict. Only the
 transaction writer may journal and install files. Preview performs no I/O
 of its own.
+
+## Publishing and recovering a folder
+
+Keep the write API in the authorized host. Call `await recover(root)` from
+`core/v2/recovery.cjs` before opening a folder. Wait for the writer lock to
+clear before reading a generation. A live writer or an unfamiliar lock
+returns `'conflict'`. Leave the lock alone. Retry when the owner exits.
+
+### Connecting the catalog
+
+`core/v2/commit.cjs` exports three functions.
+
+- `revisionFor(entries)` consumes a synchronous iterable of unique
+  `[path, hash]` pairs for published v2 documents, including the manifest.
+  Use project-relative paths with forward slashes and the lowercase SHA-256
+  of each file's exact bytes. Omit unmarked files. Absent paths with
+  `null` hashes and rows in `proposals/` contribute zero. Track draft
+  changes separately. The empty revision is `revisionFor([])`.
+- `await reconcile(root, verify)` takes the writer lock and calls the
+  trusted host's `await verify(canonicalRoot)`. Verify the source against
+  the index, including new and deleted paths, then return the current
+  revision. The writer records and returns that revision. Run this on
+  initial indexing of an existing folder, after a manual change or restore
+  and on rebuilding a deleted index. An empty folder can start directly
+  with a patch that creates the manifest. Never pass a client's proposed
+  base to reconciliation.
+- `await commitPatch(root, diff)` requires the original successful review
+  and a separate human decision. The host retains the catalog and a copy
+  of the typed operations for revalidation. The writer checks the current
+  manifest, recorded generation, live catalog revision, review ID and
+  touched bytes under the lock. A stale base conflicts even when another
+  commit touched different files. The result is
+  `{revision, changedIds, removedIds}`. IDs are sorted. A move lists the
+  entity once in `changedIds`. Apply the receipt to the index separately.
+
+For an incremental index, compute each row's contribution as the unsigned
+big-endian integer SHA-256 of the UTF-8 bytes of
+`JSON.stringify([path, hash])`. Add contributions modulo 2²⁵⁶ and encode
+the result as 64 lowercase hexadecimal digits. Subtract old rows and add
+new ones. Iteration order, host state and timestamps have no effect. This
+fingerprint is a change detector and conveys no authority.
+
+The host must invalidate `catalog.revision` when its source observations
+become stale and finish reconciliation before accepting another review.
+The writer reads the manifest and touched documents only. It cannot detect
+an unrelated manual edit that the host has yet to observe. Re-verify the
+source after missing watch events. Never silently rebase an old diff.
+
+### Crash protocol and private data
+
+Keep one private state directory for all hosts using a root. It defaults to
+`~/.lore/state`. Set `LORE_STATE_DIR` to override it outside the project.
+The directory `writers/<sha256(canonicalRoot)>/` holds
+`transactions.sqlite` with the generation, project ID, active journal
+and transaction receipts. Keep this database when removing query indexes.
+The project contains the temporary `.lore-write.lock` and hidden sibling
+files only while a write or its recovery is pending.
+
+1. The writer acquires the exclusive lock, assigns a transaction ID and
+   persists the previous and proposed hashes. It flushes the sibling
+   files and records their identities before installation.
+2. It renames originals aside, verifies the captured bytes and installs
+   staged files with exclusive hard links. A competing destination cannot
+   be overwritten. Use a local filesystem with hard links. Outside readers
+   may see intermediate paths until the lock clears.
+3. After verification the writer publishes the generation and receipt
+   together in one durable transaction. The host can look up the receipt
+   with `await receiptFor(root, transactionId)` from `recovery.cjs`.
+   A missing receipt returns `null`.
+4. On restart, `recover` checks owner liveness and the journal. It rolls
+   back a recognized incomplete write or finishes cleanup for an existing
+   receipt. Successful recovery returns `'recovered'`. A further call
+   returns `'clean'`.
+5. On unfamiliar bytes, recovery returns `'conflict'` and preserves the
+   journal. Inspect the guide at `await recoveryPath(root)` from
+   `recovery.cjs`. It lists the affected files and private quarantine
+   copies when safe to read. Back up the folder and private state, preserve
+   manual changes separately, and restore recognized versions before retrying
+   recovery. Reapply any manual edits through a fresh review.

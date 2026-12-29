@@ -1,0 +1,363 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { fork } = require('node:child_process');
+const { once } = require('node:events');
+const { createHash } = require('node:crypto');
+const { pathFor, parseDoc, formatDoc } = require('../core/v2/document.cjs');
+const { previewPatch } = require('../core/v2/patch.cjs');
+const { revisionFor, reconcile, commitPatch } = require('../core/v2/commit.cjs');
+const { recover, recoveryPath, receiptFor } = require('../core/v2/recovery.cjs');
+
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+const doc = (kind, id, data) => ({ lore: 2, kind, id, name: id, body: '', ...data });
+const put = doc => ({ op: 'put', doc });
+const project = doc('project', 'shop');
+const a = doc('sheet', 'a');
+const b = doc('sheet', 'b');
+const updated = d => ({ ...d, name: '雪' });
+const pair = [project, a, b];
+const edit = [put(updated(a)), put(updated(b))];
+const file = (root, d) => path.join(root, pathFor(d));
+const read = (root, d) => fs.readFileSync(file(root, d));
+
+function catalog(root, docs) {
+  const hashes = new Map(docs.map(d => [pathFor(d), sha(read(root, d))]));
+  const byId = new Map(docs.map(d => [d.id, d]));
+  return {
+    revision: revisionFor(hashes),
+    definitions: () => docs.filter(d => ['project', 'category'].includes(d.kind)),
+    get: id => byId.get(id),
+    hash: key => hashes.get(key) ?? null,
+    usages: id => docs.filter(d => d.parent === id || d.category === id).map(d => ({ project: 'shop', id: d.id })),
+    children: id => docs.filter(d => d.kind === 'entity' && d.parent === id)
+  };
+}
+
+async function preview(index, ops = edit) {
+  const diff = await previewPatch(index, index.revision, ops);
+  assert.deepEqual(diff.blocking, []);
+  return diff;
+}
+
+async function fixture(t, docs = pair) {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-save-'));
+  const root = path.join(dir, 'project');
+  const old = process.env.LORE_STATE_DIR;
+  process.env.LORE_STATE_DIR = path.join(dir, 'state');
+  t.after(() => {
+    if (old === undefined) delete process.env.LORE_STATE_DIR;
+    else process.env.LORE_STATE_DIR = old;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  fs.mkdirSync(root);
+  for (const d of docs) {
+    fs.mkdirSync(path.dirname(file(root, d)), { recursive: true });
+    fs.writeFileSync(file(root, d), formatDoc(d));
+  }
+  const index = catalog(root, docs);
+  if (docs.length) assert.equal(await reconcile(root, () => index.revision), index.revision);
+  return { root, index, dir };
+}
+
+// Interrupt real filesystem operations in a disposable subprocess. No crash
+// switches or timing assumptions in the production writer.
+if (process.argv[2] === 'publish') {
+  const [root, point, args] = process.argv.slice(3);
+  let { docs, ops, count } = JSON.parse(args);
+  const method = point === 'evacuated' ? 'renameSync' : point === 'published' ? 'unlinkSync' : 'linkSync';
+  const original = fs[method];
+  fs[method] = function (...args) {
+    const [from, to] = args;
+    const result = original(...args);
+    if (point === 'published' ? from.endsWith('.before') : (point === 'evacuated' ? from : to).endsWith('.md')) {
+      if (--count) return result;
+      process.send('paused');
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000);
+    }
+    return result;
+  };
+  preview(catalog(root, docs), ops).then(diff => commitPatch(root, diff));
+  return;
+}
+
+async function interrupt(root, { docs = pair, ops = edit, point = 'installed', count = 1, during } = {}) {
+  const child = fork(__filename, ['publish', root, point, JSON.stringify({ docs, ops, count })]);
+  const exited = once(child, 'exit');
+  try {
+    const [message] = await Promise.race([once(child, 'message'), exited]);
+    assert.equal(message, 'paused');
+    await during?.();
+  } finally {
+    child.kill('SIGKILL');
+    await exited;
+  }
+}
+
+test('crash after first rename', async t => {
+  const { root, index } = await fixture(t);
+  const diff = await preview(index);
+  await interrupt(root, { during: async () => {
+    assert.deepEqual(read(root, a), formatDoc(updated(a)));
+    assert.deepEqual(read(root, b), formatDoc(b));
+    assert.equal(await recover(root), 'conflict');
+    await assert.rejects(commitPatch(root, diff), /CONFLICT/);
+    assert.ok(fs.existsSync(path.join(root, '.lore-write.lock')));
+  } });
+  assert.equal(await recover(root), 'recovered');
+  assert.equal(await recover(root), 'clean');
+  assert.deepEqual(read(root, a), formatDoc(a));
+  assert.deepEqual(fs.readdirSync(path.join(root, 'sheets')).sort(), ['a.md', 'b.md']);
+  await commitPatch(root, diff);
+});
+
+test('a manual replacement survives rollback and has an external recovery guide', async t => {
+  const { root, dir } = await fixture(t);
+  await interrupt(root);
+  fs.writeFileSync(path.join(dir, 'replacement'), 'keep me');
+  fs.renameSync(path.join(dir, 'replacement'), file(root, a));
+  assert.equal(await recover(root), 'conflict');
+  assert.equal(await recover(root), 'conflict');
+  assert.equal(read(root, a).toString(), 'keep me');
+  const guide = await recoveryPath(root);
+  assert.ok(guide.startsWith(fs.realpathSync(process.env.LORE_STATE_DIR) + path.sep));
+  const text = fs.readFileSync(guide, 'utf8');
+  assert.match(text, /sheets\/a.md/);
+  const copies = fs.readdirSync(path.dirname(guide), { recursive: true });
+  const copy = copies.find(name => name.includes(sha('keep me')));
+  assert.ok(copy && text.includes(copy));
+  assert.equal(fs.readFileSync(path.join(path.dirname(guide), copy), 'utf8'), 'keep me');
+});
+
+test('crash in the middle of replacement restores an evacuated original', async t => {
+  const { root } = await fixture(t);
+  await interrupt(root, { point: 'evacuated' });
+  assert.equal(fs.existsSync(file(root, a)), false);
+  assert.equal(await recover(root), 'recovered');
+  assert.deepEqual(read(root, a), formatDoc(a));
+});
+
+test('a published receipt survives interrupted cleanup and is keyed by transaction ID', async t => {
+  const { root } = await fixture(t);
+  await interrupt(root, { point: 'published' });
+  const { transactionId } = JSON.parse(fs.readFileSync(path.join(root, '.lore-write.lock')));
+  const receipt = await receiptFor(root, transactionId);
+  assert.deepEqual(receipt, { changedIds: ['a', 'b'], removedIds: [], revision: catalog(root, pair).revision });
+  assert.equal(await recover(root), 'recovered');
+  assert.equal(await recover(root), 'clean');
+  assert.deepEqual(await receiptFor(root, transactionId), receipt);
+  assert.deepEqual(read(root, b), formatDoc(updated(b)));
+});
+
+test('an empty folder supports manifest creation, interrupted install, and deterministic rebuilds', async t => {
+  const { root, index } = await fixture(t, []);
+  const ops = [put(project), put(a)];
+  const diff = await preview(index, ops);
+  await interrupt(root, { docs: [], ops });
+  assert.equal(await recover(root), 'recovered');
+  assert.equal(fs.existsSync(file(root, project)), false);
+  const receipt = await commitPatch(root, diff);
+  assert.deepEqual(receipt, { changedIds: ['a', 'shop'], removedIds: [], revision: catalog(root, [a, project]).revision });
+  assert.equal(await reconcile(root, () => catalog(root, [project, a]).revision), receipt.revision);
+  assert.deepEqual(fs.readdirSync(root).sort(), ['project.md', 'sheets']);
+  assert.equal(revisionFor([['proposals/draft.md', sha('draft')], ['sheets/missing.md', null]]), index.revision);
+});
+
+test('moves, additions and deletes are reversible and use identity rather than path in receipts', async t => {
+  const item = doc('entity', 'item', { category: 'left', body: '\r\n```\r\n雪  \r\n```\r\n' });
+  const moved = { ...item, category: 'right' };
+  const left = doc('category', 'left'), right = doc('category', 'right');
+  const docs = [project, item, left, right, a];
+  const { root, index } = await fixture(t, docs);
+  const ops = [{ op: 'move', id: 'item', category: 'right', parent: null }, { op: 'remove', id: 'a' }, put(b)];
+  await interrupt(root, { docs, ops });
+  assert.equal(await recover(root), 'recovered');
+  assert.deepEqual(read(root, item), formatDoc(item));
+  assert.equal(fs.existsSync(file(root, moved)), false);
+  const receipt = await commitPatch(root, await preview(index, ops));
+  assert.equal(fs.existsSync(file(root, item)), false);
+  assert.equal(fs.existsSync(file(root, a)), false);
+  assert.equal(parseDoc(pathFor(moved), read(root, moved)).body, item.body);
+  assert.deepEqual(receipt, { changedIds: ['b', 'item'], removedIds: ['a'],
+    revision: catalog(root, [project, left, right, moved, b]).revision });
+});
+
+test('stale disjoint revisions, changed bytes, forged reviews and a changed catalog fail closed', async t => {
+  const { root, index } = await fixture(t);
+  const stale = await preview(index, [put(updated(a))]);
+  await assert.rejects(commitPatch(root, structuredClone(stale)), /UNREVIEWED/);
+  await commitPatch(root, await preview(index, [put(updated(b))]));
+  await assert.rejects(commitPatch(root, stale), /CONFLICT/);
+  fs.writeFileSync(file(root, b), formatDoc(b));
+  assert.equal(await reconcile(root, async () => catalog(root, pair).revision), stale.base);
+  index.revision = 'newer';
+  await assert.rejects(commitPatch(root, stale), /CONFLICT/);
+  index.revision = stale.base;
+  fs.writeFileSync(file(root, a), 'manual');
+  await assert.rejects(commitPatch(root, stale), /CONFLICT/);
+  assert.equal(read(root, a).toString(), 'manual');
+});
+
+test('an intervening edit between verification and installation cannot be overwritten', async t => {
+  const { root, index } = await fixture(t);
+  const original = fs.renameSync;
+  const hook = t.mock.method(fs, 'renameSync', (from, to) => {
+    if (from === file(root, b)) {
+      hook.mock.restore();
+      fs.writeFileSync(from, 'keep me');
+    }
+    return original(from, to);
+  });
+  await assert.rejects(commitPatch(root, await preview(index)), /CONFLICT/);
+  assert.equal(read(root, b).toString(), 'keep me');
+});
+
+test('case aliases, hard links, symlink ancestors and an unknown lock are never followed', async t => {
+  const { root, dir, index } = await fixture(t);
+  const diff = await preview(index);
+  const lock = path.join(root, '.lore-write.lock');
+  fs.writeFileSync(lock, '');
+  assert.equal(await recover(root), 'conflict');
+  assert.ok(fs.existsSync(lock));
+  fs.unlinkSync(lock);
+  const external = path.join(dir, 'external');
+  fs.linkSync(file(root, a), external);
+  await assert.rejects(commitPatch(root, diff), /CONFLICT/);
+  fs.unlinkSync(external);
+  const folder = path.join(root, 'sheets');
+  fs.renameSync(folder, external);
+  fs.symlinkSync(external, folder, 'dir');
+  await assert.rejects(commitPatch(root, diff), /CONFLICT/);
+  assert.deepEqual(fs.readFileSync(path.join(external, 'a.md')), formatDoc(a));
+  fs.unlinkSync(folder);
+  fs.renameSync(external, folder);
+  fs.renameSync(file(root, a), path.join(folder, 'A.md'));
+  await assert.rejects(commitPatch(root, diff), /CONFLICT/);
+});
+
+test('one definition, 500 swords on disk with no entity reads during publication', async t => {
+  const damage = { key: 'damage', name: 'damage', type: 'integer', default: 10 };
+  const weapons = doc('category', 'weapons', { attributes: [damage] });
+  const swords = doc('category', 'swords', { parent: 'weapons' });
+  const items = Array.from({ length: 500 }, (_, i) => doc('entity', 'sword-' + i,
+    { category: 'swords', attributes: i % 2 ? { damage: 150 } : {} }));
+  const { root, index } = await fixture(t, [project, weapons, swords, ...items]);
+  const hashes = () => items.map(item => sha(read(root, item)));
+  const beforeEntityHashes = hashes();
+  const changed = { ...weapons, attributes: [{ ...damage, type: 'composite',
+    attributes: [{ key: 'points', name: 'points', type: 'integer' }], default: { points: 20 } }] };
+  const diff = await preview(index, [put(changed)]);
+  assert.equal(diff.counts.needsReview, 250);
+  const open = fs.openSync;
+  const guard = t.mock.method(fs, 'openSync', (file, ...args) => {
+    assert.doesNotMatch(String(file), /objects/);
+    return open(file, ...args);
+  });
+  const receipt = await commitPatch(root, diff);
+  guard.mock.restore();
+  assert.deepEqual(receipt.changedIds, ['weapons']);
+  assert.deepEqual(read(root, weapons), formatDoc(changed));
+  const onDiskEntityHashes = hashes();
+  assert.deepEqual(onDiskEntityHashes, beforeEntityHashes);
+});
+
+test('an independently created file with the proposed bytes is not rolled back as ours', async t => {
+  const { root, index } = await fixture(t, [project, a]);
+  const diff = await preview(index, [put(b)]);
+  const original = fs.linkSync;
+  const hook = t.mock.method(fs, 'linkSync', (source, dest) => {
+    if (dest === file(root, b)) {
+      hook.mock.restore();
+      fs.writeFileSync(dest, formatDoc(b), { flag: 'wx' });
+    }
+    return original(source, dest);
+  });
+  await assert.rejects(commitPatch(root, diff));
+  assert.deepEqual(read(root, b), formatDoc(b));
+  assert.equal(await recover(root), 'conflict');
+});
+
+test('a different project or redirected ancestor blocks restart recovery', async t => {
+  const { root, dir } = await fixture(t);
+  await interrupt(root);
+  const other = doc('project', 'elsewhere');
+  fs.writeFileSync(file(root, project), formatDoc(other));
+  assert.equal(await recover(root), 'conflict');
+  assert.deepEqual(read(root, project), formatDoc(other));
+  assert.deepEqual(read(root, a), formatDoc(updated(a)));
+  fs.writeFileSync(file(root, project), formatDoc(project));
+  const outside = path.join(dir, 'outside');
+  fs.renameSync(path.join(root, 'sheets'), outside);
+  fs.symlinkSync(outside, path.join(root, 'sheets'), 'dir');
+  assert.equal(await recover(root), 'conflict');
+  assert.deepEqual(fs.readFileSync(path.join(outside, 'a.md')), formatDoc(updated(a)));
+});
+
+test('a manual delete of an installed replacement is a conflict, never an implicit restore', async t => {
+  const { root } = await fixture(t);
+  await interrupt(root);
+  fs.unlinkSync(file(root, a));
+  assert.equal(await recover(root), 'conflict');
+  assert.equal(fs.existsSync(file(root, a)), false);
+});
+
+test('a second process cannot change the writer token and force publication', async t => {
+  const { root, index } = await fixture(t);
+  const diff = await preview(index);
+  const original = fs.linkSync;
+  const hook = t.mock.method(fs, 'linkSync', (source, dest) => {
+    const result = original(source, dest);
+    if (dest === file(root, a)) {
+      hook.mock.restore();
+      fs.writeFileSync(path.join(root, '.lore-write.lock'), 'other writer');
+    }
+    return result;
+  });
+  await assert.rejects(commitPatch(root, diff), /CONFLICT/);
+  assert.deepEqual(read(root, b), formatDoc(b));
+  assert.equal(fs.readFileSync(path.join(root, '.lore-write.lock'), 'utf8'), 'other writer');
+});
+
+test('state paths inside the project are refused before creating a journal', async t => {
+  const { root } = await fixture(t, []);
+  process.env.LORE_STATE_DIR = path.join(root, 'private');
+  assert.equal(await recover(root), 'conflict');
+  assert.deepEqual(fs.readdirSync(root), []);
+});
+
+test('review bytes stay private and re-review rejects new diagnostics under the lock', async t => {
+  const { root, index } = await fixture(t);
+  const op = put(updated(a));
+  const diff = await preview(index, [op]);
+  op.doc.name = 'unreviewed mutation';
+  index.references = () => [{ project: 'shop', id: 'missing' }];
+  await assert.rejects(commitPatch(root, diff), /CONFLICT/);
+  delete index.references;
+  await commitPatch(root, diff);
+  assert.deepEqual(read(root, a), formatDoc(updated(a)));
+});
+
+test('recovery verifies a touched manifest before changing any other path', async t => {
+  const { root } = await fixture(t);
+  await interrupt(root, { ops: [put(updated(project)), ...edit], count: 2 });
+  const other = doc('project', 'elsewhere');
+  fs.writeFileSync(file(root, project), formatDoc(other));
+  assert.equal(await recover(root), 'conflict');
+  assert.deepEqual(read(root, project), formatDoc(other));
+  assert.deepEqual(read(root, a), formatDoc(updated(a)));
+  assert.deepEqual(read(root, b), formatDoc(b));
+});
+
+test('a root replaced by a symlink is a conflict for both publish and recovery', async t => {
+  const { root, dir, index } = await fixture(t);
+  const diff = await preview(index);
+  const other = path.join(dir, 'other-root');
+  fs.renameSync(root, other);
+  fs.symlinkSync(other, root, 'dir');
+  await assert.rejects(commitPatch(root, diff), /CONFLICT/);
+  assert.equal(await recover(root), 'conflict');
+  assert.deepEqual(read(other, a), formatDoc(a));
+  assert.deepEqual(fs.readdirSync(other).sort(), ['project.md', 'sheets']);
+});

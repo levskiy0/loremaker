@@ -6,6 +6,7 @@ const { isId, isMap, splitPath, childField, targetError } = require('./value.cjs
 
 const definitions = new Set(['project', 'category', 'field', 'type', 'relation']);
 const privateChanges = new WeakMap();
+const reviews = new WeakMap();
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function fail(code) {
@@ -306,11 +307,12 @@ function checkDefaults(doc, ctx) {
 
 async function previewPatch(catalog, base, ops, options = {}) {
   const result = report(base, options);
-  let changes = [];
+  let changes = [], projectId;
   try {
     if (typeof base !== 'string' || catalog.revision !== base) fail('STALE_BASE');
     const staged = stage(catalog, ops);
     const ctx = projection(catalog, staged);
+    projectId = ctx.view.projectId;
     changes = fileChanges(catalog, staged.docs);
     for (const id of impacted(ctx, result)) {
       const doc = ctx.get(id);
@@ -329,7 +331,20 @@ async function previewPatch(catalog, base, ops, options = {}) {
     if (!error.code) throw error;
     result.block({ code: error.code, message: error.message });
   }
-  return result.finish(changes);
+  const diff = result.finish(changes);
+  if (privateChanges.has(diff)) reviews.set(diff, { catalog, projectId, ops: structuredClone(ops) });
+  return diff;
 }
 
-module.exports = { previewPatch, changesFor };
+// The writer calls this while holding the project lock. Neither operations nor
+// the catalog behind a review cross the host boundary.
+async function verifyReview(diff) {
+  const review = reviews.get(diff);
+  if (!review) fail('UNREVIEWED_PATCH');
+  const { catalog, projectId, ops } = review;
+  const fresh = await previewPatch(catalog, diff.base, ops);
+  if (fresh.reviewId !== diff.reviewId || reviews.get(fresh)?.projectId !== projectId) fail('CONFLICT');
+  return { projectId, checkBase() { if (catalog.revision !== diff.base) fail('CONFLICT'); } };
+}
+
+module.exports = { previewPatch, changesFor, verifyReview };
