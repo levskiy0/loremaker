@@ -26,6 +26,9 @@ const querySchema = z.discriminatedUnion('type', [
   variant('manifest', { retry: z.boolean().optional() }),
   variant('describe', { cursor, limit: z.int().min(1).max(100).optional() }),
   variant('object', { ref }),
+  variant('plans', { cursor, limit: z.int().min(1).max(100).optional() }),
+  variant('planReady', { planId: id, cursor, limit: z.int().min(1).max(100).optional(),
+    state: z.enum(['ready', 'blocked', 'review', 'cyclic', 'done']).optional() }),
   variant('search', searchFields),
   variant('workspace', { cursor, limit: z.int().min(1).max(100).optional() }),
   variant('workspaceLabels', { refs: z.array(ref).max(50) }),
@@ -63,6 +66,8 @@ const bodies = {
     offset: z.int().nonnegative().optional(), limit: z.int().min(1).max(100).optional() }),
   commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId })
 };
+// Reads that need more than 'read'. The editor's human grant holds 'commit'.
+const gates = { plans: ['plan', 'commit'], planReady: ['plan', 'commit'] };
 const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoch', 'allowedDocuments',
   'allowedFields', 'allowedCategories', 'operations', 'audiences'];
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
@@ -382,6 +387,7 @@ async function connect(info, profile, options = {}, local = false) {
     const { requestId, fresh, ...q } = checked(querySchema, input);
     const definitions = q.type === 'definitions' || q.type === 'definitionFields' || q.type === 'editFields' || q.type === 'faces';
     if (definitions) grant('preview', token);
+    if (Object.hasOwn(gates, q.type) && !gates[q.type].some(op => scope.operations.includes(op))) fail('ACCESS_DENIED');
     const key = requestId ?? Symbol();
     if (key === 'index' || Buffer.byteLength(JSON.stringify(q)) > 1024 * 1024) fail('INVALID_QUERY');
     if (requests.size >= 32 || requests.has(key)) fail('BUSY');

@@ -6,6 +6,7 @@ const { z } = require('zod');
 const { openSession } = require('../core/session.cjs');
 const { profile, profileForToken } = require('../core/query/profile.cjs');
 const { contextFields } = require('../core/search/evidence.cjs');
+const { states } = require('../core/planning/tasks.cjs');
 const { version } = require('../package.json');
 
 const id = z.string().min(1).max(255);
@@ -78,6 +79,13 @@ function createV2Server(session, scope) {
   });
   tool('knowledge.context', 'Cited evidence for a question. insufficient_evidence, clarify or conflict is not an answer.',
     contextFields, knowledge.bind(null, session));
+  if (granted('plan')) {
+    tool('plans.list', 'Plans you may read, with their task counts.', { cursor },
+      (args, signal) => query({ type: 'plans', ...args }, signal));
+    tool('plans.ready', 'Tasks of a plan as ready, blocked, review, cyclic or done, with their blockers.',
+      { planId: id, state: z.enum(states).optional(), cursor, limit: z.int().min(1).max(100).optional() },
+      (args, signal) => query({ type: 'planReady', ...args }, signal));
+  }
   return server;
 }
 

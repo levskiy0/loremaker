@@ -14,6 +14,7 @@ const { aggregate } = require('./query/aggregate.cjs');
 const { editFields, faces } = require('./query/edit-fields.cjs');
 const { definitions, definitionFields, canReadDefinitions } = require('./query/definitions.cjs');
 const profiles = require('./query/profile.cjs');
+const planning = require('./planning/tasks.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
 const { neighbors, impact, links } = require('./query/graph.cjs');
@@ -125,6 +126,8 @@ function read({ type, relay, ...params }) {
     case 'faces': return faces(index, scope, params);
     case 'describe': return profiles.describe(index, scope, params);
     case 'object': return profiles.object(index, scope, params);
+    case 'plans': return planning.listPlans(index, scope, params);
+    case 'planReady': return planning.readiness(index, scope, params.planId, params.cursor, params);
     case 'definitionFields': return definitionFields(index, scope, params);
     case 'definitions': return definitions(index, scope, params);
     case 'search': return search(index, scope, params, relay);
