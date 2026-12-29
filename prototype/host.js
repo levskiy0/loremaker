@@ -61,6 +61,7 @@ function isDirty(){
   return !diff||!!(diff.write.length+diff.remove.length);
 }
 function applySnapshot(data,preserve=false){
+  if(desktop&&data.version===2){desktop.render();return;}
   const next=Lore.unpack(new Map(data.files));
   const state=preserve&&world?sessionView(next):{};
   activeProject={name:data.name,revision:data.revision,base:Lore.pack(next)};

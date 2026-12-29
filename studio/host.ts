@@ -1,0 +1,269 @@
+// The renderer can address records only within its host-issued session. It never
+// selects filesystem paths, sends credentials to another origin or acquires grants.
+export type Ref = {project:string,id:string};
+export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,tags?:string[],icon?:string|null};
+export type Header = {lore:2,id:string,kind:string,name?:string,[key:string]:unknown};
+export type Operation = {op:'put',doc:Header & {body:string}} |
+  {op:'move',id:string,category:string,parent:string|null} | {op:'remove',id:string,acknowledgeBrokenShortcuts?:boolean};
+type Cursor = {cursor?:string|null};
+export type Query = {requestId?:string,fresh?:boolean} & (
+  {type:'manifest',retry?:boolean} |
+  ({type:'page',category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
+  ({type:'search',text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
+  {type:'context',text:string,filters?:Record<string,unknown>,asOf?:string,receiver?:string,maxTokens?:number} |
+  {type:'get',ref:Ref} |
+  ({type:'section'|'impact',ref:Ref} & Cursor) |
+  ({type:'neighbors',ref:Ref,depth?:1|2|3,direction?:'in'|'out'|'both',minWeight?:number,
+    includeContainment?:boolean,includeNavigation?:boolean} & Cursor)
+);
+export type Status = {revision:string|null,stale:boolean,state:string,complete:boolean,docs?:number,title?:string,error?:string};
+export type Manifest = Status & {version:2,project:string,editable:boolean};
+export type Delta = Status & {changedIds?:string[],removedIds?:string[],invalidatedIds?:string[],truncated?:boolean};
+type Result = {revision:string,stale:boolean};
+export type Page<T=Summary> = Result & {items:T[],next:string|null,complete:boolean,total:number|null};
+type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number}[],
+  paths:Ref[][],next:string|null,complete:boolean,reason?:string,total:number|null};
+type Responses = {
+  manifest:Manifest, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
+  context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
+  get:Result & {item:Summary & {kind:string},header?:Header}, section:Omit<Page<string>,'total'>,
+  neighbors:Graph,impact:Graph
+};
+export type ResponseFor<Q extends Query> = Responses[Q['type']] & {requestId:string};
+export type Review = {reviewId:string,base:string,touchedPaths:string[],counts:Record<string,number>,
+  blocking:{code:string}[],review:{code:string}[],preview:Ref[]};
+type Receipt = {revision:string};
+type Launcher = {
+  open:()=>Promise<unknown>,home:()=>Promise<boolean>,browser:()=>Promise<unknown>,
+  dirty:(flag:boolean)=>void,onCommand:(fn:(name:string)=>void)=>()=>void
+};
+export interface SessionClient {
+  desktop?:Launcher;
+  query<Q extends Query>(query:Q,signal?:AbortSignal,slot?:string):Promise<ResponseFor<Q>>;
+  preview(ops:Operation[],base:string):Promise<Review>;
+  commit(reviewId:string):Promise<Receipt>;
+  cancel(requestId:string):Promise<boolean>;
+  subscribe(fn:(event:Delta)=>void):()=>void;
+  close():void;
+}
+type OperationName = 'query'|'preview'|'commit'|'cancel';
+type Transport = Record<OperationName,(payload:unknown)=>Promise<unknown>> & {
+  subscribe(fn:(data:unknown)=>void):()=>void
+};
+type Desktop = Launcher & {v2:Transport,load:()=>Promise<unknown>,render:()=>Promise<void>};
+declare global {interface Window {loreDesktop?:Desktop}}
+
+function check(ok:unknown):asserts ok {
+  if (!ok) throw Error('INVALID_RESPONSE');
+}
+function record(value:unknown):value is Record<string,unknown> {
+  return value!==null && typeof value==='object' && !Array.isArray(value);
+}
+const digest=(value:unknown)=>typeof value==='string' && /^[a-f0-9]{64}$/.test(value);
+function status(value:unknown):value is Status {
+  return record(value) && typeof value.stale==='boolean' && typeof value.state==='string' &&
+    typeof value.complete==='boolean' && (value.title===undefined||typeof value.title==='string') &&
+    (digest(value.revision)||(!value.complete && value.revision===null));
+}
+function validate(query:Query,id:string,value:unknown) {
+  check(record(value) && value.requestId===id && typeof value.stale==='boolean');
+  if (query.type==='manifest') {
+    check(value.version===2 && typeof value.project==='string' && status(value));
+    return;
+  }
+  check(digest(value.revision));
+  if (query.type==='get') {
+    check(record(value.item) && record(value.item.ref) && value.item.ref.id===query.ref.id &&
+      value.item.ref.project===query.ref.project && typeof value.item.kind==='string');
+    if (value.header!==undefined) check(record(value.header) && value.header.id===query.ref.id && value.header.kind===value.item.kind);
+  } else if (query.type==='context') check(Array.isArray(value.evidence));
+  else {
+    check(typeof value.complete==='boolean' && (value.next===null||typeof value.next==='string'));
+    if (query.type==='neighbors'||query.type==='impact') {
+      check(Array.isArray(value.nodes) && value.nodes.length<=200 && Array.isArray(value.edges) && value.edges.length<=400);
+    } else {
+      check(Array.isArray(value.items) && value.items.length<=100 && value.items.every(item=>query.type==='section'?
+        typeof item==='string':record(item) && record(item.ref) && typeof item.ref.id==='string' &&
+        typeof item.ref.project==='string' && (item.name===undefined||typeof item.name==='string')));
+    }
+  }
+}
+
+function loopback(lifetime:AbortSignal):Transport {
+  if (location.protocol!=='http:' || location.hostname!=='127.0.0.1' ||
+      !['/studio/','/studio/index.html'].includes(location.pathname)) throw Error('ACCESS_DENIED');
+  const key='lore.v2';
+  const token=location.hash.slice(1)||sessionStorage.getItem(key);
+  if (location.hash) history.replaceState(null,'',location.pathname);
+  if (!token||!digest(token)) throw Error('ACCESS_DENIED');
+  sessionStorage.setItem(key,token);
+  const headers={Authorization:'Bearer '+token};
+  const post=(op:OperationName)=>async(payload:unknown)=>{
+    const response=await fetch('/api/v2/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
+      body:JSON.stringify(payload),signal:lifetime,redirect:'error',credentials:'omit'});
+    const value=await response.json();
+    if (!response.ok) throw Error(value.error||'SESSION_FAILED');
+    return value;
+  };
+  async function events(fn:(value:unknown)=>void,signal:AbortSignal) {
+    while (!signal.aborted) {
+      try {
+        const response=await fetch('/api/v2/events',{headers,signal,redirect:'error',credentials:'omit'});
+        if (response.status===403) {fn({state:'forbidden',complete:false,revision:null,stale:false});return;}
+        if (!response.ok || !response.body) throw Error('OFFLINE');
+        const stream=response.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buffer='';
+        for (;;) {
+          const {done,value}=await stream.read();
+          if (done || signal.aborted) break;
+          const frames=(buffer+value).split('\n\n');
+          buffer=frames.pop()!;
+          for (const frame of frames) if (frame.startsWith('data: ')) fn(JSON.parse(frame.slice(6)));
+        }
+      } catch { /* Reconnect for a fresh manifest after a dropped stream. */ }
+      if (signal.aborted) return;
+      fn({state:'offline',complete:false,revision:null,stale:false});
+      await new Promise(resolve=>setTimeout(resolve,2000));
+    }
+  }
+  return {query:post('query'),preview:post('preview'),commit:post('commit'),cancel:post('cancel'),
+    subscribe(fn) {
+      const stop=new AbortController();
+      void events(fn,AbortSignal.any([lifetime,stop.signal]));
+      return ()=>stop.abort();
+    }};
+}
+
+export async function connectHost():Promise<SessionClient> {
+  const lifetime=new AbortController();
+  const desktop=window.loreDesktop;
+  if (desktop) {
+    const manifest=await desktop.load();
+    check(record(manifest) && manifest.version===2 && status(manifest));
+  }
+  const transport=desktop?.v2??loopback(lifetime.signal);
+  const pending=new Map<string,()=>void>();
+  const selections=new Map<string,string>();
+  const listeners=new Set<(delta:Delta)=>void>();
+  let unsubscribe:(()=>void)|undefined;
+  let subscription=0;
+  function detach() {
+    subscription++;
+    unsubscribe?.();
+    unsubscribe=undefined;
+  }
+  function active() {
+    if (lifetime.signal.aborted) throw Error('CLOSED');
+  }
+  async function call(op:OperationName,payload:unknown) {
+    active();
+    const result=await transport[op](payload);
+    active();
+    return result;
+  }
+  function close(){
+    if(lifetime.signal.aborted)return;
+    listeners.clear();
+    detach();
+    lifetime.abort();
+    for(const cancel of pending.values())cancel();
+  }
+  async function switchPage() {
+    close();
+    await desktop!.render();
+  }
+  return {
+    desktop:desktop && {
+      dirty:desktop.dirty,onCommand:desktop.onCommand,browser:desktop.browser,
+      async open(){active();if(await desktop.open()) await switchPage();},
+      async home(){active();if(!await desktop.home())return false;await switchPage();return true;}},
+    async query<Q extends Query>(q:Q,signal?:AbortSignal,slot?:string) {
+      active();
+      const id=q.requestId??crypto.randomUUID();
+      if(!id||id==='index'||id.length>128||pending.has(id)) throw Error('INVALID_QUERY');
+      if(signal?.aborted) throw Error('ABORTED');
+      if(slot) {
+        pending.get(selections.get(slot)??'')?.();
+        selections.set(slot,id);
+      }
+      let aborted=false;
+      let stop!:()=>void;
+      const cancelled=new Promise<never>((_,reject)=>{
+        stop=()=>reject(Error(lifetime.signal.aborted?'CLOSED':'ABORTED'));
+      });
+      const cancel=()=>{
+        if (aborted) return;
+        aborted=true;
+        stop();
+        void transport.cancel({requestId:id}).catch(()=>{});
+      };
+      pending.set(id,cancel);
+      signal?.addEventListener('abort',cancel,{once:true});
+      try {
+        const result=await Promise.race([call('query',{...q,requestId:id}),cancelled]);
+        if(aborted || (slot && selections.get(slot)!==id)) throw Error('ABORTED');
+        validate(q,id,result);
+        return result as ResponseFor<Q>;
+      } finally {
+        pending.delete(id);
+        if(slot && selections.get(slot)===id) selections.delete(slot);
+        signal?.removeEventListener('abort',cancel);
+      }
+    },
+    async preview(ops,base) {
+      check(digest(base) && ops.length>0 && ops.length<=100);
+      const value=await call('preview',{ops,base});
+      check(record(value) && value.base===base && digest(value.reviewId) && record(value.counts) &&
+        typeof value.counts.blocking==='number' && Array.isArray(value.blocking));
+      return value as Review;
+    },
+    async commit(reviewId) {
+      check(digest(reviewId));
+      const value=await call('commit',{reviewId});
+      check(record(value) && digest(value.revision));
+      return value as Receipt;
+    },
+    async cancel(requestId) {
+      active();
+      const cancel=pending.get(requestId);
+      if(cancel) {cancel();return true;}
+      const result=await call('cancel',{requestId});
+      return record(result) && result.cancelled===true;
+    },
+    subscribe(listener) {
+      active();
+      listeners.add(listener);
+      if(!unsubscribe){
+        const current=++subscription;
+        unsubscribe=transport.subscribe(value=>{
+          if(current!==subscription||!status(value))return;
+          if(value.state==='offline'||value.state==='forbidden') {
+            for(const cancel of pending.values())cancel();
+          }
+          for(const fn of listeners)fn(value);
+        });
+      }
+      return ()=>{
+        listeners.delete(listener);
+        if(!listeners.size)detach();
+      };
+    },
+    close
+  };
+}
+
+// A put replaces the complete Markdown document. Never truncate its article
+// or combine chunks from different revisions while editing a header.
+export async function readDocument(client:SessionClient,ref:Ref,base:string,signal?:AbortSignal) {
+  const {header,revision}=await client.query({type:'get',ref,fresh:true},signal);
+  if(!header) throw Error('ACCESS_DENIED');
+  if(revision!==base) throw Error('STALE_BASE');
+  let cursor:string|null=null, body='';
+  do {
+    const part:Responses['section']=await client.query({type:'section',ref,cursor,fresh:true},signal);
+    if(part.revision!==base) throw Error('STALE_BASE');
+    body+=part.items.join('');
+    cursor=part.next;
+  } while(cursor);
+  return {...header,body};
+}

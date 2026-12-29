@@ -127,6 +127,8 @@
 .lh-name header{border:0;padding-bottom:0}
 .lh-name footer{border:0;padding-top:0}
 .lh-name form label{font-size:14px}
+.lh-name form .lh-folder{display:flex;align-items:center;gap:9px;cursor:pointer}
+.lh-name form .lh-folder input{appearance:auto;width:16px;height:16px;margin:0;padding:0;accent-color:var(--blue)}
 .lh [role=alert]{color:#ffc5c0;overflow-wrap:anywhere}
 .lh-error{padding:10px 12px;justify-content:space-between;gap:10px;border-radius:8px;background:#452d33}
 @media(max-width:1130px){

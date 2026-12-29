@@ -256,6 +256,7 @@ test('cold cancellation, retry, warm stale markers and writer barriers never rep
   const warm = await f.open();
   const manifest = await warm.query({ type: 'manifest' });
   assert.equal(manifest.stale, true);
+  assert.equal(manifest.editable, false);
   await assert.rejects(warm.query({ type: 'page', fresh: true }), /INDEX_PENDING/);
   const page = await warm.query({ type: 'page' });
   assert.equal(page.stale, true);
@@ -389,6 +390,7 @@ test('grant changes invalidate in-flight reads, continuations and previews witho
   assert.equal((await editor.query({ type: 'page' })).total, 3);
   assert.equal((await session.query({ type: 'page' })).total, 1);
   const status = await session.query({ type: 'manifest' });
+  assert.equal(status.editable, false);
   assert.doesNotMatch(JSON.stringify([events, status]), /hidden-secret|changedIds|docs|entities|counts|diagnostics|edges|reads/);
   narrow.operations.length = 0;
   await assert.rejects(session.query({ type: 'manifest' }), /ACCESS_DENIED/);
@@ -408,6 +410,7 @@ test('strict query tags and typed review approval over authenticated loopback', 
     return value.complete && value;
   });
   assert.equal(status.title, 'Магазин');
+  assert.equal(status.editable, true);
   for (const bad of [{ type: 'snapshot' }, { type: 'page', offset: 1 }, { type: 'get', ref: ref('../bad') },
     { type: 'neighbors', ref: ref('one'), depth: 4 }, { type: 'impact', ref: ref('one'), includeNavigation: true },
     { type: 'section', ref: ref('one'), cursor: 4 }]) {
@@ -437,6 +440,8 @@ test('strict query tags and typed review approval over authenticated loopback', 
   assert.equal((await post('preview', edit)).status, 409);
   const readonly = await preview(f.root, 0, { ...f.profile, operations: ['read'] }, { cacheDir: f.cacheDir });
   f.sessions.add(readonly);
+  const readerManifest = await client(readonly).post('query', { type: 'manifest' }).then(r => r.json());
+  assert.equal(readerManifest.editable, false);
   assert.equal((await client(readonly).post('preview', { ...edit, base: commit.revision })).status, 403);
   assert.equal((await client(readonly).post('commit', { reviewId: diff.reviewId })).status, 403);
 });

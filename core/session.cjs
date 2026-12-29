@@ -310,7 +310,10 @@ async function connect(info, profile, options = {}) {
         if (q.retry) await retry();
         const current = status();
         if (fresh && !current.complete) fail('INDEX_PENDING');
-        result = { version: 2, project, ...current };
+        // UI affordance only. Both writer operations recheck the live grant.
+        const editable = current.complete && !current.stale && broad &&
+          scope.operations.includes('preview') && scope.operations.includes('commit');
+        result = { version: 2, project, ...current, editable };
       } else {
         const current = status();
         const requireFresh = q.type === 'context' || fresh || !broad || current.complete;

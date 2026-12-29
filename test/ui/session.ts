@@ -1,0 +1,88 @@
+import {test as base, expect, _electron, chromium, type ElectronApplication, type Page} from 'playwright/test';
+import {mkdtemp, mkdir, readdir, rm, realpath} from 'node:fs/promises';
+import {join, resolve} from 'node:path';
+import {tmpdir} from 'node:os';
+
+const {initProject} = require('../../core/v2/import.cjs');
+const {preview} = require('../../core/preview.cjs');
+
+type Options = {host:'browser'|'electron', root:string, home?:boolean, profile?:string,cacheDir?:string,grant?:Record<string,unknown>};
+export async function studio({host,root,home,profile,cacheDir,grant}:Options) {
+  const sandbox = await mkdtemp(join(tmpdir(),'lore-ui-'));
+  profile ??= join(sandbox,'profile');
+  cacheDir ??= join(sandbox,'cache');
+  await mkdir(profile,{recursive:true});
+  const errors:string[] = [];
+  let app:ElectronApplication|undefined;
+  let page:Page;
+  let shutdown:()=>Promise<void> = async()=>{};
+  async function close(){
+    try {await shutdown();}
+    finally {await rm(sandbox,{recursive:true,force:true});}
+    expect(errors).toEqual([]);
+  }
+  try {
+    let origin:string|undefined;
+    let authorization:string|undefined;
+    if (host==='electron') {
+      app=await _electron.launch({
+        args:[resolve('test/ui/home-electron.cjs'),'--user-data-dir='+profile,...(home?[]:['--project',root])],
+        env:{...process.env,LORE_TEST_PROFILE:profile,LORE_STATE_DIR:join(sandbox,'state')}
+      });
+      shutdown=async()=>{
+        errors.push(...await app!.evaluate(()=>{
+          (globalThis as any).discard=true;
+          return (globalThis as any).unexpectedNetwork;
+        }));
+        await app!.close();
+      };
+      page=await app.firstWindow();
+    } else {
+      const server=await preview(root,0,grant,{cacheDir});
+      shutdown=()=>server.close();
+      const url=new URL(server.url);
+      origin=url.origin;
+      authorization='Bearer '+url.hash.slice(1);
+      const browser=await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars'],
+        ...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'})});
+      shutdown=async()=>{await browser.close();await server.close();};
+      page=await browser.newPage({viewport:{width:1440,height:900},reducedMotion:'reduce'});
+      await page.route('**/*',route=>{
+        const request=route.request(), url=new URL(request.url());
+        const auth=request.headers().authorization;
+        if(url.origin!==origin || (url.pathname.startsWith('/api/')?auth!==authorization:auth!==undefined)) {
+          errors.push('Unexpected destination or grant for '+url.pathname);
+          return route.abort();
+        }
+        return route.continue();
+      });
+      page.on('pageerror',error=>errors.push(error.message));
+      await page.goto(server.url);
+    }
+    if (host==='electron') page.on('pageerror',error=>errors.push(error.message));
+    return {page,app,root,host,profile,cacheDir,close,
+      pick:(folder:string)=>app!.evaluate((_,value)=>{(globalThis as any).selection=value;},folder),
+      markdownFiles:async()=> (await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md')).sort()
+    };
+  } catch(error) {await close();throw error;}
+}
+
+export const test=base.extend<{fixture:Awaited<ReturnType<typeof studio>>}>({
+  fixture:async({},use,info)=>{
+    const baseDir=await mkdtemp(join(tmpdir(),'lore-project-'));
+    const previous=process.env.LORE_STATE_DIR;
+    process.env.LORE_STATE_DIR=join(baseDir,'state');
+    try {
+      const root=join(await realpath(baseDir),'project');
+      await initProject(root,'Untitled project');
+      const instance=await studio({host:info.project.name as Options['host'],root});
+      try {await use(instance);}
+      finally {await instance.close();}
+    } finally {
+      if(previous===undefined) delete process.env.LORE_STATE_DIR;
+      else process.env.LORE_STATE_DIR=previous;
+      await rm(baseDir,{recursive:true,force:true});
+    }
+  }
+});
+export {expect};

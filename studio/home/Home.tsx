@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowDown, ChevronLeft, ChevronRight, Clock3, Folder, FolderOpen, Folders, House, LayoutGrid,
-  List, Menu, Monitor, Plus, Search, Star, X
+  List, Menu, Monitor, PanelsTopLeft, Plus, Search, Star, X
 } from 'lucide-react';
 import { projectsPage, type HomeAdapter, type Project, type Section, type Starter, type View } from './library';
 import { Preview } from './Previews';
@@ -17,12 +17,13 @@ function lastOpened(opened:number, now:number) {
   return new Date(opened).toLocaleDateString('en',{month:'short', day:'numeric', year:'numeric'});
 }
 
-function NameDialog({starter, busy, error, onSubmit, close}:{
-  starter:Starter, busy:boolean, error:string, onSubmit:(name:string)=>void, close:()=>void
+function NameDialog({starter, busy, error, onSubmit, close,localFolders}:{
+  starter:Starter, busy:boolean, error:string, onSubmit:(name:string,chooseFolder:boolean)=>void, close:()=>void,localFolders?:boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [name,setName] = useState('');
+  const [chooseFolder,setChooseFolder] = useState(false);
   useLayoutEffect(()=>{
     const node=dialog.current!;
     node.showModal();
@@ -31,13 +32,18 @@ function NameDialog({starter, busy, error, onSubmit, close}:{
   },[]);
   return <dialog className="lh-name" ref={dialog} aria-labelledby="lh-new-title"
     onCancel={event=>{event.preventDefault(); if (!busy) close();}}>
-    <form onSubmit={event=>{event.preventDefault(); if (name.trim()&&!busy) onSubmit(name.trim());}}>
+    <form onSubmit={event=>{event.preventDefault(); if (name.trim()&&!busy) onSubmit(name.trim(),chooseFolder);}}>
       <header>
         <h2 id="lh-new-title">{starter.id==='blank'?'Blank project':'New '+starter.name.toLowerCase()+' project'}</h2>
         <button type="button" className="lh-icon" aria-label="Close" onClick={close} disabled={busy}><X/></button>
       </header>
       <section>
         <label>Project name<input ref={input} value={name} onChange={e=>setName(e.target.value)} required readOnly={busy}/></label>
+        {localFolders&&starter.id==='blank'&&<>
+          <label className="lh-folder"><input type="checkbox" checked={chooseFolder} disabled={busy}
+            onChange={e=>setChooseFolder(e.target.checked)}/>Choose an empty folder</label>
+          {!chooseFolder&&<small>LORE will create a private folder on this computer.</small>}
+        </>}
         {error&&<div role="alert">{error}</div>}
       </section>
       <footer>
@@ -194,6 +200,8 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
             aria-expanded={menu} onClick={()=>setMenu(!menu)}><Plus size={21}/></button>
           {menu&&<div className="lh-dropdown">
             {starters.map(item=><button key={item.id} onClick={()=>choose(item)}>{item.name}</button>)}
+            {adapter.localFolders&&<button onClick={()=>choose({id:'legacy',name:'Legacy blank (v1)'})}>Legacy blank (v1)</button>}
+            {adapter.showKit&&<button onClick={adapter.showKit}><PanelsTopLeft size={16}/>UI kit</button>}
             <button onClick={importFolder}><FolderOpen size={16}/>Open folder</button>
           </div>}
         </div>
@@ -290,6 +298,6 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
       </section>
     </div>
     {starter&&<NameDialog starter={starter} busy={busy} error={error} close={()=>{setStarter(null);setError('');}}
-      onSubmit={name=>run(()=>adapter.create(name,starter.id))}/>}
+      localFolders={adapter.localFolders} onSubmit={(name,choose)=>run(()=>adapter.create(name,starter.id,choose))}/>}
   </div>;
 }

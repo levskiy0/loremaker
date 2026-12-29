@@ -32,7 +32,7 @@ async function main(){
     port:{type:'string'},out:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
   }});
   if (!cmd||values.help){
-    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--port 4000] [--no-open] [--json]\nlore mcp <project>\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
+    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--port 4000] [--no-open] [--json]\n  Defaults to the current project. Choose an example with lore preview examples/sea-of-glass.\nlore mcp <project>\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
     return;
   }
   if(extra.length)throw Error('Specify one project directory.');
@@ -67,8 +67,9 @@ async function main(){
     if(!existsSync(path.join(__dirname,'../prototype/build/home.js')))throw Error('Run npm run home:build first.');
     session=await home(port);
   } else {
-    const selected=dir||existsSync(path.join(root,'project.md'))?root:path.join(__dirname,'../examples/sea-of-glass');
-    session=await preview(selected,port);
+    if (!dir&&!existsSync(path.join(root,'project.md')))
+      throw Error('Choose lore preview <dir>, create a project with lore init <dir>, or open lore home.');
+    session=await preview(root,port);
   }
   let link;
   if(session.version===2){

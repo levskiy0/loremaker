@@ -16,7 +16,7 @@ type Snapshot = {name:string, revision:string, files:[string,string][]};
 type DesktopHost = Pick<HomeAdapter,'list'|'star'> & {
   open:()=>Promise<Snapshot|null>;
   openRecent:(id:string)=>Promise<Snapshot|null>;
-  create:(name:string, starter:string)=>Promise<Snapshot|null>;
+  create:(name:string, starter:string, chooseFolder?:boolean)=>Promise<Snapshot|null>;
 };
 
 export function desktop(element:HTMLElement, host:DesktopHost, starters:Starter[],
@@ -36,11 +36,11 @@ export function desktop(element:HTMLElement, host:DesktopHost, starters:Starter[
   }
   const unmount = mount(element,{
     starters,
-    location:'This computer',
+    location:'This computer',localFolders:true,
     list:()=>invoke(host.list()),
     star:(id,value)=>invoke(host.star(id,value)),
     open:id=>open(host.openRecent(id)),
-    create:(name,starter)=>open(host.create(name,starter)),
+    create:(name,starter,chooseFolder)=>open(host.create(name,starter,chooseFolder)),
     importFolder:()=>open(host.open())
   });
 }
@@ -105,7 +105,7 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
     }
     const unmount = mount(element,{
       starters:editor.starters.list,
-      location:'This browser',
+      location:'This browser',showKit:()=>location.assign('?kit'),
       list:drafts.list,
       star:drafts.star,
       async open(id) {

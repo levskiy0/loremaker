@@ -17,7 +17,9 @@ npm ci
 npm start
 ```
 
-Electron opens Home. Choose **Blank project** or a starter, name it and select an empty folder. **Open folder** opens an existing project with `project.md` at its root. Save edits with ⌘ S or Ctrl S. Use the arrow beside the logo to return Home. To go directly to a graph, run `npm start -- --project /path/to/project`.
+Electron opens Home. Choose **Blank project**, enter a name and click **Create project**. Your new v2 project contains only `project.md`. By default it lives in a private folder under the LORE profile. Select **Choose an empty folder** to pick the location yourself.
+
+**Open folder** and `npm start -- --project /path/to/project` open an existing v1 or v2 project in place. The four starters and **New project** (+) → **Legacy blank (v1)** use the original editor and ask for an empty folder. The arrow beside the logo returns Home.
 
 ## Browser
 
@@ -30,7 +32,9 @@ npm run preview -- examples/sea-of-glass
 npm run preview -- examples/approval --no-open --port 4000
 ```
 
-The first command opens a tab. The second prints a private access URL. Keep it on your machine. The server listens on `127.0.0.1` until you press Ctrl C. Use `--json` for integrations. Without a path, preview uses the current project or falls back to the game example.
+The first command opens a tab. The second prints a private access URL for the v1 example. Keep it on your machine. The server listens on `127.0.0.1` until you press Ctrl C. Use `--json` for integrations. Without a path, preview requires a project in the current directory.
+
+For a new v2 project run `node bin/lore.cjs init /path/to/project` then `npm run preview -- /path/to/project`. With `--no-open`, v2 writes the private link to an owner-only file and prints its location. Open the link from that file. The v2 **Commands** button (⌘ K or Ctrl K) includes **UI kit** in both hosts.
 
 **Saving in preview writes to the selected folder.** Copy an example before experimenting. A clean window reloads disk changes automatically. If there are unsaved edits, LORE warns you so you can download a ZIP before reloading. Draft edits and playtests stay in their own window.
 

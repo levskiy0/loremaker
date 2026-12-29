@@ -477,7 +477,7 @@ document.addEventListener('keydown',e=>{
 },true);
 
 function newProject(){
-  const form=modal('New project',input('Project name','title','','required'),'Next',v=>{
+  const form=modal('New legacy project (v1)',input('Project name','title','','required'),'Next',v=>{
     replaceProject(Starters.create(v.title));return false;
   });
   form.elements.title.focus();
@@ -851,6 +851,7 @@ function start(){
       }
     });
   }
+  $('newProject').textContent='New legacy project (v1)';
   let saved;
   try{
     const raw=localStorage.getItem(storageKey);

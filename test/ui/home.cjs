@@ -51,6 +51,12 @@ async function check(browser, url, width) {
       await page.locator('.lh-create').getByRole('button', {name:'Architecture'}).click();
       await button('Cancel').click();
       await expect(button('New project')).toBeFocused();
+      await button('New project').click();
+      await button('UI kit').click();
+      await expect(heading('Component catalog')).toBeVisible();
+      await page.getByRole('link',{name:'Home',exact:true}).click();
+      await expect(heading('Home')).toBeVisible();
+      await expect(page.getByText('No recent projects')).toBeVisible();
     }
     await button('Blank project').click();
     await page.keyboard.press('Escape');
@@ -325,7 +331,8 @@ async function isolated(browser) {
   const app = await home(0);
   let browser;
   try {
-    browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' });
+    browser = await chromium.launch({ignoreDefaultArgs:['--hide-scrollbars'],
+      ...(process.env.CHROMIUM_PATH ? { executablePath:process.env.CHROMIUM_PATH } : { channel:'chrome' })});
     await exportOwnership(browser, app.url);
     await importErrors(browser, app.url);
     for (const width of [390,1024,1440]) await check(browser, app.url, width);

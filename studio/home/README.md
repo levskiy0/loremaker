@@ -14,8 +14,9 @@ The editor stores one 256 × 256 WebP thumbnail per distinct upload under `image
 
 Run `npm start` to open Home or `npm start -- --project /path/to/project` to open a graph directly. The start and package commands build the same local Home assets.
 
-- **Blank project** and the four starters ask for a name and an empty folder. A blank project starts with just `project.md`. **Open folder** opens an existing project in place.
-- Save with ⌘ S or Ctrl S. **Save to a new folder** writes a separate copy and switches to it. **Open in browser** starts a preview for the current folder. Returning Home or switching folders stops that preview. **Connect MCP** provides configuration for the saved files in the active folder.
+- **Blank project** creates a v2 project containing just `project.md`. Select **Choose an empty folder** or keep the default private location under `Projects` in the LORE profile. Click the project name to rename it. Open **Commands** with ⌘ K or Ctrl K for **UI kit**, **Open project** and **Open in browser**.
+- **Open folder** opens a v1 or v2 project in place. **New project** (+) → **Legacy blank (v1)** and the four starters ask for an empty folder and open the original editor.
+- In the original editor, save with ⌘ S or Ctrl S. **Save to a new folder** writes a separate copy and switches to it. **Open in browser** starts a preview for the current folder. Returning Home or switching folders stops that preview. **Connect MCP** provides configuration for the saved files in the active folder.
 - Use the arrow beside the editor logo or **Project → Home** to return. Cancel the discard prompt to keep editing. The desktop profile stores recent folder paths, names, stars and timestamps in `recent-projects.json`. Home receives project summaries and opaque IDs. On upgrade the previous last folder appears in the list. If a folder has moved, choose **Open folder** to select its new location.
 
 ## Browser drafts
@@ -24,11 +25,11 @@ Run `npm run home` for a standalone browser library. To print the URL without op
 
 The library uses [localhost on port 4242](http://localhost:4242/home/). The server binds IPv4 loopback and serves only the launcher and its static assets. An occupied port causes startup to fail. To deliberately select another origin, build with `npm run home:build` and run `node bin/lore.cjs home --port 4243 --no-open`.
 
-- Choose **Blank project** or one of the four starters, enter a name and select **Create project**. Each creation has its own ID, even if names match. Use the arrow beside the editor logo to return Home. Search with ⌘ K or Ctrl K.
+- The browser library retains v1 drafts. **New project** (+) → **UI kit** opens the in-memory component catalog. Choose **Blank project** or one of the four starters, enter a name and select **Create project**. Each creation has its own ID, even if names match. Use the arrow beside the editor logo to return Home. Search with ⌘ K or Ctrl K.
 - **Open folder** imports a copy of the selected v1 Markdown project. The browser stores no folder grant. To export your edits, open the project menu and choose **Save to folder** in a supported browser or **Download ZIP**. Choose an empty folder for a new export. The folder connection ends when you leave the editor.
 - The browser keeps summaries and Markdown bundles in separate stores in the IndexedDB database `lore.projects`. Stars are stored with summaries. The list or grid preference uses `localStorage`. The legacy direct-file draft keeps its own storage key. Different browsers, profiles and ports have separate libraries. Clearing site data or ending a private session can delete drafts. Export backups for important work.
 - Applying edits saves the draft automatically. Pending and failed saves trigger a warning before leaving the page. If storage fails, keep the editor open and retry Home after freeing storage or download the latest ZIP. If another tab has already saved the project, download a ZIP and import its extracted folder as an independent copy.
-- Run `npm run preview -- <project>` to build the UI and open an authenticated preview. The direct-file editor at `prototype/index.html` and unbuilt `lore preview <project>` have basic controls only. The preview stays on its own origin at 127.0.0.1 and only serves the specified project.
+- Run `npm run preview -- <project>` to build the UI and open an authenticated preview. Use `npm run studio:build` before invoking `lore preview <project>` directly on v2. The direct-file editor at `prototype/index.html` and an unbuilt v1 preview have basic controls only. The preview stays on its own origin at 127.0.0.1 and only serves the specified project.
 
 ## Editing an entity
 
@@ -68,4 +69,4 @@ The [shared controls](../kit/Controls.tsx) and [entity drawer](../editor/EntityD
 
 Run `npm run test:editor` to exercise the live drawer in browser drafts and a disposable single-folder preview. Set `LORE_EDITOR_SHOTS=.cache/editor` to capture the editor and its open category picker at 390, 1024 and 1440 px.
 
-Run `npm run test:desktop` for Electron with temporary folders, a disposable profile and native dialogs stubbed inside the test process. Run `npm run test:home` with Chrome installed or set `CHROMIUM_PATH` to a local Chromium executable. The browser tests use temporary loopback ports and isolated contexts. Run `npm test` for the full Node suite.
+Run `npm run test:browser` for the v2 studio in both hosts. Run `npm run test:desktop` for Electron with temporary folders, a disposable profile and native dialogs stubbed inside the test process. Run `npm run test:home` with Chrome installed or set `CHROMIUM_PATH` to a local Chromium executable. The browser tests use temporary loopback ports and isolated contexts. Run `npm test` for the full Node suite.

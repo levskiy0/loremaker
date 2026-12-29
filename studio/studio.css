@@ -1,0 +1,57 @@
+body{margin:0;background:#171920}
+dialog{padding:0}
+dialog::backdrop{background:#07091080}
+.ls-shell{
+  display:flex;flex-direction:column;height:100dvh;overflow:hidden;
+  background:var(--lk-workspace) radial-gradient(#a9bcff22 .85px,transparent 1px) center / 20px 20px;
+}
+.ls-shell[data-view=Wiki]{background-image:none}
+.ls-toolbar,.ls-dock,.ls-tools,.ls-modes,.ls-actions,.ls-search{display:flex;align-items:center;gap:8px}
+.ls-toolbar{justify-content:space-between;padding:16px;z-index:1}
+.ls-dock,.ls-tools,.ls-inspector{
+  background:#1d2029;border:1px solid #383e4b;border-radius:12px;padding:5px;
+  box-shadow:0 3px 10px #0002,0 1px 2px #0003;
+}
+.ls-dock{min-width:0}
+.ls-dock img{width:62px;margin-inline:8px 3px;filter:brightness(0) invert(1)}
+.ls-dock .ls-name{flex:0 1 auto;font-size:14px;font-weight:580;color:var(--lk-text)}
+.ls-name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:26vw}
+.ls-name svg{color:var(--lk-muted)}
+.ls-modes{border-left:1px solid var(--lk-border);padding-left:8px;gap:3px}
+.ls-shell button[aria-pressed=true],.ls-commands [aria-selected=true]{background:#323c66;color:#cadaff}
+.ls-tools{flex:none}
+.ls-search{color:var(--lk-muted);padding-left:8px}
+.ls-search input{width:150px;padding:5px}
+.ls-empty{display:flex;flex:1;min-height:0;flex-direction:column;align-items:center;justify-content:center;padding:18px 16px 10vh;text-align:center;overflow:auto}
+.ls-empty h1{margin:18px 0 4px;font-size:24px;font-weight:620;letter-spacing:-.55px}
+.ls-empty p{margin:0 0 22px;color:var(--lk-secondary)}
+.ls-symbol{display:grid;place-items:center;width:76px;height:76px;border-radius:22px;color:#b7c8ff;background:#272e49;box-shadow:inset 0 0 0 1px #46507c}
+.ls-symbol svg.lucide{stroke-width:1.5}
+.ls-actions{gap:12px;flex-wrap:wrap;justify-content:center}
+.ls-actions .lk-button{min-height:38px;padding-inline:16px}
+.ls-empty .lk-status{margin:0 0 16px}
+.ls-commands{display:grid;gap:3px;margin-top:10px}
+.ls-commands .lk-button{justify-content:flex-start}
+.ls-records{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0;flex:1;gap:18px;padding:18px}
+.ls-records:has(.ls-inspector){grid-template-columns:minmax(0,1fr) min(340px,35%)}
+.ls-items{display:flex;flex-wrap:wrap;align-content:flex-start;gap:14px;justify-content:center;overflow:auto;padding:5px}
+.ls-items .lk-button{max-width:100%;overflow-wrap:anywhere}
+[data-view=Wiki] .ls-items{display:grid;grid-auto-rows:min-content;justify-content:stretch;max-width:60ch}
+[data-view=Wiki] .ls-items .lk-button{justify-content:flex-start}
+.ls-inspector{grid-area:1/2/3/3;align-self:start;max-height:100%;overflow:auto;padding:20px;overflow-wrap:anywhere}
+.ls-inspector h2{margin:0;font-size:18px}
+.ls-inspector button{float:right}
+@media(max-width:780px){
+  .ls-toolbar{position:relative;align-items:flex-start;padding:10px 10px 48px}
+  .ls-tools{padding:5px}
+  .ls-dock{gap:4px}
+  .ls-dock img{width:50px;margin-inline:5px}
+  .ls-name span{max-width:none}
+  .ls-modes{position:absolute;left:10px;top:62px;background:var(--lk-panel);border:1px solid var(--lk-border);border-radius:10px;padding:3px}
+  .ls-search{position:absolute;top:62px;left:10px;right:10px;background:var(--lk-panel);border:1px solid var(--lk-border);border-radius:9px}
+  .ls-search input{flex:1}
+  .ls-toolbar:has(.ls-search){padding-bottom:90px}
+  .ls-toolbar:has(.ls-search) .ls-modes{top:104px}
+  .ls-records:has(.ls-inspector){grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto}
+  .ls-inspector{grid-area:auto;max-height:26dvh}
+}

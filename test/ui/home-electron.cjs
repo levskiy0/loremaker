@@ -11,6 +11,15 @@ if(process.versions.electron){
   app.setPath('sessionData',profile);
   app.setAppPath(path.resolve(__dirname,'../..'));
   app.on('browser-window-created',(_,win)=>{win.show=()=>{}});
+  globalThis.unexpectedNetwork=[];
+  app.whenReady().then(()=>{
+    require('electron').session.defaultSession.webRequest.onBeforeRequest((details,respond)=>{
+      const protocol=new URL(details.url).protocol;
+      const cancel=!['file:','data:','blob:','about:','devtools:'].includes(protocol);
+      if(cancel)globalThis.unexpectedNetwork.push(protocol);
+      respond({cancel});
+    });
+  });
   dialog.showOpenDialog=async()=>{
     const root=globalThis.selection;
     globalThis.selection=null;
@@ -131,7 +140,8 @@ async function run(){
     expect(await page.evaluate(()=>loreDesktop.load())).toBeNull();
     await expect(page.evaluate(()=>loreDesktop.openRecent('unknown-id'))).rejects.toThrow(/UNKNOWN/);
     await expect(page.evaluate(()=>loreDesktop.mcp())).rejects.toThrow(/Open a project/);
-    await start('Blank project','Forest');
+    await button('New project').click();
+    await start('Legacy blank (v1)','Forest');
     await expect(button('Create project')).toBeEnabled();
     await expect(page.getByLabel('Project name')).toHaveValue('Forest');
     await pick(first);

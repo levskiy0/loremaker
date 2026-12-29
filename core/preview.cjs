@@ -1,6 +1,6 @@
 const { createServer } = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { watch, existsSync } = require('node:fs');
+const { watch, existsSync, readFileSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
 const { readProject, writeProject, snapshot } = require('./project.cjs');
@@ -144,6 +144,23 @@ function v2api(session, streams) {
   };
 }
 
+// Only Vite outputs named by the local build are public. No directory fallback,
+// project files, source maps, launcher bundles or Storybook on this origin.
+function studioAssets() {
+  const files = new Map();
+  const manifest = path.join(__dirname, '../dist/studio/manifest.json');
+  if (!existsSync(manifest)) return files; // The query API also runs headlessly.
+  const build = JSON.parse(readFileSync(manifest, 'utf8'));
+  for (const chunk of Object.values(build)) {
+    for (const file of [chunk.file, ...chunk.css || [], ...chunk.assets || []]) {
+      if (/^assets\/[a-zA-Z0-9_.-]+\.(?:css|js|png)$/.test(file)) files.set('/studio/' + file, 'dist/studio/' + file);
+    }
+  }
+  files.set('/studio/', 'dist/studio/index.html');
+  files.set('/studio/index.html', 'dist/studio/index.html');
+  return files;
+}
+
 async function preview(input, port = 0, profile, options) {
   const { identify, localSession } = require('./session.cjs');
   const info = await identify(input);
@@ -154,13 +171,13 @@ async function preview(input, port = 0, profile, options) {
     if (profile !== undefined) throw Error('A scoped preview requires a v2 project.');
     await readProject(root);
   }
+  const files = version === 2 ? studioAssets() : new Map(assets);
   const session = version === 2 && await localSession(info, profile, options);
   const token = randomBytes(32).toString('hex');
   const streams = new Set();
   // A scoped preview can run unbuilt. Never load the Home adapter on this origin.
-  const files = new Map(assets);
   const editor = ['build/editor.js', 'build/editor.css'];
-  if (editor.every(file=>existsSync(path.join(__dirname,'../prototype',file)))) {
+  if (!session && editor.every(file=>existsSync(path.join(__dirname,'../prototype',file)))) {
     for (const file of editor) files.set('/studio/'+file, 'prototype/'+file);
   }
   const handle = session && v2api(session, streams);

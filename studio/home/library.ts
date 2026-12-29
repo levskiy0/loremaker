@@ -10,7 +10,9 @@ export type HomeAdapter = {
   location:string;
   list:()=>Promise<Project[]>;
   open:(id:string)=>Promise<void>;
-  create:(name:string, starter:string)=>Promise<void>;
+  create:(name:string, starter:string,chooseFolder?:boolean)=>Promise<void>;
+  localFolders?:boolean;
+  showKit?:()=>void;
   importFolder:()=>Promise<void>;
   star:(id:string, value:boolean)=>Promise<void>;
   navigate?:(section:Section)=>void;

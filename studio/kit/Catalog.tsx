@@ -145,7 +145,7 @@ export function CatalogExamples({compact}:{compact:boolean}) {
   </>;
 }
 
-export function Catalog() {
+export function Catalog({back,logo}:{back?:()=>void,logo?:string}={}) {
   const narrow = useNarrow();
   const [open,setOpen] = useState(false);
   const [search,setSearch] = useState('');
@@ -159,7 +159,7 @@ export function Catalog() {
   const content = useRef<HTMLDivElement>(null);
   const word = search.trim().toLowerCase();
   const matches = sections.filter(item=>(item.name+' '+item.keywords).toLowerCase().includes(word));
-  const demos = examples.filter(item=>item.name.toLowerCase().includes(word));
+  const demos = back?[]:examples.filter(item=>item.name.toLowerCase().includes(word));
   function jump(id:string) {
     setSearch('');
     setOpen(false);
@@ -218,7 +218,7 @@ export function Catalog() {
       }
     }}>
       <div className="lc-brand">
-        <img src="../brand/LORE.png" alt="LORE"/><span>UI kit</span>
+        <img src={logo??"../brand/LORE.png"} alt="LORE"/><span>UI kit</span>
         {visible && <Button variant="icon" aria-label="Close menu" onClick={close}><X size={18}/></Button>}
       </div>
       <div className="lc-search">
@@ -241,7 +241,7 @@ export function Catalog() {
           onClick={event=>{
             if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             event.preventDefault();
-            if (location.hash!=='#'+id) history.pushState(null,'','#'+id);
+            if (!back && location.hash!=='#'+id) history.pushState(null,'','#'+id);
             jump(id);
           }}><Icon size={17}/>{name}</a>)}
         {!!demos.length && <h3>Examples</h3>}
@@ -250,7 +250,9 @@ export function Catalog() {
         </a>)}
         {!matches.length && !demos.length && <p role="status">No matches</p>}
       </nav>
-      <a href="./" className="lc-home"><House size={17}/>Home</a>
+      <a href="./" className="lc-home" onClick={back?event=>{event.preventDefault();back()}:undefined}>
+        <House size={17}/>{back?'Back to project':'Home'}
+      </a>
     </aside>
     <div className="lc-main" role="main" inert={visible} ref={content}>
       <div className="lc-content">

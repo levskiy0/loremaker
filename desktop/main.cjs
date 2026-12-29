@@ -1,5 +1,7 @@
 const { app, BrowserWindow, ipcMain, Menu, dialog, shell, session } = require('electron');
 const path = require('node:path');
+const fs = require('node:fs/promises');
+const {randomUUID} = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { readProject, writeProject, snapshot, PartialRollbackError } = require('../core/project.cjs');
 const { preview, watchProject } = require('../core/preview.cjs');
@@ -9,11 +11,12 @@ const Starters = require('../prototype/starters.js');
 
 app.setName('LORE');
 const page = path.resolve(__dirname, '../prototype/index.html');
+const studioPage = path.resolve(__dirname, '../dist/studio/index.html');
 const history = recents(app.getPath('userData'),read);
 const args = process.argv.slice(app.isPackaged?1:2);
 const index = args.indexOf('--project');
 let initial = index===-1 ? null : args[index+1];
-let win, current, v2, unwatch, studio, dirty=false, busy=false;
+let win, current, v2, binding, unwatch, studio, dirty=false, busy=false;
 let latestRead=0, selection=0;
 function select(){
   initial=null;
@@ -22,7 +25,7 @@ function select(){
 
 function trusted(event){
   return win && !win.isDestroyed() && event.sender === win.webContents &&
-    event.senderFrame === win.webContents.mainFrame && event.senderFrame.url === pathToFileURL(page).href;
+    event.senderFrame === win.webContents.mainFrame && [page,studioPage].some(file=>event.senderFrame.url === pathToFileURL(file).href);
 }
 function route(name, fn, exclusive=false){
   ipcMain.handle('project:'+name, async (event,...args)=>{
@@ -49,7 +52,7 @@ function confirmDiscard(){
 function unbind(){
   unwatch?.();unwatch=null;current=null;
   const previous=studio;studio=null;
-  const bound=v2;v2=null;
+  const bound=v2;v2=null;binding=null;
   return Promise.all([previous?.close(),bound?.close()]);
 }
 async function bind(project,starter,requested=selection){
@@ -61,14 +64,17 @@ async function bind(project,starter,requested=selection){
     if(requested===selection)await unbind();
     if(requested!==selection){await bound.close();return null}
     current=project.root;
-    v2=bound;
+    v2=bound;binding=randomUUID();
     unwatch=bound.subscribe(delta=>{
-      if(win&&!win.isDestroyed()&&v2===bound)win.webContents.send('project:v2:events',delta);
+      if(!win||win.isDestroyed()||v2!==bound)return;
+      win.webContents.send('project:v2:events',{binding,delta});
+      if(delta.complete&&delta.title!==undefined)
+        history.refresh({...project,title:delta.title}).catch(()=>console.error('Could not update recent projects.'));
     });
     await history.remember(project).catch(()=>console.error('Could not update recent projects.'));
     if(requested!==selection)return null;
     const manifest=await bound.query({type:'manifest'});
-    return requested===selection?manifest:null;
+    return requested===selection?{...manifest,binding}:null;
   }
   await history.remember(project,starter).catch(()=>console.error('Could not update recent projects.'));
   if(requested!==selection)return null;
@@ -110,8 +116,21 @@ async function saveCopy(payload,starter){
   }
   return bind(project,starter);
 }
-route('load',async()=>{
-  if(v2)return v2.query({type:'manifest'});
+// Navigation always chooses one of the two bundled files on the host.
+// Loading a fresh document also retires the previous isolated preload.
+route('render',()=>{
+  const requested=selection;
+  setImmediate(()=>{
+    if(win&&!win.isDestroyed()&&requested===selection)win.loadFile(v2?studioPage:page);
+  });
+});
+route('load',async expected=>{
+  if(expected!==undefined && expected!==binding)throw Error('Reopen the project.');
+  if(v2){
+    const bound=v2;
+    const manifest=await bound.query({type:'manifest'});
+    return bound===v2?{...manifest,binding}:null;
+  }
   if(current){
     const request=++latestRead;
     const project=await read(current);
@@ -145,16 +164,35 @@ route('open',async()=>{
   const requested=select(),root=await choose();
   return root?bind(await read(root),undefined,requested):null;
 },true);
-route('create',(name,starter)=>{
+route('create',async(name,starter,chooseFolder=false)=>{
   if(!confirmDiscard())return null;
-  if(typeof starter!=='string')throw Error('Unknown starter.');
-  select();
+  if(typeof starter!=='string'||typeof chooseFolder!=='boolean')throw Error('Unknown starter.');
+  const requested=select();
+  if(starter==='blank'){
+    if(typeof name!=='string'||!name.trim())throw Error('Enter a project name.');
+    let root;
+    if(chooseFolder){
+      root=await choose(true);
+      if(!root)return null;
+    }else{
+      const parent=path.join(app.getPath('userData'),'Projects');
+      await fs.mkdir(parent,{recursive:true,mode:0o700});
+      root=await fs.mkdtemp(path.join(parent,'project-'));
+    }
+    try{await require('../core/v2/import.cjs').initProject(root,name.trim())}
+    catch{throw Error('Could not create this project. Choose an empty folder with write access.')}
+    return bind(await read(root),'blank',requested);
+  }
+  if(starter==='legacy')starter='blank';
   return saveCopy({files:[...Lore.pack(Starters.create(name,starter))]},starter);
 },true);
 for(const operation of ['query','preview','commit','cancel']){
   route('v2:'+operation,async (...args)=>{
-    if(args.length!==1)throw Error('Invalid request.');
-    return require('../core/session.cjs').dispatch(v2,operation,args[0]);
+    const bound=v2;
+    if(!bound||args.length!==2||args[0]!==binding)throw Object.assign(Error('CLOSED'),{code:'CLOSED'});
+    const result=await require('../core/session.cjs').dispatch(bound,operation,args[1]);
+    if(bound!==v2)throw Object.assign(Error('CLOSED'),{code:'CLOSED'});
+    return result;
   });
 }
 route('save',async payload=>{
