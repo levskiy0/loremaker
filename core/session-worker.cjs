@@ -13,11 +13,14 @@ const { members, validateCohort } = require('./query/cohort.cjs');
 const { aggregate } = require('./query/aggregate.cjs');
 const { editFields, faces } = require('./query/edit-fields.cjs');
 const { definitions, definitionFields, canReadDefinitions } = require('./query/definitions.cjs');
+const profiles = require('./query/profile.cjs');
+const planning = require('./planning/tasks.cjs');
+const proposals = require('./planning/proposals.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
 const { neighbors, impact, links } = require('./query/graph.cjs');
-const { previewPatch } = require('./v2/patch.cjs');
-const { commitPatch, ownsReview } = require('./v2/commit.cjs');
+const { previewPatch, changesFor } = require('./v2/patch.cjs');
+const { commitPatch, ownsReview, revised } = require('./v2/commit.cjs');
 
 const { root, cacheDir, project, editor } = workerData;
 const index = openIndex(cacheDir, root, editor ? sessionCache.editor : sessionCache.reader);
@@ -122,6 +125,13 @@ function read({ type, relay, ...params }) {
   switch (type) {
     case 'editFields': return editFields(index, scope, params);
     case 'faces': return faces(index, scope, params);
+    case 'describe': return profiles.describe(index, scope, params);
+    case 'object': return profiles.object(index, scope, params);
+    case 'plans': return planning.listPlans(index, scope, params);
+    case 'planReady': return planning.readiness(index, scope, params.planId, params.cursor, params);
+    case 'proposals': return proposals.listProposals(index, scope, params);
+    case 'proposal': return proposals.readProposal(index, scope, params);
+    case 'documents': return proposals.documents(index, scope, params);
     case 'definitionFields': return definitionFields(index, scope, params);
     case 'definitions': return definitions(index, scope, params);
     case 'search': return search(index, scope, params, relay);
@@ -147,7 +157,7 @@ function read({ type, relay, ...params }) {
   }
 }
 
-async function write({ type, ops, reviewId, offset, limit }) {
+async function write({ type, ops, reviewId, offset, limit, predict }) {
   if (type === 'preview') {
     review = undefined;
     for (const change of ops) {
@@ -156,7 +166,8 @@ async function write({ type, ops, reviewId, offset, limit }) {
     const diff = await index.read(() => previewPatch(index, request.revision, ops, { offset, limit }));
     if (!diff.counts.blocking) review = diff;
     // Validation errors may include local paths. Only typed issue data crosses.
-    return { ...diff, blocking: diff.blocking.map(({ message, ...issue }) => issue) };
+    return { ...diff, blocking: diff.blocking.map(({ message, ...issue }) => issue),
+      ...predict && !diff.counts.blocking && { resultRevision: revised(diff.base, changesFor(diff)) } };
   }
   if (type !== 'commit' || !review || review.reviewId !== reviewId) fail('UNREVIEWED_PATCH');
   const diff = review;

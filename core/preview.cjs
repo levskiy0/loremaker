@@ -142,7 +142,7 @@ function v2api(session, streams) {
       response.write('data: ' + JSON.stringify(initial) + '\n\n');
       return;
     }
-    const match = /^\/api\/v2\/(query|preview|commit|cancel)$/.exec(route);
+    const match = /^\/api\/v2\/(query|preview|commit|cancel|review|decide|revert)$/.exec(route);
     if (!match || request.method !== 'POST') return send(404, {});
     if (request.headers.origin !== origin || request.headers['content-type'] !== 'application/json')
       return send(403, { error: 'ACCESS_DENIED' });
@@ -205,7 +205,12 @@ async function preview(input, port = 0, profile, options) {
     for (const file of editor) files.set('/studio/'+file, 'prototype/'+file);
   }
   const handle = session && v2api(session, streams);
+  let knowledge;
   const server = await serve(port, '127.0.0.1', files, async ({request,response,send,route,origin}) => {
+    // Agent profiles have their own tokens and can only read knowledge.
+    if (session && route === '/api/v2/knowledge') {
+      return (knowledge ??= require('../mcp/v2.cjs').knowledgeApi(root, options)).handle(request, response, send);
+    }
     if (request.headers.authorization !== 'Bearer ' + token) return send(403, {error:'Open the preview link provided by LORE.'});
     if (handle) {
       try { return await handle({request,response,send,route,origin}); }
@@ -236,7 +241,7 @@ async function preview(input, port = 0, profile, options) {
     async close() {
       if (unwatch) unwatch();
       for (const stream of streams) stream.end();
-      await Promise.all([server.close(), session && session.close()]);
+      await Promise.all([server.close(), session && session.close(), knowledge?.close()]);
     }
   };
 }

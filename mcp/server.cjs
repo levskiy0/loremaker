@@ -114,8 +114,13 @@ function createServer(root) {
   }));
   return server;
 }
-async function startMcp(directory) {
+async function startMcp(directory, profile) {
   const root = await projectRoot(directory);
+  // Without a profile, an unreadable folder keeps the v1 reader and its errors.
+  const info = await require('../core/session.cjs').identify(root)
+    .catch(error => { if (profile !== undefined) throw error; });
+  if (info?.version === 2) return require('./v2.cjs').startV2(root, profile);
+  if (profile !== undefined) throw Error('--profile requires a v2 project.');
   const server=createServer(root);
   await server.connect(new StdioServerTransport());
   return server;
