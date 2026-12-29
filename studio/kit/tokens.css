@@ -43,7 +43,7 @@
   --lk-radius:7px;
   --lk-gutter:24px;
   --lk-row:44px;
-  --lk-section:16px;
+  --lk-section:16px;--lk-cell:#5368d633;
   --lk-small:13px;
   --lk-duration:130ms;
   color-scheme:dark;

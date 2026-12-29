@@ -61,8 +61,10 @@ test('mode, field and primary contrast leave control geometry unchanged',async({
   await primary.hover();
   expect.soft((await contrasts(primary)).text).toBeGreaterThanOrEqual(4.5);
   expect(await primary.boundingBox()).toEqual(size);
-  await button('Rename project').press('Tab');
-  for(const view of ['Graph','Wiki','Table']){
+  await button('Graph').focus();
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  for(const view of ['Graph','Wiki']){
     const mode=button(view);
     await expect(mode).toBeFocused();
     await mode.press('Enter');
@@ -77,7 +79,6 @@ test('mode, field and primary contrast leave control geometry unchanged',async({
   }
   await button('Graph').click();
   await create(page);
-  await button('Edit').click();
   const order=page.getByLabel('Order',{exact:true});
   await expect(order).toBeVisible();
   const field=page.locator('.lk-number').filter({has:order});
@@ -96,7 +97,7 @@ test('keyboard focus follows menu navigation even while another item is hovered'
   const alex=button('Alex');
   await expect(alex).toBeFocused();
   await alex.press('Shift+F10');
-  const edit=page.getByRole('menuitem',{name:'Edit',exact:true});
+  const edit=page.getByRole('menuitem',{name:'Rename',exact:true});
   const add=page.getByRole('menuitem',{name:'Add child',exact:true});
   await expect(edit).toBeFocused();
   expect.soft((await contrasts(edit)).outline).toBeGreaterThanOrEqual(3);
@@ -110,23 +111,23 @@ test('keyboard focus follows menu navigation even while another item is hovered'
   await expect(alex).toBeFocused();
 });
 
-test('the same entity receives keyboard focus after create, save and discard',async({fixture:{page}})=>{
+test('renaming by keyboard returns focus to the name after saving and after Escape',async({fixture:{page}})=>{
   await create(page);
   const button=buttons(page);
+  const name=page.locator('.li-inspector h2 .ld-text'),input=page.getByLabel('Entity name',{exact:true});
   for(const view of ['Graph','Wiki']){
-    if(view==='Wiki')await button('Wiki').click();
-    else await expect(button('Edit')).toBeFocused();
-    await button('Edit').press('Enter');
-    await page.getByLabel('Entity name',{exact:true}).fill('Alex '+view);
-    await button('Save').press('Enter');
-    await expect(page.getByRole('heading',{name:'Alex '+view,exact:true})).toBeVisible();
-    await expect(button('Edit')).toBeFocused();
+    await button(view).click();
+    await name.press('Enter');
+    await expect(input).toBeFocused();
+    await input.fill('Alex '+view);
+    await input.press('Enter');
+    await expect(name).toHaveText('Alex '+view);
+    await expect(name).toBeFocused();
     await page.keyboard.press('Enter');
-    await page.getByLabel('Entity name',{exact:true}).fill('Draft');
-    await button('Cancel').press('Enter');
-    await page.getByRole('dialog').getByRole('button',{name:'Discard',exact:true}).press('Enter');
-    await expect(button('Edit')).toBeFocused();
-    await expect(page.getByRole('heading',{name:'Alex '+view,exact:true})).toBeVisible();
+    await input.fill('Draft');
+    await input.press('Escape');
+    await expect(name).toBeFocused();
+    await expect(name).toHaveText('Alex '+view);
   }
 });
 
@@ -137,9 +138,8 @@ test('the keyboard cursor in commands and pickers is visible while search keeps 
   const commands=page.getByRole('combobox',{name:'Search records and commands'});
   await commands.press('ArrowDown');
   await expect(commands).toBeFocused();
-  expect((await contrasts(page.getByRole('option',{selected:true}))).outline).toBeGreaterThanOrEqual(3);
+  expect((await contrasts(page.getByRole('option',{selected:true}))).fill).toBeGreaterThanOrEqual(3);
   await commands.press('Escape');
-  await button('Edit').click();
   await page.getByRole('combobox',{name:'Category',exact:true}).press('ArrowDown');
   await expect(page.getByRole('searchbox',{name:'Search Category'})).toBeFocused();
   const active=page.getByRole('option',{name:'Cast',exact:true});
@@ -151,15 +151,12 @@ test('the keyboard cursor in commands and pickers is visible while search keeps 
 test('an article returning from save leaves a newer search focus intact',async({fixture:{page}})=>{
   const button=buttons(page);
   await create(page);
-  await button('Edit').click();
-  await page.getByLabel('Entity name',{exact:true}).fill('Alex updated');
+  await page.locator('.li-inspector h2 .ld-text').click();
+  const name=page.getByLabel('Entity name',{exact:true});
+  await name.fill('Alex updated');
   const search=button('Search and commands');
-  await expect(search).toBeVisible();
-  // Move focus within the same task so even a fast local host must respond later.
-  await button('Save').evaluate(el=>{
-    (el as HTMLButtonElement).click();
-    document.querySelector<HTMLElement>('.ls-find')!.focus();
-  });
+  // Leaving the field saves it. The answer must not pull focus back.
+  await search.focus();
   await expect(search).toBeFocused();
   await expect(page.getByRole('heading',{name:'Alex updated',exact:true})).toBeVisible();
   await expect(search).toBeFocused();

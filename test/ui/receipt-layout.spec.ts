@@ -31,18 +31,18 @@ test('Table stays reachable beside Drafts, including after a cancelled reload',a
     try{
       const {page,app}=ui;
       const button=(name:string)=>page.getByRole('button',{name,exact:true});
-      const table=button('Table'),drafts=button('Drafts');
+      const mode=button('Wiki'),drafts=button('Drafts');
       const name=page.getByLabel('Entity name',{exact:true});
-      async function focusTable(){
-        await button('Wiki').focus();
+      async function focusMode(){
+        await button('Graph').focus();
         await page.keyboard.press('Tab');
-        await expect(table).toBeFocused();
+        await expect(mode).toBeFocused();
       }
       async function inspect(state:string) {
         await page.mouse.move(1,1);
         for(const width of widths){
           await page.setViewportSize({width,height:900});
-          await focusTable();
+          await focusMode();
           await page.evaluate(async()=>{
             await document.fonts.ready;
             // As in the visual suite, repaint the full scene after resizing.
@@ -53,7 +53,7 @@ test('Table stays reachable beside Drafts, including after a cancelled reload',a
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
           });
           await page.screenshot({path:info.outputPath(state+'-'+width+'.png'),scale:'css',animations:'disabled'});
-          const box=await table.evaluate(node=>{
+          const box=await mode.evaluate(node=>{
             const r=node.getBoundingClientRect(),style=getComputedStyle(node);
             const focus=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset);
             const tools=document.querySelector('.ls-tools')!.getBoundingClientRect();
@@ -69,10 +69,10 @@ test('Table stays reachable beside Drafts, including after a cancelled reload',a
       }
 
       await button('Alex').click();
-      await expect(button('Edit')).toBeVisible();
+      await expect(page.locator('.li-inspector h2')).toHaveText('Alex');
       await expect(drafts).toHaveCount(0);
       await inspect('clean');
-      await button('Edit').click();
+      await button('Create').click();
       await name.fill('Alex Ω');
       await expect(page.getByText('Pending',{exact:true})).toBeVisible();
       await expect(drafts).toBeVisible();
@@ -88,13 +88,13 @@ test('Table stays reachable beside Drafts, including after a cancelled reload',a
       await expect(page.getByRole('menu')).toHaveCount(0);
       await expect(drafts).toHaveAttribute('aria-expanded','false');
       await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
-      await focusTable();
-      await table.press('Enter');
-      await expect(table).toHaveAttribute('aria-pressed','true');
+      await focusMode();
+      await mode.press('Enter');
+      await expect(mode).toHaveAttribute('aria-pressed','true');
       await expect(name).toHaveValue('Alex Ω');
       await button('Graph').click();
-      await table.click({timeout:3000});
-      await expect(table).toHaveAttribute('aria-pressed','true');
+      await mode.click({timeout:3000});
+      await expect(mode).toHaveAttribute('aria-pressed','true');
       await expect(name).toHaveValue('Alex Ω');
       await button('Graph').click();
       if(!app){

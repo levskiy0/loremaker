@@ -7,7 +7,7 @@ import {sqlIcon} from '../kit/SqlTypeCell';
 import type {Entity} from '../entities/Drafts';
 import {boundKeys,money,multiply,rowsOf,sum,words,type Layout} from './model';
 import {useAttributes,useBound} from './data';
-import {Heading,Inline,UndoButton,Verb} from './Parts';
+import {Heading,Inline,Verb} from './Parts';
 import {RecordGrid} from './RecordGrid';
 import {recordColumns} from './lists';
 import {EndpointPage} from './Endpoint';
@@ -43,7 +43,7 @@ function Profile({refId,category,layout}:PageProps){
   const facts=Array.isArray(layout.facts)?layout.facts.filter(key=>bound.get(key)):[];
   if(!bound.ready)return null;
   return <div className="lp-profile">
-    <p className="lp-subtitle"><Editable bound={bound} edit={edit} name={layout.subtitle}/><Status bound={bound} edit={edit} name={layout.status}/><UndoButton edit={edit}/></p>
+    <p className="lp-subtitle"><Editable bound={bound} edit={edit} name={layout.subtitle}/><Status bound={bound} edit={edit} name={layout.status}/></p>
     {!!facts.length&&<dl className="lp-facts">{facts.map(key=><div key={String(key)}><dt>{bound.get(key)!.field.name}</dt>
       <dd><Editable bound={bound} edit={edit} name={key} placeholder="Not set"/></dd></div>)}</dl>}
   </div>;
@@ -71,7 +71,7 @@ function ColumnPage({refId,category,layout}:PageProps){
   };
   return <div className="lp-column">
     <div className="lp-declaration"><Icon size={16}/><Editable bound={bound} edit={edit} name={layout.type} mono/>
-      {flag(layout.primaryKey,'Primary key','Not a key')}{flag(layout.nullable,'Nullable','Not null')}<UndoButton edit={edit}/></div>
+      {flag(layout.primaryKey,'Primary key','Not a key')}{flag(layout.nullable,'Nullable','Not null')}</div>
     <dl className="lp-facts">
       {bound.get(layout.default)&&<div><dt>Default</dt><dd><Editable bound={bound} edit={edit} name={layout.default} mono placeholder="No default"/></dd></div>}
       {typeof layout.references==='string'&&<div><dt>References</dt><dd>{target?<Button className="lp-link" onClick={()=>onSelect(target)}><Link2 size={14}/>
@@ -95,7 +95,7 @@ function DocumentPage({refId,category,layout,full}:PageProps){
     {key:'amount',label:'Amount',computed:true,align:'end' as const,width:'minmax(90px,.8fr)',display:(_:unknown,row:Record<string,unknown>)=>money(amount(row))}];
   const facts=['number','party','issued','due'].filter(key=>bound.get(layout[key]));
   return <div className="lp-document">
-    <div className="lp-subtitle"><strong className="lp-total">{money(sum(rows.map(amount)),currency)}</strong><Status bound={bound} edit={edit} name={layout.status}/><UndoButton edit={edit}/></div>
+    <div className="lp-subtitle"><strong className="lp-total">{money(sum(rows.map(amount)),currency)}</strong><Status bound={bound} edit={edit} name={layout.status}/></div>
     <dl className="lp-facts">{facts.map(key=><div key={key}><dt>{bound.get(layout[key])!.field.name}</dt><dd><Editable bound={bound} edit={edit} name={layout[key]} placeholder="Not set"/></dd></div>)}</dl>
     {columns&&<RecordGrid label={lines!.field.name} noun="line" columns={columns} rows={rows} editable={edit.editable} compact={!full}
       onChange={next=>edit.set(lines!.key,next)} footer={!!rows.length&&<p className="lp-sum"><span>Total</span><strong>{money(sum(rows.map(amount)),currency)}</strong></p>}/>}

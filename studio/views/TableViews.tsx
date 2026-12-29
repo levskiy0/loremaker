@@ -172,7 +172,7 @@ export function TableViews({doc,full,hasRows,layout}:{doc:Entity,full:boolean,ha
   }
   const grid=rowKey(project,owner,view?.id);
   const visible=view||hasRows||columns||canUndoRows(grid)||rowDrafts.has(grid);
-  if(!visible&&!config)return null;
+  if(!visible&&!config)return full&&editable?<section className="li-section lr-empty" aria-label="Children"><Button onClick={()=>configure()}><Plus size={14}/>New table view</Button></section>:null;
   return <section className="li-section lr-section" aria-label="Children">
     <div className="le-heading">
       <h3>{view?.name??'Children'}</h3>

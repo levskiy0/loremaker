@@ -35,8 +35,8 @@
 .lk-kit .lk-grid [data-field=defaultValue] input{color:var(--lk-secondary)}
 .lk-kit .lk-grid [data-field=target] [data-empty=false]{color:var(--lk-accent)}
 .lk-kit .lk-grid .lk-combo[aria-expanded=true],
-.lk-kit .lk-grid :is(input[type=text],.lk-combo):hover{background:#ffffff09;box-shadow:inset 0 0 0 1px var(--lk-border)}
-.lk-kit .lk-grid :is(input[type=text],.lk-combo):focus{background:#15171e;box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
+.lk-kit .lk-grid :is(input[type=text],.lk-combo):hover{background:#ffffff09}
+.lk-kit .lk-grid :is(input[type=text],.lk-combo):focus{background:var(--lk-cell)}
 .lk-kit .lk-grid input[aria-invalid=true]{box-shadow:inset 0 0 0 1px var(--lk-error)}
 .lk-typed,.lk-key{position:relative}
 .lk-typed>svg,.lk-key>svg{position:absolute;left:8px;top:50%;transform:translateY(-50%);pointer-events:none;color:#82ccbf}

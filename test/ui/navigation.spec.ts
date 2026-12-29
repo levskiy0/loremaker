@@ -1,4 +1,4 @@
-import {test,expect,find,visit} from './session';
+import {test,expect,find,openRecords,rename,visit} from './session';
 import type {Locator,Page} from 'playwright/test';
 
 const side=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
@@ -69,14 +69,14 @@ test('one dialog finds records, browses a category and runs commands from the ke
   await expect(page.getByRole('option',{name:/Booking API/})).toBeVisible();
   await expect(page.getByRole('option',{name:/Checkout/})).toHaveCount(0);
   await input.press('Backspace');
-  await input.fill('switch to table');
+  await input.fill('all records');
   await input.press('Enter');
   await expect(page.getByRole('treegrid',{name:'Entities'})).toBeVisible();
 });
 
 test('the table is a tree of folders with cells that edit in place',async({example})=>{
   const {page}=await example('ferry');
-  await views(page,'Table');
+  await openRecords(page);
   const table=page.getByRole('treegrid',{name:'Entities'});
   await table.getByRole('button',{name:'Expand Bookings DB'}).click();
   const row=table.getByRole('row').filter({has:page.getByRole('gridcell',{name:'seats · Name'})});
@@ -97,7 +97,7 @@ test('the table is a tree of folders with cells that edit in place',async({examp
 
 test('a new row starts inside the folder or the record it was added to',async({example})=>{
   const {page}=await example('ferry');
-  await views(page,'Table');
+  await openRecords(page);
   const table=page.getByRole('treegrid',{name:'Entities'});
   await table.getByRole('button',{name:'Add row to Screens'}).click();
   await page.keyboard.type('Refunds');
@@ -155,22 +155,29 @@ test('both panels resize by dragging or keyboard and keep their width',async({ex
   expect((await box(side(page))).width).toBe(200);
 });
 
-test('every control of the form shares its left and right edge',async({example})=>{
+const edgesOf=(body:Locator)=>body.evaluate(root=>[...root.querySelectorAll('.lk-field>.lk-control')]
+  .filter(control=>!control.closest('.le-relation,.lj-editor,.ld-value')&&control.getBoundingClientRect().width)
+  .map(control=>{const inner=(control.querySelector('.lk-number,.lk-tags,.lk-combo,.lk-input')??control).getBoundingClientRect();return [Math.round(inner.left),Math.round(inner.right)]}));
+test('every control shares its left and right edge in the card and in the form of a new record',async({example})=>{
   const {page}=await example('sea-of-glass');
   for(const view of ['Graph','Wiki'] as const){
     await visit(page,'Адмирал Роан',view);
-    await page.getByRole('button',{name:'Edit',exact:true}).click();
-    const form=page.getByRole('form',{name:'Edit entity'});
-    await expect(form.getByLabel('Сила')).toBeVisible();
-    const edges=await form.locator('.lk-body').evaluate(body=>[...body.querySelectorAll('.lk-field>.lk-control')]
-      .filter(control=>!control.closest('.le-relation,.lj-editor')&&control.getBoundingClientRect().width)
-      .map(control=>{const inner=(control.querySelector('.lk-number,.lk-tags,.lk-combo,.lk-input')??control).getBoundingClientRect();return [Math.round(inner.left),Math.round(inner.right)]}));
+    const card=page.locator('.li-inspector');
+    await expect(card.getByLabel('Order',{exact:true})).toBeVisible();
+    const details=await edgesOf(card);
+    expect(details.length).toBeGreaterThanOrEqual(4);
+    expect(new Set(details.map(String)).size).toBe(1);
+    await page.getByRole('button',{name:'Create',exact:true}).click();
+    const form=page.locator('.la-editor');
+    await form.getByRole('combobox',{name:'Category',exact:true}).click();
+    await page.getByRole('option',{name:'Персонажи',exact:true}).click();
+    await page.getByLabel('Entity name',{exact:true}).fill('Новый');
+    await expect(form.getByLabel('Сила',{exact:true})).toBeVisible();
+    const edges=await edgesOf(form);
     expect(edges.length).toBeGreaterThan(8);
     expect(new Set(edges.map(String)).size).toBe(1);
-    // Inside a relation card the left line continues.
-    const nested=await form.locator('.le-relation .lk-weight').first().evaluate(item=>Math.round(item.getBoundingClientRect().left));
-    expect(Math.abs(nested-edges[0][0])).toBeLessThanOrEqual(1);
     await form.getByRole('button',{name:'Cancel'}).click();
+    await page.getByRole('button',{name:'Discard',exact:true}).click();
   }
 });
 
@@ -188,13 +195,14 @@ test('blocks of the card keep the same space above and below',async({example})=>
 test('a hint is never covered by a panel',async({example})=>{
   const {page}=await example('sea-of-glass');
   await visit(page,'Маяк');
-  for(const name of ['Pointer','List view','Copy link','Locate in graph']){
+  for(const name of ['Pointer','Connect','Copy link','Locate in graph']){
     const button=page.getByRole('button',{name,exact:true}).first();
-    if(!await button.count())continue;
+    await page.waitForTimeout(100);
     await button.hover();
     const tip=page.locator('.lk-tooltip').filter({hasText:name});
     await expect(tip).toBeVisible();
     expect(await tip.evaluate(item=>{
+      (item as HTMLElement).style.pointerEvents='auto';
       const {left,right,top,bottom}=item.getBoundingClientRect();
       return [[left+3,top+3],[right-3,bottom-3],[(left+right)/2,(top+bottom)/2]].every(([x,y])=>item.contains(document.elementFromPoint(x,y)));
     }),name).toBe(true);
@@ -219,4 +227,112 @@ test('the graph keeps groups apart and remembers how it is arranged',async({exam
   await expect(page.getByRole('switch',{name:'Show relation names'})).not.toBeChecked();
   await page.getByRole('button',{name:'Reset view'}).click();
   await expect.poll(()=>zones.count()).toBeGreaterThan(3);
+});
+
+test('the header keeps the view on the left and search on the right at every width',async({example})=>{
+  const {page}=await example('ferry');
+  for(const width of [1440,1024,768,390]){
+    await page.setViewportSize({width,height:844});
+    const modes=page.getByRole('group',{name:'Project view'}),search=page.getByRole('button',{name:'Search and commands'});
+    await expect(search).toBeVisible();
+    const left=await box(modes),right=await box(search),create=await box(page.getByRole('button',{name:'Create',exact:true}));
+    expect(left.x+left.width).toBeLessThanOrEqual(width===390?create.x:right.x);
+    expect(right.x+right.width).toBeLessThanOrEqual(width);
+    await expect(modes.getByRole('button')).toHaveText(['Graph','Wiki']);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+});
+
+test('a cell being edited keeps its exact size, text position and neighbours',async({example})=>{
+  const {page}=await example('ferry');
+  const steady=async(cell:Locator,start:()=>Promise<void>)=>{
+    await expect(cell).toBeVisible();
+    await cell.click();
+    await page.waitForTimeout(150);
+    const read=()=>cell.evaluate(node=>{
+      const {x,y,width,height}=node.getBoundingClientRect(),input=node.querySelector('input'),table=node.closest('table')!.getBoundingClientRect();
+      const text=(input??node).getBoundingClientRect(),style=getComputedStyle(input??node);
+      return {cell:[x,y,width,height],table:[table.width,table.height],text:input?text.x+parseFloat(style.paddingLeft):undefined,
+        outline:input?[style.outlineStyle,style.borderTopWidth,style.boxShadow]:undefined};
+    });
+    const glyphs=await cell.evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return range.getBoundingClientRect().x});
+    const before=await read();
+    await start();
+    const during=await read();
+    expect(during.cell).toEqual(before.cell);
+    expect(during.table).toEqual(before.table);
+    expect(Math.abs(during.text!-glyphs)).toBeLessThanOrEqual(1);
+    expect(during.outline).toEqual(['none','0px','none']);
+    await page.keyboard.press('Escape');
+    expect((await read()).cell).toEqual(before.cell);
+  };
+  await visit(page,'bookings','Wiki');
+  const column=page.getByRole('gridcell',{name:'status · Name'});
+  await steady(column,()=>column.dblclick());
+  await openRecords(page);
+  const host=page.getByRole('gridcell',{name:'Bookings DB · Host'});
+  await steady(host,()=>host.dblclick());
+});
+
+test('a record is renamed, moved and deleted from the structure panel, and each step can be undone',async({example})=>{
+  const {page}=await example('ferry');
+  const undo=page.getByRole('button',{name:'Undo last change'});
+  await node(page,'Checkout').press('F2');
+  await side(page).getByRole('textbox',{name:'Rename Checkout'}).fill('Payment');
+  await page.keyboard.press('Enter');
+  await expect(node(page,'Payment')).toBeVisible();
+  await undo.click();
+  await expect(node(page,'Checkout')).toBeVisible();
+  // Dropping one record on another nests it.
+  await node(page,'Checkout').dragTo(node(page,'My trips'));
+  await expect(node(page,'Checkout')).toHaveAttribute('aria-level','3');
+  await undo.click();
+  await expect(node(page,'Checkout')).toHaveAttribute('aria-level','2');
+  await node(page,'Checkout').hover();
+  await side(page).getByRole('button',{name:'Actions for Checkout'}).click();
+  await page.getByRole('menuitem',{name:'Delete'}).click();
+  await page.getByRole('button',{name:'Delete entity'}).click();
+  await expect(node(page,'Checkout')).toHaveCount(0);
+  await undo.click();
+  await expect(node(page,'Checkout')).toBeVisible();
+});
+
+test('a folder opens as a page with its records in a table, and the graph only unfolds it',async({example})=>{
+  const {page}=await example('ferry');
+  await views(page,'Wiki');
+  await node(page,'Services').locator('.lb-name').click();
+  await expect(page.getByRole('heading',{name:'Services',level:1})).toBeVisible();
+  await expect(page.getByRole('gridcell',{name:'Booking API · Name'})).toBeVisible();
+  await expect(page.getByRole('gridcell',{name:'Checkout · Name'})).toHaveCount(0);
+  await expect(page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Wiki'})).toHaveAttribute('aria-pressed','true');
+  await views(page,'Graph');
+  const open=await node(page,'Services').getAttribute('aria-expanded');
+  await node(page,'Services').locator('.lb-name').click();
+  await expect(node(page,'Services')).not.toHaveAttribute('aria-expanded',open!);
+  await expect(page.getByRole('region',{name:'Neighborhood'})).toBeVisible();
+});
+
+test('several quick edits in a row are all written, and undo walks back through them',async({example})=>{
+  const {page}=await example('sea-of-glass');
+  await visit(page,'Адмирал Роан');
+  const table=page.getByRole('table',{name:'Properties'});
+  await rename(page,'Роан');
+  // Nothing waits for the previous save.
+  await table.getByRole('button',{name:'Edit Сила'}).click();
+  await page.keyboard.type('5');
+  await page.keyboard.press('Enter');
+  await table.getByRole('button',{name:'Edit Ловкость'}).click();
+  await page.keyboard.type('4');
+  await page.keyboard.press('Enter');
+  await find(page,'Нэра');
+  await find(page,'Роан');
+  await expect(table.getByRole('button',{name:'Edit Сила'})).toHaveText('5');
+  await expect(table.getByRole('button',{name:'Edit Ловкость'})).toHaveText('4');
+  const undo=page.getByRole('button',{name:'Undo last change'});
+  await undo.click();
+  await expect(table.getByRole('button',{name:'Edit Ловкость'})).not.toHaveText('4');
+  await undo.click();
+  await expect(table.getByRole('button',{name:'Edit Сила'})).not.toHaveText('5');
+  await undo.click();
+  await expect(page.locator('.li-inspector h2')).toHaveText('Адмирал Роан');
 });

@@ -1,13 +1,24 @@
-import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
-import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Drafts';
+import {Drafts,documentForSave,entity,modified,type Entity} from './Drafts';
 import {derivedPlacement,placementKey} from '../views/Projection';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Placement} from '../views/registry';
 import {Camera,Layout,type View as CameraView} from '../views/layout';
 import type {Point,View} from './data';
 
-type Position={selection?:string,view:View,focus?:string,placementKey?:string};
+// What stops a save, in words a person can act on.
+const reasons:Record<string,string>={
+  REFERENCED:'Other records still point to it.',PARENT_MISSING:'Records are still inside it.',
+  PARENT_CYCLE:'A record cannot be inside itself.',MISSING_REQUIRED:'A required value is missing.',
+  INVALID_VALUE:'A value does not fit its field.',INVALID_ENUM:'Choose one of the listed options.',
+  CHILD_CATEGORY:'This category is not allowed inside that record.',PARENT_TYPE:'This record cannot be inside that one.',
+  UNRESOLVED_REFERENCE:'A linked record no longer exists.',TARGET_TYPE:'The linked record has the wrong category.',
+  UNKNOWN_CATEGORY:'Choose a category.'
+};
+export const explainIssue=({code,path}:{code:string,path?:string})=>reasons[code]??
+  (path?path.replace(/^\/?attributes[/.]/,'').replaceAll('/',' · ')+': ':'')+code.toLowerCase().replaceAll('_',' ')+'.';
+type Position={folder?:string,selection?:string,view:View,focus?:string,ask?:number,placementKey?:string};
 type Step={position:Position,trigger:Element|null,camera:CameraView};
 export function useEditing(client:SessionClient,manifest:Manifest|undefined,editable:boolean,notice:(text:string)=>void,pageRevision?:string){
   const [drafts]=useState(()=>new Drafts());
@@ -21,6 +32,10 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const [layout]=useState(()=>new Layout());
   const [error,setError]=useState('');
   const running=useRef(false);
+  // Saving a field never stops people from moving on. Only a deletion does.
+  const locked=useRef(false);
+  const [held,setHeld]=useState<ReadonlySet<object>>(new Set());
+  const [waiting,queueCreate]=useState<Parameters<typeof create>>();
   const active=useRef<AbortController>(undefined);
   const {selection,view}=position;
   const project=manifest?.project??'';
@@ -45,12 +60,12 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     });
   }
   const pendingRows=[...rowDrafts.values()].some(d=>d.cell||d.paste||d.config);
-  const dirty=drafts.all.some(modified)||pendingRows;
+  const dirty=drafts.all.some(modified)||pendingRows||!!held.size;
   const modalDirty=useRef(false);
   const guarded=useMemo(()=>client.desktop?{...client,desktop:{...client.desktop,dirty:(flag:boolean)=>{
     modalDirty.current=flag;
-    client.desktop?.dirty?.(flag||drafts.all.some(modified)||pendingRows);
-  }}}:client,[client,drafts,pendingRows]);
+    client.desktop?.dirty?.(flag||dirty);
+  }}}:client,[client,dirty]);
   useEffect(()=>{
     client.desktop?.dirty?.(dirty||modalDirty.current);
     function warn(e:BeforeUnloadEvent){if(dirty&&!client.desktop){e.preventDefault();e.returnValue=true}}
@@ -78,10 +93,10 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const trail=[...new Set(history.slice().reverse().flatMap(({position:p})=>
     p.view==='Graph'&&p.selection&&p.selection!==selection?[p.selection]:[]))].slice(0,8);
   function navigate(next:Position){
-    if(running.current)return;
+    if(locked.current)return;
     active.current?.abort();
     if(current&&!modified(current)&&selection!==next.selection)drafts.drop(current.ref);
-    if(position.view!==next.view||position.selection!==next.selection||position.placementKey!==next.placementKey){
+    if(position.view!==next.view||position.folder!==next.folder||position.selection!==next.selection||position.placementKey!==next.placementKey){
       const step={position,trigger:document.activeElement,camera:camera.view};
       setHistory([...history.slice(-49),step]);
     }
@@ -89,16 +104,18 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     move(next);
   }
   function select(id?:string,next=view,key=id&&id===selection?position.placementKey:undefined){
-    navigate({selection:id,view:next,focus:id===selection?position.focus:undefined,placementKey:key});
+    navigate({selection:id,view:next,folder:next==='Table'&&view==='Table'?position.folder:undefined,placementKey:key});
     if(!id&&selection)requestAnimationFrame(()=>{
-      const nodes=document.querySelectorAll<HTMLElement>('[data-entity="'+selection+'"]');
+      const nodes=document.querySelectorAll<HTMLElement>('.la-main [data-entity="'+selection+'"]');
       const active=[...nodes].find(node=>node.dataset.placementKey===position.placementKey);
       (active??nodes[0])?.focus();
     });
   }
+  // A folder opens as one table of its records.
+  function openFolder(folder?:string){navigate({view:'Table',folder})}
   function back(){
     const last=history.at(-1);
-    if(!last||running.current)return;
+    if(!last||locked.current)return;
     active.current?.abort();
     if(current&&!modified(current)&&last.position.selection!==selection)drafts.drop(current.ref);
     const previous=document.activeElement;
@@ -122,34 +139,32 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     });
   }
   function create(parent?:string,point?:Point,category=''){
-    if(!editable||!base||busy)return;
+    if(busy){queueCreate([parent,point,category]);return}
+    if(!editable||!base)return;
     const id='ent-'+crypto.randomUUID();
     try{
       drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category,body:'',parent});
       if(point)place(derivedKey(id),point);
-      navigate({view,selection:id});
+      navigate({view,folder:position.folder,selection:id});
     }catch(e){notice((e as Error).message)}
   }
-  async function edit(id:string,focus?:string,key=id===selection?position.placementKey:undefined,appendRelation=false,target?:string){
-    if(!editable||!base||busy)return;
-    const existing=drafts.read(ref(id));
-    active.current?.abort();
-    const controller=new AbortController();
-    active.current=controller;
-    try{
-      if(!existing){
-        const doc=await readDocument(client,ref(id),base,controller.signal);
-        if(controller.signal.aborted||!writable.current||doc.kind!=='entity')return;
-        drafts.put(ref(id),base,{},doc as Entity);
-      }
-      if(appendRelation){
-        const draft=drafts.read(ref(id))!;
-        const edge={...newEdge(),...target&&{target:ref(target)}};
-        drafts.put(draft.ref,draft.base,{relations:[...(entity(draft).relations??[]),edge]});
-        focus='relation:'+edge.id;
-      }
-      navigate({selection:id,view,focus,placementKey:key});
-    }catch(e){if(!controller.signal.aborted)notice(String(e).includes('Eight pending')?(e as Error).message:'Cannot open this entity. Check the latest revision.')}
+  useEffect(()=>{
+    if(busy||!editable||!waiting)return;
+    queueCreate(undefined);create(...waiting);
+  },[busy,editable,waiting]);
+  // The panel is always editable. Asking to edit opens the record and puts
+  // the cursor in one of its fields.
+  function edit(id:string,focus='name',key=id===selection?position.placementKey:undefined){
+    if(!editable)return;
+    navigate({selection:id,view,folder:position.folder,focus,ask:(position.ask??0)+1,placementKey:key});
+  }
+  function hold(token:object,typing:boolean){
+    setHeld(old=>{
+      if(old.has(token)===typing)return old;
+      const next=new Set(old);
+      if(typing)next.add(token);else next.delete(token);
+      return next;
+    });
   }
   function discard(){
     if(!current||busy)return;
@@ -187,10 +202,10 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     const last=changes.current.at(-1);
     return last?.key===key&&last.base===base;
   }
-  async function writeRows(key:string,revision:string,build?:()=>Promise<Change>){
+  const canUndo=changes.current.at(-1)?.base===base&&!!base;
+  async function writeRows(key:string,revision:string,build?:()=>Promise<Change>,quiet=false){
     if(!writable.current||revision!==base||!build&&!canUndoRows(key))throw Error('STALE_BASE');
     if(running.current)throw Error('Wait for the current save to finish.');
-    if(drafts.all.some(modified))throw Error('Save or discard pending entity drafts first.');
     if([...rowDrafts].some(([other,draft])=>other!==key&&(draft.cell||draft.paste||draft.config)))
       throw Error('Save or cancel pending table edits first.');
     running.current=true;setBusy(true);
@@ -199,16 +214,21 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     try{
       const last=changes.current.at(-1);
       const {ops,undo}=build?await build():{ops:last!.undo,undo:[]};
+      // One changed record cannot invalidate a new entity that is still being
+      // filled in. Anything larger waits until that form is saved or closed.
+      const single=ops.length===1&&ops[0].op==='put';
+      if(!single&&drafts.all.some(modified))throw Error('Save or discard pending entity drafts first.');
       // Undo of untouched new entities cannot have acquired overrides:
       // another save would have changed its revision.
       if(build)for(const op of [...ops])if(op.op==='remove')await detach(op.id,revision,ops,removedKeys,undo);
       const review=await client.preview(JSON.parse(JSON.stringify(ops)),revision);
       if(review.counts.blocking)throw Error(review.blocking.map(issue=>
-        (issue.path?issue.path+' · ':'')+issue.code.toLowerCase().replaceAll('_',' ')).join(', '));
-      if(!writable.current||drafts.all.some(modified))throw Error('STALE_BASE');
+        explainIssue(issue)).filter((text,i,all)=>all.indexOf(text)===i).join(' '));
+      if(!writable.current||!single&&drafts.all.some(modified))throw Error('STALE_BASE');
       const deleted=ops.find(op=>op.op==='remove'&&op.id===selection);
-      if(deleted&&selection){removing=true;setRemoval({id:selection,base:revision});move({view})}
+      if(deleted&&selection){removing=locked.current=true;setRemoval({id:selection,base:revision});move({view,folder:position.folder})}
       const receipt=await client.commit(review.reviewId);
+      if(single)drafts.carry(ref(''),review.base,receipt.revision);
       if(removedKeys.length)setPositions(old=>{
         const next=new Map(old);
         for(const key of removedKeys)next.delete(key);
@@ -229,13 +249,55 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         const previous=changes.current.at(-1);
         if(previous)previous.base=receipt.revision;
       }
-      notice(build?'Saved':'Row change undone');
+      if(!quiet)notice(build?'Saved':'Change undone');
       return receipt.revision;
     }catch(error){
       if(removing){setRemoval(undefined);move(position)}
       throw error;
-    }finally{running.current=false;setBusy(false)}
+    }finally{running.current=locked.current=false;setBusy(false)}
   }
+  // Every direct edit waits for its turn and starts from the latest text of
+  // the record, so quick edits of several fields never replace each other.
+  const live=useRef({base,ready:false,writeRows});
+  useLayoutEffect(()=>{live.current={base,ready:editable&&!busy,writeRows}});
+  const queue=useRef<Promise<unknown>>(Promise.resolve());
+  async function turn(after?:string){
+    for(let i=0;i<150&&(!live.current.ready||running.current||live.current.base===after);i++)await new Promise(done=>setTimeout(done,30));
+    if(!live.current.ready||!live.current.base)throw Error('Editing is paused. Try again in a moment.');
+    return {...live.current,base:live.current.base};
+  }
+  function enqueue(job:()=>Promise<string>){
+    // Closing the window has to warn until the file is written.
+    const token={};
+    hold(token,true);
+    const next=queue.current.catch(()=>{}).then(job).finally(()=>hold(token,false)).catch(e=>{throw Error(/STALE_BASE|CONFLICT|INDEX_PENDING/.test(String(e))?'The project changed. Try the edit again.':(e as Error).message)});
+    queue.current=next;
+    return next;
+  }
+  // Several records change together only when one edit needs both of them.
+  const update=(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>enqueue(async()=>{
+    const {base,writeRows}=await turn();
+    const revision=await writeRows(key,base,async()=>{
+      const originals=await Promise.all(edits.map(({id})=>readDocument(client,ref(id),base) as Promise<Entity>));
+      return {ops:edits.map(({change},i)=>({op:'put' as const,doc:JSON.parse(JSON.stringify(change(originals[i])))})),undo:originals.map(doc=>({op:'put' as const,doc}))};
+    },true);
+    await turn(base).catch(()=>{});
+    return revision;
+  });
+  const erase=(id:string)=>enqueue(async()=>{
+    const {base,writeRows}=await turn();
+    const doc=await readDocument(client,ref(id),base);
+    return writeRows('attributes/'+id,base,async()=>({ops:[{op:'remove',id}],undo:[{op:'put',doc}]}),true);
+  }).then(()=>notice('Entity deleted'),(e:Error)=>notice('Not deleted. '+e.message));
+  const [undone,count]=useState(0);
+  const undo=()=>enqueue(async()=>{
+    const {base,writeRows}=await turn();
+    const last=changes.current.at(-1);
+    if(!last||last.base!==base)throw Error('There is nothing to undo.');
+    const revision=await writeRows(last.key,base);
+    count(n=>n+1);
+    return revision;
+  }).catch((e:Error)=>notice(e.message));
   async function publish(remove=false){
     if(!selection||!editable||!base||running.current||!remove&&!current)return;
     const change=drafts.read(ref(selection));
@@ -243,7 +305,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       setError('The project changed. Review the latest version before saving or deleting this entity.');
       return;
     }
-    setBusy(true);running.current=true;setError('');
+    setBusy(true);running.current=locked.current=true;setError('');
     try{
       const ops:Operation[]=[];
       const removedKeys:string[]=[];
@@ -263,7 +325,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       }
       const review=await client.preview(JSON.parse(JSON.stringify(ops)),change?.base??base);
       if(review.counts.blocking){
-        setError(review.blocking.map(issue=>(issue.path?issue.path+' · ':'')+issue.code.toLowerCase().replaceAll('_',' ')).join(', '));
+        setError(review.blocking.map(explainIssue).filter((text,i,all)=>all.indexOf(text)===i).join(' '));
         return;
       }
       if(!writable.current)throw Error('paused');
@@ -285,13 +347,13 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       if(remove){setRemoval(undefined);move(position)}
       setError(/STALE_BASE|CONFLICT|UNREVIEWED_PATCH|INDEX_PENDING/.test(String(e))?
         'External changes. Your draft is still here. Review the latest version.':'Check the required fields, values and project access.');
-    }finally{running.current=false;setBusy(false)}
+    }finally{running.current=locked.current=false;setBusy(false)}
   }
   function save(){
     const active=document.activeElement;
     if(active instanceof HTMLInputElement&&active.closest('.lk-add-tag'))active.blur();
     void publish();
   }
-  return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,undefined,key,true,target),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows};
+  return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,'relation:new'+(target?':'+target:''),key),discard,save,remove:()=>publish(true),
+    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,hold,undo,undone,canUndo,erase,openFolder};
 }

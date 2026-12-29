@@ -4,7 +4,7 @@ import {RadioGroup} from '../kit/Inputs';
 import {useWorkspace} from '../entities/data';
 import {curl,rowsOf,isRow,words,type Layout,type Row} from './model';
 import {useAttributes,useBound} from './data';
-import {Code,CopyButton,Heading,Inline,UndoButton,Verb} from './Parts';
+import {Code,CopyButton,Heading,Inline,Verb} from './Parts';
 import {RecordGrid,type RecordColumn} from './RecordGrid';
 import './endpoint.css';
 
@@ -88,7 +88,7 @@ export function EndpointPage({refId,category,layout,full}:{refId:string,category
       <Inline label="Path" mono value={path} placeholder="Add a path" onSave={setPath}>{path?<Path value={path}/>:undefined}</Inline>
       <CopyButton label="Copy path" text={path}/>
     </div>
-    <div className="lp-auth"><KeyRound size={14}/><Inline label="Authorization" value={auth} placeholder="No authorization" onSave={setAuth}/>{!auth&&!setAuth&&<span className="lp-blank">No authorization</span>}<UndoButton edit={edit}/></div>
+    <div className="lp-auth"><KeyRound size={14}/><Inline label="Authorization" value={auth} placeholder="No authorization" onSave={setAuth}/>{!auth&&!setAuth&&<span className="lp-blank">No authorization</span>}</div>
     {full?<div className="lp-columns"><div>{requestSection}{responseSection}</div>
       <div className="lp-examples"><Code label="cURL command" title="cURL" json={false} text={command}/>{requestCode}{responseCode}</div></div>:<>
       <RadioGroup segmented label="Method details" value={pane} onChange={value=>chooseView('pane/'+refId,value)} options={[{id:'request',name:'Request'},{id:'response',name:'Response'}]}/>

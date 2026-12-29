@@ -1,5 +1,5 @@
 .lp-grid{min-width:0;font-size:13px}
-.lp-grid [role=grid]{border:1px solid var(--lk-divider);border-radius:10px;overflow:hidden;background:var(--lk-workspace)}
+.lp-grid [role=grid]{border:1px solid var(--lk-divider);border-radius:10px;overflow:clip;overflow-clip-margin:60px;background:var(--lk-workspace)}
 .lp-grid [role=row]{display:grid;grid-template-columns:var(--lp-columns);align-items:stretch;min-height:34px;position:relative}
 .lp-grid .lp-row{border-top:1px solid var(--lk-divider)}
 .lp-grid .lp-row:hover{background:#ffffff06}
@@ -20,9 +20,12 @@
 .lp-grid .lp-actions{padding:2px;display:grid;place-items:center;opacity:0}
 .lp-grid .lp-row:is(:hover,:focus-within) .lp-actions,.lp-actions:has([aria-expanded=true]){opacity:1}
 .lp-grid .lp-actions .lk-button{width:26px;min-height:26px}
-.lp-grid [data-editing]{padding:3px 4px;overflow:visible;z-index:1}
-.lk-kit .lp-grid [data-editing] input{width:100%;min-height:28px;padding:4px 7px;background:#16181f;box-shadow:inset 0 0 0 1.5px var(--lk-focus);outline:none;border-radius:5px}
-.lp-grid [data-editing] .lk-combo{min-height:28px;padding:3px 7px;font-size:13px}
+.lp-grid [role=gridcell]{position:relative}
+.lp-grid [role=gridcell][data-editing]{overflow:visible;z-index:1;background:var(--lk-cell);border-radius:0}
+.lp-grid .lp-under{visibility:hidden}
+.lk-kit .lp-grid [data-editing]>input{position:absolute;inset:0;width:100%;height:100%;min-height:0;padding:inherit;border:0;border-radius:0;background:none;box-shadow:none;outline:none;color:var(--lk-text);font:inherit;text-align:inherit}
+.lk-kit .lp-grid [data-editing]>.lk-combo{position:absolute;inset:0;width:100%;min-height:0;padding:0 10px;font-size:13px;background:none;box-shadow:none;outline:none;border-radius:0}
+.lp-grid [data-editing]>.lk-error{position:absolute;z-index:3;top:100%;left:0;width:max-content;max-width:260px;padding:6px 10px;border-radius:0 0 8px 8px;background:#3a2328;box-shadow:0 6px 18px #0006;font-size:12px;text-align:left}
 .lp-grid[data-saving]{opacity:.75}
 .lp-grid code{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
 .lp-blank{color:var(--lk-muted)}

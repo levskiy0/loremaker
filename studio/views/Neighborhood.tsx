@@ -1,12 +1,12 @@
-import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
+import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import {ChevronUp,Layers,ListFilter,Maximize,Minus,MousePointer2,Plus,Settings2,Spline,TableOfContents} from 'lucide-react';
-import {Button,Pager,pageSize,pageStart} from '../kit/Controls';
+import {Layers,ListFilter,Maximize,Minus,MousePointer2,Plus,Settings2,Spline} from 'lucide-react';
+import {Button} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
 import type {Graph,Summary} from '../host';
-import {categoryOf,NodeContent,nodeSize,useGraph} from './ViewEditor';
+import {categoryOf,nodeSize,useGraph} from './ViewEditor';
 import {project as projectScene,type Anchor,type ScenePlacement} from './Projection';
 import {defaults,setPreferences,usePreferences} from './preferences';
 import {setHidden,useHidden} from './visibility';
@@ -56,9 +56,7 @@ export function Neighborhood(){
   const far=useSyncExternalStore(camera.subscribe,()=>camera.view.scale<.5);
   const [depth,setDepth]=useState<1|2|3>(2);
   const look=usePreferences(),showWeak=look.weak;
-  const [list,setList]=useState(false);
   const [connecting,setConnecting]=useState(false);
-  const [start,setOffset]=useState(0);
   const hidden=useHidden(project),change=(ids:string[])=>setHidden(project,ids);
   const [menu,setMenu]=useState<Menu>();
   const [peek,setPeek]=useState<string>();
@@ -181,7 +179,7 @@ export function Neighborhood(){
       round:size.round,width:size.width,height:size.height,r,compact:size.compact,dot,
       fixed:node.x!==undefined&&node.y!==undefined,focus:lead,near:close,trail:past.has(id)&&node.key!==selected,
       exception:hidden.includes(item.category??''),rank:ranks.get(node.key)!,
-      mounted:!list&&table?<Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
+      mounted:table?<Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
         name={item.name??undefined} columns={ruleFor(settings.view,categoryOf(item,face))?.columns??layoutOf(face).columns}
         collapsed={node.collapsed??appearance.children.name==='collapsed'}
         onWindow={frame=>changeFrame(old=>new Map(old).set(node.key,frame))}/>:undefined};
@@ -216,7 +214,6 @@ export function Neighborhood(){
   const manual=settings.view.layout==='manual';
   const model:Model={nodes,edges:drawn,focus,selected,dense,names:look.names,zones:manual||look.group==='none'?undefined:areas};
 
-  const offset=Math.min(start,pageStart(visible.length-1));
   const input:Input={signature:'',topology:'',still,spacing:look.spacing==='compact'?.72:look.spacing==='wide'?1.45:1,aspect:Math.max(.68,Math.min(2.15,bounds.width/(bounds.height||1))),
     focus:nodes.findIndex(node=>node.key===focus),
     items:nodes.map((node,i)=>{
@@ -234,15 +231,14 @@ export function Neighborhood(){
   input.signature=JSON.stringify([input.topology,input.items.map(item=>[item.fixed,item.pad]),manual&&[bounds.width<560,bounds.height],layout.resets]);
   useLayoutEffect(()=>{
     // Wait for relations and pictures. A half loaded board would jump twice.
-    if(!list&&(!pending||layout.ready))layout.sync(input);
+    if((!pending||layout.ready))layout.sync(input);
   });
   useEffect(()=>()=>layout.close(),[layout]);
 
-  function openMenu(next:Menu){if(next.node||editable&&!list)setMenu(next)}
+  function openMenu(next:Menu){if(next.node||editable)setMenu(next)}
   function reset(){place();layout.reset();camera.set({touched:false})}
   function locate(id:string,at?:string){
     onSelect(id,'Graph',at);
-    setList(false);
     const point=at&&layout.points.get(at),{scale}=camera.view;
     camera.set(point?{x:-point.x*scale,y:-point.y*scale,touched:true}:{touched:false});
   }
@@ -252,11 +248,11 @@ export function Neighborhood(){
     if(await pin(spot,point&&{x:Math.round(point.x),y:Math.round(point.y)}))place(spot.key);
   };
   const actions=target?[
-    ...editable?[{label:'Edit',run:()=>edit(target.id,undefined,target.key)},{label:'Add child',run:()=>create(target.id)},
+    ...editable?[{label:'Rename',run:()=>edit(target.id,'name',target.key)},{label:'Add child',run:()=>create(target.id)},
       {label:'Add relation',run:()=>addRelation(target.id,target.key)}]:[],
     {label:'Open in Wiki',run:()=>onSelect(target.id,'Wiki',target.key)},
     {label:'Locate in graph',run:()=>locate(target.id,target.key)},
-    ...editable&&!list?[target.fixed?{label:'Unpin position',run:()=>movePin()}:
+    ...editable?[target.fixed?{label:'Unpin position',run:()=>movePin()}:
       {label:'Pin position',run:()=>movePin(layout.points.get(target.key))}]:[]
   ]:[{label:'Create entity',run:()=>create(undefined,menu?.point)},{label:'Create category',run:createCategory}];
   const zoom=(by:number)=>camera.zoom(camera.view.scale+by);
@@ -279,11 +275,10 @@ export function Neighborhood(){
   const chosen=[...categories.keys()].filter(id=>!hidden.includes(id)).length;
   return <section ref={board} className="la-board" aria-label="Neighborhood" data-nodes={visible.length} data-edges={edges.length}>
     <div className="la-rail" role="toolbar" aria-label="Board tools">
-      <TooltipButton label="Pointer" aria-pressed={!connecting&&!list} onClick={()=>{setConnecting(false);setList(false)}}><MousePointer2 size={18}/></TooltipButton>
-      {editable&&<TooltipButton label="Connect" aria-pressed={connecting} onClick={()=>{setList(false);setConnecting(!connecting)}}><Spline size={18}/></TooltipButton>}
+      <TooltipButton label="Pointer" aria-pressed={!connecting} onClick={()=>{setConnecting(false)}}><MousePointer2 size={18}/></TooltipButton>
+      {editable&&<TooltipButton label="Connect" aria-pressed={connecting} onClick={()=>{setConnecting(!connecting)}}><Spline size={18}/></TooltipButton>}
       {editable&&<TooltipButton label="Create entity" onClick={()=>create()}><Plus size={19}/></TooltipButton>}
       <i/>
-      <TooltipButton label="Entity list" aria-pressed={list} onClick={()=>setList(!list)}><TableOfContents size={18}/></TooltipButton>
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{chosen<categories.size&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
           <CategoryFilter items={[...shown.values()]} names={categories} hidden={hidden} change={change} onSelect={onSelect}
@@ -312,48 +307,25 @@ export function Neighborhood(){
         </Popover.Content></Popover.Portal>
       </Popover.Root>
     </div>
-    {list?<div className="la-node-list" role="group" aria-label="Entity list">
-      <div className="la-list-items">
-        {visible.slice(offset,offset+pageSize).map(placement=>{
-          const node=nodes.find(item=>item.key===placement.key)!;
-          const context=(trigger:HTMLElement,x:number,y:number)=>openMenu({node,trigger,x,y});
-          return <button type="button" key={node.key} className="la-list-row" data-entity={node.id} data-placement-key={node.key}
-            data-shape={node.face?.shape??'circle'} aria-label={node.name} aria-pressed={selected===node.key}
-            onClick={()=>onSelect(node.id,'Graph',node.key)}
-            onContextMenu={event=>{event.preventDefault();context(event.currentTarget,event.clientX,event.clientY)}}
-            onKeyDown={event=>{
-              if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey){
-                event.preventDefault();
-                const box=event.currentTarget.getBoundingClientRect();
-                context(event.currentTarget,box.left+box.width/2,box.bottom);
-              }
-              if(event.key==='Enter'&&event.altKey){event.preventDefault();open(node)}
-            }} style={{'--tint':node.color} as CSSProperties}>
-            <NodeContent appearance={node.appearance} name={node.name} face={node.face} list count={node.count}/>
-            {node.item&&<small>{node.face?.categoryName??node.item}</small>}
-          </button>;
-        })}
-      </div>
-      <Pager offset={offset} total={visible.length} onChange={setOffset}/>
-    </div>:<Network model={model} layout={layout} camera={camera} connecting={connecting} still={still} manual={manual}
+    <Network model={model} layout={layout} camera={camera} connecting={connecting} still={still} manual={manual}
       onPeek={setPeek} onOpen={open} onMenu={openMenu} onMove={place}
       onSelect={node=>{
         if(node)onSelect(node.id,'Graph',node.key);
         else if(selection&&!draft)onSelect();
       }}
-      onConnect={(from,to)=>{setConnecting(false);addRelation(from.id,from.key,to?.id)}}/>}
+      onConnect={(from,to)=>{setConnecting(false);addRelation(from.id,from.key,to?.id)}}/>
     {!visible.length&&<Button className="la-clear" variant="secondary" onClick={()=>change([])}>Clear category filters</Button>}
     <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
       {rowLinks&&!rowLinks.complete&&<small>Partial row links</small>}
       {graph.next&&<Button onClick={graph.next}>More neighbors</Button>}
     </div>
-    {!list&&<div className="la-zoom">
+    <div className="la-zoom">
       <TooltipButton label="Zoom out" onClick={()=>zoom(-.15)}><Minus size={15}/></TooltipButton>
       <Scale camera={camera}/>
       <TooltipButton label="Zoom in" onClick={()=>zoom(.15)}><Plus size={15}/></TooltipButton>
       <i/>
       <TooltipButton label="Reset layout" onClick={reset}><Maximize size={15}/></TooltipButton>
-    </div>}
+    </div>
     {menu&&<Popover.Root open onOpenChange={open=>{if(!open)setMenu(undefined)}}>
       <Popover.Anchor style={{position:'fixed',left:menu.x,top:menu.y}}/>
       <Popover.Portal><Popover.Content role="menu" className="lk-kit lk-menu lk-commands" collisionPadding={10}

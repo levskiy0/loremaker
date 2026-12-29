@@ -197,7 +197,7 @@ export function Inspector(){
     <Cap category="Swords"/>
     <div className="lk-body">
       <Identity name="Excalibur" category="Swords" editable body="A gift from the lake."
-        edit={focus=>set(focus?'Appearance':'Edit')} showWiki={()=>set('Open in Wiki')}
+        refId="excalibur" save={async()=>set('Saved')} picture={false} togglePicture={()=>set('Change image')} showWiki={()=>set('Open in Wiki')}
         locate={()=>set('Locate in graph')} copy={()=>set('Copy link')}/>
       <Property origin="Weapons" file="categories/weapons/category.md" field={{key:'damage',name:'Damage',type:'integer'}}
         value={{explicit:true,state:'valid',value:150}} types={{}}/>

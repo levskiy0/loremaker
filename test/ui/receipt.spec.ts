@@ -143,32 +143,26 @@ for(const scenario of ['unsaved','approval','held','dropped','received']){
           await expect(button(page,'Confirm changes')).toBeEnabled();
         }else{
           await button(page,entity.name).click();
-          await button(page,'Edit').click();
-          await page.getByLabel('Entity name',{exact:true}).fill(edited.name);
-          await expect(button(page,'Save')).toBeEnabled();
-          if(written)await button(page,'Save').click();
-          if(scenario==='received'){
-            await expect(page.getByText('Entity saved',{exact:true})).toBeVisible();
-            await expect(page.getByRole('heading',{name:edited.name,exact:true})).toBeVisible();
-            await expect(page.getByText('Pending',{exact:true})).toHaveCount(0);
-          }else{
+          await page.locator('.li-inspector h2 .ld-text').click();
+          const name=page.getByLabel('Entity name',{exact:true});
+          await name.fill(edited.name);
+          if(written)await name.press('Enter');
+          if(scenario==='received')await expect(page.getByRole('heading',{name:edited.name,exact:true})).toBeVisible();
+          else{
             if(written){
               await expect.poll(()=>first.events()).toContainEqual({event:'written',revision});
-              if(scenario==='held')await expect(button(page,'Saving…')).toBeDisabled();
-              else {
-                await expect(page.getByRole('alert').filter({hasText:'Check the required fields'})).toBeVisible();
-                await expect(button(page,'Save')).toBeDisabled();
+              // Held: the new name shows at once. Dropped: the text stays in its field with the reason.
+              if(scenario==='held')await expect(page.locator('.li-inspector h2')).toHaveText(edited.name);
+              else{
+                await expect(page.locator('.li-inspector').getByRole('alert')).toBeInViewport();
+                await expect(name).toHaveValue(edited.name);
               }
-              await expect(page.getByText('External changes',{exact:true})).toBeVisible();
-            }
-            await expect(page.getByText('Pending',{exact:true})).toBeVisible();
-            await expect(page.getByText('Pending',{exact:true})).toBeInViewport();
-            await expect(page.getByLabel('Entity name',{exact:true})).toHaveValue(edited.name);
+            }else await expect(name).toHaveValue(edited.name);
           }
         }
         await first.expectDirty(scenario!=='received');
         await page.screenshot({path:info.outputPath('before-crash.png'),scale:'css'});
-        expect(await page.evaluate(()=>Array.from((window as any).receiptNotices))).toEqual(scenario==='received'?['Entity saved']:[]);
+        expect(await page.evaluate(()=>Array.from((window as any).receiptNotices))).toEqual([]);
         expect(markdown(root)).toEqual(expected);
         const events=first.events().filter(e=>e.event!=='manifest');
         expect(events).toEqual([

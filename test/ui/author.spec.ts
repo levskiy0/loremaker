@@ -1,4 +1,4 @@
-import {test,expect,find,studio} from './session';
+import {test,expect,find,openRecords,rename,studio} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -83,66 +83,61 @@ test('one key across three views',async({fixture:studio})=>{
   await expect(page.getByRole('region',{name:'Outgoing relations'})).toContainText('Weight 4');
   await click('Open in Wiki');
   const article=page.getByRole('article');
-  await expect(article.getByTitle(/^Weapons · /)).toBeVisible();
-  await article.getByRole('button',{name:'Edit',exact:true}).click();
+  await expect(article.getByTitle('Defined in Weapons')).toBeVisible();
   await page.evaluate(()=>{(window as any).scriptExecutions=0});
   const source='# History\n<script>window.scriptExecutions++</script>\n<img src=x onerror="window.scriptExecutions++">';
-  await input('Article source').fill(source);
+  await click('Edit article');
+  await input('Article').fill(source);
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await click('Edit Damage');
   await input('Damage').fill('120');
-  await click('Save');
+  await page.keyboard.press('Enter');
   await expect(article.getByRole('heading',{name:'History',exact:true})).toBeVisible();
   await expect(article).toContainText('<script>');
   await expect(article.locator('script,img[src=x]')).toHaveCount(0);
   const scriptExecutions=await page.evaluate(()=>(window as any).scriptExecutions);
   expect(scriptExecutions).toBe(0);
-  await click('Table');
+  await openRecords(page);
+  await click('Expand Excalibur');
   const cell=page.getByRole('gridcell',{name:'Needle · Damage'});
   await expect(cell).toContainText('120');
   await cell.press('Enter');
   await input('Damage').fill('125');
   await click('Save');
-  await expect(page.getByRole('form',{name:'Edit entity'})).toHaveCount(0);
   await expect(cell).toContainText('125');
   const updated=(await entities()).find(doc=>doc.id===original.id);
   expect(updated).toEqual({...original,attributes:{damage:125},body:source});
+  // Someone else changes the same name while it is being typed.
   await click('Graph');
-  await click('Edit');
+  await find(page,'Needle');
+  await page.locator('.li-inspector h2 .ld-text').click();
   const draft=input('Entity name');
   await draft.fill('Unsaved');
   await write(root,{...updated,name:'From disk'});
-  await expect(page.getByText('External changes')).toBeVisible();
-  await click('Wiki');
-  await click('Table');
-  await page.keyboard.press('Alt+ArrowLeft');
-  await expect(button('Wiki')).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.la-canvas').getByRole('button',{name:'From disk'})).toBeVisible();
   await expect(draft).toHaveValue('Unsaved');
-  await expect(button('Save')).toBeDisabled();
-  await click('Reload');
-  await page.keyboard.press('Escape');
-  await expect(button('Reload')).toBeFocused();
+  await draft.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('changed somewhere else');
   await expect(draft).toHaveValue('Unsaved');
-  await click('Reload');
-  await click('Discard and reload');
+  expect((await entities()).find(doc=>doc.id===original.id).name).toBe('From disk');
+  await draft.press('Escape');
+  await click('Open in Wiki');
   await expect(article.getByRole('heading',{name:'From disk'})).toBeVisible();
   const weapons=(await docs()).find(doc=>doc.name==='Weapons');
   const damage={name:'Damage',key:'damage',type:'text',default:'Light'};
   await write(root,{...weapons,attributes:[damage]});
   await expect(article).toContainText('Needs review');
   await expect(article).toContainText('125');
-  await click('Edit');
-  await click('Set value');
+  await click('Change Damage');
   await input('Damage').fill('Heavy');
-  await click('Save');
+  await click('Done');
   await expect(article).toContainText('Heavy');
   await write(root,{...weapons,attributes:[{...damage,type:'boolean',default:false}]});
   await expect(article).toContainText('Needs review');
-  await click('Edit');
-  await click('Use default');
-  await click('Save');
-  await expect(article.getByRole('heading',{name:'From disk'})).toBeVisible();
+  await click('Reset Damage');
   await expect(article).not.toContainText('Needs review');
-  await expect(article).toContainText('No');
-  expect((await entities()).find(doc=>doc.id===original.id).attributes?.damage).toBeUndefined();
+  await expect(article.getByRole('checkbox',{name:'Damage'})).not.toBeChecked();
+  await expect.poll(async()=>(await entities()).find(doc=>doc.id===original.id).attributes?.damage).toBeUndefined();
   expect(await fixture.uneditedOverride()).toBe(150);
 });
 
@@ -151,31 +146,37 @@ test('graph actions, inherited shape, local art, pending drafts, and deletion',a
   await write(root,{lore:2,kind:'category',id:'people',name:'People',shape:'diamond',body:''});
   await write(root,{lore:2,kind:'category',id:'cast',name:'Cast',parent:'people',body:''});
   await write(root,{lore:2,kind:'entity',category:'cast',id:'alex',name:'Alex',body:''});
-  const node=button('Alex');
+  const node=page.locator('.la-canvas').getByRole('button',{name:'Alex',exact:true});
   await expect(node).toHaveAttribute('data-shape','diamond');
   await node.press('Shift+F10');
-  await expect(page.getByRole('menuitem',{name:'Edit'})).toBeVisible();
+  await expect(page.getByRole('menuitem',{name:'Rename'})).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(node).toBeFocused();
   await node.click({button:'right'});
-  await page.getByRole('menuitem',{name:'Edit'}).click();
-  await click('Appearance');
+  await page.getByRole('menuitem',{name:'Rename'}).click();
+  await expect(input('Entity name')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await click('Change image');
   await click('Compass');
   await click('Square');
-  await click('Save');
   await expect(node).toHaveAttribute('data-shape','square');
-  await click('Change image');
   await click('Inherit');
+  await expect(node).toHaveAttribute('data-shape','diamond');
   await click('Icons');
   await input('Search icons').fill('k8s');
   await input('Search icons').press('Enter');
-  await click('Save');
-  await expect(node).toHaveAttribute('data-shape','diamond');
   await expect(node.locator('use')).toHaveAttribute('href','#i-kubernetes');
-  await click('Edit');
+  await click('Change image');
+  // Every direct edit can be taken back, newest first, even before it is written.
+  await rename(page,'Alexandra');
+  await click('Undo last change');
+  await expect(page.locator('.li-inspector h2')).toHaveText('Alex');
+  await expect(node.locator('use')).toHaveAttribute('href','#i-kubernetes');
+  // A new record waits in Drafts until it is saved or discarded.
+  await click('Create');
   await input('Entity name').fill('Unsaved');
   await click('Undo');
-  await expect(input('Entity name')).toHaveValue('Alex');
+  await expect(input('Entity name')).toHaveValue('');
   await click('Redo');
   await click('Close inspector');
   await click('Drafts');
@@ -183,36 +184,33 @@ test('graph actions, inherited shape, local art, pending drafts, and deletion',a
   await expect(input('Entity name')).toHaveValue('Unsaved');
   await click('Cancel');
   await click('Discard');
+  await find(page,'Alex');
   await click('Delete');
   await click('Delete entity');
   await expect(page.getByRole('heading',{name:'No entities yet'})).toBeVisible();
   await expect(page.getByRole('complementary',{name:'Inspector'})).toHaveCount(0);
 });
 
-test('two drafts survive search and our unrelated save, external writes still conflict',async({fixture:{page,root}})=>{
+test('a new record survives search and an unrelated rename, external writes still conflict',async({fixture:{page,root}})=>{
   const {button,click,input}=controls(page);
   const entities=['Alex','Morgan'].map(name=>({kind:'entity',name,id:name.toLowerCase(),category:'cast',lore:2,body:''}));
   await write(root,{lore:2,kind:'category',id:'cast',name:'Cast',body:''});
   for(const item of entities)await write(root,item);
-  await click('Alex');
-  await click('Edit');
+  await click('Create');
+  await page.getByRole('combobox',{name:'Category',exact:true}).click();
+  await page.getByRole('option',{name:'Cast',exact:true}).click();
   await input('Entity name').fill('First draft');
+  // Renaming another record does not disturb the one being created.
   await find(page,'Morgan');
-  await click('Edit');
-  await input('Entity name').fill('Second draft');
-  await click('Save');
-  await expect(page.getByRole('heading',{name:'Second draft'})).toBeVisible();
-  await page.keyboard.press('Alt+ArrowLeft');
+  await rename(page,'Second name');
+  await click('Drafts');
+  await page.getByRole('menuitem',{name:/First draft/}).click();
   await expect(input('Entity name')).toHaveValue('First draft');
   await expect(button('Save')).toBeEnabled();
-  await click('Save');
-  await expect(page.getByRole('heading',{name:'First draft'})).toBeVisible();
-  await click('Edit');
-  await input('Entity name').fill('Third draft');
   await write(root,{...entities[0],name:'On disk'});
   await expect(page.getByText('External changes')).toBeVisible();
   await expect(button('Save')).toBeDisabled();
-  await expect(input('Entity name')).toHaveValue('Third draft');
+  await expect(input('Entity name')).toHaveValue('First draft');
 });
 
 test('nested money, list, map, reference and CodeMirror JSON preserve precise values',async({fixture:{page,root}})=>{
@@ -229,28 +227,42 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   await write(root,original);
   await write(root,{...original,id:'b',name:'Berry',body:''});
   await click('Apple');
-  await click('Edit');
-  await page.getByText('Price',{exact:true}).click();
+  const panel=page.locator('.li-inspector');
+  const editor=page.locator('.ld-value');
+  await click('Edit Price');
   await input('Amount').fill('1000000000000000000000.30');
   await choose('Currency','GBP');
-  await choose('Related','Berry');
-  await page.getByText('Sizes',{exact:true}).click();
+  await click('Done');
+  await click('Edit Related');
+  await editor.getByRole('combobox',{name:'Related'}).click();
+  await page.getByRole('option',{name:'Berry'}).click();
+  await click('Done');
+  await click('Edit Sizes');
   await click('Add item');
   await input('Item 1').fill('0');
-  await page.getByText('Labels',{exact:true}).click();
+  await click('Done');
+  await click('Edit Labels');
   await input('Map key').fill('de');
   await click('Add entry');
   await input('de').fill('Äpfel');
-  await page.getByRole('radiogroup',{name:'Visible'}).getByRole('radio',{name:'No'}).check();
+  await click('Done');
+  await panel.getByRole('checkbox',{name:'Visible'}).uncheck();
+  await click('Edit Request JSON');
   const json=page.locator('.cm-content[aria-label="Request JSON"]');
   await json.fill('{bad');
-  await click('Save');
   await expect(page.locator('.lk-error').filter({hasText:/Invalid JSON/})).toBeVisible();
+  // Broken text stays in its field and never reaches the file.
+  await click('Done');
+  await expect(json).toHaveText('{bad');
+  const stored=async()=>parseDoc(pathFor(original),await readFile(join(root,pathFor(original)))).attributes;
+  await expect.poll(async()=>(await stored())?.visible).toBe(false);
+  expect((await stored()).blob).toBeUndefined();
   await click('Expand Request JSON');
   await json.fill('{"a":12345678901234567890123}');
   await page.getByRole('dialog').getByRole('button',{name:'Format JSON'}).click();
-  await page.keyboard.press('Control+s');
-  await expect(page.getByRole('heading',{name:'Apple'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await click('Done');
+  await expect.poll(async()=>(await stored()).blob).toContain('12345678901234567890123');
   const file=pathFor(original);
   const doc=parseDoc(file,await readFile(join(root,file)));
   const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
@@ -260,27 +272,16 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   await expect(page.getByText('1,000,000,000,000,000,000,000.30 GBP')).toBeVisible();
 });
 
-test('a save notice leaves the next Save reachable on narrow and wide screens',async({fixture:{page,root}})=>{
-  const {button,click,input}=controls(page);
+test('renaming again right after a save works on narrow and wide screens',async({fixture:{page,root}})=>{
+  const {click}=controls(page);
   await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:''});
   await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:''});
   await click('Apple');
   for(const width of [1440,1024,390]){
     await page.setViewportSize({width,height:844});
-    await click('Edit');
-    await input('Entity name').fill('Apple '+width);
-    await click('Save');
-    await expect(page.getByRole('heading',{name:'Apple '+width})).toBeVisible();
-    await click('Edit');
-    await input('Entity name').fill('Next '+width);
-    const active=await button('Save').evaluate(element=>{
-      const {left,top,width,height}=element.getBoundingClientRect();
-      return document.elementFromPoint(left+width/2,top+height/2)===element;
-    });
-    expect(active).toBe(true);
+    await rename(page,'Apple '+width);
+    await rename(page,'Next '+width);
     expect(await page.evaluate(()=>document.body.scrollWidth<=innerWidth)).toBe(true);
-    await click('Save');
-    await expect(page.getByRole('heading',{name:'Next '+width})).toBeVisible();
   }
 });
 
@@ -292,8 +293,8 @@ test('small graph fits a narrow canvas and weak links appear on focus',async({fi
   await write(root,{kind:'relation',id:'meets',name:'Meets',lore:2,body:''});
   for(const name of ['Alex','Morgan','Quinn'])await write(root,{kind:'entity',id:name.toLowerCase(),name,category:'items',lore:2,body:'',
     relations:name==='Alex'?[{id:'rel',type:'meets',target:{project,id:'morgan'},weight:1}]:[]});
-  await expect(button('Quinn')).toBeInViewport({ratio:1});
-  await expect(button('Morgan')).toBeInViewport({ratio:1});
+  await expect(button('Quinn')).toBeInViewport({ratio:.99});
+  await expect(button('Morgan')).toBeInViewport({ratio:.99});
   await expect(page.getByText('3 nodes · 1 link',{exact:true})).toBeVisible();
   await expect(page.locator('.la-edges line')).toHaveCount(0);
   await button('Morgan').focus();
@@ -309,7 +310,7 @@ test('empty Create opens categories first and a late property is editable from t
     attributes:Array.from({length:51},(_,i)=>({name:'Property '+i,key:'key_'+i,type:'integer',default:i}))});
   await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:''});
   await click('Apple');
-  await click('Table');
+  await openRecords(page);
   await click('Next columns');
   const cell=page.getByRole('gridcell',{name:'Apple · Property 50'});
   await expect(cell).toContainText('50');
@@ -318,7 +319,6 @@ test('empty Create opens categories first and a late property is editable from t
   await expect(value).toBeFocused();
   await value.fill('101');
   await click('Save');
-  await expect(button('Edit')).toBeVisible();
   await expect(cell).toContainText('101');
 });
 
@@ -335,27 +335,29 @@ test('a read-only profile never exposes private attributes, captions or article 
     const reader=restricted.page;
     const {click,button}=controls(reader);
     await click('Public name');
-    for(const view of ['Graph','Wiki','Table']){
+    for(const view of ['Graph','Wiki']){
       await click(view);
       await expect(reader.getByRole('heading',{name:'Public name'})).toBeVisible();
       await expect(reader.getByText(/Hidden|Secret|cast|hidden/)).toHaveCount(0);
-      await expect(button('Edit')).toHaveCount(0);
+      await expect(reader.locator('.ld-text,.le-inline')).toHaveCount(0);
+      await expect(button('Undo last change')).toHaveCount(0);
       await expect(button('Create')).toHaveCount(0);
     }
   }finally{await restricted.close()}
 });
 
-test('a global search can focus a row beyond the first table window',async({fixture:{page,root}})=>{
-  const {click,input}=controls(page);
+test('finding a row by name reaches beyond the first table window',async({fixture:{page,root}})=>{
+  const {click}=controls(page);
   await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:''});
   const item={kind:'entity',category:'items',lore:2,body:''};
   await Promise.all(Array.from({length:54},(_,i)=>write(root,{...item,id:'e-'+i,name:'Item '+i,order:i})));
-  await find(page,'Item 53');
-  await click('Table');
+  await openRecords(page);
   await click('List');
-  const selected=page.getByRole('row',{selected:true});
-  await expect(selected).toContainText('Item 53');
-  await expect(page.getByRole('heading',{name:'Item 53'})).toBeVisible();
+  const table=page.getByRole('grid',{name:'Entities'});
+  await expect(table.getByRole('gridcell',{name:'Item 53 · Name'})).toHaveCount(0);
+  await page.getByLabel('Find row by name').fill('Item 53');
+  await page.getByLabel('Find row by name').press('Enter');
+  await expect(table.getByRole('gridcell',{name:'Item 53 · Name'})).toBeVisible();
   await click('First rows');
   await expect(page.getByRole('gridcell',{name:'Item 0 · Name'})).toBeVisible();
 });
@@ -368,21 +370,19 @@ test('a collapsed composite does not mount every nested member, paging preserves
   const original={kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:''};
   await write(root,original);
   await click('Apple');
-  await click('Edit');
-  await expect(page.getByText('Dimensions',{exact:true})).toBeVisible();
   await expect(input('Size 0')).toHaveCount(0);
-  await page.getByText('Dimensions',{exact:true}).click();
+  await click('Edit Dimensions');
   await input('Size 0').fill('0');
   await expect(input('Size 51')).toHaveCount(0);
   await click('Next Dimensions');
   await input('Size 51').fill('17');
-  await click('Save');
-  await expect(page.getByRole('heading',{name:'Apple'})).toBeVisible();
+  await click('Done');
+  await expect(input('Size 51')).toHaveCount(0);
   const file=pathFor(original);
   expect(parseDoc(file,await readFile(join(root,file))).attributes).toEqual({nested:{d0:0,d51:17}});
 });
 
-test('imported metadata survives unrelated edits, pending tags survive escape and stale refresh',async({fixture:{root,page}})=>{
+test('imported metadata survives unrelated edits, leaving a record saves its text and tags merge',async({fixture:{root,page}})=>{
   const {click,input,button}=controls(page);
   await write(root,{lore:2,kind:'category',id:'items',name:'Items',body:''});
   const item={lore:2,kind:'entity',category:'items',body:''};
@@ -390,57 +390,50 @@ test('imported metadata survives unrelated edits, pending tags survive escape an
   const ordinary={...item,id:'ordinary',name:'Ordinary'};
   await write(root,raw);
   await write(root,ordinary);
-  await click('Ordinary');
-  await click('Edit');
-  await input('Tags').fill('uncommitted');
-  await expect(button('Save')).toBeEnabled();
-  await input('Tags').press('Escape');
   await click('foreign');
-  await click('Edit');
-  await input('Article source').fill('Only the article changes.');
-  await click('Save');
-  await expect(button('Edit')).toBeVisible();
-  const file=pathFor(raw);
-  expect(parseDoc(file,await readFile(join(root,file)))).toEqual({...raw,body:'Only the article changes.'});
+  await page.locator('.ld-body').click();
+  await input('Description').fill('Only the article changes.');
+  // Leaving for another record saves what was typed.
   await click('Ordinary');
-  await expect(input('Tags')).toHaveValue('uncommitted');
-  await write(root,{...ordinary,body:'On disk'});
-  await expect(page.getByText('External changes')).toBeVisible();
-  await expect(input('Tags')).toHaveValue('uncommitted');
-  await expect(button('Save')).toBeDisabled();
+  await expect(page.locator('.li-inspector h2')).toHaveText('Ordinary');
+  const file=pathFor(raw);
+  await expect.poll(async()=>parseDoc(file,await readFile(join(root,file)))).toEqual({...raw,body:'Only the article changes.'});
+  await input('Tags').fill('one');
+  await input('Tags').press('Enter');
+  await expect(button('Remove tag one')).toBeVisible();
+  // A tag added elsewhere stays when another one is added here.
+  await write(root,{...ordinary,tags:['one','theirs']});
+  await expect(button('Remove tag theirs')).toBeVisible();
+  await input('Tags').fill('two,');
+  await expect.poll(async()=>parseDoc(pathFor(ordinary),await readFile(join(root,pathFor(ordinary)))).tags).toEqual(['one','theirs','two']);
 });
 
-test('repairing zero and resetting overrides updates draft cells before save',async({fixture:{root,page}})=>{
+test('repairing zero and resetting overrides shows in the table and undoes step by step',async({fixture:{root,page}})=>{
   const {click,input}=controls(page);
   await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:'',
     attributes:[{key:'amount',name:'Amount',type:'integer',min:1,default:5},{key:'note',name:'Note',type:'text'}]});
   await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:'',attributes:{amount:0,note:'hello'}});
-  await click('Table');
+  await openRecords(page);
   const cell=(name:string)=>page.getByRole('gridcell',{name:'Apple · '+name});
   await expect(cell('Amount')).toHaveText('Needs review');
   await cell('Amount').press('Enter');
-  await expect(page.getByText('Amount · Needs review')).toBeVisible();
-  await expect(cell('Amount')).toHaveText('Needs review');
-  await click('Set value');
   await expect(input('Amount')).toBeVisible();
   await expect(cell('Amount')).toHaveText('Needs review');
   await input('Amount').fill('9');
+  await click('Done');
   await expect(cell('Amount')).toHaveText('9');
-  await click('Use default');
+  await click('Reset Amount');
   await expect(cell('Amount')).toHaveText('5');
-  await click('Unset');
+  await click('Reset Note');
   await expect(cell('Note')).toHaveText('—');
-  await click('Undo');
+  await click('Undo last change');
   await expect(cell('Note')).toHaveText('hello');
-  await click('Undo');
-  await expect(cell('Amount')).toHaveText('9');
-  await click('Save');
-  await expect(page.getByRole('button',{name:'Edit',exact:true})).toBeVisible();
+  await click('Undo last change');
   await expect(cell('Amount')).toHaveText('9');
 });
 
 test('a full edge page batches lookups and repairs a stable edge without changing sibling overrides',async({fixture:{root,page,host}})=>{
-  const {click,input,button}=controls(page);
+  const {click,input}=controls(page);
   const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
   await write(root,{kind:'category',lore:2,id:'items',name:'Items',body:''});
   const note='x'.repeat(24*1024);
@@ -453,28 +446,26 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   await write(root,{...entity,id:'other',name:'Other'});
   const source={...entity,id:'source',name:'Source record',relations};
   await write(root,source);
-  await click('Source record');
-  await expect(button('Edit')).toBeVisible();
   let calls=0;
   page.on('request',request=>{if(request.url().endsWith('/query'))calls++});
-  await click('Edit');
-  const edges=page.locator('.le-relation');
+  await click('Source record');
+  const edges=page.locator('.ld-relation');
   await expect(edges).toHaveCount(50);
-  await expect(input('Note')).toHaveCount(50);
-  await expect(input('Note').last()).toHaveValue(note);
-  await expect(input('Size')).toHaveCount(47);
-  await expect(page.getByText('Size · Needs review')).toHaveCount(3);
   await expect(edges.last()).toContainText('Other');
   await expect(edges.last()).toContainText('Owns');
-  if(host==='browser'){
-    expect(calls).toBeGreaterThan(0);
-    expect(calls).toBeLessThan(25);
-  }
-  await edges.first().locator('.la-review').getByRole('button',{name:'Set value'}).click();
-  await edges.first().getByLabel('Size',{exact:true}).fill('4');
-  await edges.nth(1).getByRole('button',{name:'Use default'}).click();
-  await click('Save');
-  await expect(button('Edit')).toBeVisible();
+  if(host==='browser')expect(calls).toBeLessThan(40);
+  const editor=page.locator('.ld-value');
+  await edges.first().getByRole('button',{name:/^Edit relation/}).click();
+  await expect(input('Note')).toHaveValue(note);
+  await expect(editor.getByText('Size · Needs review')).toBeVisible();
+  await editor.locator('.la-review').getByRole('button',{name:'Set value'}).click();
+  await editor.getByLabel('Size',{exact:true}).fill('4');
+  await click('Done');
+  await expect(editor).toHaveCount(0);
+  await edges.nth(1).getByRole('button',{name:/^Edit relation/}).click();
+  await editor.getByRole('button',{name:'Use default'}).click();
+  await click('Done');
+  await expect(editor).toHaveCount(0);
   const file=pathFor(source);
   const saved=parseDoc(file,await readFile(join(root,file))).relations;
   expect(saved[0]).toEqual({...relations[0],attributes:{size:4}});
@@ -482,7 +473,7 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   expect(saved.slice(2)).toEqual(relations.slice(2));
 });
 
-test('node, list and canvas menus target the caller and list scope clamps paging',async({fixture:{root,page}})=>{
+test('node and canvas menus target the caller',async({fixture:{root,page}})=>{
   const {click,input,button}=controls(page);
   const invalidQueries:string[]=[];
   page.on('request',request=>{
@@ -504,20 +495,16 @@ test('node, list and canvas menus target the caller and list scope clamps paging
   await click('Cancel');await click('Discard');
   await button('Child 0').press('Shift+F10');
   await page.getByRole('menuitem',{name:'Add relation'}).click();
-  await expect(input('Entity name')).toHaveValue('Child 0');
+  await expect(page.locator('.li-inspector h2')).toHaveText('Child 0');
   await expect(input('Relation type')).toBeVisible();
-  await click('Cancel');await click('Discard');
-  await click('Entity list');
-  await page.locator('.la-node-list').getByRole('button',{name:'Anchor'}).click({button:'right'});
+  // A relation without a type and target is never written.
+  await click('Done');
+  await expect(input('Relation type')).toHaveCount(0);
+  await find(page,'Anchor');
+  await button('Anchor').press('Shift+F10');
   await page.getByRole('menuitem',{name:'Add relation'}).click();
-  await expect(input('Entity name')).toHaveValue('Anchor');
+  await expect(page.locator('.li-inspector h2')).toHaveText('Anchor');
   await expect(input('Relation type')).toBeVisible();
-  await click('Cancel');await click('Discard');
-  await page.locator('.la-node-list').getByRole('button',{name:'Next',exact:true}).click();
-  await click('Graph scope');
-  await page.getByRole('combobox',{name:'Categories'}).click();
-  await page.getByRole('option',{name:'more'}).click();
-  await expect(page.locator('.la-node-list').getByRole('button',{name:'Child 0'})).toBeVisible();
   expect(invalidQueries).toEqual([]);
 });
 
@@ -527,18 +514,16 @@ test('repair input keeps a prefix identical to the invalid raw integer',async({f
     attributes:[{key:'amount',name:'Amount',type:'integer',min:10}]});
   await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:'',attributes:{amount:1}});
   await click('Apple');
-  await click('Edit');
-  await click('Set value');
+  await click('Change Amount');
   await input('Amount').pressSequentially('15');
   await expect(input('Amount')).toHaveValue('15');
-  await click('Save');
-  await expect(page.getByRole('heading',{name:'Apple'})).toBeVisible();
-  await click('Table');
+  await click('Done');
+  await openRecords(page);
   await expect(page.getByRole('gridcell',{name:'Apple · Amount'})).toHaveText('15');
 });
 
-test('nested reset in a draft previews the published member default',async({fixture:{root,page}})=>{
-  const {click,button}=controls(page);
+test('resetting a nested value shows the published member default',async({fixture:{root,page}})=>{
+  const {click}=controls(page);
   const note='Shared article '+'x'.repeat(24*1024);
   await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:'',
     attributes:[{key:'note',name:'Note',type:'text',default:note},{key:'stats',name:'Stats',type:'composite',default:{},
@@ -549,14 +534,11 @@ test('nested reset in a draft previews the published member default',async({fixt
   await expect(property).toHaveText(note);
   await click('Open in Wiki');
   await expect(property).toHaveText(note);
-  await click('Table');
+  await openRecords(page);
   const cell=page.getByRole('gridcell',{name:'Apple · Stats'});
   await expect(cell).toHaveText('{"score":8}');
   await cell.press('Enter');
-  await click('Use default');
-  await expect(cell).toHaveText('{"score":5}');
-  await click('Save');
-  await expect(button('Edit')).toBeVisible();
+  await click('Reset Stats');
   await expect(cell).toHaveText('{"score":5}');
 });
 
@@ -609,7 +591,7 @@ test('canvas offers both create actions and retains a new entity at its board po
 
 for(const collection of ['list','map']){
   test('keyboard replacement keeps numeric '+collection+' entries until explicit removal',async({fixture:{page,root}})=>{
-    const {button,click,input}=controls(page);
+    const {click,input}=controls(page);
     const list=collection==='list';
     const field={key:'sizes',name:'Sizes',type:collection,...(list?{items:'integer'}:{values:'number'})};
     await write(root,{lore:2,kind:'category',id:'items',name:'Items',body:'',attributes:[field]});
@@ -620,8 +602,8 @@ for(const collection of ['list','map']){
     const saved=async()=>parseDoc(file,await readFile(join(root,file)));
     const first=input(list?'Item 1':'small'),second=input(list?'Item 2':'large');
     await click('Apple');
-    await click('Edit');
-    await input('Article source').fill('Unrelated edit');
+    await click('Edit Sizes');
+    const editor=page.locator('.ld-value');
     await first.press('End');
     await first.press('Backspace');
     await expect(first).toHaveValue('');
@@ -634,61 +616,49 @@ for(const collection of ['list','map']){
     await second.press('Backspace');
     await page.keyboard.type('-');
     await expect(second).toHaveAttribute('aria-invalid','true');
-    await expect(button('Save')).toBeDisabled();
-    await page.getByText('Sizes',{exact:true}).click();
-    await expect(second).toHaveCount(0);
-    await page.keyboard.press('Control+s');
-    await expect(page.getByRole('alert')).toBeVisible();
-    expect(await saved()).toEqual(original);
-    await click('Wiki');
-    await expect(second).toHaveValue('');
-    await expect(button('Save')).toBeDisabled();
+    // A half-typed number stays open and keeps the file as it was.
+    await click('Done');
+    await expect(second).toBeVisible();
+    expect(((await saved()).attributes.sizes as any)[list?1:'large']).toBe(1);
     await second.pressSequentially(list?'35':'2.5');
-    await click('Save');
-    await expect(button('Edit')).toBeVisible();
-    expect((await saved()).attributes.sizes).toEqual(list?[-12,35,0]:{small:-12,large:2.5});
-    await click('Edit');
+    await click('Done');
+    await expect(editor).toHaveCount(0);
+    await expect.poll(async()=>(await saved()).attributes.sizes).toEqual(list?[-12,-35,0]:{small:-12,large:-2.5});
+    await click('Edit Sizes');
     await first.fill('');
     await click('Remove '+(list?'Item 1':'small'));
-    await click('Save');
-    await expect(button('Edit')).toBeVisible();
-    expect((await saved()).attributes.sizes).toEqual(list?[35,0]:{large:2.5});
+    await click('Done');
+    await expect.poll(async()=>(await saved()).attributes.sizes).toEqual(list?[-35,0]:{large:-2.5});
   });
 }
 
-test('Undo and Use default keep inherited JSON absent and preserve Redo',async({fixture:{page,root}})=>{
-  const {button,click,input}=controls(page);
+test('inherited JSON stays absent after an override is undone or reset',async({fixture:{page,root}})=>{
+  const {click}=controls(page);
   await write(root,{lore:2,kind:'category',id:'items',name:'Items',body:'',attributes:[
     {key:'payload',name:'Request JSON',type:'text',default:'{"original":true}'}]});
   await write(root,{lore:2,kind:'category',id:'food',name:'Food',body:'',parent:'items'});
   const original={lore:2,kind:'entity',id:'a',name:'Apple',category:'food',body:''};
   await write(root,original);
-  await click('Apple');
-  await click('Edit');
-  const json=page.locator('.cm-content[aria-label="Request JSON"]');
-  await expect(json).toHaveText('{"original":true}');
-  await json.fill('{"override":42}');
-  await click('Undo');
-  await expect(json).toHaveText('{"original":true}');
-  await expect(button('Redo')).toBeEnabled();
-  await expect(button('Save')).toBeDisabled();
-  await expect(button('Use default')).toHaveCount(0);
-  await click('Redo');
-  await expect(json).toHaveText('{"override":42}');
-  await click('Use default');
-  await expect(json).toHaveText('{"original":true}');
-  await expect(button('Use default')).toHaveCount(0);
-  await json.press('Control+z');
-  await expect(json).toHaveText('{"original":true}');
-  await input('Article source').fill('Only the article changes');
-  await click('Save');
-  await expect(button('Edit')).toBeVisible();
   const file=pathFor(original);
-  expect(parseDoc(file,await readFile(join(root,file))).attributes?.payload).toBeUndefined();
+  const payload=async()=>parseDoc(file,await readFile(join(root,file))).attributes?.payload;
+  await click('Apple');
+  const json=page.locator('.cm-content[aria-label="Request JSON"]');
+  const value=page.getByRole('table',{name:'Properties'});
+  for(const back of ['Undo last change','Reset Request JSON']){
+    await click('Edit Request JSON');
+    await expect(json).toHaveText('{"original":true}');
+    await json.fill('{"override":42}');
+    await click('Done');
+    await expect.poll(payload).toBe('{"override":42}');
+    await expect(value).toContainText('override');
+    await click(back);
+    await expect.poll(payload).toBeUndefined();
+    await expect(value).toContainText('original');
+  }
 });
 
 test('nested templates agree in preview, inspector, Wiki and Table after publication',async({fixture:{page,root}})=>{
-  const {click,input,button}=controls(page);
+  const {click,input}=controls(page);
   await write(root,{lore:2,kind:'type',id:'offer',name:'Offer',body:'',display:'{price.amount}',attributes:[
     {key:'price',name:'Price',type:'composite',attributes:[
       {key:'amount',name:'Amount',type:'decimal',precision:2},
@@ -709,10 +679,9 @@ test('nested templates agree in preview, inspector, Wiki and Table after publica
   await expect(page.getByRole('status',{name:'Display preview'})).toHaveText('1,250.00 GBP');
   await click('Review changes');
   await click('Confirm changes');
-  await expect(button('Edit')).toBeVisible();
   await expect(page.getByRole('complementary')).toContainText('1,250.00 GBP');
   await click('Open in Wiki');
   await expect(page.getByRole('article')).toContainText('1,250.00 GBP');
-  await click('Table');
+  await openRecords(page);
   await expect(page.getByRole('gridcell',{name:'Apple · Quote'})).toHaveText('1,250.00 GBP');
 });

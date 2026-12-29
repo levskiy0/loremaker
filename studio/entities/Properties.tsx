@@ -1,11 +1,13 @@
-import {useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
-import {CalendarDays,CheckSquare,CircleDot,Hash,Link2,List,RotateCcw,Type} from 'lucide-react';
+import {Fragment,useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
+import {CalendarDays,CheckSquare,CircleDot,Hash,Link2,List,Pencil,RotateCcw,Type} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
 import {Checkbox} from '../kit/Inputs';
 import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
 import type {EditField,Value} from '../host';
 import type {useAttributes} from '../presentations/data';
 import {resolveType} from './Fields';
+import {ValueEdit} from './Direct';
+import {useWorkspace} from './data';
 
 export const kinds={text:['Text',Type],number:['Numbers',Hash],check:['Yes / no',CheckSquare],choice:['Choices',CircleDot],
   date:['Dates',CalendarDays],link:['Links',Link2],list:['Lists',List]} as const;
@@ -36,41 +38,80 @@ export function readCell(raw:string,field:Pick<Attribute,'type'|'min'|'max'|'pre
 }
 
 type Item=EditField;
-export function PropertyTable({items,refId,types,attributes,wide,show,open}:{
+export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}:{
   items:Item[],refId:string,types:Record<string,Definition>,attributes:ReturnType<typeof useAttributes>,wide:boolean,
-  show:(item:Item,value?:Value)=>ReactNode,open:(key:string)=>void
+  show:(item:Item,value?:Value)=>ReactNode,focus?:string,ask?:number
 }){
   const [kind,choose]=useState<Kind>();
   const [changed,only]=useState(false);
   const [cell,edit]=useState<{key:string,raw:string,error?:string}>();
   const table=useRef<HTMLTableElement>(null);
+  const {notice,undone}=useWorkspace();
+  const [opened,open]=useState<string>();
+  const [ahead,setAhead]=useState<Record<string,{value:unknown,over:string}>>({});
+  const flat=(value?:Value)=>JSON.stringify([value?.explicit,value?.value])??'';
   const rows=items.map(item=>{
     const field={...item.field,...resolveType(item.field,types)} as Attribute;
-    return {item,field,kind:kindOf(field.type),value:item.values[refId] as Value|undefined};
+    return {item,field,kind:kindOf(field.type),value:current(item)};
   });
+  const signature=items.map(item=>flat(item.values[refId] as Value|undefined)).join();
+  useEffect(()=>{setAhead(old=>{
+    const kept=Object.entries(old).filter(([key,{over}])=>items.some(item=>item.field.key===key&&flat(item.values[refId] as Value|undefined)===over));
+    return kept.length===Object.keys(old).length?old:Object.fromEntries(kept);
+  })},[signature]);
+  useEffect(()=>setAhead({}),[undone]);
+  // A saved value stays on screen while the project prepares its new revision.
+  function current(item:Item):Value|undefined{
+    const value=item.values[refId] as Value|undefined,next=ahead[item.field.key];
+    if(!next||next.over!==flat(value))return value;
+    return next.value===undefined||next.value===''?{state:item.field.default!==undefined?'valid':'unset',explicit:false,value:item.field.default} as Value:
+      {state:'valid',explicit:true,value:next.value} as Value;
+  }
+  useEffect(()=>{
+    const row=rows.find(row=>row.field.key===focus);
+    if(!row||!attributes.editable)return;
+    choose(undefined);only(false);
+    if(direct(row))edit({key:row.field.key,raw:plain(row)});
+    else if(row.field.type==='boolean'||row.field.options)requestAnimationFrame(()=>table.current?.querySelector<HTMLElement>('[data-row="'+CSS.escape(row.field.key)+'"] :is(input,button)')?.focus());
+    else open(row.field.key);
+  },[ask,items.length]);
   const present=(Object.keys(kinds) as Kind[]).filter(id=>rows.some(row=>row.kind===id));
   const own=rows.filter(row=>row.value?.explicit).length;
   const active=kind&&present.includes(kind)?kind:undefined;
   const visible=rows.filter(row=>(!active||row.kind===active)&&(!changed||!own||row.value?.explicit));
   const cellOf=(key?:string)=>Array.from(table.current?.querySelectorAll<HTMLElement>('[data-prop]')??[]).find(node=>node.dataset.prop===key);
-  async function save(key:string,value:unknown){
-    try{await attributes.set(key,value);edit(current=>current?.key===key?undefined:current)}
-    catch(e){edit({key,raw:String(value??''),error:(e as Error).message})}
+  type Row=typeof rows[number];
+  const plain=({item,field,value}:Row)=>{
+    const raw=value?.shared?item.resolvedDefault??field.default:value?.value;
+    return typeof raw==='string'||typeof raw==='number'?String(raw):'';
+  };
+  // One line of plain text is typed right in the cell. The rest opens below.
+  const direct=(row:Row)=>['text','url','date','integer','number','decimal'].includes(row.field.type)&&!row.field.options&&
+    row.value?.state!=='needs_review'&&!/\n/.test(plain(row))&&!/\bjson\b/i.test(row.field.name);
+  async function save(key:string,value:unknown,text=false){
+    const item=items.find(item=>item.field.key===key)!;
+    setAhead(old=>({...old,[key]:{value,over:flat(item.values[refId] as Value|undefined)}}));
+    try{await attributes.set(key,value)}
+    catch(e){
+      setAhead(old=>{const {[key]:_,...rest}=old;return rest});
+      if(text)edit({key,raw:String(value??''),error:(e as Error).message});else notice((e as Error).message);
+    }
   }
   function finish(field:Attribute,before:string,next?:string){
     if(!cell||cell.key!==field.key)return;
     if(cell.raw!==before){
       const result=readCell(cell.raw,field);
       if(result.error){edit({...cell,error:result.error});return}
-      void save(field.key,result.value);
-    }
-    edit(undefined);
+      edit(undefined);
+      void save(field.key,result.value,true);
+    }else edit(undefined);
     if(next)requestAnimationFrame(()=>cellOf(next)?.focus());
   }
-  function control({item,field,value}:typeof rows[number],index:number){
+  function control(row:Row,index:number){
+    const {item,field,value}=row;
     const {key,name}=field,raw=value?.shared?item.resolvedDefault??field.default:value?.value;
-    const text=typeof raw==='string'||typeof raw==='number'?String(raw):'';
-    const direct=attributes.editable&&value?.state!=='needs_review';
+    const text=plain(row),typed=direct(row);
+    const usable=attributes.editable&&value?.state!=='needs_review';
     if(cell?.key===key){
       const move=(e:KeyboardEvent)=>{
         if(e.nativeEvent.isComposing)return;
@@ -82,13 +123,12 @@ export function PropertyTable({items,refId,types,attributes,wide,show,open}:{
         onChange={e=>edit({key,raw:e.target.value})} onBlur={()=>finish(field,text)} onKeyDown={move}/>
         {cell.error&&<div role="alert" className="lk-error">{cell.error}</div>}</>;
     }
-    if(direct&&field.type==='boolean')return <Checkbox hideLabel label={name} checked={raw===true} mixed={raw===undefined} onChange={next=>void save(key,next)}/>;
-    if(direct&&field.options)return <Combobox label={name} value={text} options={field.options.map(o=>({id:optionKey(o),name:optionName(o)}))}
+    if(usable&&field.type==='boolean')return <Checkbox hideLabel label={name} checked={raw===true} mixed={raw===undefined} onChange={next=>void save(key,next)}/>;
+    if(usable&&field.options)return <Combobox label={name} value={text} options={field.options.map(o=>({id:optionKey(o),name:optionName(o)}))}
       onChange={next=>void save(key,next)}/>;
     const shown=show(item,value);
-    if(!direct||kindOf(field.type)==='link'&&raw!==undefined)return shown;
-    const typed=['text','url','date','integer','number','decimal'].includes(field.type)&&!/\n/.test(text);
-    return <button type="button" className="lp-cell" data-prop={key} aria-label={'Edit '+name} onClick={()=>typed?edit({key,raw:text}):open(key)}
+    if(!usable||kindOf(field.type)==='link'&&raw!==undefined)return shown;
+    return <button type="button" className="lp-cell" data-prop={key} aria-label={'Edit '+name} onClick={()=>typed?edit({key,raw:text}):open(opened===key?undefined:key)} aria-expanded={typed?undefined:opened===key}
       onKeyDown={e=>{
         const next=e.key==='ArrowDown'?visible[index+1]:e.key==='ArrowUp'?visible[index-1]:undefined;
         if(next){e.preventDefault();cellOf(next.field.key)?.focus()}
@@ -107,13 +147,22 @@ export function PropertyTable({items,refId,types,attributes,wide,show,open}:{
       <thead><tr><th>Name</th><th>Value</th>{wide&&<><th>Type</th><th>Source</th></>}<th/></tr></thead>
       <tbody>{visible.map((row,index)=>{
         const {field,item,value}=row,[label,Icon]=kinds[row.kind];
-        return <tr key={field.key} data-default={!value?.explicit||undefined}>
+        const below=attributes.editable&&opened===field.key;
+        return <Fragment key={field.key}><tr data-row={field.key} data-default={!value?.explicit||undefined}>
           <th scope="row"><Icon size={14} aria-label={label}/><span>{field.name}</span></th>
           <td>{control(row,index)}</td>
           {wide&&<><td><small>{single[row.kind]}</small></td><td><small title={'Defined in '+item.origin}>{value?.explicit?'Set here':value?.value!==undefined||value?.shared?'Default':'Empty'}</small></td></>}
-          <td>{value?.explicit&&attributes.editable&&!field.required&&<Button variant="icon" aria-label={'Reset '+field.name}
+          <td>{attributes.editable&&(row.kind==='link'&&value?.value!==undefined||value?.state==='needs_review')&&<Button variant="icon" aria-label={'Change '+field.name} title="Change"
+            aria-expanded={below} onClick={()=>open(below?undefined:field.key)}><Pencil size={13}/></Button>}
+          {row.kind!=='link'&&value?.explicit&&attributes.editable&&!field.required&&<Button variant="icon" aria-label={'Reset '+field.name}
             title={field.default!==undefined?'Use the default':'Clear the value'} onClick={()=>void save(field.key,undefined)}><RotateCcw size={13}/></Button>}</td>
-        </tr>;
+        </tr>
+        {below&&<tr className="lp-open"><td colSpan={wide?5:3}><ValueEdit field={item.field} types={types}
+          value={value?.state==='needs_review'?undefined:value?.value} save={next=>attributes.set(field.key,next)} close={()=>{
+            // Saving takes a moment. By then another row may already be open.
+            open(now=>now===field.key?undefined:now);
+            requestAnimationFrame(()=>{if(document.activeElement===document.body)cellOf(field.key)?.focus()})}}/></td></tr>}
+        </Fragment>;
       })}</tbody>
     </table>
   </>;

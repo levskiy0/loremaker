@@ -184,7 +184,7 @@ test('temporary verification preserves the staged editor but revoked access tear
     expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
     await act(async()=>publish({...manifest,state:'offline',complete:false,revision:null}));
     expect(screen.queryByLabelText('X')).toBeNull();
-    for(const name of ['Wiki','Table','Back','Graph']){
+    for(const name of ['Wiki','Back','Graph']){
       await user.click(screen.getByRole('button',{name}));
       expect(screen.queryByLabelText('X')).toBeNull();
     }

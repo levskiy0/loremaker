@@ -195,7 +195,7 @@ test('deletion removes only matching defaults, atomically, after confirmation',a
   await button('Toolbox').click();
   await button('Delete').click();
   await button('Delete entity').click();
-  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.locator('.lk-toast')).toHaveText(/Not deleted\. .*Records are still inside it\./);
   expect(await readFile(project)).toEqual(original);
   expect(await readFile(parent)).toEqual(beforeParent);
   await button('Saw').click();

@@ -25,7 +25,7 @@
 .le-relation{background:var(--lk-surface);padding:8px;border-radius:10px;margin-top:8px;border:1px solid var(--lk-divider)}
 .le-relation{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 6px}
 .le-relation>*{grid-column:1/-1}
-.la-editor .le-relation>.lk-field:has(.lk-combo){display:block;grid-column:auto;min-height:0;padding:0}
+:is(.la-editor,.le-inline) .le-relation>.lk-field:has(.lk-combo){display:block;grid-column:auto;min-height:0;padding:0}
 .le-relation>.lk-field:has(.lk-combo)>.lk-label,.lk-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .le-relation>.lk-field:has(.lk-combo):nth-of-type(3){grid-column:1/-1}
 .le-line{display:flex;align-items:center;gap:10px;color:var(--lk-muted);font-size:var(--lk-small)}

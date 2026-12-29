@@ -43,7 +43,7 @@ test('an API method reads as request and response and saves each inline edit',as
   await fill(card,'Add response','422');
   await expect.poll(async()=>(await attribute(root,'api-create-booking','responses')())?.map((r:any)=>r.status)).toEqual([201,400,401,409,422]);
   await expect(statuses.getByRole('button',{name:'422'})).toHaveAttribute('aria-pressed','true');
-  await card.getByRole('button',{name:'Undo last change'}).click();
+  await page.getByRole('button',{name:'Undo last change'}).click();
   await expect(statuses.getByRole('button',{name:'422'})).toHaveCount(0);
 
   await statuses.getByRole('button',{name:'400'}).click();
@@ -135,7 +135,7 @@ test('a table with hundreds of columns stays quick to open, find and edit',async
   await expect(doc.getByRole('gridcell',{name:'metric_000 · Name'})).toBeVisible();
   expect(Date.now()-began).toBeLessThan(3000);
   // The page is bounded, whatever the size of the table.
-  expect(await doc.locator('tbody tr').count()).toBeLessThanOrEqual(50);
+  expect(await doc.locator('tbody [data-row-id],tbody tr[aria-rowindex]').count()).toBeLessThanOrEqual(50);
   await doc.getByRole('searchbox',{name:'Find row by name'}).fill('metric_250');
   await doc.getByRole('searchbox',{name:'Find row by name'}).press('Enter');
   const cell=doc.getByRole('gridcell',{name:'metric_250 · Default'});

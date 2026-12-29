@@ -1,10 +1,10 @@
 import {test as base, expect, _electron, chromium, type ElectronApplication, type Page} from 'playwright/test';
-import {cp, mkdtemp, mkdir, readdir, rm, realpath} from 'node:fs/promises';
+import {cp, mkdtemp, mkdir, readFile, readdir, rm, realpath} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 
-const {initProject} = require('../../core/v2/import.cjs');
+const {importV1, initProject} = require('../../core/v2/import.cjs');
 const {preview} = require('../../core/preview.cjs');
 
 type Options = {workspace?:string[],host:'browser'|'electron', root:string, home?:boolean, profile?:string,cacheDir?:string,grant?:Record<string,unknown>};
@@ -77,7 +77,12 @@ export const test=base.extend<{fixture:Studio,example:(name:string)=>Promise<Stu
     try{
       await use(async name=>{
         const root=join(baseDir,name);
-        if(!existsSync(root))await cp(resolve('examples',name),root,{recursive:true});
+        const source=resolve('examples',name);
+        if(!existsSync(root)){
+          // A version 1 example opens the way a person would bring it over.
+          if((await readFile(join(source,'project.md'),'utf8')).startsWith('<!-- LORE 1'))await importV1(source,root);
+          else await cp(source,root,{recursive:true});
+        }
         const instance=await studio({host:info.project.name as Options['host'],root});
         open.push(instance);
         instance.page.setDefaultTimeout(6000);
@@ -111,9 +116,23 @@ export async function find(page:Page,name:string){
   await page.getByRole('combobox',{name:'Search records and commands'}).fill(name);
   await page.getByRole('option').filter({has:page.getByText(name,{exact:true})}).first().click();
 }
+// Every record in one table, opened from the structure panel.
+export async function openRecords(page:Page){
+  await page.getByRole('button',{name:'Search and commands'}).click();
+  await page.getByRole('combobox',{name:'Search records and commands'}).fill('All records as a table');
+  await page.getByRole('option',{name:'All records as a table'}).click();
+}
+// The name is edited where it is shown.
+export async function rename(page:Page,name:string){
+  await page.locator('.li-inspector h2 .ld-text').click();
+  await page.getByLabel('Entity name',{exact:true}).fill(name);
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.li-inspector').getByRole('heading',{name,exact:true,level:2})).toBeVisible();
+}
 export async function visit(page:Page,name:string,view?:'Graph'|'Wiki'|'Table'){
   await find(page,name);
-  if(view)await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:view,exact:true}).click();
+  if(view==='Table')await openRecords(page);
+  else if(view)await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:view,exact:true}).click();
   await expect(page.locator('.li-inspector').getByRole('heading',{name,exact:true,level:2})).toBeVisible();
 }
 export {expect};

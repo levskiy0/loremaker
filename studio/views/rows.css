@@ -28,7 +28,14 @@
 .lr-grid table :is(td,th).lr-actions{min-width:57px;width:57px;padding:2px}
 .lr-grid table td{height:37px;cursor:pointer}
 .lr-grid table th{height:31px;position:sticky;top:0;z-index:1}
-.lr-grid [role=gridcell]:focus,.lr-grid [role=gridcell]:focus-within{outline:1.5px solid var(--lk-focus);outline-offset:-2px}
+.lr-grid [role=gridcell]{position:relative}
+.lr-grid [role=gridcell]:is(:focus,:focus-within){background:var(--lk-cell);outline:none}
+.lr-grid [role=gridcell]:focus-visible{outline:1.5px solid var(--lk-focus);outline-offset:-2px}
+.lr-grid .lr-under{visibility:hidden}
+.lk-kit .lk-grid.lr-grid input.lr-type{position:absolute;inset:0 0 0 8px;width:auto;min-width:0;padding:0 8px 0 0;border:0;border-radius:0;background:none;box-shadow:none;outline:none;color:inherit;font:inherit;letter-spacing:inherit;min-height:0}
+.lr-grid td[role=gridcell]:has(>.lk-error){overflow:visible;z-index:2}
+.lr-grid td[role=gridcell]>.lk-error,.lp-props td>.lk-error{position:absolute;z-index:3;top:100%;left:0;width:max-content;max-width:260px;padding:6px 10px;border-radius:0 0 8px 8px;background:#3a2328;box-shadow:0 6px 18px #0006;font-size:12px}
+.lk-kit .lr-grid [role=gridcell] :is(.lk-combo,input[type=text]):is(:hover,:focus,[aria-expanded=true]){box-shadow:none;outline:none;background:none}
 .lr-grid .lr-actions .lk-button,.lr-config .lk-button{min-height:25px;width:25px}
 .lr-actions-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px}
 .lr-actions-bar .lk-button{font-size:12px;gap:4px;min-height:28px;padding:2px 6px}
@@ -71,3 +78,12 @@
 tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 @media(hover:none){.lr-hint{opacity:1}}
 .la-table table :is(td,th).lr-actions{width:88px;min-width:88px}
+.lr-page{flex-direction:column;max-width:1400px;width:100%;margin-inline:auto}
+.lr-page>header{display:grid;gap:8px;padding:22px 18px 14px}
+.lr-page h1{margin:0;font-size:26px;letter-spacing:-.7px;font-weight:640}
+.lr-page nav{display:flex;flex-wrap:wrap;gap:6px}
+.lr-page nav .lk-secondary{min-height:32px;font-size:13px}
+.lr-verbs{position:relative}
+.lr-verbs>div{display:flex;flex-wrap:wrap;align-items:center;gap:inherit}
+.lr-verbs[data-editing]>:first-child{visibility:hidden}
+.lr-verbs>div+div{position:absolute;inset:0 auto auto 0;gap:6px}

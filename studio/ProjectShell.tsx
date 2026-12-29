@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
+import {House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
@@ -99,6 +99,15 @@ export function ProjectShell({client}:{client:SessionClient}){
   const [editor,setEditor]=useState<Editor>();
   const [side,setSide]=useState(readSide);
   const showSide=(open:boolean)=>{setSide(open);if(!narrow())try{localStorage.setItem('lore.side',open?'open':'closed')}catch{/* Storage can be refused. */}};
+  // On a narrow window the structure lies over the page, so it never stays open by itself.
+  useEffect(()=>{
+    if(typeof matchMedia==='undefined')return;
+    const query=matchMedia('(max-width: 900px)');
+    const fit=()=>setSide(readSide());
+    fit();
+    query.addEventListener('change',fit);
+    return ()=>query.removeEventListener('change',fit);
+  },[]);
   const [commands,setCommands]=useState(false);
   const [linked,showWorkspace]=useState<{target?:Ref}>();
   const [catalog,setCatalog]=useState(false);
@@ -206,22 +215,25 @@ export function ProjectShell({client}:{client:SessionClient}){
     try{await action()}
     catch{setNotice('Could not open the project. Choose a valid LORE folder containing project.md.')}
   }
-  const tableDrafts=[...board.rowDrafts.values()].filter(d=>d.config||d.cell||d.paste);
+  const tableDrafts=[...board.rowDrafts.values()].filter(d=>d.config||d.paste||
+    // A cell being typed in right here needs no reminder.
+    d.cell&&(d.cell.error||(d.owner?d.owner!==selection:view!=='Table')));
   const draftCommands=[
     ...board.drafts.all.map((draft,i)=>({name:(entity(draft).name||'New entity')+' · '+(i+1),run:()=>board.onSelect(draft.ref.id)})),
     ...tableDrafts.map((draft,i)=>({name:'Table · '+(draft.config?.view.name||draft.owner||'Entities')+' · '+(i+1),
       run:()=>{
         if(draft.owner&&!draft.config)board.chooseView(draft.owner,draft.viewId??'');
-        board.onSelect(draft.owner,draft.owner?'Wiki':'Table');
+        if(draft.owner)board.onSelect(draft.owner,'Wiki');else board.openFolder(draft.category);
       }}))
   ];
   const actions:Action[]=[
-    ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>],['Table',<Table2 size={15}/>]] as const).filter(([id])=>id!==view)
+    ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>]] as const).filter(([id])=>id!==view)
       .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>board.onSelect(selection,id)})),
     ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
     ...(editable?[{id:'entity',name:'Create entity',icon:<Plus size={15}/>,run:createEntity},{id:'cohort',name:'Cohorts',icon:<Layers size={15}/>,run:()=>edit('cohort')}]:[]),
+    {id:'records',name:'All records as a table',icon:<Table2 size={15}/>,run:()=>board.openFolder()},
     {id:'side',name:side?'Hide structure':'Show structure',icon:<PanelLeft size={15}/>,run:()=>showSide(!side)},
     {id:'workspace',name:'Workspace',icon:<FolderSymlink size={15}/>,run:()=>showWorkspace({})},
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
@@ -236,6 +248,8 @@ export function ProjectShell({client}:{client:SessionClient}){
         event.preventDefault();
         trigger.current?.focus();
         setCommands(true);
+      }else if((event.ctrlKey||event.metaKey)&&!event.shiftKey&&event.code==='KeyZ'&&!typing&&board.canUndo){
+        event.preventDefault();void board.undo();
       }else if(event.altKey&&event.key==='ArrowLeft'){
         event.preventDefault();board.back();
       }else if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'&&board.current){
@@ -256,7 +270,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   });
   const create=editable&&<Button variant="primary" onClick={()=>edit('category')}><FolderPlus size={17}/>Create category</Button>;
   const open=desktop&&<Button variant="secondary" onClick={()=>launch(desktop.open)}><FolderOpen size={17}/>Open project</Button>;
-  const panel=side&&!!records&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
+  const panel=side&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
   const rename=<Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
     <span>{name}</span>{editable&&<Pencil size={13}/>}</Button>;
   const home=desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><House size={17}/></Button>;
@@ -283,17 +297,16 @@ export function ProjectShell({client}:{client:SessionClient}){
               {!panel&&<Button variant="icon" aria-label="Show structure" title="Show structure (⌘ \\ / Ctrl \\)" onClick={()=>showSide(true)}><PanelLeft size={17}/></Button>}
               {!panel&&home}
               <Button variant="icon" title="Back (Alt + Left)" aria-label="Back" disabled={!board.canBack} onClick={board.back}><ChevronLeft size={17}/></Button>
+              {editable&&<Button variant="icon" title="Undo last change (⌘ Z / Ctrl Z)" aria-label="Undo last change" disabled={!board.canUndo||board.busy} onClick={()=>void board.undo()}><Undo2 size={16}/></Button>}
               {!panel&&<><img src={logo} alt="LORE"/>{rename}</>}
-            </div>
-            <div className="ls-modes" role="group" aria-label="Project view">
+              <div className="ls-modes" role="group" aria-label="Project view">
                 <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>
-                <Button aria-pressed={view==='Wiki'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
-                <Button aria-pressed={view==='Table'} onClick={()=>board.onSelect(selection,'Table')}><Table2 size={15}/>Table</Button>
-                <i/>
-                <Button className="ls-find" aria-label="Search and commands" title="Search and commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
-                  onClick={()=>setCommands(true)}><Search size={15}/><span>Search</span><kbd>⌘K</kbd></Button>
+                <Button aria-pressed={view!=='Graph'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
+              </div>
             </div>
             <div className="ls-tools">
+                <Button className="ls-find" aria-label="Search and commands" title="Search and commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
+                  onClick={()=>setCommands(true)}><Search size={15}/><span>Search</span><kbd>⌘K</kbd></Button>
               {!!draftCommands.length&&manifest?.editable&&<Menu label="Drafts" commands={draftCommands}/>}
               {editable&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
             </div>

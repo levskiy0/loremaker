@@ -3,7 +3,7 @@ import type {Face,Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema,useNames} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
-import type {Drafts} from './Drafts';
+import type {Drafts,Entity} from './Drafts';
 import type {Camera,Layout} from '../views/layout';
 
 export type Point={x:number,y:number};
@@ -16,10 +16,11 @@ export type Workspace={
   layout:Layout,camera:Camera,trail:string[],
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
-  focus?:string,
+  focus?:string,ask?:number,hold:(token:object,typing:boolean)=>void,undo:()=>void,undone:number,canUndo:boolean,erase:(id:string)=>Promise<void>,folder?:string,openFolder:(id?:string)=>void,
+  update:(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>Promise<unknown>,
   tableViews:Map<string,string>,chooseView:(owner:string,id:string)=>void,
   rowDrafts:Map<string,RowDraft>,stageRows:(key:string,patch:Partial<RowDraft>,expected?:Cell|Paste)=>void,
-  writeRows:(key:string,base:string,build?:()=>Promise<Change>)=>Promise<string>,canUndoRows:(key:string)=>boolean
+  writeRows:(key:string,base:string,build?:()=>Promise<Change>,quiet?:boolean)=>Promise<string>,canUndoRows:(key:string)=>boolean
 };
 export const WorkspaceContext=createContext<Workspace>(null!);
 export const useWorkspace=()=>useContext(WorkspaceContext);

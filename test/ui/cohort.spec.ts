@@ -24,6 +24,7 @@ test('create live and fixed cohorts from the project and inspect a saved member'
   }
   await expect(button('Париж')).toBeVisible();
   if(fixture.host==='browser')await page.setViewportSize({width:390,height:844});
+  if(fixture.host==='browser')await button('Show structure').click();
   await expect(button('Cohorts')).toBeInViewport({ratio:1});
   await button('Cohorts').click();
   await button('New cohort').click();
@@ -65,7 +66,10 @@ test('nested filters retain decimal drafts and cannot save incomplete numbers',a
     await page.getByRole('combobox',{name,exact:true}).click();
     await page.getByRole('option',{name:value,exact:true}).click();
   }
-  if(fixture.host==='browser')await page.setViewportSize({width:390,height:844});
+  if(fixture.host==='browser'){
+    await page.setViewportSize({width:390,height:844});
+    await button('Show structure').click();
+  }
   await button('Cohorts').click();
   await button('New cohort').click();
   await field('Cohort name').fill('Nested values');

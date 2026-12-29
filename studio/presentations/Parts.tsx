@@ -1,5 +1,5 @@
 import {lazy,Suspense,useState,type ReactNode} from 'react';
-import {Check,Copy,Pencil,Undo2} from 'lucide-react';
+import {Check,Copy,Pencil} from 'lucide-react';
 import {Button,Combobox,type Option} from '../kit/Controls';
 import {useWorkspace} from '../entities/data';
 
@@ -16,10 +16,6 @@ export function Verb({value}:{value:string}){return <span className="lp-verb" da
 export function Heading({children,actions,level=3}:{children:ReactNode,actions?:ReactNode,level?:3|4}){
   const Tag=level===3?'h3':'h4';
   return <div className="lp-heading"><Tag>{children}</Tag>{actions}</div>;
-}
-export function UndoButton({edit}:{edit:{canUndo:boolean,undo:()=>Promise<unknown>}}){
-  const {notice}=useWorkspace();
-  return edit.canUndo?<Button aria-label="Undo last change" onClick={()=>edit.undo().catch(()=>notice('Could not undo. The project changed.'))}><Undo2 size={14}/>Undo</Button>:null;
 }
 
 const token=/("(?:\\.|[^"\\])*")(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/g;

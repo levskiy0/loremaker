@@ -127,7 +127,7 @@ test('a right drag pans, a stationary right click opens actions for that node',a
   await button(page,'Node 1').click();
   await button(page,'Node 4').click({button:'right'});
   await expect(page.getByRole('menuitem',{name:'Add child'})).toBeVisible();
-  await page.getByRole('menuitem',{name:'Edit'}).click();
+  await page.getByRole('menuitem',{name:'Rename'}).click();
   await expect(page.getByLabel('Entity name',{exact:true})).toHaveValue('Node 4');
 });
 
@@ -145,7 +145,7 @@ test('Connect opens a relation draft between the two nodes and writes nothing',a
   await expect(page.locator('.la-connect')).toBeVisible();
   await page.mouse.move(b.x,b.y,{steps:3});
   await page.mouse.up();
-  await expect(page.getByLabel('Entity name',{exact:true})).toHaveValue('Node 6');
+  await expect(page.locator('.li-inspector h2')).toHaveText('Node 6');
   await expect(page.getByRole('complementary')).toContainText('Node 3');
   expect(await readFile(path)).toEqual(bytes);
 });
@@ -216,15 +216,12 @@ test('a dense window stays bounded, paints on canvas and remains reachable by po
   await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
   await expect(button(page,name)).toHaveAttribute('aria-pressed','true');
 
-  await button(page,'Graph scope').click();
-  await page.getByRole('combobox',{name:'Categories'}).click();
-  // A focused board lists the categories of its own neighborhood.
-  await expect.poll(()=>page.getByRole('option').count()).toBeGreaterThan(20);
-  await page.getByRole('option',{name:'Group 4',exact:true}).click();
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  // Hiding every folder but one leaves that group and the open record.
+  const tree=page.getByRole('navigation',{name:'Project structure'}),group=tree.getByRole('treeitem',{name:'Group 4',exact:true});
+  await group.scrollIntoViewIfNeeded();
+  await group.hover();
+  await group.getByRole('button',{name:'Actions for Group 4'}).click();
+  await page.getByRole('menuitem',{name:'Show only this on the graph'}).click();
   await expect.poll(async()=>(await read(page)).nodes).toBeLessThan(12);
   await expect(button(page,name)).toBeVisible();
-  await button(page,'Entity list').click();
-  await expect(page.locator('.la-node-list .la-list-row').first()).toBeVisible();
 });

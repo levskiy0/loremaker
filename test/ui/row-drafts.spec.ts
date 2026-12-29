@@ -1,4 +1,4 @@
-import {test,expect,type studio} from './session';
+import {test,expect,type studio,openRecords} from './session';
 import {join,dirname} from 'node:path';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 const {parseDoc,pathFor,formatDoc}=require('../../core/v2/document.cjs');
@@ -14,7 +14,7 @@ async function prepare({page,root}:Studio,typed=true){
     {kind:'category',id:'parts',name:'Parts',attributes:[{key:'syntax',name:'Format',type:'text'}]},
     {kind:'category',id:'tools',name:'Tools',attributes:[{key:'other',name:'Format',type:'text'}]},
     {kind:'entity',id:'owner',name:'Owner',category:'parts',tableViews,order:0},
-    {kind:'entity',id:'tool',name:'Tool',category:'tools',parent:'owner',order:1},
+    {kind:'entity',id:'tool',name:'Tool',category:'tools',parent:'owner',order:3},
     {kind:'entity',id:'part',name:'Part',category:'parts',parent:'owner',order:2,attributes:{syntax:'BIGINT'}}
   ]){
     const doc={lore:2,body:'',...value},path=join(root,pathFor(doc));
@@ -102,14 +102,10 @@ test('an in-flight name save rejects typing and Escape until its receipt arrives
   await expect(button('Drafts')).toHaveCount(0);
 });
 
-test('manual paste headers, field IDs and target category survive paging and reopening from Drafts',async({fixture})=>{
+test('manual paste headers, field IDs and target category survive reopening from Drafts',async({fixture})=>{
   const {page,root,markdownFiles}=fixture;
   const {grid,button}=await prepare(fixture,false);
-  const jump=grid.getByLabel('Find row by name');
-  await jump.fill('part');
-  await jump.press('Enter');
   await expect(grid.getByRole('gridcell',{name:'Part · Format'})).toHaveText('BIGINT');
-  await expect(grid.getByRole('gridcell',{name:'Tool · Name'})).toHaveCount(0);
   await button('Paste rows').click();
   const text='SQL\tTitle\nINTEGER\tNew Ω';
   const rows=page.getByLabel('Pasted rows');
@@ -127,9 +123,6 @@ test('manual paste headers, field IDs and target category survive paging and reo
     await expect(mapping(1)).toHaveText('Format');
     await expect(mapping(2)).toHaveText('Name');
   };
-  await verify();
-  await grid.getByRole('button',{name:'First rows'}).click();
-  await expect(grid.getByRole('gridcell',{name:'Tool · Name'})).toBeVisible();
   await verify();
   await button('Close inspector').click();
   await button('Drafts').click();
@@ -152,7 +145,7 @@ test('manual paste headers, field IDs and target category survive paging and reo
 test('an unavailable paste binding requires an explicit remap',async({fixture})=>{
   const {page}=fixture;
   const {button}=await prepare(fixture);
-  await button('Table').click();
+  await openRecords(page);
   const table=page.getByRole('region',{name:'Table',exact:true});
   await table.getByRole('button',{name:'Paste rows'}).click();
   await table.getByLabel('Pasted rows').fill('New part\tFLOAT');

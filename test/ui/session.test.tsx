@@ -181,8 +181,8 @@ it('revoking edit access hides a cached draft and private properties even at the
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Apple'}));
-  fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
-  const field=await screen.findByLabelText('Article source');
+  fireEvent.click(await screen.findByText('Private text'));
+  const field=await screen.findByLabelText('Description');
   fireEvent.change(field,{target:{value:'Private draft'}});
   expect(field).toHaveValue('Private draft');
   await act(async()=>{editable=false;publish(manifest)});
@@ -204,7 +204,7 @@ it('a pending manifest without a revision pauses a rename without unmounting its
   expect(screen.queryByLabelText('Project name')).toBeNull();
 });
 
-it.each(['Wiki','Table'])('same-revision reader narrowing drops the old %s content',async view=>{
+it.each(['Wiki','Graph'])('same-revision reader narrowing drops the old %s content',async view=>{
   let restricted=false;
   let publish:(event:unknown)=>void=()=>{};
   const ref={project:'a',id:'one'};
@@ -238,14 +238,14 @@ it.each(['Wiki','Table'])('same-revision reader narrowing drops the old %s conte
   expect(screen.queryByText('Secret')).toBeNull();
 });
 
-it('mixed relations share target reads, bound type queries and allow retry without losing a pending tag',async()=>{
-  const dirty=vi.fn();
+it('an open relation loads only its own type, retries a failed read and keeps a pending tag',async()=>{
   const ref={project:'a',id:'one'},target={project:'a',id:'other'};
   const item={name:'Apple',ref,category:'items',kind:'entity'};
   const relations=Array.from({length:17},(_,i)=>({id:'edge-'+i,target,type:'rel-'+(i%12),weight:3,attributes:i===11?null:{}}));
+  const asked:string[]=[];
   let active=0,peak=0,labels=0,calls=0,fail=true;
   vi.stubGlobal('loreDesktop',{
-    load:async()=>manifest,onCommand:()=>()=>{},dirty,v2:{
+    load:async()=>manifest,onCommand:()=>()=>{},dirty:()=>{},v2:{
       subscribe:()=>()=>{},cancel:async()=>({cancelled:true}),
       query:async({type,requestId,source,ids,owner}:{type:string,requestId:string,source?:string,ids?:string[],owner?:string})=>{
         const page={requestId,revision,stale:false,complete:true,next:null,items:[]};
@@ -257,9 +257,9 @@ it('mixed relations share target reads, bound type queries and allow retry witho
         if(type==='page')return {...page,items:[item]};
         if(type==='get')return {...page,item,header:{lore:2,kind:'entity',id:'one',category:'items',name:'Apple',relations}};
         if(type==='section')return page;
-        if(type==='neighbors')return {...page,nodes:[item],edges:[]};
+        if(type==='neighbors')return {...page,nodes:[item,{ref:target,name:'Orange'}],edges:relations.map(({id,type,weight})=>({id,type,weight,source:ref,target,family:'relation'}))};
         if(type==='editFields'&&source){
-          calls++;
+          calls++;asked.push(owner!);
           peak=Math.max(peak,++active);
           await new Promise(resolve=>setTimeout(resolve,1));
           active--;
@@ -275,18 +275,19 @@ it('mixed relations share target reads, bound type queries and allow retry witho
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Apple'}));
-  fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
   const tags=await screen.findByLabelText('Tags');
   fireEvent.change(tags,{target:{value:'partial'}});
-  expect(dirty).toHaveBeenLastCalledWith(true);
-  const retry=await screen.findByText('Retry properties');
-  expect(labels).toBe(1);
-  expect(calls).toBe(12);
-  expect(peak).toBeLessThanOrEqual(8);
-  fireEvent.click(retry);
-  await waitFor(()=>expect(screen.getByText('Type rel-11')).toBeVisible());
-  expect(screen.getByLabelText('Quantity')).toHaveValue(null);
-  expect(calls).toBe(13);
+  expect(calls).toBe(0);
+  const edit=await screen.findAllByRole('button',{name:'Edit relation to Orange'});
+  expect(edit).toHaveLength(17);
+  fireEvent.click(edit[11]);
+  fireEvent.click(await screen.findByText('Retry properties'));
+  expect(await screen.findByLabelText('Quantity')).toHaveValue(null);
+  // Seventeen relations share one lookup of names, and only the open one reads its fields.
+  expect(new Set(asked)).toEqual(new Set(['rel-11']));
+  expect(calls).toBeLessThanOrEqual(3);
+  expect(peak).toBe(1);
+  expect(labels).toBeLessThanOrEqual(2);
   expect(tags).toHaveValue('partial');
 });
 

@@ -74,14 +74,15 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       await expect(rows).toHaveCount(50,{timeout:90000});
       expect(await rows.count()).toBeLessThanOrEqual(50);
       const port=page.locator('[data-edge-id="fk"]');
+      const fold=(id:string)=>page.locator('[data-row-parent="'+id+'"] .lr-fold').getByRole('button',{name:/^(Collapse|Expand) rows/});
       await expect(port).toHaveAttribute('data-target-slot','bottom');
       await panel.locator('[data-row-scroll]').evaluate(node=>{node.scrollTop=320});
-      await button('Collapse rows of ent-1').click();
-      await button('Collapse rows of ent-5002').click();
+      await fold('ent-1').click();
+      await fold('ent-5002').click();
       await expect(port).toHaveAttribute('data-target-slot','header');
       await expect(port).toHaveAttribute('data-source-slot','header');
-      await button('Expand rows of ent-1').click();
-      await button('Expand rows of ent-5002').click();
+      await fold('ent-1').click();
+      await fold('ent-5002').click();
       await panel.getByRole('button',{name:'Reverse order'}).click();
       await panel.getByLabel('Find row by name').fill(targetId);
       await panel.getByLabel('Find row by name').press('Enter');
@@ -176,7 +177,7 @@ test('a named typed view preserves bindings, disambiguates pasted references and
   await click('Crew');
   await click('Open in Wiki');
   await expect(page.getByRole('heading',{name:'Roster'})).toBeVisible();
-  await expect(page.getByRole('columnheader')).toHaveText(['Name','Role','Skill','Date of birth','Friend','']);
+  await expect(page.getByRole('region',{name:'Children'}).getByRole('columnheader')).toHaveText(['Name','Role','Skill','Date of birth','Friend','']);
 });
 
 test('declarative editors support searchable custom types, key badges, FK navigation and safe deletion',async({fixture:{page,root}})=>{
@@ -214,7 +215,7 @@ test('declarative editors support searchable custom types, key badges, FK naviga
   await button('Undo row change').click();
   await expect(type).toHaveValue('numeric(12, 2)');
   await expect(page.getByText('PK',{exact:true})).toBeVisible();
-  await expect(button('Open reference anchor')).toBeVisible();
+  await expect(button('Open reference of Slot')).toBeVisible();
   await page.setViewportSize({width:390,height:790});
   const details=button('Details for Slot');
   if(await details.getAttribute('aria-expanded')==='false')await details.click();
@@ -325,7 +326,7 @@ test('a relation column retargets exactly one edge, keeps metadata, and links to
   await button('Undo row change').click();
   await expect(target).toContainText('First');
   expect((await read(root,path)).relations).toEqual([edge]);
-  await button('Open reference one').click();
+  await button('Open reference of Child').click();
   await expect(page.getByRole('article').getByRole('heading',{name:'First'})).toBeVisible();
 });
 

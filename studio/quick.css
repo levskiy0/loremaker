@@ -19,8 +19,9 @@ dialog.lk-modal:has(.lq-box){width:min(620px,calc(100vw - 24px));max-width:none;
 .lq-box footer{display:flex;gap:18px;padding:9px 18px;border-top:1px solid var(--lk-divider);font-size:12px;color:var(--lk-muted)}
 .lq-box kbd{font-size:11px;line-height:1;font-family:inherit;padding:3px 5px;margin-right:3px;border-radius:5px;background:#ffffff14;color:var(--lk-secondary)}
 @media(hover:none){.lq-box footer{display:none}}
-.ls-modes .ls-find{margin-left:3px;color:var(--lk-secondary);gap:9px}
-.ls-modes .ls-find kbd{font-size:11px;line-height:1;font-family:inherit;padding:4px 6px;border-radius:6px;background:#ffffff14}
+.ls-tools .ls-find{margin-left:3px;color:var(--lk-secondary);gap:9px}
+.ls-tools .ls-find kbd{font-size:11px;line-height:1;font-family:inherit;padding:4px 6px;border-radius:6px;background:#ffffff14}
 .ls-modes i{width:1px;height:20px;background:#ffffff1c;margin-inline:4px 0}
-@container main (max-width:1060px){.ls-modes .ls-find :is(span,kbd){display:none}}
-@media(hover:none){.ls-modes .ls-find kbd{display:none}}
+@container main (max-width:1060px){.ls-tools .ls-find :is(span,kbd){display:none}}
+@media(hover:none){.ls-tools .ls-find kbd{display:none}}
+.lq-list b{font-weight:inherit}

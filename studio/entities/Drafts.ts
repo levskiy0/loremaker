@@ -57,13 +57,17 @@ export class Drafts {
   // carry sibling entity drafts forward. A new preview still validates
   // dependencies and uniqueness. Never rebase a schema change or a delta.
   committed(ref:Ref,base:string,revision:string){
+    this.carry(ref,base,revision);
+    this.drop(ref);
+  }
+  carry(ref:Ref,base:string,revision:string){
     for(const [id,draft] of this.records){
       if(id===key(ref)||draft.ref.project!==ref.project||draft.base!==base)continue;
       if(draft.patch.categoryShape!==undefined||draft.undo.some(step=>step.categoryShape!==undefined)||
         draft.redo.some(step=>step.categoryShape!==undefined))continue;
       this.records.set(id,{...draft,base:revision});
     }
-    this.drop(ref);
+    this.changed();
   }
   drop(ref:Ref){if(this.records.delete(key(ref)))this.changed()}
 }

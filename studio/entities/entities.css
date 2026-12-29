@@ -5,15 +5,15 @@
 .la-editor .le-name{width:100%;min-width:0}
 .la-editor .le-name::placeholder{color:var(--lk-secondary)}
 .la-editor{--lk-row:38px}
-.la-editor .lk-body{container:form / inline-size}
+:is(.la-editor,.la-inspector) .lk-body,.la-article{container:form / inline-size}
 /* Every control in the form starts on one vertical line, also inside a card. */
-.la-editor .lk-body>*{--le-line:clamp(96px,30cqw,190px)}
-.la-editor .le-relation{--le-line:calc(clamp(96px,30cqw,190px) - 9px)}
-.la-editor .lk-field{padding-block:2px;gap:10px;grid-template-columns:var(--le-line) minmax(0,1fr)}
-.la-editor .le-relation .le-weights{display:grid;grid-template-columns:var(--le-line) minmax(0,1fr) auto;gap:10px}
-.la-editor .lk-tags{padding-inline:10px;background:#16181f;box-shadow:inset 0 0 0 1px var(--lk-border)}
-.la-editor .lk-field:has(textarea){align-items:start}
-.la-editor .lk-field:has(textarea) .lk-label{padding-top:7px}
+:is(.la-editor .lk-body>*,.le-inline){--le-line:clamp(96px,30cqw,190px)}
+:is(.la-editor,.le-inline) .le-relation{--le-line:calc(clamp(96px,30cqw,190px) - 9px)}
+:is(.la-editor,.le-inline) .lk-field{padding-block:2px;gap:10px;grid-template-columns:var(--le-line) minmax(0,1fr)}
+:is(.la-editor,.le-inline) .le-relation .le-weights{display:grid;grid-template-columns:var(--le-line) minmax(0,1fr) auto;gap:10px}
+:is(.la-editor,.le-inline) .lk-tags{padding-inline:10px;background:#16181f;box-shadow:inset 0 0 0 1px var(--lk-border)}
+:is(.la-editor,.le-inline) .lk-field:has(textarea){align-items:start}
+:is(.la-editor,.le-inline) .lk-field:has(textarea) .lk-label{padding-top:7px}
 .la-editor .le-properties{padding:var(--lk-section) 0}
 /* One rhythm for the card and the form: every block keeps the same space
    above and below its content, whatever the block holds. */
@@ -28,8 +28,8 @@
 .la-editor .le-properties>.lk-field+.lk-field{border-top:0}
 .lk-kit.la-editor .le-name{font-size:21px}
 .la-editor .li-identity .le-name{flex:1}
-.la-editor .li-section .le-heading{margin-bottom:4px}
-.la-editor .lk-segmented{width:fit-content}
+:is(.la-editor,.le-inline) .li-section .le-heading{margin-bottom:4px}
+:is(.la-editor,.le-inline) .lk-segmented{width:fit-content}
 /* The reset button sits at the end of the label, so every control shares the
    same left and right edge. */
 .la-attribute{position:relative}
@@ -37,7 +37,11 @@
 .la-attribute:has(>.la-inherit) .lk-field>.lk-label{padding-right:26px}
 .la-attribute:is(:hover,:focus-within)>.la-inherit,.la-inherit[data-own]{opacity:1}
 @media(hover:none){.lk-kit .la-inherit{opacity:1}}
-.la-member{padding:4px 0}
+.la-member{padding:2px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.la-member:has(>.la-nested){align-items:start}
+.lk-kit .la-member .la-line .lk-icon{width:28px;min-height:30px}
+.la-nested>.lk-button{white-space:nowrap}
+.ld-value>[role=group]>.la-nested{border:0;padding:0}
 .la-nested{padding:7px 0 7px 12px;border-left:1px solid var(--lk-border)}
 .la-nested summary,.la-origin summary{cursor:pointer}
 .la-line,.la-hint{display:flex;align-items:center;gap:6px}
@@ -46,8 +50,8 @@
 .la-review code{display:block;white-space:pre-wrap;color:var(--lk-text);padding:6px 0}
 .la-origin{margin-top:5px}
 .la-origin>.la-line{justify-content:space-between}
-.la-editor .lk-field:has(.lj-editor){display:block}
-.la-editor .lk-field:has(.lj-editor) .lk-label{margin-bottom:6px}
+:is(.la-editor,.le-inline) .lk-field:has(.lj-editor){display:block}
+:is(.la-editor,.le-inline) .lk-field:has(.lj-editor) .lk-label{margin-bottom:6px}
 .la-source{padding:var(--lk-section) 0}
 .la-source .le-heading{margin-bottom:10px}
 .la-prose :is(pre,p){white-space:pre-wrap;overflow-wrap:anywhere}
@@ -99,6 +103,10 @@
 .lp-props td:nth-child(2)>:not(.lp-cell,.lk-input,.lk-combo){margin-left:8px}
 .lk-kit .lp-props :is(.lp-cell,.lk-input,.lk-combo){width:100%;min-height:30px;padding:4px 8px;text-align:left;font-size:13px}
 .lk-kit .lp-props .lk-combo:not(:hover,:focus,[aria-expanded=true]){box-shadow:none;background:none}
+.lk-kit .lp-props :is(.lk-input,.lk-combo):is(:focus,:hover,[aria-expanded=true]){box-shadow:none;outline:none;background:none}
+.lk-kit .lp-props .lk-input{height:30px;min-height:30px;border:0;border-radius:0;background:none;line-height:1.5}
+.lp-props td:nth-child(2){position:relative}
+.lp-props td:has(>:is(.lk-input,.lk-field,.lk-combo):focus,>.lk-combo[aria-expanded=true]){background:var(--lk-cell)}
 .lp-props .lp-cell:hover{background:var(--lk-hover)}
 .lp-props [data-default] .li-value{color:var(--lk-secondary)}
 .lp-props td small{color:var(--lk-muted)}
@@ -106,3 +114,28 @@
 .lp-props td:last-child .lk-button{opacity:0;width:28px;min-height:28px}
 .lp-props tr:is(:hover,:focus-within) td:last-child .lk-button{opacity:1}
 @media(hover:none){.lp-props td:last-child .lk-button{opacity:1}}
+/* Direct editing. Text looks like text until the pointer is over it. */
+.lk-kit .ld-text{display:block;width:calc(100% + 16px);margin-inline:-8px;padding:3px 8px;border-radius:var(--lk-radius);text-align:left;font:inherit;letter-spacing:inherit;color:inherit;cursor:text;white-space:normal;overflow-wrap:anywhere}
+.lk-kit .ld-text:hover{background:var(--lk-hover)}
+.li-identity>:is(h2,.ld-name){flex:1;min-width:0}
+.la-article .ld-name .le-name{font-size:32px}
+.lk-kit .ld-body{margin-top:9px;line-height:1.6;color:var(--lk-secondary)}
+.lk-kit .ld-body[data-empty],.lk-kit .ld-empty{color:var(--lk-muted)}
+.ld-article{margin-top:9px}
+.ld-article textarea{display:block;width:100%;field-sizing:content;min-height:29px;max-height:60vh;line-height:1.6;resize:none}
+.lk-kit .ld-article textarea,.lk-kit .ld-article textarea:is(:hover,:focus){width:calc(100% + 16px);margin-inline:-8px;padding:3px 8px;background:var(--lk-cell);box-shadow:none;outline:none}
+.ld-article small{display:block;margin-top:6px;color:var(--lk-muted);font-size:12px}
+.ld-picture{margin-top:14px;padding:12px;border-radius:10px;background:var(--lk-surface);max-width:470px}
+.le-inline{--lk-row:34px}
+.ld-value{padding:8px 10px 10px;border-radius:10px;background:var(--lk-surface);margin-block:4px 10px}
+.ld-value .le-relation{border:0;padding:0;margin:0;background:none}
+.ld-value>footer{display:flex;align-items:center;justify-content:flex-end;gap:10px;margin-top:8px}
+.ld-value>footer small{margin-right:auto;color:var(--lk-muted)}
+.lk-kit .ld-value>footer .lk-button{min-height:30px;background:#ffffff0d}
+.ld-relation{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.ld-relation>.li-row{width:calc(100% + 8px);margin-right:0}
+.ld-relation>.ld-value{grid-column:1/-1}
+.lp-props .lp-open>td{padding:0;border:0;width:auto}
+.la-article .le-intro{position:relative}
+.la-article .li-actions{position:absolute;right:0;bottom:21px;margin:0}
+.la-article .li-identity{padding-right:130px}

@@ -126,7 +126,7 @@ test('Weapons fields reach Swords without rewriting values, with paged warnings'
   await expect(page.getByRole('heading',{name:/55 value warnings/})).toBeVisible();
   await click('Next usages');
   await expect(page.getByText('51–57 of 57')).toBeVisible();
-  await expect(page.getByText(/s-9\.md/)).toBeVisible();
+  await expect(page.getByText('Sword 9',{exact:true})).toBeVisible();
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await click('Schema');
@@ -180,6 +180,7 @@ test('relation endpoints, inverse, weight and typed edge fields persist through 
   await input('Category name').fill('Teams');
   await click('Save');
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  await click('Show structure');
   await click('Schema');
   await input('Relations').check();
   await click('New relation');
@@ -368,13 +369,12 @@ test('only named category members offer uniqueness inside a collection',async({f
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('malformed presentation hints survive a type rename alongside a dirty entity',async({fixture:{page,root}})=>{
+test('malformed presentation hints survive a type rename alongside an unsaved new entity',async({fixture:{page,root}})=>{
   const original={kind:'type',id:'type-cost',name:'Cost',display:2026,editor:{layout:'custom'},
     attributes:[{key:'amount',name:'Amount',type:'decimal',precision:2}]};
   await seedDefinitions(root,page,[original]);
   const {click,input}=controls(page);
-  await click('Ready');
-  await click('Edit');
+  await click('Create');
   const article=page.getByLabel('Article source');
   await article.fill('Keep this unsaved draft.');
   await click('Schema');

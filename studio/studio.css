@@ -10,10 +10,10 @@ dialog::backdrop{background:#07091080}
 .ls-shell:not([data-view=Graph]){background-image:none}
 .ls-shell:not([data-view=Graph]) .ls-toolbar{border-bottom:1px solid var(--lk-divider);padding-block:10px}
 .ls-toolbar,.ls-dock,.ls-tools,.ls-modes,.ls-actions,.ls-search{display:flex;align-items:center;gap:8px}
-/* Three floating docks over the board, never a full-width bar. */
-.ls-toolbar{position:relative;display:grid;grid-template-columns:minmax(max-content,1fr) auto minmax(max-content,1fr);gap:12px;padding:16px;z-index:3;pointer-events:none}
+/* Two floating docks over the board: where you are, and what you can do. */
+.ls-toolbar{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;padding:16px;z-index:3;pointer-events:none}
 .ls-toolbar>*{pointer-events:auto}
-.ls-dock,.ls-tools,.ls-modes{
+.ls-dock,.ls-tools{
   min-height:48px;padding:5px;background:#242730;border:1px solid #383c46;border-radius:11px;
   box-shadow:0 3px 12px #0003,0 1px 3px #0002;
 }
@@ -23,7 +23,7 @@ dialog::backdrop{background:#07091080}
 .ls-dock img+.ls-name{border-left:1px solid #41454f;border-radius:0 7px 7px 0;padding-left:14px}
 .ls-name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:20cqw}
 .ls-name svg{color:var(--lk-muted)}
-.ls-modes{gap:3px}
+.ls-modes{gap:3px;padding-left:5px;margin-left:3px;border-left:1px solid #41454f}
 .ls-modes .lk-button{min-height:36px;padding-inline:13px}
 .ls-shell .ls-modes .lk-button[aria-pressed=true]{color:white;background:#4d65e8}
 .ls-shell button[aria-pressed=true],.ls-commands [aria-selected=true]{background:#323c66;color:#cadaff}
@@ -69,8 +69,7 @@ dialog::backdrop{background:#07091080}
   .ls-toolbar{padding:10px;gap:8px}
 }
 @container main (max-width:860px){
-  .ls-modes .lk-button:not(.ls-find) svg{display:none}
-  .ls-modes .lk-button{padding-inline:9px}
+  .ls-find :is(span,kbd){display:none}
   .ls-search input{width:84px}
   .ls-name span{max-width:14cqw}
 }
@@ -85,7 +84,7 @@ dialog::backdrop{background:#07091080}
   .ls-tools .lk-button,.ls-tools .lk-icon{width:auto;min-width:37px;min-height:38px;padding:0 6px}
   .ls-modes,.ls-tools [aria-label=Create]{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom))}
   .la-step{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 118px)}
-  .ls-modes{left:8px;min-height:52px;border-radius:14px;padding:5px}
+  .ls-modes{left:8px;min-height:52px;margin:0;border:1px solid #383c46;border-radius:14px;padding:5px;background:#242730;box-shadow:0 3px 12px #0003}
   .ls-modes .lk-button{min-height:42px;padding-inline:13px;border-radius:10px}
   .ls-modes svg{display:block}
   .ls-tools [aria-label=Create]{right:8px;width:52px;height:52px;padding:0;border-radius:14px;font-size:0;gap:0;box-shadow:0 4px 16px #0006}
@@ -105,7 +104,6 @@ dialog::backdrop{background:#07091080}
 @container main (max-width:365px){
   .ls-tools .lk-button,.ls-tools .lk-icon{min-width:32px;padding:0 4px}
   .ls-dock .ls-name{display:none}
-  .ls-modes .lk-button:not(.ls-find) svg{display:none}
 }
 @media(max-width:770px){
   .ls-shell[data-inspect=true]{display:grid;grid-template:minmax(0,1fr) minmax(0,58dvh)/minmax(0,1fr)}

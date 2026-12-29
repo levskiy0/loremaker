@@ -31,11 +31,6 @@
 .la-stats .lk-button{pointer-events:auto}
 .la-clear{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .la-fly{padding:12px;gap:8px}
-.la-node-list{position:absolute;inset:84px 16px 76px 84px;overflow:auto}
-.la-list-items .la-list-row{display:flex;gap:10px;width:100%;text-align:left;align-items:center;padding:6px}
-.la-list-row .la-caption{margin-right:auto}
-.la-list-row small{color:var(--lk-secondary)}
-.la-node-list .la-frame{width:32px;height:32px}
 .la-world .la-node{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%;touch-action:none;cursor:grab}
 .la-world .la-node{grid-template:minmax(0,1fr)/minmax(0,1fr)}
 .la-world .la-node:active{cursor:grabbing}
@@ -76,7 +71,6 @@
   .la-zoom{right:8px}
   .la-zoom>:not(:last-child){display:none}
   .la-stats{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 78px);left:16px;font-size:12px}
-  .la-node-list{inset:62px 8px 130px 62px}
 }
 .lv-preview [data-detail=compact]:not(:hover,:focus-visible,[aria-pressed=true]) .la-caption{display:none}
 .lv-card{display:flex;align-items:center;gap:9px;min-width:0;width:100%;height:100%;padding:10px;text-align:left;

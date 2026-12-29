@@ -230,7 +230,7 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
               aria-label={(String(row[columns[0].key]??'New '+noun))+' · '+column.label} tabIndex={current?-1:selected?0:-1}
               onFocus={e=>{if(e.target===e.currentTarget)activate({row:index,column:j})}} onClick={()=>{if(!current)begin(index,j)}}
               onKeyDown={e=>keyDown(e,{row:index,column:j})}>
-              {current?control(current,column):show(column,row)}
+              {current?<><span className="lp-under" aria-hidden="true">{show(column,row)}{'\u200b'}</span>{control(current,column)}</>:show(column,row)}
               {current?.error&&<span role="alert" className="lk-error">{current.error}</span>}
             </div>;
           })}

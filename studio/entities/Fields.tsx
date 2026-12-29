@@ -1,4 +1,4 @@
-import {lazy,Suspense,useId,useState} from 'react';
+import {lazy,Suspense,useId,useState,type ReactNode} from 'react';
 import {ArrowDown,ArrowUp,ArrowUpRight,Pin,Plus,RotateCcw,Trash2,X} from 'lucide-react';
 import {Group,fold} from '../kit/Group';
 import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart,type Option} from '../kit/Controls';
@@ -157,20 +157,25 @@ export function resolveType(field:Descriptor,types:Record<string,Definition>):De
   return !isPrimitive(field.type)&&Object.hasOwn(types,field.type)?
     {...field,type:named.options?'enum':'composite',attributes:named.attributes,options:named.options}:field;
 }
-type EditorProps={hint?:string,collectionItem?:boolean,label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
-function Editor(props:EditorProps) {
+type EditorProps={bare?:boolean,hint?:string,collectionItem?:boolean,label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
+// Under a table row the name is already there, so the value starts unfolded.
+function Fold({bare,label,hint,required,open,toggle,children}:{bare?:boolean,label:string,hint?:string,required?:boolean,open:boolean,toggle:(open:boolean)=>void,children:ReactNode}){
+  if(bare)return <div role="group" aria-label={label}>{children}</div>;
+  return <details className="la-nested" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
+    <summary title={hint}>{label}{required?' · Required':''}</summary>{children}</details>;
+}
+export function Editor(props:EditorProps) {
   const {label,hint,value,change,types,original}=props;
   const id=useId();
   const field=resolveType(props.field,types);
   const text=typeof value==='string'||typeof value==='number'?String(value):'';
   const {type}=field;
-  const [open,toggle]=useState(!!value);
+  const [open,toggle]=useState(!!value||!!props.bare);
   const [offset,setOffset]=useState(0);
   if(type==='composite'){
     const entries=map(value)?value:{};
     const members=field.attributes??[];
-    return <details className="la-nested" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
-      <summary title={hint}>{label}{field.required&&!value?' · Required':''}</summary>
+    return <Fold bare={props.bare} label={label} hint={hint} required={field.required&&!value} open={open} toggle={toggle}>
       {open&&<Pager label={label} offset={offset} total={members.length} onChange={setOffset}/>}
       {open&&members.slice(offset,offset+pageSize).map(item=><div key={item.key}>
         <Editor label={item.name} field={item} value={Object.hasOwn(entries,item.key)?entries[item.key]:item.default}
@@ -178,13 +183,13 @@ function Editor(props:EditorProps) {
         {Object.hasOwn(entries,item.key)&&<Button onClick={()=>change(changed(entries,item.key,undefined))}>
           {item.default!==undefined?'Use default':'Unset'} {item.name}</Button>}
       </div>)}
-      {!value&&<Button onClick={()=>change({})}>Set {label}</Button>}
-    </details>;
+      {!value&&!props.bare&&<Button onClick={()=>change({})}>Set {label}</Button>}
+    </Fold>;
   }
-  if(type==='list'||type==='map')return <details className="la-nested" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
-    <summary title={hint}>{label}{field.required&&!value?' · Required':''}</summary>{open&&<Collection {...props} field={field}/>}
-    {!value&&<Button onClick={()=>change(initial(field))}>Set empty {type}</Button>}
-  </details>;
+  if(type==='list'||type==='map')return <Fold bare={props.bare} label={label} hint={hint} required={field.required&&!value} open={open} toggle={toggle}>
+    {open&&<Collection {...props} bare={false} field={field}/>}
+    {!value&&!props.bare&&<Button onClick={()=>change(initial(field))}>Set empty {type}</Button>}
+  </Fold>;
   if(type==='reference')return <Reference label={label} hint={hint} target={field.target} value={map(value)?value as Ref:undefined} onChange={change}/>;
   if(type==='boolean')return <Field label={label} hint={hint}>
     <RadioGroup segmented label={label} value={value===undefined?'':String(value)}
@@ -254,10 +259,10 @@ export function Fields({schema,values={},onChange,id,original={},focus}:{
 }
 
 type LinkProps={
-  edge:Edge,source?:string,ids:string[],names:Map<string,string>,resolved?:Resolved,original?:Edge,focused:boolean,
+  edge:Edge,source?:string,ids:string[],names?:Map<string,string>,resolved?:Resolved,original?:Edge,focused:boolean,
   update:(edge:Edge)=>void,remove:()=>void
 };
-function LinkEditor({edge,source,ids,names,resolved,original,focused,update,remove}:LinkProps) {
+export function LinkEditor({edge,source,ids,names,resolved,original,focused,update,remove}:LinkProps) {
   const schema=useFields(edge.type,ids,false,undefined,ids.length?source:undefined);
   const choices=edge.type?[{id:edge.type,name:schema.data?.name??edge.type}]:[];
   return <div className="le-relation" data-active-field={focused||undefined}>

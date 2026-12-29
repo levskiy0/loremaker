@@ -32,7 +32,10 @@ test('workspace links keep stable identities across projects, relinking and deta
       await page.getByRole('option',{name,exact:true}).click();
     };
     try{
-      if(host==='browser')await page.setViewportSize({width:390,height:844});
+      if(host==='browser'){
+        await page.setViewportSize({width:390,height:844});
+        await click('Show structure');
+      }
       await click('Workspace');
       if(app){
         await pick(target);
@@ -56,13 +59,12 @@ test('workspace links keep stable identities across projects, relinking and deta
       }
       await click('Close');
       await page.locator('[data-entity="seat"]').first().click();
-      await click('Edit');
       await click('Add relation');
       await choose('Relation type','Link');
       await choose('Target project','Destination');
       await choose('Target','Remote seat');
-      await click('Save');
-      const remote=page.getByRole('region',{name:'Links to other projects'}).getByRole('button');
+      await click('Done');
+      const remote=page.getByRole('region',{name:'Links to other projects'}).locator('.li-row');
       await expect(remote).toContainText('Remote seat');
       await expect(remote).toContainText('Link · Destination · Weight 3');
       const entity='categories/items/objects/seat.md';
@@ -71,7 +73,7 @@ test('workspace links keep stable identities across projects, relinking and deta
       page.on('request',request=>{
         if(request.url().endsWith('/api/v2/query'))requests.push(request.postDataJSON().type);
       });
-      await click('Edit');
+      await click('Edit relation to Remote seat');
       await expect(page.getByRole('combobox',{name:'Target',exact:true})).toContainText('Remote seat');
       await expect(page.getByRole('combobox',{name:'Target project'})).toContainText('Destination');
       if(!app)expect(requests.filter(type=>['workspaceResolve','workspaceLabels'].includes(type))).toEqual(['workspaceLabels']);
@@ -82,7 +84,7 @@ test('workspace links keep stable identities across projects, relinking and deta
       await click('Cancel target change');
       await expect(page.getByRole('combobox',{name:'Target project'})).toContainText('Destination');
       await expect(page.getByRole('combobox',{name:'Target',exact:true})).toContainText('Remote seat');
-      await click('Cancel');
+      await click('Done');
       await remote.click();
       const drawer=page.getByRole('dialog');
       await expect(drawer).toContainText('遠い記事');
@@ -111,6 +113,7 @@ test('workspace links keep stable identities across projects, relinking and deta
         await click('Close');
       }else{
         await click('Close');
+        await click('Show structure');
         await click('Workspace');
         await click('Detach Destination');
         await click('Close');
@@ -170,17 +173,17 @@ test('a saved reference attribute opens the other project and invalid data stays
         await click('Close');
       }
       await page.locator('[data-entity="seat"]').first().click();
-      await click('Edit');
-      await expect(page.getByText('Legacy · Needs review')).toBeVisible();
+      const table=page.getByRole('table',{name:'Properties'});
+      await expect(table.getByRole('row').filter({hasText:'Legacy'})).toContainText('Needs review');
+      await click('Edit Upstream');
       await choose('Upstream project','Destination');
       await choose('Upstream','Remote seat');
-      await click('Save');
-      await expect(page.getByRole('heading',{name:'Local seat'})).toBeVisible();
-      expect(parseDoc(entityPath,await readFile(join(root,entityPath))).attributes)
+      await click('Done');
+      await expect.poll(async()=>parseDoc(entityPath,await readFile(join(root,entityPath))).attributes)
         .toEqual({legacy:'seat',upstream:{project:'b',id:'seat'}});
       await click('Close inspector');
       await page.locator('[data-entity="seat"]').first().click();
-      await expect(page.getByTitle(/^Base · Default · /)).toBeVisible();
+      await expect(table.getByRole('row').filter({hasText:'Home'})).toContainText('Destination');
       await click('Destination');
       await expect(page.getByRole('dialog')).toContainText('Destination');
       await click('Close');
@@ -190,9 +193,8 @@ test('a saved reference attribute opens the other project and invalid data stays
       await expect(drawer).not.toContainText('Local article');
       await click('Close');
       await expect(page.getByText('Needs review',{exact:false})).toHaveCount(1);
-      await click('Edit');
+      await click('Change Upstream');
       await expect(page.getByRole('combobox',{name:'Upstream',exact:true})).toContainText('Remote seat');
-      await expect(page.getByText('Legacy · Needs review')).toBeVisible();
     }finally{await server.close()}
   }finally{
     if(old===undefined)delete process.env.LORE_STATE_DIR;else process.env.LORE_STATE_DIR=old;

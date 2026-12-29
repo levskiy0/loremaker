@@ -55,7 +55,7 @@ export function QuickOpen({actions,recent,initial='',close}:{actions:Action[],re
   function choose(item:Choice|undefined,wiki=false){if(!item)return;if(!item.stay)close();item.run(wiki)}
   const option=(item:Choice)=><button type="button" key={item.id} id={base+item.id} role="option" aria-selected={item===active} tabIndex={-1}
     onPointerMove={()=>{if(item!==active)pick(item.id)}} onClick={e=>choose(item,e.metaKey||e.ctrlKey)}>
-    <i>{item.icon}</i><span>{item.name}{item.detail&&<small>{item.detail}</small>}</span>{item.inside?<ChevronRight size={15}/>:item===active&&<CornerDownLeft size={14}/>}</button>;
+    <i>{item.icon}</i><span><b>{item.name}</b>{item.detail&&<small>{item.detail}</small>}</span>{item.inside?<ChevronRight size={15}/>:item===active&&<CornerDownLeft size={14}/>}</button>;
   return <Dialog open title="Go to" onOpenChange={close}>
     <div className="lq-box">
       <div className="lq-input"><Search size={17}/>
