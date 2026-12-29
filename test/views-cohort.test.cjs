@@ -5,7 +5,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathFor, formatDoc } = require('../core/v2/document.cjs');
 const { openIndex } = require('../core/index/store.cjs');
-const { buildIndex } = require('../core/index/worker.cjs');
+const { DatabaseSync } = require('node:sqlite');
+const { buildIndex, updateIndex } = require('../core/index/worker.cjs');
 const { openSession, dispatch } = require('../core/session.cjs');
 const { members } = require('../core/query/cohort.cjs');
 const { aggregate } = require('../core/query/aggregate.cjs');
@@ -97,6 +98,10 @@ test('typed intersection pages stay bound to the scope, predicate and inherited 
   const dynamic = { filter: { op: 'all', clauses: [combined, { op: 'descendant-of', category: 'infrastructure' },
     { op: 'any', clauses: [eq('enabled', false), eq('missing', 1)] },
     { op: 'none', clauses: [eq('size', -1)] }, { op: 'in', field: 'category', values: ['server'] }] } };
+  const all = { filter: eq('category', 'server') };
+  const first = members(index, scope, all, null, 20);
+  const second = members(index, scope, all, first.next, 20);
+  assert.deepEqual([...ids(first), ...ids(second)], rows.slice(0, 40).map(row => row.id));
   const one = members(index, scope, dynamic);
   assert.equal(one.items.length, 50);
   assert.equal(one.total, 92);
@@ -223,4 +228,93 @@ test('indexed overviews and rare attribute hits remain usable past the dynamic s
   assert.ok(start.next);
   assert.deepEqual(ids(members(index, scope, sparse, start.next)), ['last']);
   assert.equal(members(index, scope, { filter: tag }, null, 500).items.length, 100);
+});
+
+test('precomputed local category pairs follow both changed endpoints and roll back on cancellation', async t => {
+  const edge = (id, target, project = 'p') => ({ id, type: 'owner', weight: 3, target: { project, id: target } });
+  const s = server('s', {}, 'a', { relations: [edge('one', 'a'), edge('self', 's'), edge('remote', 'a', 'q'), edge('root', 'p')] });
+  const other = server('t', {}, 'a', { relations: [edge('one', 's'), edge('hidden', 'b')] });
+  const { root, cacheDir, index, scope } = await fixture(t, s, other);
+  const view = { groupBy: 'category' };
+  let epoch = 1;
+  function check(expected) {
+    // Hide raw adjacency on just this reader. The unfiltered overview must
+    // still be able to answer from the current published counts alone.
+    index.db.exec('CREATE TEMP TABLE edges AS SELECT * FROM main.edges WHERE 0');
+    try {
+      const result = aggregate(index, { ...scope, epoch: ++epoch }, view);
+      assert.deepEqual(result.pairs.map(p => [p.source, p.target, p.count]), expected);
+      assert.equal(result.total, expected.reduce((n, item) => n + item[2], 0));
+      assert.equal(result.revision, index.revision);
+    } finally { index.db.exec('DROP TABLE temp.edges'); }
+  }
+  async function edit(changes, cancel = false) {
+    const paths = [];
+    for (const [id, next] of changes) {
+      const old = index.header(id);
+      if (old && (!next || old.category !== next.category)) {
+        paths.push(pathFor(old));
+        fs.unlinkSync(path.join(root, pathFor(old)));
+      }
+      if (next) {
+        paths.push(pathFor(next));
+        const file = path.join(root, pathFor(next));
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, formatDoc({ lore: 2, name: id, body: '', ...next }));
+      }
+    }
+    const abort = new AbortController();
+    const base = index.revision;
+    const result = await updateIndex(root, cacheDir, abort.signal, ({ phase }) => {
+      if (cancel && phase === 'verifying') abort.abort();
+    }, { projectId: 'p', base, paths, parents: new Map(), fts5: index.generation.fts5 });
+    if (cancel) {
+      assert.equal(result.diagnostics[0].code, 'ABORTED');
+      assert.equal(index.revision, base);
+    } else assert.equal(result.complete, true, JSON.stringify(result.diagnostics));
+  }
+  const initial = [['server', 'server', 2], ['server', 'team', 2]];
+  check(initial);
+  assert.equal(aggregate(index, { ...scope, audiences: ['public'] }, view).total, 3);
+  assert.equal(aggregate(index, { ...scope, allowedFields: ['category'] }, view).total, 0);
+  assert.equal(aggregate(index, scope, { ...view, filter: eq('category', 'server') }).total, 2);
+  await edit([['s', { ...s, body: 'Article only' }]]);
+  check(initial);
+  await edit([['a', { id: 'a', kind: 'entity', category: 'server' }]]);
+  check([['server', 'server', 3], ['server', 'team', 1]]);
+  const moved = { ...s, category: 'team' };
+  await edit([['s', moved], ['t', { ...other, category: 'team' }]]);
+  const both = [['team', 'server', 1], ['team', 'team', 3]];
+  check(both);
+  const remote = { ...moved, relations: [edge('one', 'a', 'q'), edge('self', 's')] };
+  await edit([['s', remote]], true);
+  check(both);
+  await edit([['s', remote]]);
+  check([['team', 'team', 3]]);
+  await edit([['t']]);
+  check([['team', 'team', 1]]);
+  await edit([['s']]);
+  check([]);
+});
+
+test('missing or stale overview data uses scoped SQL until the next full build', async t => {
+  const { root, cacheDir, index, scope } = await fixture(t, server('s'));
+  const view = { groupBy: 'category' };
+  const writer = new DatabaseSync(path.join(cacheDir, 'index.sqlite'));
+  try {
+    writer.exec(`UPDATE category_pairs SET n=900;
+      UPDATE generation SET summary=json_set(summary,'$.categoryPairRevision','old');`);
+    assert.equal(aggregate(index, scope, view).total, 1);
+    writer.exec('DROP TABLE category_pairs');
+    assert.equal(aggregate(index, { ...scope, epoch: 2 }, view).total, 1);
+    const file = pathFor(server('s'));
+    fs.writeFileSync(path.join(root, file), formatDoc({ lore: 2, name: 's', body: '', ...server('s', {}, 'a', { relations: [] }) }));
+    const delta = await updateIndex(root, cacheDir, undefined, undefined,
+      { projectId: 'p', base: index.revision, paths: [file], parents: new Map(), fts5: index.generation.fts5 });
+    assert.equal(delta.complete, true, JSON.stringify(delta.diagnostics));
+    assert.equal(aggregate(index, scope, view).total, 0);
+    const rebuilt = await buildIndex(root, cacheDir);
+    assert.equal(rebuilt.complete, true, JSON.stringify(rebuilt.diagnostics));
+    assert.equal(aggregate(index, { ...scope, epoch: 3 }, view).total, 0);
+  } finally { writer.close(); }
 });

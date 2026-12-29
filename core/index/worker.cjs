@@ -149,6 +149,7 @@ async function build({ root: input, cacheDir, options, control, progress }) {
       }
       generation.counts = counts(validated());
       current = null;
+      stage.pairs.build();
       notify('verifying');
       result = summary(db, { ...generation, root, projectId: project.id, title: project.name, fts5 }, check);
       const revision = revisionFor(entries(db, check));
@@ -390,6 +391,7 @@ async function refresh({ root, cacheDir, request, control, progress }) {
         const schema = compileSchema(index.definitions());
         const get = projections(stage, changed);
         const derived = derivedRows(stage, schema, get, generation);
+        stage.pairs?.adjust(before, changed, -1);
         for (const id of removed) { check(); derived.remove(id); }
         for (const id of affected) { check(); derived.remove(id, !changed.has(id)); }
         for (const id of affected) {
@@ -401,6 +403,7 @@ async function refresh({ root, cacheDir, request, control, progress }) {
           derived.insert(doc, !changed.has(id));
           if (++metrics.revalidated % 128 === 0) notify('validating');
         }
+        stage.pairs?.adjust(before, changed, 1);
       }
       current = null;
       generation.entities = generation.counts.totalEntities;

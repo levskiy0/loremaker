@@ -5,6 +5,7 @@ const { isId, isMap } = require('../v2/value.cjs');
 const { parseDoc } = require('../v2/document.cjs');
 const { validateStored } = require('../v2/patch.cjs');
 const { DatabaseSync } = require('node:sqlite');
+const { categoryPairs } = require('./category-pairs.cjs');
 const { fingerprint, sha, conflict } = require('../v2/recovery.cjs');
 const { fold: searchKey, tokens, spans } = require('../search/terms.cjs');
 
@@ -299,11 +300,14 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
       }
       if (fts5) db.exec('DELETE FROM search');
     } else if (!old.complete || old.fts5 !== fts5) conflict('Full rebuild required');
+    const pairs = categoryPairs(db, project, reset, old.revision, check);
     return {
-      index, db, fts5, lexical: searchRows(db, fts5, project, check),
+      index, db, fts5, pairs, lexical: searchRows(db, fts5, project, check),
       publish(generation) {
         db.prepare('INSERT OR REPLACE INTO generation VALUES (1,?,?,?,?)')
-          .run(root, project, generation.revision, JSON.stringify(generation));
+          .run(root, project, generation.revision, JSON.stringify({
+            ...generation, categoryPairRevision: pairs ? generation.revision : undefined
+          }));
         db.exec('COMMIT');
       },
       close: () => db.close()

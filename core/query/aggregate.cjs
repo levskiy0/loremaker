@@ -2,6 +2,7 @@ const { createHash } = require('node:crypto');
 const { isMap } = require('../v2/value.cjs');
 const { readScope, fail } = require('./access.cjs');
 const { payloads } = require('./cache.cjs');
+const { hasCategoryPairs } = require('../index/category-pairs.cjs');
 const { projection, resolveCohort, scanLimit, validateFilter } = require('./cohort.cjs');
 
 // The unfiltered overview is a pair of indexed groupings. Both ends and
@@ -22,13 +23,15 @@ function categories({ db, graph, grant, project, revision }) {
     buckets.push(entry);
   }
   if (!grant.field('relations') || !buckets.length) return result;
-  const rows = db.prepare(`SELECT s.category AS source,t.category AS target,COUNT(*) AS n
+  const precomputed = !graph && !grant.restricted && grant.allFields && hasCategoryPairs(db, project, revision);
+  const rows = precomputed ? db.prepare('SELECT source,target,n FROM category_pairs ORDER BY source,target').iterate()
+    : db.prepare(`SELECT s.category AS source,t.category AS target,COUNT(*) AS n
     FROM ${graph ? 'temp.graph_edges' : 'edges'} e
     JOIN ${source} s ON s.id=e.source JOIN ${source} t ON t.id=e.target
     WHERE e.project=? AND e.targetProject=?
     ${graph ? 'AND EXISTS(SELECT 1 FROM temp.graph_docs d WHERE d.id=e.type)' : ''}
-    GROUP BY s.category,t.category ORDER BY s.category,t.category`);
-  for (const { source, target, n } of rows.iterate(project, project)) {
+    GROUP BY s.category,t.category ORDER BY s.category,t.category`).iterate(project, project);
+  for (const { source, target, n } of rows) {
     result.total += n;
     const from = shown.get(source), to = shown.get(target);
     if (from) from.edges += n;
