@@ -8,7 +8,8 @@ export type Point={x:number,y:number};
 export type View='Graph'|'Table'|'Wiki';
 export type Workspace={
   openWorkspace:(ref?:Ref)=>void,refreshWorkspace:()=>void,client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
-  onSelect:(id?:string,view?:View)=>void,edit:(id:string,field?:string)=>void,addRelation:(id:string)=>void,
+  placementKey?:string,onSelect:(id?:string,view?:View,placementKey?:string)=>void,
+  edit:(id:string,field?:string,placementKey?:string)=>void,addRelation:(id:string,placementKey?:string)=>void,
   create:(parent?:string,point?:Point)=>void,createCategory:()=>void,
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,

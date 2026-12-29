@@ -114,6 +114,7 @@ function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClien
 
 export function ProjectShell({client}:{client:SessionClient}){
   const [manifest,setManifest]=useState<Manifest>();
+  const [disconnected,setDisconnected]=useState(false);
   const [records,setRecords]=useState<Page>();
   const [results,showResults]=useState(false);
   const [matches,setMatches]=useState<Page & {truncated?:boolean}>();
@@ -132,7 +133,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const editable=!!manifest?.complete && !manifest.stale && manifest.editable===true && !error;
   const trigger=useRef<HTMLButtonElement>(null);
   const [readerVersion,invalidateReader]=useState(0);
-  const board=useEditing(client,manifest,editable,setNotice);
+  const board=useEditing(client,manifest,editable,setNotice,records?.revision);
   const {view,selection}=board;
   const openSearch=(text:string)=>{setSearch(text);setResultCursor(null);setMatches(undefined);showResults(!!text)};
   const items=records?.items??[];
@@ -144,6 +145,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     let generation=0;
     const controller=new AbortController();
     function unavailable(revoked:boolean){
+      setDisconnected(!revoked);
       setManifest(undefined);
       setRecords(undefined);
       setMatches(undefined);
@@ -162,6 +164,7 @@ export function ProjectShell({client}:{client:SessionClient}){
         // A reconnect must confirm both the project and current grant.
         // An index rebuild alone neither grants nor revokes editor access.
         if(next.complete&&!next.stale){
+          setDisconnected(false);
           setEditor(draft=>draft?.project===next.project&&next.editable===true?
             (draft.paused?{...draft,paused:false}:draft):undefined);
         }
@@ -280,7 +283,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   return <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>
     <WorkspaceContext.Provider value={workspace}>
-      <GraphProvider client={board.guarded} checking={!!manifest&&(manifest.stale||!manifest.complete)}>
+      <GraphProvider client={board.guarded} disconnected={disconnected} checking={!!manifest&&(manifest.stale||!manifest.complete)}>
       <main className="lk-kit ls-shell" data-view={view} data-inspect={!!selection&&view!=='Wiki'}>
         <div className="la-main">
           <header className="ls-toolbar">

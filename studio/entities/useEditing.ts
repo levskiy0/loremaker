@@ -1,12 +1,13 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
 import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Drafts';
+import {derivedPlacement,placementKey} from '../views/Projection';
 import type {Placement} from '../views/registry';
 import type {Point,View} from './data';
 
-type Position={selection?:string,view:View,focus?:string};
+type Position={selection?:string,view:View,focus?:string,placementKey?:string};
 type Step={position:Position,trigger:Element|null};
-export function useEditing(client:SessionClient,manifest:Manifest|undefined,editable:boolean,notice:(text:string)=>void){
+export function useEditing(client:SessionClient,manifest:Manifest|undefined,editable:boolean,notice:(text:string)=>void,pageRevision?:string){
   const [drafts]=useState(()=>new Drafts());
   useSyncExternalStore(drafts.subscribe,drafts.snapshot);
   const [position,move]=useState<Position>({view:'Graph'});
@@ -23,6 +24,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const writable=useRef(editable);
   writable.current=editable;
   const ref=(id:string):Ref=>({project,id});
+  const derivedKey=(id:string)=>placementKey(project,derivedPlacement(ref(id)).id);
   const current=selection?drafts.read(ref(selection)):undefined;
   const dirty=drafts.all.some(modified);
   const modalDirty=useRef(false);
@@ -37,6 +39,9 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     return ()=>window.removeEventListener('beforeunload',warn);
   },[client,dirty]);
   useEffect(()=>()=>active.current?.abort(),[]);
+  useEffect(()=>{
+    if(removal&&pageRevision&&pageRevision!==removal.base)setRemoval(undefined);
+  },[removal,pageRevision]);
   // A filtered list cannot decide if an ID still exists. Check the selected
   // ID separately on a revision change, retaining a locally modified copy.
   useEffect(()=>{
@@ -54,16 +59,20 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(running.current)return;
     active.current?.abort();
     if(current&&!modified(current)&&selection!==next.selection)drafts.drop(current.ref);
-    if(position.view!==next.view||position.selection!==next.selection){
+    if(position.view!==next.view||position.selection!==next.selection||position.placementKey!==next.placementKey){
       const step={position,trigger:document.activeElement};
       setHistory([...history.slice(-49),step]);
     }
     setError('');
     move(next);
   }
-  function select(id?:string,next=view){
-    navigate({selection:id,view:next,focus:id===selection?position.focus:undefined});
-    if(!id&&selection)requestAnimationFrame(()=>document.querySelector<HTMLElement>('[data-entity="'+selection+'"]')?.focus());
+  function select(id?:string,next=view,key=id&&id===selection?position.placementKey:undefined){
+    navigate({selection:id,view:next,focus:id===selection?position.focus:undefined,placementKey:key});
+    if(!id&&selection)requestAnimationFrame(()=>{
+      const nodes=document.querySelectorAll<HTMLElement>('[data-entity="'+selection+'"]');
+      const active=[...nodes].find(node=>node.dataset.placementKey===position.placementKey);
+      (active??nodes[0])?.focus();
+    });
   }
   function back(){
     const last=history.at(-1);
@@ -94,11 +103,11 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     const id='ent-'+crypto.randomUUID();
     try{
       drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category:'',body:'',parent});
-      if(point)place(id,point);
+      if(point)place(derivedKey(id),point);
       navigate({view,selection:id});
     }catch(e){notice((e as Error).message)}
   }
-  async function edit(id:string,focus?:string,appendRelation=false){
+  async function edit(id:string,focus?:string,key=id===selection?position.placementKey:undefined,appendRelation=false){
     if(!editable||!base||busy)return;
     const existing=drafts.read(ref(id));
     active.current?.abort();
@@ -116,23 +125,27 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         drafts.put(draft.ref,draft.base,{relations:[...(entity(draft).relations??[]),edge]});
         focus='relation:'+edge.id;
       }
-      navigate({selection:id,view,focus});
+      navigate({selection:id,view,focus,placementKey:key});
     }catch(e){if(!controller.signal.aborted)notice(String(e).includes('Eight pending')?(e as Error).message:'Cannot open this entity. Check the latest revision.')}
   }
   function discard(){
     if(!current||busy)return;
     drafts.drop(current.ref);
     setError('');
-    if(!current.original){place(current.ref.id);back()}
-    else move({view,selection});
+    if(!current.original){place(derivedKey(current.ref.id));back()}
+    else move({...position,focus:undefined});
   }
   async function publish(remove=false){
     if(!selection||!editable||!base||running.current||!remove&&!current)return;
     const change=drafts.read(ref(selection));
-    if(change&&change.base!==base)return;
+    if(change&&change.base!==base){
+      setError('The project changed. Review the latest version before saving or deleting this entity.');
+      return;
+    }
     setBusy(true);running.current=true;setError('');
     try{
       const ops:Operation[]=[];
+      const removedKeys:string[]=[];
       if(remove){
         ops.push({op:'remove',id:selection});
         // A display override must not become a permanent dependency. Remove
@@ -143,7 +156,11 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         if(revision!==base||header?.kind!=='project')throw Error('STALE_BASE');
         const graph=header.graph as {placements?:Placement[]}|undefined;
         if(Array.isArray(graph?.placements)){
-          const placements=graph.placements.filter(p=>p?.ref?.project!==project||p.ref.id!==selection);
+          const placements=graph.placements.filter(p=>{
+            if(p?.ref?.project!==project||p.ref.id!==selection)return true;
+            removedKeys.push(placementKey(project,p.id));
+            return false;
+          });
           if(placements.length!==graph.placements.length){
             const doc=await readDocument(client,target,base);
             ops.push({op:'put',doc:{...doc,graph:{...graph,placements}}});
@@ -172,8 +189,14 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       const receipt=await client.commit(review.reviewId);
       if(ops.length===1&&!remove)drafts.committed(ref(selection),review.base,receipt.revision);
       else drafts.drop(ref(selection));
-      if(remove)place(selection);
-      move({view,selection:remove?undefined:selection,focus:remove?undefined:position.focus});
+      if(remove){
+        removedKeys.push(derivedKey(selection));
+        setPositions(old=>{
+          const next=new Map(old);
+          for(const key of removedKeys)next.delete(key);
+          return next;
+        });
+      }
       notice(remove?'Entity deleted':'Entity saved');
     }catch(e){
       if(remove){setRemoval(undefined);move(position)}
@@ -186,6 +209,6 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(active instanceof HTMLInputElement&&active.closest('.lk-add-tag'))active.blur();
     void publish();
   }
-  return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string)=>edit(id,undefined,true),discard,save,remove:()=>publish(true),
+  return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string,key?:string)=>edit(id,undefined,key,true),discard,save,remove:()=>publish(true),
     drafts,busy,error,guarded,current,removal};
 }

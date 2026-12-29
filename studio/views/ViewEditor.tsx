@@ -6,7 +6,7 @@ import {RadioGroup,Switch} from '../kit/Inputs';
 import {message,Select,Sheet,TextField,useSchema} from '../schema/controls';
 import {useRequest,useWorkspace,type Point} from '../entities/data';
 import {Picture,tint} from '../entities/Picture';
-import {derivedPlacement} from './Projection';
+import {derivedPlacement,placementKey} from './Projection';
 import {childModes,graphView,incompatible,renderers,resolveAppearance,ruleFor,zoomLevels,
   type Appearance,type CategoryHint,type Placement,type Renderer,type Style,type View} from './registry';
 import './graph.css';
@@ -69,9 +69,9 @@ export function NodeContent({appearance,name,face,count,scale=1,list=false}:{
 }
 function Preview({appearance,name,face,count}:{appearance:Appearance,name:string,face?:Face,count?:number}){
   const {renderer,children,zoomDetail}=appearance;
-  const {width,height}=nodeSize(appearance);
+  const {width,height,compact}=nodeSize(appearance);
   return <div className="lv-preview" role="group" aria-label="Preview" aria-live="polite">
-    <div className="lv-sample" data-renderer={renderer.name} data-shape={face?.shape??'circle'}
+    <div className="lv-sample" data-detail={compact?'compact':'detailed'} data-renderer={renderer.name} data-shape={face?.shape??'circle'}
       style={{width,height,'--tint':tint(face?.category,face?.color)} as CSSProperties}>
       <NodeContent appearance={appearance} name={name} face={face} count={count}/>
     </div>
@@ -112,17 +112,17 @@ export function CategoryAppearance({id,name,parent,style,patch}:{
 
 // Replacing a sparse override never moves another item or erases future
 // settings, such as image references, that this editor does not own.
-function replace<T extends object>(items:T[],prior:T|undefined,next:T,identity:string[]){
-  const keep=Object.entries(next).some(([key,value])=>!identity.includes(key)&&value!==undefined);
+function replace<T extends object>(items:T[],prior:T|undefined,next:T,identity:string[],preserve=false){
+  const keep=preserve||Object.entries(next).some(([key,value])=>!identity.includes(key)&&value!==undefined);
   if(!prior)return keep?[...items,next]:items;
   return keep?items.map(item=>item===prior?next:item):items.filter(item=>item!==prior);
 }
 
 type EditorProps={
   graph:GraphSettings,item:Summary,placement:Placement,face?:Face,count?:number,point?:Point,
-  onSave:(next:GraphSettings)=>Promise<void>,onClose:()=>void,disabled?:boolean,client?:SessionClient
+  onSave:(next:GraphSettings)=>Promise<void>,onClose:()=>void,disabled?:boolean,hidden?:boolean,client?:SessionClient
 };
-export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose,disabled,client}:EditorProps){
+export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose,disabled,hidden,client}:EditorProps){
   const category=categoryOf(item,face);
   const [scope,setScope]=useState('placement');
   const [local,setLocal]=useState(placement);
@@ -158,13 +158,18 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
   async function save(){
     if(busy||disabled||invalid||!dirty)return;
     const previous=graph.placements.find(p=>p.id===local.id);
-    const placements=placementChanged?replace(graph.placements,previous,local,['id','ref']):graph.placements;
+    // An identity-only occurrence may still distinguish duplicates or own
+    // nested placements. Only drop a genuinely redundant sparse override.
+    const preserve=graph.placements.some(p=>p.parentPlacement===local.id||
+      p.id!==local.id&&p.ref.id===local.ref.id&&p.ref.project===local.ref.project);
+    const placements=placementChanged?replace(graph.placements,previous,local,['id','ref'],preserve):graph.placements;
     setBusy(true);setError('');
     try{
       await onSave(JSON.parse(JSON.stringify({...graph,view,placements})));
       onClose();
     }catch(e){setError(message(e));setBusy(false)}
   }
+  if(hidden)return null;
   return <Sheet title="Graph appearance" icon={LayoutPanelTop} action={busy?'Saving…':'Save'}
     dirty={dirty} busy={busy} disabled={busy||disabled||!dirty||invalid} onSubmit={save} onClose={onClose}
     error={disabled?'The project changed. Reopen to use the latest version.':error}>
@@ -215,22 +220,25 @@ function settings(data:unknown):GraphSettings|undefined{
   return graph;
 }
 
-export function GraphProvider({client,checking,children}:{client:SessionClient,checking:boolean,children:ReactNode}){
+export function GraphProvider({client,checking,disconnected,children}:{
+  client:SessionClient,checking:boolean,disconnected:boolean,children:ReactNode
+}){
   const {base,editable,project}=useSchema();
   const {view,notice,place,positions}=useWorkspace();
   const [editor,setEditor]=useState<Target & {graph:GraphSettings,base:string}>();
-  const enabled=editable&&view==='Graph';
+  const enabled=!disconnected&&editable&&view==='Graph';
   const header=useRequest(enabled?{type:'get',ref:{project,id:project}}:undefined)?.data?.header;
   const graph=useMemo(()=>header?.kind==='project'?settings(header.graph):undefined,[header]);
   const writable=useRef(false);
-  const current=enabled&&editor?.base===base;
+  const sameProject=editor?.item.ref.project===project;
+  const current=enabled&&sameProject&&editor?.base===base;
   useLayoutEffect(()=>{
     writable.current=current;
     return ()=>{writable.current=false};
   },[current]);
-  // A pending index temporarily pauses writes. Only a confirmed loss of
-  // access tears down the selected item's editor and its private preview.
-  const retain=view==='Graph'&&(editable||checking);
+  // Keep draft state off the DOM while disconnected. A fresh manifest
+  // must verify the same project and editing grant before remounting the form.
+  const retain=view==='Graph'&&(disconnected||checking||sameProject&&editable);
   useEffect(()=>{if(!retain)setEditor(undefined)},[retain]);
   async function save(next:GraphSettings){
     if(!editor||!writable.current)throw Error('STALE_BASE');
@@ -240,26 +248,27 @@ export function GraphProvider({client,checking,children}:{client:SessionClient,c
     if(!writable.current||review.counts.blocking||review.counts.review)throw Error('STALE_BASE');
     await client.commit(review.reviewId);
     const update=next.placements.find(p=>p.id===editor.placement.id);
-    if(update?.x!==editor.placement.x||update?.y!==editor.placement.y)place(editor.item.ref.id);
+    if(update?.x!==editor.placement.x||update?.y!==editor.placement.y)place(placementKey(project,editor.placement.id));
     notice('Graph appearance saved');
   }
   return <GraphContext.Provider value={{graph:graph??empty,open:graph?target=>setEditor({...target,graph,base}):undefined}}>
     {children}
-    {retain&&editor&&<ViewEditor {...editor} client={client} point={positions.get(editor.item.ref.id)}
-      disabled={!current} onSave={save} onClose={()=>setEditor(undefined)}/>}
+    {retain&&editor&&<ViewEditor {...editor} client={client} point={positions.get(placementKey(project,editor.placement.id))}
+      hidden={disconnected||!sameProject} disabled={!current} onSave={save} onClose={()=>setEditor(undefined)}/>}
   </GraphContext.Provider>;
 }
 
 export function GraphAppearance({item,face,count}:{item:Summary,face?:Face,count?:number}){
   const {graph,open}=useContext(GraphContext);
-  const {view}=useWorkspace();
+  const {view,placementKey:active}=useWorkspace();
   const {editable}=useSchema();
   if(view!=='Graph'||!editable)return null;
-  const placement=graph.placements.find(p=>p.ref.id===item.ref.id&&p.ref.project===item.ref.project)??
+  const candidates=graph.placements.filter(p=>p.ref.id===item.ref.id&&p.ref.project===item.ref.project);
+  const placement=candidates.find(p=>placementKey(item.ref.project,p.id)===active)??candidates[0]??
     derivedPlacement(item.ref,new Set(graph.placements.map(p=>p.id)));
   const {renderer,children,zoomDetail}=resolveAppearance(placement,graph.view,categoryOf(item,face));
   return <section className="lv-summary">
-    <Button aria-label="Graph appearance" className="ls-expand" disabled={!open}
+    <Button aria-label="Graph appearance" className="ls-expand" disabled={!open||!face}
       onClick={()=>open?.({item,face,count,placement})}><LayoutPanelTop size={15}/>Graph appearance<ChevronRight size={15}/></Button>
     <small>{renderers[renderer.name]} · {origins[renderer.origin]} / {childModes[children.name]} · {origins[children.origin]} / {zoomLevels[zoomDetail.name]} · {origins[zoomDetail.origin]}</small>
     {renderer.reason&&<small className="lv-warning">{renderer.reason} Using a circle and list.</small>}

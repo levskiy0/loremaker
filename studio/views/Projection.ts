@@ -9,6 +9,7 @@ export type SceneModel={
   placements:ScenePlacement[],endpoints:Anchor[],proxies:Anchor[],edges:Graph['edges'],totals:{nodes:number,edges:number}
 };
 const address=(ref:Ref)=>JSON.stringify([ref.project,ref.id]);
+export const placementKey=(sheet:string,id:string)=>JSON.stringify([sheet,id]);
 export function derivedPlacement(ref:Ref,reserved?:Set<string>):Placement{
   let id='d-'+ref.project.length+'-'+ref.project+'-'+ref.id;
   while(reserved?.has(id))id='d-'+id;
@@ -26,7 +27,7 @@ export function project(window:Window,sheet:Sheet):SceneModel{
     const item=allowed.get(source);
     if(staged.size===200||!item||staged.has(placement.id))return;
     const hint=item.category?{...item.hint,id:item.category}:undefined;
-    const key=JSON.stringify([sheet.id,placement.id]);
+    const key=placementKey(sheet.id,placement.id);
     staged.set(placement.id,{...placement,key,ref:item.ref,item,appearance:resolveAppearance(placement,sheet.view,hint)});
     used.add(source);
   }

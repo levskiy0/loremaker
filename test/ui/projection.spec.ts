@@ -118,7 +118,19 @@ test('category fallback is inherited, replaceable and reset without changing a p
   expect(await readFile(join(root,'project.md'))).toEqual(before);
 });
 
-test('an external revision pauses the staged appearance and preserves coordinates',async({fixture:{page,root}})=>{
+test('an external revision pauses the staged appearance and preserves coordinates',async({fixture:{page,root,host}})=>{
+  if(host==='browser'){
+    await page.addInitScript(()=>{
+      const send=window.fetch;
+      window.fetch=(url,init)=>{
+        if(url!=='/api/v2/events')return send(url,init);
+        const stop=new AbortController();
+        window.addEventListener('disconnect',()=>stop.abort(),{once:true});
+        return send(url,{...init,signal:AbortSignal.any([stop.signal,init!.signal!])});
+      };
+    });
+    await page.reload();
+  }
   await seed(root,[{kind:'category',id:'tools',name:'Tools'},
       {kind:'entity',id:'blue',category:'tools',name:'Blue lamp'}]);
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
@@ -129,6 +141,14 @@ test('an external revision pauses the staged appearance and preserves coordinate
   await page.getByRole('switch',{name:'Fixed position'}).check();
   const x=page.getByLabel('X',{exact:true});
   await x.fill('-17.25');
+  if(host==='browser'){
+    await page.evaluate(()=>window.dispatchEvent(new Event('disconnect')));
+    await expect(button('Retry')).toBeVisible();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(x).toHaveCount(0);
+    await expect(button('Retry')).toHaveCount(0,{timeout:8000});
+    await expect(x).toHaveValue('-17.25');
+  }
   await expect(button('Save')).toBeEnabled();
   const project=join(root,'project.md');
   const next=formatDoc({...parseDoc('project.md',await readFile(project)),name:'Renamed externally'});
@@ -185,4 +205,74 @@ test('deletion removes only matching defaults, atomically, after confirmation',a
   expect(await readFile(parent)).toEqual(beforeParent);
   await expect(readFile(child)).rejects.toMatchObject({code:'ENOENT'});
   expect(staleReads).toEqual([]);
+});
+
+test('duplicate placements have individual geometry, selection and reset while sharing entity data',async({fixture:{page,root}})=>{
+  await seed(root,[{kind:'category',id:'tools',name:'Tools'},
+    {kind:'entity',id:'lamp',category:'tools',name:'Blue lamp'}]);
+  const source=join(root,'categories/tools/objects/lamp.md');
+  const bytes=await readFile(source);
+  const project=join(root,'project.md');
+  const doc=parseDoc('project.md',await readFile(project));
+  const ref={project:doc.id,id:'lamp'};
+  const first={id:'left',ref,renderer:'icon',x:-250,y:-90};
+  const second={id:'right',ref,renderer:'table',x:230,y:50};
+  const graph={view:{mode:'graph',layout:'manual'},placements:[first,second]};
+  await writeFile(project,formatDoc({...doc,graph}));
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const nodes=button('Blue lamp');
+  const left=nodes.first(),right=nodes.last();
+  await expect(nodes).toHaveCount(2);
+  await expect(left).toHaveCSS('left','-250px');
+  await expect(right).toHaveCSS('left','230px');
+  await right.press('Enter');
+  await expect(right).toHaveAttribute('aria-pressed','true');
+  await expect(left).toHaveAttribute('aria-pressed','false');
+  await expect(page.getByRole('heading',{name:'Blue lamp'})).toBeVisible();
+  await button('Graph appearance').click();
+  await expect(page.getByLabel('X',{exact:true})).toHaveValue('230');
+  await page.getByRole('combobox',{name:'Renderer'}).click();
+  await page.getByRole('option',{name:'Frame',exact:true}).click();
+  await button('Save').click();
+  await expect(right).toHaveAttribute('data-renderer','frame');
+  await expect(left).toHaveAttribute('data-renderer','icon');
+  expect(parseDoc('project.md',await readFile(project)).graph.placements).toEqual([first,{...second,renderer:'frame'}]);
+  await button('Graph appearance').click();
+  await button('Reset placement').click();
+  await button('Save').click();
+  await expect(right).toHaveAttribute('data-renderer','circle');
+  await expect(nodes).toHaveCount(2);
+  expect(parseDoc('project.md',await readFile(project)).graph.placements).toEqual([first,{id:'right',ref}]);
+  await button('Close inspector').click();
+  await expect(right).toBeFocused();
+  const box=(await right.boundingBox())!;
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width/2+50,box.y+box.height/2-65,{steps:5});
+  await page.mouse.up();
+  const moved=(await right.boundingBox())!;
+  expect(moved.x-box.x).toBeCloseTo(50,0);
+  await expect(left).toHaveCSS('left','-250px');
+  await right.click();
+  await button('Wiki').click();
+  await button('Graph').click();
+  await expect(nodes).toHaveCount(2);
+  await expect(right).toHaveAttribute('aria-pressed','true');
+  await expect(left).toHaveAttribute('aria-pressed','false');
+  expect(await readFile(source)).toEqual(bytes);
+});
+
+test('a compact round preview omits the resting caption',async({fixture:{page,root}})=>{
+  await seed(root,[{kind:'category',id:'tools',name:'Tools'},
+    {kind:'entity',id:'lamp',category:'tools',name:'Lamp'}]);
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  await button('Lamp').click();
+  await button('Graph appearance').click();
+  const caption=page.getByRole('group',{name:'Preview'}).locator('.la-caption');
+  await expect(caption).toBeVisible();
+  await page.getByRole('combobox',{name:'Zoom detail'}).click();
+  await page.getByRole('option',{name:'Compact',exact:true}).click();
+  await expect(caption).toBeHidden();
+  await button('Reset placement').click();
+  await expect(caption).toBeVisible();
 });

@@ -137,6 +137,8 @@ test('temporary verification preserves the staged editor but revoked access tear
   const project={lore:2,kind:'project',id:'demo',name:'Demo'};
   const category={lore:2,kind:'category',id:'tools',name:'Private tools'};
   let current=manifest;
+  let release!:()=>void;
+  const delayed=new Promise<void>(resolve=>{release=resolve});
   let publish:(event:unknown)=>void=()=>{};
   vi.stubGlobal('loreDesktop',{load:async()=>manifest,dirty:()=>{},onCommand:()=>()=>{},v2:{
     subscribe(fn:typeof publish){publish=fn;return ()=>{}},
@@ -150,7 +152,10 @@ test('temporary verification preserves the staged editor but revoked access tear
         return {...page,item:{...item,ref,kind:header.kind},header:current.editable?header:undefined};
       }
       if(type==='neighbors')return {...page,nodes:[item],edges:[]};
-      if(type==='faces')return {...page,items:[{ref:item.ref,shape:'circle',category:category.id,categoryName:category.name}]};
+      if(type==='faces'){
+        await delayed;
+        return {...page,items:[{ref:item.ref,shape:'circle',category:category.id,categoryName:category.name,renderer:'frame'}]};
+      }
       return {...page,types:{}};
     }
   }});
@@ -163,7 +168,11 @@ test('temporary verification preserves the staged editor but revoked access tear
   try{
     const user=userEvent.setup();
     await user.click(await screen.findByRole('button',{name:item.name}));
-    await user.click(await screen.findByRole('button',{name:'Graph appearance'}));
+    const open=await screen.findByRole('button',{name:'Graph appearance'});
+    expect(open).toBeDisabled();
+    await act(async()=>release());
+    await user.click(open);
+    expect(screen.getByRole('group',{name:'Preview'})).toHaveTextContent('Frame');
     await user.click(screen.getByRole('switch',{name:'Fixed position'}));
     const x=screen.getByLabelText('X');
     await user.clear(x);
@@ -173,6 +182,14 @@ test('temporary verification preserves the staged editor but revoked access tear
     await change({});
     expect(x).toHaveValue(17);
     expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
+    await act(async()=>publish({...manifest,state:'offline',complete:false,revision:null}));
+    expect(screen.queryByLabelText('X')).toBeNull();
+    await change({editable:false,complete:false,stale:true});
+    expect(screen.queryByLabelText('X')).toBeNull();
+    await change({});
+    expect(screen.getByLabelText('X')).toHaveValue(17);
+    expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
+    await act(async()=>publish({...manifest,state:'offline',complete:false,revision:null}));
     await change({editable:false});
     expect(screen.queryByRole('dialog',{name:'Graph appearance'})).toBeNull();
     expect(screen.queryByText('Private tools')).toBeNull();

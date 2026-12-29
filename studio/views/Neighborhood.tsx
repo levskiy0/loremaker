@@ -7,7 +7,7 @@ import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
 import type {Summary} from '../host';
 import {categoryOf,NodeContent,nodeSize,useGraphSettings} from './ViewEditor';
-import {project as projectScene} from './Projection';
+import {project as projectScene,type ScenePlacement} from './Projection';
 import {tint} from '../entities/Picture';
 import {useFaces,useWindow,useWorkspace,type Point} from '../entities/data';
 import './graph.css';
@@ -32,9 +32,9 @@ function boundary(shape:string|undefined,x:number,y:number){
   if(shape==='hexagon')return 31/Math.max(a+b/2,b);
   return 31;
 }
-type MenuState={item?:Summary,point?:Point,trigger:HTMLElement,x:number,y:number};
+type MenuState={item?:ScenePlacement,point?:Point,trigger:HTMLElement,x:number,y:number};
 export function Neighborhood(){
-  const {selection,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place}=useWorkspace();
+  const {selection,placementKey,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place}=useWorkspace();
   const {editable,project}=useSchema();
   const surface=useRef<HTMLElement>(null);
   const [bounds,setBounds]=useState({width:900,height:750});
@@ -74,18 +74,25 @@ export function Neighborhood(){
   const children=new Map<string,number>();
   for(const node of nodes)if(node.parent)children.set(node.parent,(children.get(node.parent)??0)+1);
   const offset=Math.min(start,pageStart(visible.length-1));
-  const anchors=new Map(visible.map(({ref,x,y},i)=>[ref.id,x!==undefined&&y!==undefined?{x,y}:
-    positions.get(ref.id)??location(i,visible.length,bounds.width,bounds.height)]));
-  const sizes=new Map(visible.map(({ref,appearance})=>[ref.id,nodeSize(appearance,scale)]));
-  function radius(id:string,x:number,y:number){
-    const size=sizes.get(id)!;
-    if(size.round)return boundary(faces.get(id)?.shape,x,y);
+  const anchors=new Map(visible.map(({key,x,y},i)=>[key,x!==undefined&&y!==undefined?{x,y}:
+    positions.get(key)??location(i,visible.length,bounds.width,bounds.height)]));
+  const sizes=new Map(visible.map(({key,appearance})=>[key,nodeSize(appearance,scale)]));
+  // Each relation is drawn once. Prefer its selected occurrence when the
+  // same entity is shown in multiple positions, otherwise use the first.
+  const endpoints=new Map<string,ScenePlacement>();
+  for(const node of visible){
+    if(!endpoints.has(node.ref.id)||node.key===placementKey)endpoints.set(node.ref.id,node);
+  }
+  const selected=selection?endpoints.get(selection)?.key:undefined;
+  function radius(node:ScenePlacement,x:number,y:number){
+    const size=sizes.get(node.key)!;
+    if(size.round)return boundary(faces.get(node.ref.id)?.shape,x,y);
     return Math.min(size.width/2/Math.abs(x),size.height/2/Math.abs(y));
   }
   const edges=scene.edges;
   const labels=useNames('relation',edges.flatMap(edge=>edge.type?[edge.type]:[]));
-  function select(id:string){if(!drag.current?.active)onSelect(id);drag.current=undefined}
-  function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item?:Summary){
+  function select(id:string,key:string){if(!drag.current?.active)onSelect(id,'Graph',key);drag.current=undefined}
+  function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item?:ScenePlacement){
     if(!item&&(list||!editable))return;
     event.preventDefault();
     event.stopPropagation();
@@ -102,14 +109,14 @@ export function Neighborhood(){
     setMenu({trigger,item,x,y,point});
   }
   function reset(){place();move({x:0,y:0});zoom(1)}
-  const target=menu?.item?.ref.id;
+  const target=menu?.item?.ref.id,key=menu?.item?.key;
   const actions=target?[
-    ...editable?[{label:'Edit',run:()=>edit(target)},{label:'Add child',run:()=>create(target)},
-      {label:'Add relation',run:()=>addRelation(target)}]:[],
-    {label:'Open in Wiki',run:()=>onSelect(target,'Wiki')},
+    ...editable?[{label:'Edit',run:()=>edit(target,undefined,key)},{label:'Add child',run:()=>create(target)},
+      {label:'Add relation',run:()=>addRelation(target,key)}]:[],
+    {label:'Open in Wiki',run:()=>onSelect(target,'Wiki',key)},
     {label:'Locate in graph',run:()=>{
-      const point=anchors.get(target);
-      onSelect(target);
+      const point=key&&anchors.get(key);
+      onSelect(target,'Graph',key);
       setList(false);
       move(point?{x:-point.x*scale,y:-point.y*scale}:{x:0,y:0});
     }}
@@ -148,7 +155,7 @@ export function Neighborhood(){
       if(list||event.button!==0)return;
       const node=(event.target as HTMLElement).closest<HTMLElement>('[data-entity]');
       if(!hand&&node?.dataset.fixed)return;
-      const id=hand?undefined:node?.dataset.entity;
+      const id=hand?undefined:node?.dataset.placementKey;
       drag.current={id,x:event.clientX,y:event.clientY,origin:id?anchors.get(id)!:pan,active:false};
     }} onPointerMove={event=>{
       const state=drag.current;
@@ -164,33 +171,36 @@ export function Neighborhood(){
           <defs><marker id="edge-tip" orient="auto" refX="7" refY="3" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="6">
             <path d="M0 0 L8 3 L0 6 L2 3 Z" fill="#88b9d1"/></marker></defs>
           {edges.map(edge=>{
-            const a=edge.source.id,b=edge.target.id,start=anchors.get(a),end=anchors.get(b);
-            const active=!![a,b].find(id=>id===selection||id===hover);
-            if(!start||!end||(!showWeak&&!active&&edge.weight===1))return null;
+            const a=endpoints.get(edge.source.id),b=endpoints.get(edge.target.id);
+            if(!a||!b)return null;
+            const active=[a,b].some(node=>node.key===selected||node.key===hover);
+            if(!showWeak&&!active&&edge.weight===1)return null;
+            const start=anchors.get(a.key)!,end=anchors.get(b.key)!;
             const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
             if(!length)return null;
             const x=dx/length,y=dy/length,r=radius(a,x,y),s=radius(b,x,y);
             if(length<r+s+3)return null;
             const label=edge.type?(labels.get(edge.type)??edge.type)+' · '+edge.weight:'Parent';
-            return <g key={edge.family+'/'+a+'/'+edge.id}>
+            return <g key={edge.family+'/'+a.key+'/'+edge.id}>
               <line x1={start.x+x*r} y1={start.y+y*r} x2={end.x-x*s} y2={end.y-y*s} markerEnd="url(#edge-tip)"
                 stroke={active?'#8acde4':'#59677f'} strokeWidth={.6+(edge.weight??1)*.42}/>
               {(active||edges.length<15)&&<text x={(start.x+end.x)/2} y={(start.y+end.y)/2-5}>{label.slice(0,24)}</text>}
             </g>;
           })}
         </svg>}
-        {(list?visible.slice(offset,offset+pageSize):visible).map(({item,key,appearance,x,y})=>{
-          const id=item.ref.id,point=anchors.get(id)!,face=faces.get(id);
-          const size=sizes.get(id)!;
-          return <button type="button" key={key} className={list?'la-list-row':'la-node'} data-entity={id}
+        {(list?visible.slice(offset,offset+pageSize):visible).map(node=>{
+          const {item,key,appearance,x,y}=node;
+          const id=item.ref.id,point=anchors.get(key)!,face=faces.get(id);
+          const size=sizes.get(key)!;
+          return <button type="button" key={key} className={list?'la-list-row':'la-node'} data-entity={id} data-placement-key={key}
             data-renderer={appearance.renderer.name} data-fixed={x!==undefined&&y!==undefined||undefined}
             data-detail={size.compact?'compact':'detailed'} data-children={appearance.children.name}
-            aria-label={item.name??id} aria-pressed={selection===id} data-shape={face?.shape??'circle'}
-            onClick={()=>select(id)} onPointerEnter={()=>setHover(id)} onPointerLeave={()=>setHover(undefined)}
-            onFocus={()=>setHover(id)} onBlur={()=>setHover(undefined)}
-            onContextMenu={e=>context(e,item)} onKeyDown={e=>{
-              if(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey))context(e,item);
-              if(e.key==='Enter'&&e.altKey){e.preventDefault();onSelect(id,'Wiki')}
+            aria-label={item.name??id} aria-pressed={selected===key} data-shape={face?.shape??'circle'}
+            onClick={()=>select(id,key)} onPointerEnter={()=>setHover(key)} onPointerLeave={()=>setHover(undefined)}
+            onFocus={()=>setHover(key)} onBlur={()=>setHover(undefined)}
+            onContextMenu={e=>context(e,node)} onKeyDown={e=>{
+              if(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey))context(e,node);
+              if(e.key==='Enter'&&e.altKey){e.preventDefault();onSelect(id,'Wiki',key)}
             }}
             style={{'--tint':tint(item.category,face?.color),left:point.x,top:point.y,
               ...(!list&&!size.round&&{width:size.width,height:size.height})} as CSSProperties}>
