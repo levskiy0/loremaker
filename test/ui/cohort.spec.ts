@@ -55,6 +55,10 @@ test('create live and fixed cohorts from the project and inspect a saved member'
 
 test('nested filters retain decimal drafts and cannot save incomplete numbers',async({fixture})=>{
   const {page}=fixture;
+  const failures:string[]=[];
+  page.on('response',response=>{
+    if(response.status()===400&&response.url().endsWith('/query'))failures.push(response.request().postData()??'');
+  });
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   const field=(name:string)=>page.getByLabel(name,{exact:true});
   async function choose(name:string,value:string) {
@@ -76,9 +80,8 @@ test('nested filters retain decimal drafts and cannot save incomplete numbers',a
   await expect(button('Save cohort')).toBeEnabled();
   await choose('Condition','Range');
   await field('Field').fill('size');
-  await field('Minimum').click();
+  await expect(button('Save cohort')).toBeDisabled();
   await field('Minimum').pressSequentially('-0.5');
-  await field('Maximum').click();
   await field('Maximum').pressSequentially('1.25');
   await expect(field('Minimum')).toHaveValue('-0.5');
   await expect(field('Maximum')).toHaveValue('1.25');
@@ -90,4 +93,5 @@ test('nested filters retain decimal drafts and cannot save incomplete numbers',a
   expect(await page.getByRole('dialog').locator('.lk-body').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   await button('Save cohort').click();
   await expect(button('Nested values')).toBeVisible();
+  expect(failures).toEqual([]);
 });

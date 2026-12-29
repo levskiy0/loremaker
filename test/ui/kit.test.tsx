@@ -242,3 +242,20 @@ test('externally closing a menu clears its submenu before reopening',async()=>{
   view.rerender(menu(true));
   expect(screen.getByRole('menuitem',{name:'Templates'})).toHaveFocus();
 });
+
+test.each(['Enter','click'])('a picker closed by %s keeps focus on the next field during typing',async(method)=>{
+  const user=userEvent.setup();
+  render(<>
+    <Combobox label="Category" options={categories} value="" onChange={()=>{}}/>
+    <input aria-label="Minimum"/>
+  </>);
+  const input=screen.getByLabelText('Minimum');
+  await user.click(screen.getByRole('combobox'));
+  if(method==='Enter')fireEvent.keyDown(screen.getByRole('searchbox'),{key:'Enter'});
+  else fireEvent.click(screen.getByRole('option',{name:'Folder 0'}));
+  expect(screen.queryByRole('listbox')).toBeNull();
+  input.focus();
+  await user.keyboard('-0.5');
+  expect(input).toHaveFocus();
+  expect(input).toHaveValue('-0.5');
+});

@@ -42,12 +42,24 @@ function Numeric({label,value,change,optional=false}:{
       change(number);
     }}/>;
 }
-function numbersReady(p:Predicate):boolean {
-  if('clauses' in p)return p.clauses.every(numbersReady);
-  if(p.op==='eq')return !Number.isNaN(p.value);
-  if(p.op==='in')return !p.values.some(Number.isNaN);
-  if(p.op==='range')return !Number.isNaN(p.min)&&!Number.isNaN(p.max);
-  return true;
+function filterHint(p:Predicate):string|undefined {
+  if('clauses' in p){
+    for(const child of p.clauses){
+      const hint=filterHint(child);
+      if(hint)return hint;
+    }
+    return;
+  }
+  if('field' in p&&(!p.field.trim()||p.field==='attributes.'))return 'Enter a field to preview its members.';
+  if(p.op==='tag'&&!p.value)return 'Enter a tag.';
+  if(p.op==='relation'&&!p.type)return 'Choose a relation type.';
+  if(p.op==='descendant-of'&&!p.category||p.op==='eq'&&p.field==='category'&&!p.value)return 'Choose a category.';
+  if(p.op==='eq'&&Number.isNaN(p.value)||p.op==='in'&&p.values.some(Number.isNaN))return 'Complete the number.';
+  if(p.op==='range'){
+    if(p.min===undefined&&p.max===undefined)return 'Enter a minimum or maximum.';
+    if(Number.isNaN(p.min)||Number.isNaN(p.max))return 'Complete the number.';
+    if(p.min!==undefined&&p.max!==undefined&&p.min>p.max)return 'Minimum must be at most the maximum.';
+  }
 }
 
 function ScalarInput({value,change}:{value:Scalar,change:(value:Scalar)=>void}){
@@ -188,8 +200,8 @@ function CohortForm({client,onSelect,draft,back}:{draft:Draft,back:()=>void}&Pro
   const running=useRef(false);
   const writable=useRef(false);
   const cohort:Cohort=mode==='static'?{id:doc.id,members:selected}:{id:doc.id,filter};
-  const valid=mode==='static'||numbersReady(filter);
-  const page=useWindow(editable&&valid?{type:'members',cohort,limit:10} as const:undefined);
+  const hint=mode==='dynamic'?filterHint(filter):undefined;
+  const page=useWindow(editable&&!hint?{type:'members',cohort,limit:10} as const:undefined);
   const total=page.data?.total;
   const dirty=name!==doc.name||JSON.stringify(original??expression)!==JSON.stringify(mode==='static'?selected:filter);
   const stale=base!==draft.base;
@@ -230,6 +242,7 @@ function CohortForm({client,onSelect,draft,back}:{draft:Draft,back:()=>void}&Pro
     </>}
     <div className="ls-section">
       <h3>Preview</h3>
+      {hint&&<p role="status">{hint}</p>}
       {page.error&&<p role="status">{page.error.includes('FILTER_LIMIT')?'Use up to 64 conditions and 8 levels.':
         'Complete the filter and check the field values.'}</p>}
       {page.data&&<>

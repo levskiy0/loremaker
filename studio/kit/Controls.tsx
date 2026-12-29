@@ -140,7 +140,13 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
       </button>
     </Popover.Trigger>
     {open && container && <Popover.Portal container={container}>
-      <Popover.Content role="presentation" className="lk-kit lk-menu" sideOffset={5} align="end" collisionPadding={10}>
+      <Popover.Content role="presentation" className="lk-kit lk-menu" sideOffset={5} align="end" collisionPadding={10}
+        onCloseAutoFocus={event=>{
+          // Restoration runs after unmount. Keep focus if the user has
+          // already started editing another field in the meantime.
+          const doc=container.ownerDocument;
+          if(doc.activeElement&&doc.activeElement!==doc.body&&doc.activeElement!==trigger.current)event.preventDefault();
+        }}>
         <div className="lk-search">
           <Search size={16}/>
           <input type="search" autoComplete="off" spellCheck={false}
