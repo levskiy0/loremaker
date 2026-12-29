@@ -40,6 +40,32 @@ test('preserves BOM-prefixed input bytes, Unicode, CRLF and intentional body whi
   assert.deepEqual(parseDoc(file, formatDoc(doc)), doc);
 });
 
+test('only LF and CRLF lines delimit a header, including when a field contains three dashes', () => {
+  for (const sep of ['\u2028', '\u2029', '\r']) {
+    const text = 'x' + sep + '---' + sep + 'y';
+    const sheet = { lore: 2, kind: 'sheet', id: 'a', name: 'A', note: text, links: [], body: 'B' };
+    assert.deepEqual(parseDoc('sheets/a.md', formatDoc(sheet)), sheet);
+    const entity = { lore: 2, kind: 'entity', category: 'column', id: 'col-orders-user', name: text,
+      attributes: { fields: [{ label: text }] }, relations: [], body: '\n---\r\nEnd' };
+    assert.deepEqual(parseDoc(file, formatDoc(entity)), entity);
+    if (sep === '\r') continue; // Use the serializer's escaped CR in YAML strings.
+    for (const eol of ['\n', '\r\n']) {
+      const yaml = ['\uFEFF---', 'lore: 2', 'kind: sheet', 'id: a', 'name: A', 'note: ' + text,
+        'links: []', '---'].join(eol);
+      for (const suffix of ['', eol, eol + 'B']) {
+        assert.deepEqual(parseDoc('sheets/a.md', Buffer.from(yaml + suffix)),
+          { ...sheet, body: suffix.endsWith('B') ? 'B' : '' });
+      }
+    }
+  }
+  for (const sep of ['\u2028', '\u2029', '\r']) {
+    const bytes = Buffer.from('---\n' + header + '---' + sep + 'extra');
+    assert.throws(() => parseDoc(file, bytes), { code: 'UNCLOSED_HEADER' });
+    const prefix = Buffer.from('---\n' + header + 'note: x' + sep + '---\nextra: y');
+    assert.throws(() => parseDoc(file, prefix), { code: 'UNCLOSED_HEADER' });
+  }
+});
+
 test('ignores unmarked notes, even with front matter or a marker in prose', () => {
   for (const note of [
     '# Private\n---\nlore: 2\n---\n',

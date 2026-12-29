@@ -20,6 +20,29 @@ const rankKey = f => f.group + '/' + f.key;
 const field = (key, name, type) => ({ key, name, type });
 const fieldTypes = new Map(Lore.types.map((type, i) => [type, ['number', 'text', 'boolean', 'enum', 'reference'][i]]));
 
+// Compare significant digits and the decimal point position without expanding
+// exponents. A change in notation (0.10 to 0.1, 0.0000001 to 1e-7) is harmless.
+function decimalParts(raw) {
+  const [coefficient, power = 0] = raw.replace(/^[+-]/, '').split(/[eE]/);
+  const [whole, fraction = ''] = coefficient.split('.');
+  const digits = (whole + fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  let end = digits.length;
+  while (digits[end - 1] === '0') end--;
+  return digits.slice(0, end) + 'e' + (Number(power) + digits.length - fraction.length);
+}
+
+function losesDigits(input) {
+  const raw = input.trim();
+  if (!raw) return false;
+  const value = Number(raw);
+  if (Number.isInteger(value) && !Number.isSafeInteger(value)) return true;
+  // The v1 validator also accepts binary, octal and hexadecimal integers.
+  if (/^0[box]/i.test(raw)) return false;
+  const converted = String(value);
+  return raw !== converted && decimalParts(raw) !== decimalParts(converted);
+}
+
 function mappings(model) {
   function map(role, ids, prefix = 'ent') {
     return Object.fromEntries(ids.map(id => [id, stableId(prefix, role, id)]));
@@ -68,9 +91,11 @@ function convert(model) {
   }
   function edge(source, role, id, attributes = {}, weight = 1) {
     const index = source.relations.length;
-    source.relations.push({
+    const link = {
       id: stableId('edge', role, [source.id, index]), type: relations.get(role), target: ref(id), weight, attributes
-    });
+    };
+    source.relations.push(link);
+    return link;
   }
 
   // Resolve a key against the defining branch, never against sibling fields.
@@ -79,10 +104,10 @@ function convert(model) {
   const groups = new Map(model.objects.map(o => [o.id, o.group]));
   const explicit = Map.groupBy(model.values, v => v.owner);
   const links = Map.groupBy(model.links, l => l.from);
-  const largeNumbers = new Set();
-  const tooLarge = value => Number.isInteger(+value) && !Number.isSafeInteger(+value);
+  const textNumbers = new Set();
   for (const v of model.values) {
-    if (tooLarge(v.value)) largeNumbers.add(branches.get(groups.get(v.owner)).get(v.key));
+    const f = branches.get(groups.get(v.owner)).get(v.key);
+    if (fieldTypes.get(f.type) === 'number' && losesDigits(v.value)) textNumbers.add(f);
   }
   function typed(f, raw) {
     const def = definitions.get(f);
@@ -107,9 +132,9 @@ function convert(model) {
     if (f.description) def.description = f.description;
     if (f.ref) def.article = objectRef(f.ref);
     if (def.type === 'enum') def.options = Lore.choices(f.options);
-    if (def.type === 'number' && (largeNumbers.has(f) || [f.min, f.max, f.initial].some(tooLarge))) {
+    if (def.type === 'number' && (textNumbers.has(f) || [f.min, f.max, f.initial].some(losesDigits))) {
       def.type = 'text';
-      warnings.push('Preserved large numbers as text for ' + rankKey(f));
+      warnings.push('Preserved numbers as text to avoid rounding in ' + rankKey(f));
     }
     if (def.type === 'number') {
       if (f.min) def.min = +f.min;
@@ -120,6 +145,9 @@ function convert(model) {
     // historical rank fields that have no direct schema counterpart.
     def.legacy = { key: f.key, type: f.type, initial: f.initial, min: f.min, max: f.max,
       options: f.options, cost: f.cost, needs: f.needs, rank: f.rank, ref: f.ref };
+    if (!+f.cost && losesDigits(f.cost)) {
+      warnings.push('Retained the rank cost rounded to zero by v1 in metadata for ' + rankKey(f));
+    }
     if ((def.type !== 'number' && (f.min || f.max)) || (def.type !== 'enum' && f.options) ||
         (!+f.cost && (f.needs || f.rank))) warnings.push('Unsupported constraints retained as metadata for ' + rankKey(f));
   }
@@ -164,7 +192,11 @@ function convert(model) {
       if (def.type === 'number' && String(+value) !== value) (obj.legacy.numeric ??= {})[def.key] = value;
     }
     for (const l of links.get(o.id) ?? []) {
-      edge(obj, 'link', idMap.objects[l.to], { verb: l.verb }, +l.weight);
+      const link = edge(obj, 'link', idMap.objects[l.to], { verb: l.verb }, +l.weight);
+      if (losesDigits(l.weight)) {
+        link.legacy = { weight: l.weight };
+        warnings.push('Retained the original weight in metadata for rounded link ' + link.id);
+      }
     }
   }
 
@@ -185,8 +217,8 @@ function convert(model) {
   // A shared field has one type for all of its instances. Preserve the
   // original strings for the entire field if any value would lose digits.
   function quantity(rows, key, name, source = key, type = 'integer') {
-    const text = rows.some(row => tooLarge(row[source]));
-    if (text) warnings.push('Preserved large numbers as text for ' + key);
+    const text = rows.some(row => losesDigits(row[source]));
+    if (text) warnings.push('Preserved numbers as text to avoid rounding in ' + key);
     return {
       def: field(key, name, text ? 'text' : type),
       value: row => text ? row[source] : Number(row[source])
@@ -319,8 +351,9 @@ function readBarrier(root) {
 }
 
 // Legacy import alone stages a bounded copy of unmanaged notes and files.
-function scan(root, visit) {
+function scan(root, warnings, visit) {
   const seen = new Map();
+  const skipped = { hidden: 0, special: 0 };
   let budget = 64 * 1024 * 1024, entries = 50000;
   function walk(dir, prefix, depth) {
     if (depth > 64) throw Error('Directory nesting exceeds the scan limit');
@@ -330,7 +363,8 @@ function scan(root, visit) {
     try {
       for (let e; (e = entriesHere.readSync());) {
         if (--entries < 0) throw Error('Project exceeds the scan limit');
-        if (e.name.startsWith('.')) continue;
+        if (e.name.startsWith('.')) { skipped.hidden++; continue; }
+        if (!e.isFile() && !e.isDirectory() && !e.isSymbolicLink()) { skipped.special++; continue; }
         const key = prefix + e.name;
         if (e.isSymbolicLink() || e.name.includes('\\')) throw Error('Unsafe link or name ' + key);
         const file = path.join(dir, e.name);
@@ -346,6 +380,9 @@ function scan(root, visit) {
     } finally { entriesHere.closeSync(); }
   }
   walk(root, '', 0);
+  for (const [kind, count] of Object.entries(skipped)) {
+    if (count) warnings.push('Skipped ' + count + ' ' + kind + (count === 1 ? ' entry' : ' entries'));
+  }
   return () => {
     for (const [file, before] of seen) unchanged(file, before);
   };
@@ -438,7 +475,7 @@ function extrasFor(source, docs, warnings) {
     managed.add(fold(key));
     extras.push({ key, bytes, hash: sha(bytes) });
   }
-  const verify = scan(source.root, (key, file) => {
+  const verify = scan(source.root, warnings, (key, file) => {
     if (unseen.delete(key)) {
       if (readLocal(file).bytes.toString('utf8') !== source.files.get(key)) conflict(key);
       return;

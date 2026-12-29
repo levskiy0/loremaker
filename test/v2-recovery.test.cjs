@@ -344,6 +344,16 @@ for (const point of ['installed', 'committed']) {
   });
 }
 
+test('publication preserves Unicode separators and links across a full disk round trip', async t => {
+  const { root, index } = await fixture(t);
+  const sheet = { ...a, name: 'Section\u2028---\u2028A', metadata: { note: 'x\u2029---\u2029y' },
+    links: [{ id: 'next', target: { project: project.id, id: b.id } }], body: 'B\n---\nMore' };
+  const diff = await preview(index, [put(sheet)]);
+  const receipt = await commitPatch(root, diff);
+  assert.deepEqual(receipt.changedIds, [sheet.id]);
+  assert.deepEqual(parseDoc(pathFor(sheet), read(root, sheet)), sheet);
+});
+
 test('crash after first rename', async t => {
   const { root, index } = await fixture(t);
   const diff = await preview(index);

@@ -97,7 +97,8 @@ function parseDoc(path, bytes) {
   const start = /^\uFEFF?---\r?\n/.exec(text);
   if (!start) return null;
   const content = text.slice(start[0].length);
-  const end = /^---(?:\r?\n|$)/m.exec(content);
+  // Multiline anchors also match bare CR, U+2028 and U+2029 inside YAML values.
+  const end = /(?:^|(?<=\n))---(?:\r?\n|$)/.exec(content);
   const source = end ? content.slice(0, end.index) : content;
   if (Buffer.byteLength(source) > MAX_HEADER) {
     if (!hasMarker(source)) return null;

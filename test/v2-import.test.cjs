@@ -180,7 +180,7 @@ test('Home draft preserves ownership separately from inheritance and links, Unic
   assert.deepEqual(fs.readFileSync(at('copy/art/image.png')), image);
 });
 
-test('copy report distinguishes unchanged files from unsupported input and omits private entries', t => {
+test('copy report counts hidden entries without listing their names or descendants', t => {
   const at = fixture(t), root = at('source');
   draft(root, Starters.create('Notes'));
   put(root, 'notes/intro.md', 'Meeting notes\r\n');
@@ -189,14 +189,31 @@ test('copy report distinguishes unchanged files from unsupported input and omits
   put(root, 'art/sketch.psd', 'Unsupported');
   put(root, 'extra.bin', 'Unsupported');
   put(root, '.private/private.md', 'Private');
+  put(root, '.private/nested/file.md', 'Also private');
+  put(root, 'notes/.draft.md', 'An unpublished note');
   const before = digest(root);
   const report = cli('import-v1', root, '--out', at('copy'));
   assert.deepEqual(report.copiedFiles, ['art/sample.png', 'notes/intro.md', 'notes/手記.txt']);
-  assert.deepEqual(report.warnings.sort(), ['Skipped unsupported file art/sketch.psd', 'Skipped unsupported file extra.bin']);
+  assert.deepEqual(report.warnings.sort(), [
+    'Skipped 2 hidden entries', 'Skipped unsupported file art/sketch.psd', 'Skipped unsupported file extra.bin'
+  ]);
   assert.equal(digest(root), before);
   assert.deepEqual(files(at('copy')), [...report.copiedFiles, 'project.md']);
   for (const key of report.copiedFiles) assert.deepEqual(fs.readFileSync(at('copy/' + key)), fs.readFileSync(at('source/' + key)));
-  assert.ok(!JSON.stringify(report).includes('private.md'));
+  assert.doesNotMatch(JSON.stringify(report), /private|nested|\.draft/);
+});
+
+test('copy report counts a hidden symlink and a special file without following or naming them', async t => {
+  const at = fixture(t), root = at('source');
+  draft(root, Starters.create('Notes'));
+  fs.symlinkSync(at('missing'), at('source/.secret'));
+  execFileSync('mkfifo', [at('source/personal.txt')]);
+  const { importV1 } = require('../core/v2/import.cjs');
+  const report = await importV1(root, at('copy'));
+  assert.deepEqual(report.warnings.sort(), ['Skipped 1 hidden entry', 'Skipped 1 special entry']);
+  assert.doesNotMatch(JSON.stringify(report), /secret|personal/);
+  assert.deepEqual(files(at('copy')), ['project.md']);
+  assert.ok(fs.lstatSync(at('source/personal.txt')).isFIFO());
 });
 
 test('copy rejects a Unicode normalization alias of the source even on normalization-sensitive volumes', async t => {
@@ -329,6 +346,93 @@ test('retain large v1 numbers without rounding and warn about reserved field key
   assert.equal(amount.legacy.key, key);
   assert.equal(item.attributes[amount.key], '9007199254740993');
   assert.ok(warnings.some(w => w.includes('constructor')));
+});
+
+test('decimal transition thresholds use one lossless type and keep ordinary decimals numeric', async t => {
+  const at = fixture(t), model = Starters.create('Gates', 'database');
+  model.fields.push({ ...model.fields[0], key: 'level', name: 'Level', type: Lore.types[0], initial: '1' });
+  model.games.push({ hero: 'users-id', level: 'level' });
+  model.quests.push({ id: 'trial', name: 'Trial', mode: 'Текстовый', level: '1', coins: '0', xp: '0' });
+  model.scenes.push({ quest: 'trial', id: 'start', name: 'Start' });
+  const precise = '0.12345678901234567890';
+  const { importV1 } = require('../core/v2/import.cjs');
+  for (const [name, input, expected, type] of [
+    ['precise', ['0.1', precise, '0.20\n'], ['0.1', precise, '0.20\n'], 'text'],
+    ['ordinary', ['0.1', '1.00e-7', '0002.500', '2.5\n'], [0.1, 1e-7, 2.5, 2.5], 'number']
+  ]) {
+    model.choices = input.map((min, i) => ({ scene: 'start', label: 'Choice ' + i, to: '', key: 'level', min }));
+    const source = at(name), copy = at(name + '-copy');
+    draft(source, model);
+    const { idMap, warnings } = await importV1(source, copy);
+    const { get, edges } = inspect(copy);
+    const transitions = edges(get(idMap.scenes.start), 'transition');
+    assert.deepEqual(transitions.map(e => e.attributes.min), expected);
+    assert.equal(get(transitions[0].type).attributes.find(f => f.key === 'min').type, type);
+    assert.equal(warnings.some(w => w.includes('min') && w.includes('text')), type === 'text');
+    assert.equal(cli('validate', copy).reviewCounts.review, 0);
+  }
+});
+
+test('decimal attributes preserve rounded values, defaults and bounds across the defining branch', async t => {
+  const at = fixture(t), model = Starters.create('Decimals', 'database');
+  const precise = '0.12345678901234567890';
+  const number = { ...model.fields[0], type: Lore.types[0], initial: '0.1' };
+  model.fields.push(
+    { ...number, key: 'price', name: 'Price' },
+    { ...number, key: 'size', name: 'Size', initial: '-1.234567890123456789E-2' },
+    { ...number, key: 'floor', name: 'Floor', min: '-1e-400' },
+    { ...number, key: 'ceiling', name: 'Ceiling', max: precise },
+    { ...number, key: 'ratio', name: 'Ratio', min: '-.1', max: '1e+1' }
+  );
+  model.values.push({ owner: 'orders-id', key: 'price', value: precise }, { owner: 'users-id', key: 'price', value: '0.20' });
+  draft(at('source'), model);
+  const { importV1 } = require('../core/v2/import.cjs');
+  const { idMap, warnings } = await importV1(at('source'), at('copy'));
+  const { get } = inspect(at('copy'));
+  const field = key => get(idMap.groups.columns).attributes.find(f => f.key === key);
+  assert.equal(get(idMap.objects['orders-id']).attributes.price, precise);
+  assert.equal(get(idMap.objects['users-id']).attributes.price, '0.20');
+  for (const key of ['price', 'size', 'floor', 'ceiling']) {
+    assert.equal(field(key).type, 'text');
+    assert.ok(warnings.some(w => w.includes('columns/' + key) && w.includes('text')));
+  }
+  assert.equal(field('price').default, '0.1');
+  assert.equal(field('size').default, '-1.234567890123456789E-2');
+  assert.equal(field('floor').legacy.min, '-1e-400');
+  assert.equal(field('ceiling').legacy.max, precise);
+  const ratio = field('ratio');
+  assert.deepEqual([ratio.type, ratio.min, ratio.default, ratio.max], ['number', -0.1, 0.1, 10]);
+  assert.equal(cli('validate', at('copy')).reviewCounts.review, 0);
+});
+
+test('a v1 rank cost rounded to zero stays inactive with a warning and its original spelling', async t => {
+  const at = fixture(t), model = Starters.create('Progression', 'database');
+  const number = { ...model.fields[0], type: Lore.types[0], initial: '1', max: '10' };
+  model.fields.push({ ...number, key: 'skill', name: 'Skill', cost: '1e-400' },
+    { ...number, key: 'other', name: 'Other', cost: '0.00' });
+  draft(at('source'), model);
+  const { importV1 } = require('../core/v2/import.cjs');
+  const { idMap, warnings, counts } = await importV1(at('source'), at('copy'));
+  const fields = inspect(at('copy')).get(idMap.groups.columns).attributes;
+  assert.equal(fields.find(f => f.key === 'skill').legacy.cost, '1e-400');
+  assert.deepEqual(idMap.ranks, {});
+  assert.equal(counts.ranks, 0);
+  assert.ok(warnings.some(w => w.includes('cost') && w.includes('columns/skill')));
+  assert.ok(!warnings.some(w => w.includes('columns/other')));
+});
+
+test('a v1 weight rounded to an integer keeps its original spelling with a warning', async t => {
+  const at = fixture(t), model = Starters.create('Weights', 'database');
+  const raw = '1.00000000000000001';
+  model.links[0].weight = raw;
+  draft(at('source'), model);
+  const { importV1 } = require('../core/v2/import.cjs');
+  const { idMap, warnings } = await importV1(at('source'), at('copy'));
+  const { get, edges } = inspect(at('copy'));
+  const [edge] = edges(get(idMap.objects[model.links[0].from]), 'link');
+  assert.equal(edge.weight, 1);
+  assert.equal(edge.legacy?.weight, raw);
+  assert.ok(warnings.some(w => w.includes('weight')));
 });
 
 test('unmanaged images can exceed the managed Markdown limit', async t => {

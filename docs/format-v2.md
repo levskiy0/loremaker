@@ -48,14 +48,18 @@ entities and 285 edges. The purchase example keeps six objects and six links.
 Tags, portrait numbers, article text and history travel with the object.
 The adapter preserves old choice spellings including leading hashes. It warns
 about reserved keys and unsupported constraints. If an integer exceeds the
-safe range, the adapter preserves all values of that field as text and
-reports a warning. This includes scenario gates, rewards and rank costs.
+safe range or converting a decimal would change significant digits, the
+adapter keeps all values of the field as text and warns about the conversion.
+This includes scenario gates, rewards and rank costs. A legacy link whose
+weight rounds to a valid integer retains the original text in `legacy.weight`.
 
 Unmanaged notes (`.md`, `.markdown`, `.txt`) and common local images
 (PNG, JPEG, GIF, WebP, AVIF and SVG) copy byte for byte at the same relative
 paths. The sorted `copiedFiles` list gives their destination paths relative
 to the new project, including portraits extracted from the old project.
-Hidden entries are ignored. Each unsupported visible file gets a warning.
+The report counts skipped hidden entries and special files separately.
+It omits their names and counts a hidden directory once without opening
+it. Each unsupported visible regular file gets a warning.
 Links and collisions with project records stop the copy. Unmanaged files
 copy before the document transaction. The importer checks the destination
 under the writer lock before staging and again before publication. It
@@ -127,6 +131,8 @@ event history and recovery data outside the project.
 
 - Save UTF-8 text with LF or CRLF line endings. A leading BOM is accepted.
   Put `---` on the first line and on a line of its own after the YAML mapping.
+  A closing delimiter can also end the file. Unicode line and paragraph
+  separators inside metadata never delimit the article.
   Mark the mapping with the top-level numeric key `lore: 2`. A JSON object
   also works as YAML. The reader leaves unmarked notes alone and reports
   unsupported versions or invalid marked files.
