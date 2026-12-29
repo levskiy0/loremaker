@@ -85,7 +85,7 @@ async function database(browser,url,width) {
     await button(panel,'orders').click();
     await expect(role(panel,'heading','orders')).toBeVisible();
     await expect(panel).not.toContainText('Weight');
-    await target(/orders\.user_id/).click();
+    await button(panel,'Open orders.user_id').click();
 
     const dialog = page.getByRole('dialog');
     const name = role(dialog,'textbox','Name');
