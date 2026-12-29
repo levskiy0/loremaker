@@ -1,0 +1,9 @@
+import {defineConfig} from 'playwright/test';
+import studio from '../../playwright.config';
+
+export default defineConfig({
+  ...studio,
+  testDir: '.',
+  testMatch: 'rows.spec.ts',
+  outputDir: '../../dist/rows-results'
+});

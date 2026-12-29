@@ -48,6 +48,17 @@ dialog::backdrop{background:#07091080}
 .ls-toolbar .ls-name{min-width:0}
 .ls-shell .lk-toast{z-index:6;bottom:82px;right:auto;left:50%;translate:-50% 0;width:max-content;max-width:min(90vw,450px);overflow-wrap:anywhere;pointer-events:none}
 .ls-shell .lk-toast .lk-button{pointer-events:auto}
+/* Use the compact view controls where Drafts would cover Table.
+   The desktop Home button consumes another 40px. */
+@container main (960px < width < 1000px){
+  .ls-toolbar:has([aria-label=Drafts]) .ls-modes svg{display:none}
+}
+@container main (735px < width < 754px) or (960px < width < 1040px){
+  .ls-toolbar:has([aria-label=Drafts]) .ls-dock:has([aria-label=Home]) .ls-modes {
+    svg{display:none}
+    .lk-button{padding-inline:4px}
+  }
+}
 @container main (max-width:960px){
   .ls-toolbar{padding:10px}
   .ls-dock img{display:none}

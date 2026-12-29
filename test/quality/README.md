@@ -64,6 +64,14 @@ controls, including an equivalent edit that must survive and make the gate fail.
 
 ## Visual checks
 
+To compare the editable child grid in Chrome and Electron on macOS arm64, run
+`npm run studio:build && npx playwright test --config test/quality/rows.config.ts`.
+The 12 captures in `baselines/rows-darwin-arm64-chrome-159` include the field
+contrast from `0f4c192` and the compact toolbar beside Drafts. They cover the inspector, focused cell, article, paste map,
+390-pixel Wiki and project table in Chrome 159 and Electron 45.8.2. The test
+checks every RGBA pixel and writes actual images under `dist/rows-results`.
+It has no baseline update mode.
+
 The reviewed set in `baselines/darwin-arm64-chrome-159` uses macOS 26.6.2
 on Apple silicon, Chrome 159.0.8154.113, Playwright 1.66.0 and the app's native
 system fonts. The runner selects a baseline directory by OS, CPU and Chrome

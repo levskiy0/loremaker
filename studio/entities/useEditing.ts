@@ -2,7 +2,7 @@ import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
 import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Drafts';
 import {derivedPlacement,placementKey} from '../views/Projection';
-import type {Change,RowDraft} from '../views/rowModel';
+import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Placement} from '../views/registry';
 import type {Point,View} from './data';
 
@@ -31,9 +31,12 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   function chooseView(owner:string,id:string){setViews(old=>new Map(old).set(owner,id))}
   const [rowDrafts,setRowDrafts]=useState(new Map<string,RowDraft>());
   const changes=useRef<{key:string,base:string,undo:Operation[]}[]>([]);
-  function stageRows(key:string,patch:Partial<RowDraft>){
+  function stageRows(key:string,patch:Partial<RowDraft>,expected?:Cell|Paste){
     setRowDrafts(old=>{
-      const map=new Map(old),next={...map.get(key),...patch};
+      // A late receipt or validation failure belongs only to the submitted draft.
+      const current=old.get(key);
+      if(expected&&current?.cell!==expected&&current?.paste!==expected)return old;
+      const map=new Map(old),next={...current,...patch};
       if(next.cell||next.config||next.paste||next.focus)map.set(key,next);else map.delete(key);
       return map;
     });

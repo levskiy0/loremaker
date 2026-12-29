@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,useState} from 'react';
+import {useLayoutEffect,useState} from 'react';
 import {ArrowDown,ArrowUp,Columns3,Plus,Trash2} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
 import {Checkbox} from '../kit/Inputs';
@@ -8,25 +8,21 @@ import {readDocument} from '../host';
 import type {Entity} from '../entities/Drafts';
 import {parseRows} from '../editor/collectionModel';
 import {builtin,editors,isColumns,isView,keyOf,nameColumn,orderColumn,pasteRows,rowKey,
-  type Binding,type Change,type RowDraft,type TableView} from './rowModel';
+  type Binding,type Change,type Paste,type TableView} from './rowModel';
 import {EditableRows} from './EditableRows';
 import type {Column} from './registry';
 import '../editor/collection.css';
 
-type Paste=NonNullable<RowDraft['paste']>;
 const message=(e:unknown)=>/STALE_BASE|CONFLICT|INDEX_PENDING|UNREVIEWED_PATCH/.test(String(e))?
   'The project changed. Keep a copy of your draft and reopen the table.':(e as Error).message;
 
-export function PasteRows({draft,category,parent,columns,fields,update,commit}:{
-  draft:Paste,category:string,parent?:string,columns:Binding[],fields:Binding[],
-  update:(next?:Paste)=>void,commit:(change:Change)=>Promise<void>
+export function PasteRows({draft,parent,columns,fields,ready,update,commit}:{
+  draft:Paste,parent?:string,columns:Binding[],fields:Binding[],ready:boolean,
+  update:(next?:Paste)=>void,commit:(build:()=>Promise<Change>)=>Promise<void>
 }){
   const {client,busy}=useWorkspace();
   const {project,base}=useSchema();
-  const [header,setHeader]=useState<boolean>();
-  const [mapped,map]=useState<Record<number,string>>({});
   const [issue,warn]=useState('');
-  const [working,run]=useState(false);
   const choices=columns.flatMap(c=>{
     if(c.type==='relation')return [c];
     if(builtin(c))return c.key==='category'?[]:[c];
@@ -39,43 +35,48 @@ export function PasteRows({draft,category,parent,columns,fields,update,commit}:{
   const width=rows.reduce((n,row)=>Math.max(n,row.length),0);
   if(width>50)error='Map up to 50 columns per import.';
   const match=(text:string)=>choices.find(c=>c.label.toLowerCase()===text?.toLowerCase());
-  const hasHeader=header??(rows.length>1&&width>1&&rows[0].some(s=>match(s)?.key==='name'));
+  const hasHeader=draft.header??(rows.length>1&&width>1&&rows[0].some(s=>match(s)?.key==='name'));
   const data=hasHeader?rows.slice(1):rows;
   const options=[...choices.map(c=>({id:keyOf(c),name:c.label})),{id:'skip',name:'Skip'}];
-  const layout=error?null:JSON.stringify([category,width,hasHeader?rows[0]:null]);
-  const previous=useRef(layout);
-  useLayoutEffect(()=>{
-    if(layout!==null&&layout!==previous.current){map({});previous.current=layout}
-  },[layout]);
-  const keys=Array.from({length:Math.min(width,50)},(_,i)=>{
+  const layout=JSON.stringify([width,hasHeader?rows[0]:null]);
+  const saved=draft.mapping?.layout===layout?draft.mapping.keys:undefined;
+  const keys=saved??Array.from({length:Math.min(width,50)},(_,i)=>{
     const column=hasHeader?match(rows[0][i]):width===1?nameColumn:choices[i];
-    return mapped[i]??(column?keyOf(column):'');
+    return column?keyOf(column):'';
   });
+  // Freeze inferred bindings too. A different page or a hidden field must
+  // never silently change the destination of a pasted column.
+  useLayoutEffect(()=>{
+    if(ready&&!busy&&!error&&!saved)update({...draft,mapping:{layout,keys}});
+  },[ready,busy,draft,layout]);
+  if(ready&&saved?.some(key=>key&&!options.some(option=>option.id===key)))
+    error='Remap unavailable columns or choose Skip.';
   async function save(){
-    run(true);
     try{
       if(keys.some(k=>!options.some(o=>o.id===k)))throw Error('Map every column or choose Skip.');
       const mapped=keys.map(k=>choices.find(c=>keyOf(c)===k));
-      await commit(await pasteRows(client,project,draft.base,category,parent,data,mapped,hasHeader));
+      await commit(()=>pasteRows(client,project,draft.base,draft.category,parent,data,mapped,hasHeader));
     }catch(e){warn(message(e))}
-    finally{run(false)}
   }
   return <section className="lc-panel lc-paste">
     <textarea autoFocus className="lk-input" aria-label="Pasted rows" rows={4} value={draft.text}
-      placeholder="Paste names or tab-separated cells" readOnly={working}
+      placeholder="Paste names or tab-separated cells" readOnly={busy}
       onChange={e=>{update({...draft,text:e.target.value});warn('')}}/>
-    <Checkbox label="First row contains headers" checked={hasHeader} onChange={setHeader}/>
+    <Checkbox label="First row contains headers" checked={hasHeader} disabled={busy}
+      onChange={header=>{update({...draft,header});warn('')}}/>
     {!!width&&<div className="lc-preview">
       <table aria-label="Paste preview"><thead><tr>{keys.map((key,i)=><th key={i}>
         {hasHeader&&rows[0][i]}<Combobox label={'Map column '+(i+1)} value={key} options={options}
-          onChange={value=>{map({...mapped,[i]:value});warn('')}}/>
+          disabled={busy||!ready} onChange={value=>{
+            update({...draft,mapping:{layout,keys:keys.map((key,j)=>i===j?value:key)}});warn('');
+          }}/>
       </th>)}</tr></thead><tbody>{data.slice(0,5).map((row,i)=><tr key={i}>
         {keys.map((key,j)=><td key={j} data-skip={key==='skip'}>{row[j]}</td>)}
       </tr>)}</tbody></table>
     </div>}
     {(error||issue||base!==draft.base)&&<div role="alert" className="lk-error">{error||issue||'The project changed. Your text is still here.'}</div>}
-    <div className="lc-actions"><Button disabled={working} onClick={()=>update()}>Cancel paste</Button>
-      <Button disabled={busy||working||!data.length||!!error||base!==draft.base} variant="primary" onClick={save}>
+    <div className="lc-actions"><Button disabled={busy} onClick={()=>update()}>Cancel paste</Button>
+      <Button disabled={busy||!ready||!data.length||!!error||base!==draft.base} variant="primary" onClick={save}>
         Import {data.length} {data.length===1?'row':'rows'}</Button></div>
   </section>;
 }

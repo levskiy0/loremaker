@@ -7,9 +7,10 @@ export type TableView={id:string,name:string,category:string,source:'children'|'
 export type Binding=Column & {definition?:Attribute};
 export type Change={ops:Operation[],undo:Operation[]};
 export type Cell={id:string,column:Binding,raw:string,base:string,error?:string,creating?:Entity,value?:Ref};
+export type Paste={base:string,text:string,category:string,header?:boolean,mapping?:{layout:string,keys:string[]}};
 export type RowDraft={
   owner?:string,viewId?:string,category?:string,
-  cell?:Cell,paste?:{base:string,text:string},config?:{base:string,view:TableView},focus?:{id:string,key:string,revision?:string}};
+  cell?:Cell,paste?:Paste,config?:{base:string,view:TableView},focus?:{id:string,key:string,revision?:string}};
 export const rowKey=(project:string,owner?:string,view?:string)=>JSON.stringify([project,owner,view]);
 export const nameColumn={key:'name',label:'Name',type:'text'};
 export const orderColumn={key:'order',label:'Order',type:'number'};

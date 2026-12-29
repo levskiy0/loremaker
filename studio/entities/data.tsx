@@ -2,7 +2,7 @@ import {createContext,useContext,useEffect,useState} from 'react';
 import type {Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
 import {Button} from '../kit/Controls';
-import type {Change,RowDraft} from '../views/rowModel';
+import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Drafts} from './Drafts';
 
 export type Point={x:number,y:number};
@@ -16,7 +16,7 @@ export type Workspace={
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
   focus?:string,
   tableViews:Map<string,string>,chooseView:(owner:string,id:string)=>void,
-  rowDrafts:Map<string,RowDraft>,stageRows:(key:string,patch:Partial<RowDraft>)=>void,
+  rowDrafts:Map<string,RowDraft>,stageRows:(key:string,patch:Partial<RowDraft>,expected?:Cell|Paste)=>void,
   writeRows:(key:string,base:string,build?:()=>Promise<Change>)=>Promise<string>,canUndoRows:(key:string)=>boolean
 };
 export const WorkspaceContext=createContext<Workspace>(null!);
