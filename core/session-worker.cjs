@@ -2,7 +2,7 @@
 // short-lived editor owns the original diff and can do large validations
 // without blocking the renderer or competing with the reader's heap limit.
 const { parentPort, workerData } = require('node:worker_threads');
-const { openIndex } = require('./index/store.cjs');
+const { openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, fail } = require('./query/access.cjs');
 const { page, section, summaries } = require('./query/page.cjs');
 const { neighbors, impact } = require('./query/graph.cjs');
@@ -10,15 +10,14 @@ const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
 
 const { root, cacheDir, project, editor } = workerData;
-const index = openIndex(cacheDir, root);
+const index = openIndex(cacheDir, root, editor ? sessionCache.editor : sessionCache.reader);
 if (index.root !== root || index.projectId !== project) fail('ACCESS_DENIED');
-index.db.exec(editor ? 'PRAGMA cache_size=-4096' : 'PRAGMA cache_size=-24576');
 
 let scope, owner, review, request;
 index.guard(revision => {
   if (request?.revision !== revision) return false;
   if (!ownsReview(root)) return true;
-  // Recheck the live grant on the host inside the writer's lock, including
+  // Recheck the grant and watcher observations under the lock, including
   // the last check before installation. Never block the host thread.
   const gate = new Int32Array(new SharedArrayBuffer(4));
   parentPort.postMessage({ gate });

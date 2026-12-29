@@ -100,10 +100,19 @@ function cacheFile(input, root) {
   return file;
 }
 
-function connect(file, readOnly) {
+// A live project shares its SQLite pages across four index connections.
+// Leave room for the private writer-state connection. The standalone cold
+// builder runs before readers open and retains its own cache size.
+const sessionCache = Object.freeze({ reader: 20480, host: 1024, editor: 2048, refresh: 4096 });
+
+function connect(file, readOnly, cacheKiB) {
+  if (cacheKiB !== undefined && (!Number.isSafeInteger(cacheKiB) || cacheKiB < 1 || cacheKiB > 32768)) {
+    throw new RangeError('Invalid SQLite cache size');
+  }
   const db = new DatabaseSync(file, { readOnly });
   try {
-    db.exec('PRAGMA cache_size=-32768; PRAGMA temp_store=FILE; PRAGMA trusted_schema=OFF;');
+    db.exec(`PRAGMA cache_size=-${cacheKiB ?? 32768}; PRAGMA temp_store=FILE; PRAGMA trusted_schema=OFF;`);
+    if (cacheKiB !== undefined) db.exec('PRAGMA temp.cache_size=-512');
     if (!readOnly) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
     return db;
   } catch (e) { db.close(); throw e; }
@@ -111,10 +120,10 @@ function connect(file, readOnly) {
 
 // The project writer lock serializes repair. Keep unknown bytes aside and
 // never treat a busy database, permission error or low disk space as damage.
-function writable(file, reset) {
+function writable(file, reset, cacheKiB) {
   let db;
   try {
-    db = connect(file, false);
+    db = connect(file, false, cacheKiB);
     const current = db.prepare('PRAGMA user_version').get().user_version;
     if (current > version) conflict('Newer index version');
     if (!reset && current !== version) conflict('Full rebuild required');
@@ -128,7 +137,7 @@ function writable(file, reset) {
   for (const key of [file, file + '-wal', file + '-shm', file + '-journal']) {
     if (stat(key)) fs.renameSync(key, key + suffix);
   }
-  return connect(file, false);
+  return connect(file, false, cacheKiB);
 }
 
 function uniqueKey(value, type) {
@@ -227,14 +236,14 @@ function catalog(db, stagingProject, cacheDir) {
   };
 }
 
-function openIndex(cacheDir, root) {
+function openIndex(cacheDir, root, cacheKiB) {
   const file = cacheFile(cacheDir, root);
-  const db = connect(file, true);
+  const db = connect(file, true, cacheKiB);
   try { return catalog(db, undefined, path.dirname(file)); } catch (e) { db.close(); throw e; }
 }
 
-function startGeneration(cacheDir, root, project, { fts5 = true, reset = true } = {}) {
-  const db = writable(cacheFile(cacheDir, root), reset);
+function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, cacheKiB } = {}) {
+  const db = writable(cacheFile(cacheDir, root), reset, cacheKiB);
   try {
     const upgrade = reset && db.prepare('PRAGMA user_version').get().user_version === 1;
     if (reset && !upgrade) db.exec(schema);
@@ -575,4 +584,4 @@ function verify(root, db, check = () => {}) {
   }
 }
 
-module.exports = { openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };
+module.exports = { sessionCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };

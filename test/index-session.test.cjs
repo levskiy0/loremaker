@@ -101,11 +101,11 @@ test('combined parent and category seek ignores over 1,000 unrelated siblings on
 
 // Only Electron itself is replaced. Exercise both the real preload allowlist
 // and main-process handlers, including frame checks and the folder picker.
-async function desktop(f) {
+async function desktop(f, initial) {
   const events = new EventEmitter(), handlers = new Map();
   const web = { mainFrame: {}, send: (name, data) => events.emit(name, {}, data) };
   const event = { sender: web, senderFrame: web.mainFrame };
-  let api;
+  let api, opened = 0;
   class Window extends EventEmitter {
     webContents = Object.assign(new EventEmitter(), web, { setWindowOpenHandler() {} });
     constructor() { super(); event.sender = this.webContents; }
@@ -120,20 +120,26 @@ async function desktop(f) {
     contextBridge: { exposeInMainWorld: (_, value) => { api = value; } },
     Menu: { setApplicationMenu() {}, buildFromTemplate() {} }, BrowserWindow: Window,
     session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
+    shell: { openExternal: async () => { opened++; } },
     dialog: { showOpenDialog: async () => ({ filePaths: [f.root] }) }
   };
   const name = require.resolve('electron'), previous = require.cache[name];
   require.cache[name] = { loaded: true, exports: electron };
+  const argv = process.argv;
+  if (initial) process.argv = [argv[0], argv[1], '--project', initial];
+  delete require.cache[require.resolve('../desktop/main.cjs')];
+  delete require.cache[require.resolve('../desktop/preload.cjs')];
   try {
     require('../desktop/main.cjs');
     require('../desktop/preload.cjs');
     await Promise.resolve();
   } finally {
+    process.argv = argv;
     if (previous) require.cache[name] = previous;
     else delete require.cache[name];
   }
   f.sessions.add({ close: api.home });
-  return { api, foreign: (op, payload) => handlers.get('project:v2:' + op)({ ...event, senderFrame: {} }, payload) };
+  return { api, opened: () => opened, foreign: (op, payload) => handlers.get('project:v2:' + op)({ ...event, senderFrame: {} }, payload) };
 }
 
 function client(app) {
@@ -501,4 +507,196 @@ test('lost roots do not escape the loopback error boundary, including on event s
     assert.equal(response.status, 409);
     assert.equal((await response.text()).includes(f.root), false);
   }
+});
+
+test('a dependency edit observed under the writer lock blocks installation but own notifications do not', async t => {
+  const category = doc('category', 'items'), item = entity('one', { body: 'original' });
+  const f = fixture(t, [category, item]);
+  const original = fs.watch;
+  let changed, target, notify;
+  t.mock.method(fs, 'watch', function (dir, options, listener) {
+    if (dir === f.root) notify = listener;
+    return original.call(this, dir, options, listener);
+  });
+  const editor = await f.open(() => {
+    if (target && !changed && fs.existsSync(path.join(f.root, '.lore-write.lock'))) {
+      changed = true;
+      if (target === category) f.write({ ...category, body: 'New rule' });
+      notify('change', pathFor(target));
+      notify('rename', path.posix.dirname(pathFor(target)));
+    }
+    return f.profile;
+  });
+  const base = await editor.ready();
+  const edit = put({ ...item, body: 'changed' });
+  const draft = await editor.preview(edit, base);
+  target = category;
+  await assert.rejects(editor.commit(draft.reviewId), /CONFLICT|STALE_BASE/);
+  assert.ok(changed);
+  assert.ok(fs.readFileSync(path.join(f.root, pathFor(item))).equals(formatDoc(item)));
+  assert.match(fs.readFileSync(path.join(f.root, pathFor(category)), 'utf8'), /New rule/);
+  const fresh = await editor.ready();
+  assert.notEqual(fresh, base);
+  const next = await editor.preview(edit, fresh);
+  changed = false;
+  target = item;
+  const receipt = await editor.commit(next.reviewId);
+  assert.ok(changed);
+  assert.deepEqual(receipt.changedIds, ['one']);
+  assert.deepEqual((await editor.query({ type: 'section', ref: ref('one') })).items, ['changed']);
+});
+
+for (const from of [1, 2]) {
+  test('desktop refuses a browser preview after the folder changes from v' + from + ' to v' + (3 - from), async t => {
+    const f = fixture(t), swap = path.join(f.base, 'swap');
+    const v1 = path.join(__dirname, '..', 'examples', 'approval');
+    if (from === 1) {
+      fs.renameSync(f.root, swap);
+      fs.cpSync(v1, f.root, { recursive: true });
+    } else fs.cpSync(v1, swap, { recursive: true });
+    const { api, opened } = await desktop(f);
+    await api.open();
+    if (from === 2) await until(async () => (await api.v2.query({ type: 'manifest' })).complete);
+    fs.renameSync(f.root, path.join(f.base, 'before'));
+    fs.renameSync(swap, f.root);
+    const allowed = await api.browser().then(() => true, () => false);
+    assert.equal(allowed, false);
+    assert.equal(opened(), 0);
+  });
+}
+
+for (const action of ['home', 'open']) {
+  test('a delayed initial load cannot replace a later ' + action + ' selection', async t => {
+    const f = fixture(t), initial = path.join(f.base, 'initial');
+    fs.mkdirSync(initial);
+    fs.writeFileSync(path.join(initial, 'project.md'), formatDoc(doc('project', 'old')));
+    const { api } = await desktop(f, initial);
+    const realpath = fs.promises.realpath;
+    let held, release, calls = 0;
+    const paused = new Promise(resolve => { held = resolve; });
+    t.mock.method(fs.promises, 'realpath', async function (dir, ...args) {
+      const result = await realpath.call(this, dir, ...args);
+      if (dir === initial && ++calls === 2) await new Promise(resolve => { release = resolve; held(); });
+      return result;
+    });
+    const slow = api.load();
+    await paused;
+    try { await api[action](); } finally { release(); }
+    assert.equal((await slow)?.project, undefined);
+    if (action === 'home') {
+      assert.equal(await api.load(), null);
+      await assert.rejects(api.v2.query({ type: 'manifest' }));
+    } else {
+      assert.equal((await api.load()).project, 'shop');
+      assert.equal((await api.v2.query({ type: 'manifest' })).project, 'shop');
+    }
+    assert.equal((await api.list()).some(item => item.name === 'old'), false);
+  });
+}
+
+test('a lost warm root before verification cannot throw from the startup timer', async t => {
+  const f = fixture(t);
+  const first = await f.open();
+  await first.ready();
+  await first.close();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const warm = await f.open();
+  const moved = path.join(f.base, 'moved');
+  fs.renameSync(f.root, moved);
+  try { t.mock.timers.tick(1500); } finally { t.mock.timers.reset(); }
+  await assert.rejects(warm.query({ type: 'manifest' }), /INDEX_PENDING/);
+  fs.renameSync(moved, f.root);
+  await warm.ready();
+  assert.equal((await warm.query({ type: 'manifest' })).complete, true);
+});
+
+test('a restricted reader cancels its own wait without aborting the editor’s cold build', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  const editor = await f.open();
+  const reader = await f.open({ ...f.profile, principal: 'reader', operations: ['read'], allowedCategories: ['items'] });
+  const waiter = assert.rejects(reader.ready(), /ABORTED/);
+  assert.equal(reader.cancel('index'), true);
+  await waiter;
+  await editor.ready();
+  assert.equal((await editor.query({ type: 'manifest' })).complete, true);
+  assert.equal((await reader.query({ type: 'page' })).items.length, 1);
+});
+
+test('a subscribed idle client receives an external change without polling', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  const session = await f.open();
+  const revision = await session.ready();
+  const updates = [];
+  const stop = session.subscribe(delta => updates.push(delta));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await session.query({ type: 'page' });
+  t.mock.timers.tick(60000);
+  t.mock.timers.reset();
+  f.write(entity('one', { name: 'After idle' }));
+  await until(() => updates.some(event => event.complete && event.revision !== revision));
+  assert.equal((await session.query({ type: 'page' })).items[0].name, 'After idle');
+  stop();
+});
+
+test('concurrent session connections share the SQLite budget while a cold builder keeps its independent cache', t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  const monitor = path.join(f.base, 'sqlite-caches.cjs'), log = path.join(f.base, 'cache-log');
+  fs.writeFileSync(monitor, `
+    const { DatabaseSync } = require('node:sqlite');
+    const { workerData, isMainThread } = require('node:worker_threads');
+    const fs = require('node:fs');
+    const role = isMainThread ? 'host' : workerData.request ? 'refresh'
+      : workerData.control ? 'cold' : workerData.editor ? 'editor' : 'reader';
+    const exec = DatabaseSync.prototype.exec;
+    DatabaseSync.prototype.exec = function (sql) {
+      const result = exec.call(this, sql);
+      if (/cache_size/i.test(sql) && this.prepare('PRAGMA database_list').get().file.endsWith('index.sqlite')) {
+        const size = schema => -this.prepare('PRAGMA ' + schema + '.cache_size').get().cache_size;
+        fs.appendFileSync(process.env.LOG, JSON.stringify([role, size('main'), size('temp')]) + '\\n');
+      }
+      return result;
+    };
+  `);
+  execFileSync(process.execPath, ['--require', monitor, '-e', `
+    const { openSession } = require('./core/session.cjs');
+    (async () => {
+      const profile = JSON.parse(process.env.PROFILE);
+      const session = await openSession(profile.roots.shop, profile);
+      try {
+        const rev = await session.ready();
+        await session.query({ type: 'page' });
+        await session.preview([{op:'put', doc:{lore:2,kind:'category',id:'new',name:'New',body:''}}], rev);
+        await session.verify();
+      } finally { await session.close(); }
+    })();
+  `], { env: { ...process.env, LOG: log, PROFILE: JSON.stringify(f.profile) } });
+  const caches = {};
+  for (const line of fs.readFileSync(log, 'utf8').trim().split('\n')) {
+    const [role, main, temp] = JSON.parse(line);
+    caches[role] = { main, temp };
+  }
+  assert.equal(caches.cold.main, 32768);
+  let total = 0;
+  for (const role of ['host', 'refresh', 'editor', 'reader']) {
+    const { main, temp } = caches[role];
+    assert.ok(main > 0 && temp >= 0);
+    total += main + temp;
+  }
+  assert.ok(total <= 32768, JSON.stringify(caches));
+});
+
+test('a cached desktop preview is closed if its folder changes format', async t => {
+  const f = fixture(t);
+  const swap = path.join(f.base, 'version-two');
+  fs.renameSync(f.root, swap);
+  fs.cpSync(path.join(__dirname, '..', 'examples', 'approval'), f.root, { recursive: true });
+  const { api, opened } = await desktop(f);
+  await api.open();
+  const { origin } = new URL(await api.browser());
+  assert.equal((await fetch(origin + '/studio/')).status, 200);
+  fs.renameSync(f.root, path.join(f.base, 'old'));
+  fs.renameSync(swap, f.root);
+  assert.equal(await api.browser().then(() => true, () => false), false);
+  assert.equal(opened(), 1);
+  await assert.rejects(fetch(origin + '/studio/'));
 });

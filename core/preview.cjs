@@ -148,6 +148,8 @@ async function preview(input, port = 0, profile, options) {
   const { identify, localSession } = require('./session.cjs');
   const info = await identify(input);
   const { root, version } = info;
+  if (options?.expectedVersion !== undefined && version !== options.expectedVersion)
+    throw Error('Reopen the folder to switch project formats.');
   if (version === 1) {
     if (profile !== undefined) throw Error('A scoped preview requires a v2 project.');
     await readProject(root);

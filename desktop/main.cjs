@@ -14,7 +14,11 @@ const args = process.argv.slice(app.isPackaged?1:2);
 const index = args.indexOf('--project');
 let initial = index===-1 ? null : args[index+1];
 let win, current, v2, unwatch, studio, dirty=false, busy=false;
-let latestRead=0;
+let latestRead=0, selection=0;
+function select(){
+  initial=null;
+  return ++selection;
+}
 
 function trusted(event){
   return win && !win.isDestroyed() && event.sender === win.webContents &&
@@ -48,23 +52,29 @@ function unbind(){
   const bound=v2;v2=null;
   return Promise.all([previous?.close(),bound?.close()]);
 }
-async function bind(project,starter){
+async function bind(project,starter,requested=selection){
+  if(requested!==selection)return null;
   // Remember only validated reads or completed writes. A history failure must not undo a save.
   latestRead++;
   if(project.version===2){
     const bound=await require('../core/session.cjs').localSession(project);
-    await unbind();
+    if(requested===selection)await unbind();
+    if(requested!==selection){await bound.close();return null}
     current=project.root;
     v2=bound;
     unwatch=bound.subscribe(delta=>{
       if(win&&!win.isDestroyed()&&v2===bound)win.webContents.send('project:v2:events',delta);
     });
     await history.remember(project).catch(()=>console.error('Could not update recent projects.'));
-    return bound.query({type:'manifest'});
+    if(requested!==selection)return null;
+    const manifest=await bound.query({type:'manifest'});
+    return requested===selection?manifest:null;
   }
   await history.remember(project,starter).catch(()=>console.error('Could not update recent projects.'));
+  if(requested!==selection)return null;
   if(current !== project.root || v2 || !unwatch){
     await unbind();
+    if(requested!==selection)return null;
     current=project.root;
     unwatch=watchProject(current,()=>{if(win&&!win.isDestroyed())win.webContents.send('project:changed')});
   }
@@ -112,29 +122,33 @@ route('load',async()=>{
     return snapshot(project);
   }
   if(!initial)return null;
-  const root=path.resolve(initial);initial=null;
-  return bind(await read(root));
+  const root=path.resolve(initial),requested=select();
+  try{return await bind(await read(root),undefined,requested)}
+  catch(error){if(requested!==selection)return null;throw error}
 });
 route('list',()=>history.list());
 route('star',(id,value)=>history.star(id,value));
 route('home',async()=>{
   if(!confirmDiscard())return false;
+  select();
   await unbind();
   dirty=false;win.setDocumentEdited(false);
   return true;
 },true);
 route('openRecent',async id=>{
   if(!confirmDiscard())return null;
-  return bind(await history.openRecent(id));
+  const requested=select();
+  return bind(await history.openRecent(id),undefined,requested);
 },true);
 route('open',async()=>{
   if(!confirmDiscard())return null;
-  const root=await choose();
-  return root?bind(await read(root)):null;
+  const requested=select(),root=await choose();
+  return root?bind(await read(root),undefined,requested):null;
 },true);
 route('create',(name,starter)=>{
   if(!confirmDiscard())return null;
   if(typeof starter!=='string')throw Error('Unknown starter.');
+  select();
   return saveCopy({files:[...Lore.pack(Starters.create(name,starter))]},starter);
 },true);
 for(const operation of ['query','preview','commit','cancel']){
@@ -149,12 +163,24 @@ route('save',async payload=>{
 },true);
 route('saveAs',payload=>{
   if(v2)throw Error('Review changes before saving.');
+  select();
   return saveCopy(payload);
 },true);
 route('browser',async()=>{
-  if(!studio)studio=await preview(activeRoot());
+  const root=activeRoot(), expectedVersion=v2?2:1;
+  const candidate=studio??await preview(root,0,undefined,{expectedVersion});
+  try{
+    const version=studio?(await require('../core/session.cjs').identify(root)).version:candidate.version;
+    if(version!==expectedVersion||candidate.version!==expectedVersion||root!==current)
+      throw Error('Reopen the folder to switch project formats.');
+  }catch(error){
+    studio=null;
+    await candidate.close();
+    throw error;
+  }
+  studio=candidate;
   await shell.openExternal(studio.url);
-  return v2?{opened:true}:studio.url;
+  return studio.version===2?{opened:true}:studio.url;
 },true);
 route('mcp',()=>{
   if(v2)throw Error('The v2 tool connection requires a separate profile.');
@@ -179,7 +205,7 @@ function createWindow(){
   win.once('ready-to-show',()=>win.show());
   win.on('close',e=>{if(!confirmDiscard())e.preventDefault()});
   win.on('closed',()=>{
-    unbind();win=null;dirty=false;
+    select();unbind();win=null;dirty=false;
   });
   win.loadFile(page);
 }

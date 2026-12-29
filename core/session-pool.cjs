@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
-const { openIndex } = require('./index/store.cjs');
+const { openIndex, sessionCache } = require('./index/store.cjs');
 const { buildIndex } = require('./index/worker.cjs');
 const { track } = require('./index/watch.cjs');
 const { fail } = require('./query/access.cjs');
@@ -52,7 +52,10 @@ function channel(data, editor = false) {
     current.on('message', ({ gate, result, error: code }) => {
       if (gate) {
         let allowed = -1;
-        try { active.check(true); allowed = 1; } catch {}
+        try {
+          active.check(true);
+          if (active.approval.current()) allowed = 1;
+        } catch { /* A closed, stale or revoked session blocks the save. */ }
         Atomics.store(gate, 0, allowed);
         Atomics.notify(gate, 0);
         return;
@@ -96,12 +99,12 @@ function channel(data, editor = false) {
   };
 }
 
-function pool(data) {
+function pool(data, firstMember) {
   const { root, cacheDir, project, hash } = data;
   const readers = channel(data), editor = channel(data, true);
   const members = new Set();
   let index, watcher, build, controller, timer, warmTimer, state = 'pending', phase, failure, closing;
-  let reading = 0, diagnostics;
+  let reading = 0, diagnostics, buildOwner;
   function issues(value) {
     // Worker errors can include absolute paths, YAML text and filenames.
     return value?.slice(0, 50).map(({ code }) => ({
@@ -110,8 +113,10 @@ function pool(data) {
   }
   const identity = fingerprint(root).id;
   function barrier() {
-    return fs.lstatSync(path.join(root, '.lore-write.lock'), { throwIfNoEntry: false }) ||
-      fingerprint(root).id !== identity;
+    try {
+      return fs.lstatSync(path.join(root, '.lore-write.lock'), { throwIfNoEntry: false }) ||
+        fingerprint(root).id !== identity;
+    } catch { fail('INDEX_PENDING'); }
   }
   function announce(delta) {
     for (const member of members) member.notify(delta);
@@ -123,25 +128,33 @@ function pool(data) {
   function trackChanges() {
     clearTimeout(warmTimer);
     if (!watcher && !closing && index) {
-      watcher = track(root, index, delta => {
-        phase = undefined;
-        diagnostics = issues(delta.diagnostics);
-        announce(delta);
-      }, { onProgress: progress });
+      // The warm-open grace period can outlive the folder itself.
+      try {
+        if (fingerprint(root).id !== identity) fail('INDEX_PENDING');
+        watcher = track(root, index, delta => {
+          phase = undefined;
+          diagnostics = issues(delta.diagnostics);
+          announce(delta);
+        }, { onProgress: progress, cacheKiB: sessionCache.refresh });
+      } catch {
+        state = 'degraded';
+        diagnostics = [{ code: 'ROOT_UNAVAILABLE' }];
+        announce();
+      }
     }
     return watcher;
   }
   function attach() {
-    const reader = openIndex(cacheDir, root);
+    const reader = openIndex(cacheDir, root, sessionCache.host);
     try {
-      reader.db.exec('PRAGMA cache_size=-2048');
       if (!reader.generation.complete) return false;
       if (reader.root !== root || reader.projectId !== project) fail('ACCESS_DENIED');
       index = reader;
       return true;
     } finally { if (!index) reader.close(); }
   }
-  function start() {
+  function start(member) {
+    buildOwner = member;
     controller = new AbortController();
     failure = phase = diagnostics = undefined;
     state = 'pending';
@@ -156,14 +169,14 @@ function pool(data) {
         announce();
         return;
       }
-      await trackChanges().flush();
+      await trackChanges()?.flush();
     })().catch(() => {
       if (!closing) {
         failure = 'INDEX_FAILED';
         state = 'degraded';
         announce();
       }
-    }).finally(() => { build = controller = undefined; });
+    }).finally(() => { build = controller = buildOwner = undefined; });
   }
   if (fs.existsSync(path.join(cacheDir, 'index.sqlite'))) {
     try { attach(); }
@@ -176,7 +189,7 @@ function pool(data) {
     // lock and even stale navigation must respect that barrier.
     warmTimer = setTimeout(trackChanges, 1500);
     warmTimer.unref();
-  } else start();
+  } else start(firstMember);
 
   function touch() {
     if (closing) fail('CLOSED');
@@ -202,6 +215,7 @@ function pool(data) {
     if (closing) fail('CLOSED');
     if (failure) fail(failure);
     const watch = trackChanges();
+    if (!watch) fail('INDEX_PENDING');
     if (verify) await watch.verify();
     else await watch.flush();
     if (!watch.complete) fail('INDEX_PENDING');
@@ -224,12 +238,17 @@ function pool(data) {
     if (job.query.type !== 'warm') touch();
     reading++;
     try {
-      const result = await (write ? editor : readers).send(job);
       if (write && job.query.type === 'commit') {
+        if (!watcher) fail('INDEX_PENDING');
+        const approval = watcher.beginReview(job.revision, job.paths);
+        let result;
+        try { result = await editor.send({ ...job, approval }); }
+        finally { approval.release(); }
         watcher.committed(result.paths, job.revision, result.receipt.revision);
         await watcher.flush();
         return result.receipt;
       }
+      const result = await (write ? editor : readers).send(job);
       if (!watcher && !closing && job.query.type === 'page') trackChanges();
       return result;
     } finally { reading--; }
@@ -238,29 +257,29 @@ function pool(data) {
   return {
     root, project, cacheDir, members, touch, status, ready, work, close,
     get closing() { return closing; },
-    cancel() {
-      if (!controller || controller.signal.aborted) return false;
+    cancel(member) {
+      if (member !== buildOwner || !controller || controller.signal.aborted) return false;
       controller.abort();
       return true;
     },
-    retry() {
-      if (!index && !build) start();
+    retry(member) {
+      if (!index && !build) start(member);
       return ready();
     }
   };
 }
 
-async function acquire(data) {
+async function acquire(data, member) {
   const { root } = data;
   if (!roots.has(root) && await recover(root) === 'conflict') fail('INDEX_PENDING');
   let shared = roots.get(root);
-  if (shared?.closing) { await shared.closing; return acquire(data); }
+  if (shared?.closing) { await shared.closing; return acquire(data, member); }
   if (shared) {
     if (shared.project !== data.project || shared.cacheDir !== data.cacheDir) fail('ACCESS_DENIED');
     if (shared.members.size >= 16) fail('BUSY');
   } else {
     if (roots.size >= 2) fail('ROOT_LIMIT');
-    shared = pool(data);
+    shared = pool(data, member);
     roots.set(root, shared);
   }
   return shared;

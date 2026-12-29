@@ -282,7 +282,7 @@ async function refresh({ root, cacheDir, request, control, progress }) {
     await reconcile(root, async (canonical, head, manifestHash) => {
       if (root !== canonical) conflict('Root replaced');
       const { projectId, fts5, base } = request;
-      stage = startGeneration(cacheDir, root, projectId, { reset: false, fts5 });
+      stage = startGeneration(cacheDir, root, projectId, { reset: false, fts5, cacheKiB: request.cacheKiB });
       const { db, index } = stage;
       const old = index.generation;
       // A restored cache, missed commit or a second publisher invalidates

@@ -27,7 +27,7 @@ function merge(previous, delta) {
     invalidatedIds: [...invalidated].sort() };
 }
 
-function track(input, index, onDelta = () => {}, { watch = true, clock = globalThis, onProgress } = {}) {
+function track(input, index, onDelta = () => {}, { watch = true, clock = globalThis, onProgress, cacheKiB } = {}) {
   const root = fs.realpathSync.native(input);
   const lock = path.join(root, '.lore-write.lock');
   const { projectId, revision, fts5, complete } = index.generation;
@@ -36,7 +36,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   let pending = queue();
   let undelivered;
   let timer, deadline, running, controller, events;
-  let closed = false;
+  let closed = false, observation = 0, saving;
   const dirty = () => pending.bytes || pending.metadata || pending.paths.size > 0;
   const locked = () => !!fs.lstatSync(lock, { throwIfNoEntry: false });
   function state() {
@@ -54,6 +54,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     deadline = timer = undefined;
   }
   function schedule() {
+    if (saving) return;
     clock.clearTimeout(timer);
     timer = clock.setTimeout(flush, 150);
     deadline ??= clock.setTimeout(flush, 1000);
@@ -69,12 +70,35 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       if (key.split('/').some(name => name.startsWith('.') && name !== '..')) return;
       pending.paths.add(key);
     }
+    // Keep every hint for reconciliation. Ignore only notifications for
+    // paths the journal itself checks and their atomic-save directories
+    // when deciding whether an in-flight review is still current.
+    if (!key || hint?.metadata || hint?.overflow || hint?.type === 'overflow' || !saving?.has(key)) observation++;
     schedule();
+  }
+  function beginReview(base, paths) {
+    if (saving || state() !== 'ready' || last.revision !== base) {
+      throw Object.assign(new Error('STALE_BASE'), { code: 'STALE_BASE' });
+    }
+    const observed = observation;
+    const expected = saving = new Set(paths);
+    for (const key of paths) {
+      for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) expected.add(dir);
+    }
+    return {
+      current: () => !closed && saving === expected && observed === observation && index.generation.revision === base,
+      release() {
+        if (saving !== expected) return;
+        saving = undefined;
+        if (!closed && dirty()) schedule();
+      }
+    };
   }
   // Commit observers are isolate-local. The session forwards the same
   // receipt here when validation and installation run on a worker.
   function committed(paths, base, revision) {
     if (closed) return;
+    observation++;
     if (base !== (pending.receipt ?? last.revision)) pending.bytes = true;
     pending.receipt = revision;
     // macOS reports the parent directory on an atomic save. Record its
@@ -104,7 +128,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       let delta;
       try {
         delta = await updateIndex(root, index.cacheDir, controller.signal, onProgress, {
-          projectId, fts5, base: last.revision, ...batch, paths: [...batch.paths]
+          projectId, fts5, cacheKiB, base: last.revision, ...batch, paths: [...batch.paths]
         });
       } catch (error) {
         delta = empty(last.revision, 'degraded', [{ code: error.code ?? 'INDEX_FAILED', message: error.message }]);
@@ -138,6 +162,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   }
   function flush() {
     if (closed) return Promise.resolve(empty(last.revision, 'closed'));
+    if (saving) return Promise.resolve(empty(last.revision));
     if (running) return running;
     if (!last.complete || locked() || index.generation.revision !== last.revision) pending.metadata = true;
     if (!dirty()) return Promise.resolve({
@@ -154,7 +179,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     return running;
   }
   function verify() {
-    if (!closed) pending.bytes = true;
+    if (!closed) { observation++; pending.bytes = true; }
     return flush();
   }
   function close() {
@@ -186,7 +211,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   }
   enqueue({ metadata: true });
   return {
-    enqueue, flush, verify, close, committed,
+    enqueue, flush, verify, close, committed, beginReview,
     get state() { return state(); },
     get complete() { return state() === 'ready'; },
     get revision() { return last.revision; },

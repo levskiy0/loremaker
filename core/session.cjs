@@ -98,7 +98,8 @@ async function connect(info, profile, options = {}) {
   if (info.version !== 2) fail('INVALID_PROJECT');
   const state = process.env.LORE_STATE_DIR || path.join(os.homedir(), '.lore', 'state');
   const cacheDir = path.resolve(options.cacheDir || path.join(state, 'indexes', sha(JSON.stringify([root, project]))));
-  const listeners = new Set(), requests = new Map();
+  const listeners = new Set(), requests = new Map(), waits = new Set();
+  let idleWatch, idleTimer;
   let closed, dormant, opening, scope, owner, broad, review, warmTimer, shared;
   function grant(operation = 'read', expected) {
     if (closed) fail('CLOSED');
@@ -126,30 +127,57 @@ async function connect(info, profile, options = {}) {
     return owner;
   }
   grant();
-  shared = await acquire({ root, project, cacheDir, hash: info.hash });
   const member = { notify, expire };
+  shared = await acquire({ root, project, cacheDir, hash: info.hash }, member);
   shared.members.add(member);
   warm();
-  // An idle pool releases its watcher, SQLite files and both workers.
-  // Retain only the binding and event subscriptions until the next action.
+  // Release all SQLite connections at expiry. A subscribed binding keeps
+  // a lightweight OS notification until the user acts or the source changes.
+  function stopIdleWatch() {
+    idleWatch?.close();
+    idleWatch = undefined;
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+  }
+  function observeIdle() {
+    if (!dormant || closed || !listeners.size || idleWatch || idleTimer) return;
+    function schedule(ms) {
+      if (!dormant || closed || !listeners.size || idleTimer) return;
+      idleTimer = setTimeout(async () => {
+        idleTimer = undefined;
+        try { await ready(); }
+        catch { schedule(60000); }
+      }, ms);
+      idleTimer.unref();
+    }
+    try {
+      idleWatch = fs.watch(root, { recursive: true, persistent: false }, (_, name) => {
+        if (name?.split(path.sep).some(part => part.startsWith('.'))) return;
+        schedule(150);
+      });
+      idleWatch.on('error', () => schedule(150));
+    } catch { schedule(60000); }
+  }
   function expire() {
     dormant = true;
     clearTimeout(warmTimer);
     review = undefined;
     for (const ctrl of requests.values()) ctrl.abort();
     requests.clear();
+    observeIdle();
   }
   async function reopen() {
     await shared.closing;
     const next = await identify(root);
     if (next.project !== project) fail('ACCESS_DENIED');
     grant();
-    shared = await acquire({ root, project, cacheDir, hash: next.hash });
+    shared = await acquire({ root, project, cacheDir, hash: next.hash }, member);
     if (closed) {
       if (!shared.members.size) await shared.close();
       fail('CLOSED');
     }
     shared.members.add(member);
+    stopIdleWatch();
     dormant = false;
   }
   function wake() {
@@ -158,6 +186,7 @@ async function connect(info, profile, options = {}) {
   async function close() {
     if (closed) return shared.closing;
     closed = true;
+    stopIdleWatch();
     expire();
     listeners.clear();
     shared.members.delete(member);
@@ -193,21 +222,25 @@ async function connect(info, profile, options = {}) {
     grant();
     if (typeof fn !== 'function' || listeners.size >= 32) fail('BUSY');
     listeners.add(fn);
-    return () => listeners.delete(fn);
+    observeIdle();
+    return () => {
+      listeners.delete(fn);
+      if (!listeners.size) stopIdleWatch();
+    };
   }
-  async function work(query, signal, fresh, revision, token = owner) {
+  async function work(query, signal, fresh, revision, token = owner, paths) {
     const write = query.type === 'commit' || query.type === 'preview';
     const operation = write ? query.type : 'read';
     function check(underLock) {
       grant(operation, token);
       if (signal?.aborted) fail('ABORTED');
-      if (underLock) return; // The commit worker checks the locked base.
+      if (underLock) return; // The gate separately checks watcher observations and the locked base.
       const current = shared.status();
       if (!current.revision || (fresh && !current.complete)) fail('INDEX_PENDING');
       if (current.revision !== revision) fail(write ? 'STALE_BASE' : 'INDEX_PENDING');
       return current;
     }
-    const result = await shared.work({ query, owner: token, scope, signal, check, revision }, write);
+    const result = await shared.work({ query, owner: token, scope, signal, check, revision, paths }, write);
     if (query.type === 'commit') {
       grant('commit', token);
       return result;
@@ -232,20 +265,23 @@ async function connect(info, profile, options = {}) {
     warmTimer = setTimeout(() => prepare('graph'), 500);
     warmTimer.unref();
   }
-  async function ready(verify = false) {
+  async function ready(verify = false, restart = false) {
     const token = grant();
     if (dormant) await wake();
-    const revision = await shared.ready(verify);
-    grant('read', token);
-    return revision;
+    if (waits.size >= 32) fail('BUSY');
+    let cancel;
+    const cancelled = new Promise((_, reject) => {
+      cancel = () => reject(Object.assign(new Error('ABORTED'), { code: 'ABORTED' }));
+      waits.add(cancel);
+    });
+    try {
+      const result = restart ? shared.retry(member) : shared.ready(verify);
+      const revision = await Promise.race([result, cancelled]);
+      grant('read', token);
+      return revision;
+    } finally { waits.delete(cancel); }
   }
-  async function retry() {
-    const token = grant();
-    if (dormant) await wake();
-    const revision = await shared.retry();
-    grant('read', token);
-    return revision;
-  }
+  const retry = () => ready(false, true);
   async function query(input, signal) {
     const token = grant();
     if (signal?.aborted) fail('ABORTED');
@@ -286,7 +322,11 @@ async function connect(info, profile, options = {}) {
   }
   function cancel(key) {
     grant();
-    if (key === 'index') return shared.cancel();
+    if (key === 'index') {
+      if (shared.cancel(member)) return true;
+      for (const cancelWait of waits) cancelWait();
+      return waits.size > 0;
+    }
     const request = requests.get(key);
     request?.abort();
     return !!request;
@@ -298,16 +338,16 @@ async function connect(info, profile, options = {}) {
     review = undefined;
     if (dormant) await ready();
     const diff = await work({ type: 'preview', ops }, undefined, true, base, token);
-    if (!diff.counts.blocking) review = { reviewId: diff.reviewId, base };
+    if (!diff.counts.blocking) review = { reviewId: diff.reviewId, base, paths: [...diff.touchedPaths] };
     return diff;
   }
   async function commit(reviewId) {
     const token = grant('commit');
     checked(bodies.commit, { reviewId });
     if (reviewId !== review?.reviewId) fail('UNREVIEWED_PATCH');
-    const { base } = review;
+    const { base, paths } = review;
     review = undefined;
-    return work({ type: 'commit', reviewId }, undefined, true, base, token);
+    return work({ type: 'commit', reviewId }, undefined, true, base, token, paths);
   }
   return { query, preview, commit, subscribe, close, ready, retry, cancel, verify: () => ready(true) };
 }
