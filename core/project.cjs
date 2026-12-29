@@ -69,6 +69,7 @@ async function filesAt(root) {
   }
   await walk('categories');
   await walk('quests');
+  await walk('images');
   return files;
 }
 function version(files) {

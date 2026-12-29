@@ -2,6 +2,14 @@
 
 Use Node.js 22.18 or later and install the pinned dependencies with `npm ci`. Once installed, Home builds and runs offline.
 
+## Node appearance
+
+Select a node and click the camera beside its name or **Appearance** in the inspector or Wiki. Choose art, an icon or a project image, or upload a PNG, JPEG or WebP up to 10 MB. Check the centered square crop and choose **Save**. You can also choose an image while creating or editing an entity. **Remove** clears the assignment and keeps the project image available for reuse.
+
+The editor stores one 256 × 256 WebP thumbnail per distinct upload under `images/<id>.md`. The original stays on your device. The image counts toward the existing v1 project size limit. A v2 copy stores these images in the portraits collection.
+
+**Category shape** applies to all nodes in that category. Use **Project → Categories and attributes** to change a category independently of a selection or choose its shape when creating it. Subcategories start with **Inherit**. An explicit choice, including **Circle**, overrides the nearest ancestor. You can try the temporary [appearance demo](http://localhost:4242/home/?kit=appearance) on the default Home server. Reloading the demo resets its edits.
+
 ## Desktop folders
 
 Run `npm start` to open Home or `npm start -- --project /path/to/project` to open a graph directly. The start and package commands build the same local Home assets.
@@ -20,7 +28,7 @@ The library uses [localhost on port 4242](http://localhost:4242/home/). The serv
 - **Open folder** imports a copy of the selected v1 Markdown project. The browser stores no folder grant. To export your edits, open the project menu and choose **Save to folder** in a supported browser or **Download ZIP**. Choose an empty folder for a new export. The folder connection ends when you leave the editor.
 - The browser keeps summaries and Markdown bundles in separate stores in the IndexedDB database `lore.projects`. Stars are stored with summaries. The list or grid preference uses `localStorage`. The legacy direct-file draft keeps its own storage key. Different browsers, profiles and ports have separate libraries. Clearing site data or ending a private session can delete drafts. Export backups for important work.
 - Applying edits saves the draft automatically. Pending and failed saves trigger a warning before leaving the page. If storage fails, keep the editor open and retry Home after freeing storage or download the latest ZIP. If another tab has already saved the project, download a ZIP and import its extracted folder as an independent copy.
-- The direct-file editor at `prototype/index.html` and authenticated `lore preview <project>` work without a Home build. The preview stays on its own origin at 127.0.0.1 and only serves the specified project.
+- Run `npm run preview -- <project>` to build the UI and open an authenticated preview. The direct-file editor at `prototype/index.html` and unbuilt `lore preview <project>` have basic controls only. The preview stays on its own origin at 127.0.0.1 and only serves the specified project.
 
 ## Editing an entity
 

@@ -35,7 +35,8 @@ function createGame(w,prior){
   const object=id=>by(w.objects,id);
   const art=(id,fallback)=>{
     const o=object(id);
-    return o?.art&&+o.art<24?sprite(+o.art):icon(fallback);
+    if(o?.image)return '<img class="portrait" alt="" src="'+graph.imageUrl(o.image)+'">';
+    return o?.art&&+o.art<24?sprite(+o.art):icon(o?.symbol||fallback);
   };
   const scenes=id=>w.scenes.filter(s=>s.quest===id);
   const choices=id=>w.choices.filter(c=>c.scene===id);

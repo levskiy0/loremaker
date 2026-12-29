@@ -26,9 +26,9 @@ function articles(categories:Schema['categories']) {
 }
 
 function sample():Example {
-  const categories = [
-    {id:'services',name:'Services',ancestry:['services'],color:'#96aaff'},
-    {id:'stores',name:'Data stores',ancestry:['stores'],color:'#70cabb'}
+  const categories:Schema['categories'] = [
+    {id:'services',name:'Services',ancestry:['services'],color:'#96aaff',shape:'',effective:'circle'},
+    {id:'stores',name:'Data stores',ancestry:['stores'],color:'#70cabb',shape:'',effective:'circle'}
   ];
   return {
     entity:{
@@ -103,12 +103,22 @@ export function Playground({dialog}:{dialog:HTMLDialogElement}) {
       group:model.entity.group,create:false,standalone:false,training:false,blank,booleans,
       types:['Number','Text','Yes / No','Choice','Reference'],kinds:['Property','Stat','Skill','Ability','Perk'],
       read:()=>model.schema,choices:options=>options,
-      onCreate({name,parent,color}) {
+      onShape(id,shape){
+        const categories=structuredClone(model.schema.categories);
+        categories.find(c=>c.id===id)!.shape=shape;
+        for(const c of categories){
+          c.inherited=categories.find(p=>p.id===c.ancestry.at(-2))?.effective;
+          c.effective=c.shape||c.inherited||'circle';
+        }
+        update({categories});
+      },
+      onCreate({name,parent,color,shape}) {
         const {categories} = model.schema;
         const root = categories.find(c=>c.id===parent);
         const id = 'category-'+categories.length;
         const ancestry = [...(root?.ancestry ?? []),id];
-        update({categories:[...categories,{id,name:root?root.name+' › '+name:name,color,ancestry}]});
+        update({categories:[...categories,{id,name:root?root.name+' › '+name:name,color,ancestry,
+          shape,inherited:root?.effective,effective:shape||root?.effective||'circle'}]});
         return id;
       },
       onSave(group,key,definition) {

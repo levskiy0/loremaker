@@ -29,8 +29,9 @@ h1{font-size:14px;font-weight:570}
 .search input{outline:0;width:clamp(116px,12vw,245px)}
 .search input::placeholder{color:#adb3c2}
 kbd{font:12px -apple-system,BlinkMacSystemFont,Arial,sans-serif}
-.layout,#scope{left:50%;transform:translateX(-50%)}
-.layout{top:16px}
+#scope{left:50%;transform:translateX(-50%)}
+.layout{position:static;padding:0;border:0;background:transparent;box-shadow:none}
+.layout::before{content:"";width:1px;height:22px;background:#41454f;margin-right:6px}
 .layout button[aria-pressed=true],.tools button[aria-pressed=true]:is(#select,#hand,#local){background:#445ce0;color:white}
 .tools{flex-direction:column;top:50%;transform:translateY(-50%);left:16px;gap:4px}
 .tools .tool{width:38px;height:38px}
@@ -138,7 +139,8 @@ input{accent-color:#788dff;margin:0}
  .drawer{position:absolute;right:0;top:0;bottom:0;box-shadow:-10px 0 36px #0005;max-width:86vw}
 }
 @container(max-width:739px){
- .layout{top:59px}
+ .layout{position:absolute;top:calc(100% + 7px);left:-1px;width:max-content;padding:3px;background:#242730;border:1px solid #383c46;box-shadow:0 3px 12px #0003}
+ .layout::before{display:none}
  .layout .icon{display:block}
  .board{top:8px;left:8px;padding-inline:8px}
  h1{font-size:12px}
@@ -241,6 +243,11 @@ input{accent-color:#788dff;margin:0}
 .aggregate .top-right{height:48px}
 .heading.cluster{padding:0;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--tint) 14%,var(--bg));color:var(--tint);border:1.5px solid var(--tint);box-shadow:0 0 0 4px var(--bg)}
 .heading.cluster:hover,.heading.cluster.held{background:color-mix(in srgb,var(--tint) 30%,var(--bg))}
+.heading.cluster:not([data-shape="circle"]){background:none;box-shadow:none;border:none;isolation:isolate}
+.heading.cluster:not([data-shape="circle"])::before,.heading.cluster:not([data-shape="circle"])::after{
+  content:"";position:absolute;inset:0;z-index:-1;background:var(--tint);clip-path:var(--cut)}
+.heading.cluster:not([data-shape="circle"])::after{inset:1.5px;background:color-mix(in srgb,var(--tint) 14%,var(--bg))}
+.heading.cluster:not([data-shape="circle"]):is(:hover,.held)::after{background:color-mix(in srgb,var(--tint) 30%,var(--bg))}
 .heading.cluster .icon{width:43%;height:43%;opacity:1;display:block}
 .heading.cluster span{font-weight:600;position:absolute;top:calc(100% + 9px);color:var(--tint);opacity:1;font-size:clamp(13px,1.15cqw,17px);padding:2px 5px;border-radius:4px;background:var(--bg);white-space:nowrap}
 .heading.cluster small{color:#aab2c2;font-weight:500;margin-left:3px}
@@ -266,6 +273,26 @@ input{accent-color:#788dff;margin:0}
 .node .portrait{box-shadow:0 0 0 1px var(--tint),0 0 0 2px var(--bg)}
 .node.glyph{color:var(--tint);background:color-mix(in srgb,var(--tint) 12%,var(--bg));border:1px solid var(--tint)}
 .node.glyph .icon{display:block;width:58%;height:58%}
+img.portrait{background-image:none;object-fit:cover}
+.portrait.node-symbol{background:color-mix(in srgb,var(--tint) 12%,var(--bg));color:var(--tint);display:grid;place-items:center}
+.portrait.node-symbol .icon{width:52%;height:52%}
+[data-shape="circle"]{--cut:circle(50%)}
+[data-shape="square"]{--cut:inset(0 round 21%)}
+[data-shape="diamond"]{--cut:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+[data-shape="hexagon"]{--cut:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)}
+.ln-preview>[data-shape]{clip-path:var(--cut)}
+.node[data-shape]:not([data-shape="circle"]){background:transparent;border:none;box-shadow:none;border-radius:0}
+.node[data-shape]:not([data-shape="circle"])::after{display:none}
+.node-frame,.node-frame>span,.node-ring,.node-ring::before{position:absolute;clip-path:var(--cut);pointer-events:none}
+.node-frame,.node-ring{inset:-1px;background:var(--tint)}
+.node-frame>span{inset:1.5px;display:grid;place-items:center}
+:is(.glyph,.detail .plain) .node-frame>span{background:color-mix(in srgb,var(--tint) 12%,var(--bg))}
+.node .node-frame .portrait{position:absolute;inset:0;border-radius:0;box-shadow:none}
+.node[data-shape="diamond"] .node-frame .icon{width:45%;height:45%}
+.node-ring{inset:-5px;display:none}
+.node-ring::before{content:"";inset:1.5px;background:var(--bg)}
+.node:is(.held,:hover,:focus-visible,.main) .node-ring{display:block}
+.node.main .node-ring{inset:-7px}
 .local:not(.closeup) .node:not(.main,.near,.prior,:focus-visible) .name{display:none}
 .local .node .name{font-size:clamp(11px,.95cqw,14px)}
 .local .node.main .name{font-size:clamp(14px,1.18cqw,17px)}

@@ -3,7 +3,7 @@ const { expect } = require('playwright/test');
 const { measureBoard } = require('../../bench/board.cjs');
 
 (async () => {
-  const result = await measureBoard();
+  const result = await measureBoard({portraits:process.argv.includes('--portraits')});
   console.log(JSON.stringify(result));
   expect(result.errors).toEqual([]);
   expect(result.nodes).toBe(200);

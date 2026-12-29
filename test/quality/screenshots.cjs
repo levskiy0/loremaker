@@ -226,6 +226,12 @@ async function journey(browser,url,width,record,probe) {
     await expect(drawer.locator('.lc-root')).toBeVisible();
     await expect(role(drawer,'button','Save')).toBeInViewport({ratio:1});
     await shot('related');
+    await page.goto(url+'?kit=appearance');
+    await role(panel,'button','Change image').click();
+    await button('Hexagon').click();
+    await expect(save).toBeEnabled();
+    await repaint();
+    await shot('appearance');
   } finally {
     await page.close();
   }

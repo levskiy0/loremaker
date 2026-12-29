@@ -2,7 +2,7 @@ import { useState, type CSSProperties, type ReactNode } from 'react';
 import {
   ArrowDownLeft, ArrowUpRight, BookOpen, Box, ChartNoAxesColumnIncreasing, CheckSquare,
   ChevronRight, Columns3, CornerLeftUp, FileText, Hash, History, Layers3, Link2,
-  List, Map, Pencil, Rows3, Tags, Type, X
+  List, Map, Pencil, Rows3, Tags, Type, X, Camera, Shapes
 } from 'lucide-react';
 import { Button, Field, Pager, pageSize } from '../kit/Controls';
 import { Columns, type ColumnsProps } from './ProjectColumns';
@@ -12,7 +12,7 @@ import './inspector.css';
 
 type Target = {
   id:string, name:string, color:string, category:string, parent?:string, container:boolean,
-  portrait?:number, symbol?:string
+  portrait?:number, symbol?:string, image?:string
 };
 type Prose = (string | Target)[];
 type Attribute = {
@@ -24,7 +24,7 @@ export type InspectorProps = {
   entity:Target, tags:string[], description:Prose, history:Prose, parents:Target[],
   fields:Attribute[], children:Target[], outgoing:Relation[], incoming:Relation[],
   quests:{id:string,name:string}[], columns?:ColumnsProps, api?:ApiProps,
-  onSelect:Select, onTag:Select, onQuest:Select, onEdit:()=>void, onWiki:()=>void, onClose:()=>void
+  onSelect:Select, onTag:Select, onQuest:Select, onEdit:()=>void, onWiki:()=>void, onClose:()=>void, onAppearance:()=>void
 };
 
 const icons = { number:Hash, boolean:CheckSquare, choice:List, reference:Link2, text:Type };
@@ -33,7 +33,7 @@ function Glyph({item}:{item:Target}) {
   const {portrait:i,symbol} = item;
   const Icon = item.container ? Rows3 : item.parent ? Columns3 : Box;
   return <span aria-hidden="true" className="li-glyph" style={{'--li-color':item.color} as CSSProperties}>
-    {i!=null ? <span className={'portrait'+(i<8?'':' more')} style={{
+    {item.image ? <img src={item.image} alt="" className="portrait"/> : i!=null ? <span className={'portrait'+(i<8?'':' more')} style={{
       '--x':i%4*100/3+'%', '--y':(i<8?Math.floor(i/4)*100:Math.floor((i-8)/4)*100/3)+'%'
     } as CSSProperties}/> :
       symbol ? <svg className="icon"><use href={'#i-'+symbol}/></svg> : <Icon size={20}/>}
@@ -67,7 +67,7 @@ function Relations({outgoing,items,onSelect}:{outgoing?:boolean,items:Relation[]
 }
 
 export function Inspector({entity,description,tags,fields,parents,children,outgoing,incoming,
-  history,quests,columns,api,onSelect,onEdit,onWiki,onTag,onQuest,onClose}:InspectorProps) {
+  history,quests,columns,api,onSelect,onEdit,onWiki,onTag,onQuest,onClose,onAppearance}:InspectorProps) {
   function reference(item:Target) {
     return <button className="li-ref" onClick={()=>onSelect(item.id)}>
       <span className="lk-swatch" style={{backgroundColor:item.color}}/>{item.name}<ArrowUpRight size={14}/>
@@ -85,11 +85,17 @@ export function Inspector({entity,description,tags,fields,parents,children,outgo
     </header>
     <div className="lk-body" key={entity.id}>
       <div className="le-intro">
-        <div className="li-identity"><Glyph item={entity}/><h2>{entity.name}</h2></div>
+        <div className="li-identity">
+          <button className="li-picture" aria-label="Change image" title="Change image" onClick={onAppearance}>
+            <Glyph item={entity}/><Camera size={16}/>
+          </button>
+          <h2>{entity.name}</h2>
+        </div>
         {prose(description)}
         <div className="li-actions">
           <Button variant="primary" onClick={onEdit}><Pencil size={15}/>Edit</Button>
           <Button variant="secondary" onClick={onWiki}><BookOpen size={16}/>Open in Wiki</Button>
+          <Button onClick={onAppearance}><Shapes size={16}/>Appearance</Button>
         </div>
       </div>
       {columns && <Columns data={columns} compact/>}

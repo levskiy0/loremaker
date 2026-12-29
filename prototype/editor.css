@@ -8,6 +8,7 @@
 #projectMenu kbd{margin-left:auto;color:#959faf}
 #projectMenu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
 #matches{max-height:min(460px,65dvh);overflow:auto}
+.top-right:has(#matches:not([hidden])){z-index:15}
 #tree details details{padding-left:16px}
 #tree details[open] details:not([open])>summary .icon{transform:none}
 .object-tools,.used,.bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
@@ -71,13 +72,17 @@ dialog .error{color:#ffa799;background:#4f2b2b55;padding:10px 22px;max-height:90
  .layout button{font-size:12px;padding-inline:6px}
 }
 @container(max-width:739px){
- .layout{max-width:calc(100% - 12px)}
+ .layout{max-width:calc(100cqw - 16px);overflow-x:auto;scrollbar-width:none}
  .layout button{padding-inline:7px;gap:4px;font-size:12px}
  .layout .icon{display:none}
  #projectName{max-width:76px}
  .board{padding:4px}
 }
 @container(max-width:400px){.board .logo,.board .rule{display:none}}
+@container(max-width:359px){
+ .top-right .search input{width:65px}
+ .board #projectButton #projectName{max-width:56px}
+}
 @media(max-width:480px){.two{gap:10px}dialog section{padding:16px}}
 /* Цепочка, граф сцен и дерево развития */
 .playing :is(#viewport,.tools,#scope,.zoom,#types,#counts,.top-right){display:none}
@@ -162,7 +167,7 @@ dialog .error{color:#ffa799;background:#4f2b2b55;padding:10px 22px;max-height:90
  .who .portrait{width:32px;height:32px}.who strong{font-size:14px}.who{gap:6px}
  .who small{font-size:10px}.level button{width:22px;height:22px}
 }
-#projectMenu{max-height:calc(100dvh - 88px);overflow:auto}
+#projectMenu{max-height:calc(100dvh - 88px);overflow:auto;z-index:10}
 #folderStatus{display:block;color:#a1acc2;padding:8px 12px 9px;overflow:hidden;text-overflow:ellipsis}
 .files{display:grid;grid-template-columns:225px minmax(0,1fr);gap:14px}
 .file-list,.file-view{display:flex;flex-direction:column;gap:8px;min-width:0;height:58dvh}

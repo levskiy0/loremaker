@@ -5,7 +5,10 @@ let world,graph,game,feedbackTimer,columnUndo,collectionUndo;
 const by=Lore.byId;
 const option=(id,label,current)=>`<option value="${esc(id)}" ${current===id?'selected':''}>${esc(label)}</option>`;
 const optionsFor=(rows,current,blank='')=>(blank?option('',blank,current):'')+rows.map(r=>option(r.id,r.name,current)).join('');
-const categoryOptions=w=>w.groups.map(({id,color})=>({id,color,name:groupPath(w,id),ancestry:Lore.ancestry(w,id)}));
+const categoryOptions=w=>w.groups.map(({id,color,parent,shape=''})=>({
+  id,color,name:groupPath(w,id),ancestry:Lore.ancestry(w,id),shape,
+  effective:Lore.nodeShape(w,id),inherited:parent?Lore.nodeShape(w,parent):undefined
+}));
 const groupPath=(w,id)=>Lore.ancestry(w,id).map(k=>by(w.groups,k).name).join(' › ');
 const selectBox=(title,key,opts)=>`<label>${esc(title)}<select name="${key}">${opts}</select></label>`;
 const input=(title,key,value='',attrs='')=>`<label>${esc(title)}<input name="${key}" value="${esc(value)}" ${attrs}></label>`;
@@ -132,6 +135,7 @@ function boot(w,state={},trial){
     graph.reading(true,panels?.table??w.objects[state.index]?.id);
   }
   $('projectButton').onclick=()=>menu($('projectMenu').hidden);
+  document.querySelector('.layout').onclick=()=>menu(false);
   $('projectMenu').onclick=()=>menu(false);
   $('newProject').onclick=newProject;
   $('restoreDemo').onclick=()=>replaceProject(exampleWorld());
@@ -522,6 +526,41 @@ function fieldInput(w,f,explicit){
   const limits=f.type==='число'?`type="number" step="any" min="${esc(numberInput(f.min))}" max="${esc(numberInput(f.max))}"`:'';
   return input(title,key,explicit,`${limits} placeholder="${esc(hint)}"`);
 }
+function pictureOf({art='',image='',symbol=''}){return {art,image,symbol}}
+function imageLibrary(w){return {images:w.images||[],symbols:Lore.symbols}}
+function applyPicture(next,o,picture){
+  const {art,image,symbol,upload}=picture;
+  o.art=art;
+  delete o.image;delete o.symbol;
+  if(symbol)o.symbol=symbol;
+  if(image)o.image=image;
+  if(upload){
+    const images=next.images??=[];
+    o.image=uid(images,'image');
+    images.push({...upload,id:o.image});
+  }
+}
+function applyShape(w,id,shape){
+  const g=by(w.groups,id);
+  if(shape)g.shape=shape;else delete g.shape;
+}
+function editAppearance(index){
+  if(writing||!flushColumns())return;
+  const snapshot=world, o=snapshot.objects[index],g=by(snapshot.groups,o.group);
+  (window.LoreHome||window.LoreEditor).showAppearance(dialog,{
+    initial:pictureOf(o),library:imageLibrary(snapshot),name:o.name,
+    category:groupPath(snapshot,g.id),shape:g.shape||'',color:g.color,parent:g.parent?Lore.nodeShape(snapshot,g.parent):undefined,
+    onSave(picture,shape){
+      if(snapshot!==world||writing)throw Error('Project changed. Reopen appearance settings.');
+      change(next=>{
+        applyPicture(next,next.objects[index],picture);
+        applyShape(next,g.id,shape);
+      });
+      dialog.close();
+      document.querySelector('.stage.reading [data-appearance],#drawer:not([hidden]) .li-picture')?.focus({preventScroll:true});
+    }
+  });
+}
 function editObject(index,group,{parent,location,relation:addRelation,wiki=false}={}){
   const w=world;
   const o=w.objects[index]||{id:uid(w.objects,'obj'),group,name:'',tags:'',art:'',description:'',history:''};
@@ -538,6 +577,7 @@ function editObject(index,group,{parent,location,relation:addRelation,wiki=false
     change(next=>{
       const updated={...o,name:v.name,group:v.group,tags:Lore.tags(v.tags).join(', '),description:v.description,history:v.history};
       if(v.parent)updated.parent=v.parent;else delete updated.parent;
+      if(v.picture)applyPicture(next,updated,v.picture);
       next.objects[nextIndex]=updated;
       next.links=next.links.filter(l=>l.from!==o.id);
       for(const link of relations)next.links.push({...link,from:o.id});
@@ -573,12 +613,13 @@ function editObject(index,group,{parent,location,relation:addRelation,wiki=false
     return render(wiki?$('article'):dialog,{
       title:index===null?(parent?'Add child':'Create entity'):'Edit entity',create:index===null,addRelation,
       initial:{name:o.name,group:o.group,parent:parent??o.parent??'',tags:Lore.tags(o.tags),
-        description:o.description,history:o.history,relations},
+        description:o.description,history:o.history,relations,picture:pictureOf(o)},
+      library:imageLibrary(w),
       targets:choices.filter(t=>t.id!==o.id),fields,
       categories:categoryOptions(w),
       onSave(draft,values){
         const v={name:draft.name.trim(),group:draft.group,parent:draft.parent,tags:draft.tags.join(', '),
-          description:draft.description.trim(),history:draft.history.trim()};
+          description:draft.description.trim(),history:draft.history.trim(),picture:draft.picture};
         for(const [key,value] of Object.entries(values))v['v-'+key]=value;
         try{apply(v,draft.relations.map(l=>({...l,verb:l.verb.trim()})))}
         catch(err){throw new Error(projectError(err),{cause:err})}
@@ -654,10 +695,10 @@ function newAttribute(training){
     min:training?'0':'',max:training?'3':'',initial:training?'0':'',cost:training?'1':'',
     unit:'',rank:'',needs:'',description:'',options:'',ref:''};
 }
-function createCategory({name,single,color,parent},location){
+function createCategory({name,single,color,parent,shape},location){
   const id=uid(world.groups,'group');
   const state=location?{index:graph.current().index,board:graph.layout('category',id,location)}:undefined;
-  change(w=>w.groups.push({id,name,single,color,parent}),state);
+  change(w=>w.groups.push({id,name,single,color,parent,shape}),state);
   return id;
 }
 function saveAttribute(group,key,v,training){
@@ -690,6 +731,7 @@ function studioSchema(group,{create=false,location,training=false,field,onReturn
     }),
     choices:(options,current)=>Lore.choices(options.join(', '),current),
     onCreate:values=>createCategory(values,location),
+    onShape:(id,shape)=>change(w=>applyShape(w,id,shape)),
     onSave(group,key,values){
       const prior=world.fields.find(f=>f.group===group&&f.key===key);
       const kind=prior&&(kinds.get(prior.kind)??prior.kind)===values.kind?prior.kind:

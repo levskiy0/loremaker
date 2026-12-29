@@ -1,6 +1,6 @@
 // Читаем только файлы проекта. Соседние заметки и скрытые каталоги не входят в модель.
 const ProjectFS=(()=>{
-  const eligible=path=>path==='project.md'||/^(categories|quests)\/(?!\.)(?!.*\/\.).+\.md$/.test(path);
+  const eligible=path=>path==='project.md'||/^(categories|quests|images)\/(?!\.)(?!.*\/\.).+\.md$/.test(path);
   async function collect(entries){
     const files=new Map();let bytes=0;
     for await(const [path,file] of entries){
@@ -19,7 +19,7 @@ const ProjectFS=(()=>{
       if(entry.name.startsWith('.'))continue;
       const path=base+entry.name;
       if(entry.kind==='directory'){
-        if(base||['categories','quests'].includes(entry.name))yield* walk(entry,path+'/');
+        if(base||['categories','quests','images'].includes(entry.name))yield* walk(entry,path+'/');
       }else if(eligible(path))yield [path,await entry.getFile()];
     }
   }

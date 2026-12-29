@@ -5,10 +5,11 @@ import {
 } from 'lucide-react';
 import { Button, ColorPicker, Combobox, Field, Pager, TagInput, numberError, pageSize, pageStart, type Option } from '../kit/Controls';
 import { Drawer } from '../kit/Overlays';
+import { ShapePicker, type ShapeChoice, type Shape } from './Appearance';
 import './editor.css';
 
-type Category = Option & { ancestry:string[] };
-type NewCategory = { name:string, single:string, parent:string, color:string };
+type Category = Option & { ancestry:string[], shape:ShapeChoice, effective:Shape, inherited?:Shape };
+type NewCategory = { name:string, single:string, parent:string, color:string, shape:ShapeChoice };
 type ValueType = 'Number'|'Text'|'Choice'|'Reference'|'Yes / No';
 type Definition = {
   name:string, description:string, kind:string, type:ValueType, initial:string, unit:string,
@@ -21,6 +22,7 @@ export type SchemaDrawerProps = {
   blank:Definition, types:ValueType[], kinds:string[], booleans:Option[], read:()=>Schema,
   choices:(options:string[],current:string)=>string[], onCreate:(values:NewCategory)=>string,
   onSave:(group:string,key:string|undefined,values:Definition)=>string,
+  onShape:(group:string,shape:ShapeChoice)=>void,
   onClose:()=>void, onDone:()=>void, onReturn?:()=>void, message:(error:unknown)=>string
 };
 type Navigation = {onClose:()=>void, onBack?:()=>void, error:string, onEdit:()=>void};
@@ -86,7 +88,7 @@ export function SchemaDrawer(props:SchemaDrawerProps) {
       dependencies={dependencies} articles={articles} choices={props.choices} types={props.types} kinds={props.kinds} booleans={props.booleans}
       onSave={values=>commit(()=>props.onSave(origin.id,field?.key,values))}/>;
   }
-  return <Drawer title="Categories and attributes" icon={Layers3} onBack={onReturn} onClose={nav.onClose}>
+  return <Drawer title="Categories and attributes" icon={Layers3} onBack={onReturn} onClose={nav.onClose} error={error}>
     <div className="le-properties ls-category">
       <Field label="Category" icon={Layers3} htmlFor="schema-category">
         <Combobox id="schema-category" initialFocus label="Category" value={group} options={categories}
@@ -97,6 +99,14 @@ export function SchemaDrawer(props:SchemaDrawerProps) {
         <Button id="addSub" onClick={()=>open({page:'category',parent:group},'addSub')}><FolderPlus size={15}/>Add subcategory</Button>
       </div>
     </div>
+    {category&&<div className="ln-category">
+      <h3><Shapes size={17}/>Node shape</h3>
+      <ShapePicker value={category.shape} parent={category.inherited} onChange={shape=>{
+        try{props.onShape(group,shape);setSchema(read());setError('')}
+        catch(e){setError(props.message(e))}
+      }}/>
+      <p>{category.inherited&&!category.shape?'Inherited · '+category.inherited+'. ':''}Changes apply to this category and inheriting subcategories.</p>
+    </div>}
     <div className="le-heading ls-heading">
       <SlidersHorizontal size={16}/><h3>Attributes</h3><span>{active.length}</span>
       <Button className="le-add" id="addField" onClick={()=>open({page:'attribute'},'addField')}>
@@ -130,12 +140,13 @@ function CategoryEditor({parent:initial,categories,onCreate,onEdit,...nav}:Categ
   const [name,setName] = useState('');
   const [single,setSingle] = useState('');
   const [parent,setParent] = useState(initial);
+  const [shape,setShape] = useState<ShapeChoice>('');
   const [custom,setCustom] = useState<string>();
   const color = custom ?? categories.find(c=>c.id===parent)?.color ?? '#84c1f3';
   const valid = /^#[0-9a-f]{6}$/i.test(color);
   const invalid = !name.trim() || !single.trim() || !valid;
   return <Drawer {...nav} title={parent?'Add subcategory':'Create category'} icon={FolderPlus} action="Create"
-    disabled={invalid} onSubmit={()=>!invalid && onCreate({name:name.trim(),single:single.trim(),color,parent})}>
+    disabled={invalid} onSubmit={()=>!invalid && onCreate({name:name.trim(),single:single.trim(),color,parent,shape})}>
     <div className="le-intro">
       <input className="le-name" name="name" aria-label="Name" placeholder="Category name" required autoFocus
         data-initial-focus autoComplete="off" value={name} onChange={event=>{onEdit();setName(event.target.value)}}/>
@@ -154,6 +165,10 @@ function CategoryEditor({parent:initial,categories,onCreate,onEdit,...nav}:Categ
       <Field label="Color" icon={Palette} htmlFor="category-color" error={valid?undefined:'Enter a hex color such as #84c1f3.'}>
         <ColorPicker id="category-color" value={color} onChange={value=>{onEdit();setCustom(value)}}/>
       </Field>
+    </div>
+    <div className="ln-category">
+      <h3><Shapes size={17}/>Node shape</h3>
+      <ShapePicker value={shape} parent={categories.find(c=>c.id===parent)?.effective} onChange={setShape}/>
     </div>
   </Drawer>;
 }

@@ -8,10 +8,17 @@ const Lore = require('../prototype/lore.js');
 const Starters = require('../prototype/starters.js');
 const { summarize } = require('./stats.cjs');
 
-function fixture() {
+function fixture(portraits) {
   const model = Starters.create('Harbor', 'architecture');
+  // The synthetic entities replace all API methods and their property values.
+  model.values = [];
+  if (portraits) {
+    model.groups.find(g=>g.id==='services').shape='hexagon';
+    model.groups.find(g=>g.id==='stores').shape='diamond';
+  }
   model.objects = Array.from({ length:200 }, (_, i) => ({
-    id:'app'+i, name:'API '+(i+1), group:i%4 ? 'services' : 'stores'
+    id:'app'+i, name:'API '+(i+1), group:i%4 ? 'services' : 'stores',
+    art:portraits?String(i%24):''
   }));
   model.links = model.objects.flatMap(({id}, i) => [1,17].map(offset => ({
     from:id, to:model.objects[(i+offset)%model.objects.length].id, verb:'reads', weight:'3'
@@ -102,11 +109,11 @@ async function gesture(page) {
   return {nodes:await nodes.count(), edges:await edges.count(), duringDrag, dragDistance, ...data};
 }
 
-async function measureBoard() {
+async function measureBoard({portraits=false}={}) {
   const root = await mkdtemp(path.join(os.tmpdir(), 'lore-board-bench-'));
   let app, browser;
   try {
-    await writeProject(root, {files:[...Lore.pack(fixture())]}, true);
+    await writeProject(root, {files:[...Lore.pack(fixture(portraits))]}, true);
     app = await preview(root);
     browser = await chromium.launch(process.env.CHROMIUM_PATH ?
       {executablePath:process.env.CHROMIUM_PATH} : {channel:'chrome'});

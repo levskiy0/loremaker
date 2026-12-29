@@ -8,6 +8,11 @@ import { showDrawer } from '../kit/Overlays';
 import { EntityDrawer, type EntityDrawerProps } from './EntityDrawer';
 import { SchemaDrawer, type SchemaDrawerProps } from './SchemaDrawer';
 import { Collection, type CollectionProps } from './Collection';
+import { Appearance, type AppearanceProps } from './Appearance';
+
+export function showAppearance(dialog:HTMLDialogElement,props:Omit<AppearanceProps,'onClose'>) {
+  showDrawer(dialog,createElement(Appearance,{...props,onClose:()=>dialog.close()}));
+}
 
 export function showCollection(dialog:HTMLDialogElement,props:Omit<CollectionProps,'onClose'>) {
   showDrawer(dialog,createElement(Collection,{...props,onClose:()=>dialog.close()}));

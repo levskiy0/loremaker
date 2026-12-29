@@ -10,12 +10,42 @@ const Lore=(()=>{
   };
   const props={
     project:{hero:'Пробный персонаж',level:'Атрибут уровня'},
-    group:{single:'Объект в единственном числе',color:'Цвет'},
-    object:{tags:'Теги',art:'Портрет',parent:'Parent'},
+    group:{single:'Объект в единственном числе',color:'Цвет',shape:'Node shape'},
+    object:{tags:'Теги',art:'Портрет',parent:'Parent',image:'Image',symbol:'Symbol'},
+    image:{webp:'WebP'},
     quest:{mode:'Вид',giver:'Заказчик',prev:'После задания',level:'Уровень',coins:'Монеты',xp:'Опыт',tags:'Теги'},
     scene:{ref:'Объект'}
   };
-  const sections={project:['views','viewColumns'],group:['fields'],object:['description','history','values','links'],quest:[],scene:['text','choices']};
+  const sections={project:['views','viewColumns'],group:['fields'],object:['description','history','values','links'],image:[],quest:[],scene:['text','choices']};
+  const symbols='user users brain sparkles sword shield anchor map-pin map route flag book-2 bell diamond award hourglass bolt activity lock eye tag certificate rosette volume'.split(' ');
+  function nodeShape(w,id){
+    return ancestry(w,id).reverse().map(k=>byId(w.groups,k).shape).find(Boolean)||'circle';
+  }
+  // Only accept a bounded, still WebP thumbnail. Never render arbitrary paths or data URLs.
+  function thumbnail(data){
+    if(typeof data!=='string'||data.length>98304||!/^[A-Za-z0-9+/]+={0,2}$/.test(data)||data.length%4)return false;
+    const raw=atob(data);
+    const u16=i=>raw.charCodeAt(i)+256*raw.charCodeAt(i+1);
+    if(raw.length<30||raw.slice(0,4)!=='RIFF'||u16(4)+65536*u16(6)!==raw.length-8||raw.slice(8,12)!=='WEBP')return false;
+    let frame=false;
+    for(let i=12;i<raw.length;){
+      const type=raw.slice(i,i+4),len=u16(i+4)+65536*u16(i+6);
+      i+=8;
+      if(!(len>0&&i+len+(len%2)<=raw.length))return false;
+      if(type==='VP8X'){
+        if(i!==20||len!==10||(raw.charCodeAt(i)&2)||u16(i+4)!==255||u16(i+7)!==255||raw.charCodeAt(i+6)||raw.charCodeAt(i+9))return false;
+      }else if(type==='VP8 '||type==='VP8L'){
+        if(frame||len<10)return false;
+        if(type==='VP8 '?raw.slice(i+3,i+6)!=='\x9d\x01\x2a'||(raw.charCodeAt(i)&1):raw.charCodeAt(i)!==47)return false;
+        const w=type==='VP8 '?u16(i+6)&16383:1+(u16(i+1)&16383);
+        const h=type==='VP8 '?u16(i+8)&16383:1+((u16(i+2)+65536*raw.charCodeAt(i+4))>>6&16383);
+        if(w!==256||h!==256)return false;
+        frame=true;
+      }else if(type!=='ALPH'&&type!=='ICCP')return false;
+      i+=len+(len%2);
+    }
+    return frame;
+  }
   const labels={description:'Описание',history:'История',text:'Текст'};
   const columns=t=>tables[t][1].split(' ');
   function check(ok,msg){if(!ok)throw new Error(msg)}
@@ -51,6 +81,7 @@ const Lore=(()=>{
     put('project.md',documentOf('project',{name:w.title,...w.games[0]},{
       views,viewColumns:views.flatMap(v=>v.columns.map(c=>({...c,view:v.id})))
     }));
+    w.images?.forEach((image,i)=>put('images/'+image.id+'.md',documentOf('image',image,{},i+1)));
     w.groups.forEach((g,i)=>put(categoryDir(w,g.id)+'/category.md',documentOf('group',g,{fields:w.fields.filter(f=>f.group===g.id)},i+1)));
     w.objects.forEach((o,i)=>put(objectPath(w,o),documentOf('object',o,{
       values:w.values.filter(v=>v.owner===o.id),links:w.links.filter(l=>l.from===o.id)
@@ -79,7 +110,7 @@ const Lore=(()=>{
     const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/);
     check(lines[0]==='<!-- LORE 1 · '+type+' -->'&&lines[1]?.startsWith('# '),'Check the document version, type and title.');
     const item={name:decode(lines[1].slice(2))},parts={},seen=new Set();
-    for(const key in props[type])if(key!=='parent')item[key]='';
+    for(const key in props[type])if(!['parent','shape','image','symbol'].includes(key))item[key]='';
     let section,order=Infinity;
     for(const s of lines.slice(2)){
       if(s.startsWith('## ')){
@@ -120,6 +151,7 @@ const Lore=(()=>{
         check(file.endsWith('.md')&&dirs.every(identifier),'Invalid path.');
         const stem=file.slice(0,-3),group=dirs.at(-1);
         const type=path==='project.md'?'project':
+          root==='images'&&!dirs.length?'image':
           root==='categories'&&dirs.length&&stem==='category'&&!dirs.includes('objects')?'group':
           root==='categories'&&dirs.length>=2&&group==='objects'?'object':
           root==='quests'&&dirs.length===1&&stem==='quest'?'quest':
@@ -137,6 +169,8 @@ const Lore=(()=>{
             viewById.get(view).columns.push(column);
           }
           if(item.hero||item.level)w.games.push({hero:item.hero,level:item.level});
+        }else if(type==='image'){
+          item.id=stem;(w.images??=[]).push(item);
         }else if(type==='group'){
           item.id=group;item.parent=dirs.at(-2)||'';w.groups.push(item);
           w.fields.push(...parts.fields.map(f=>({...f,group})));
@@ -153,7 +187,7 @@ const Lore=(()=>{
         expected.add(path);
       }catch(e){throw new Error(path+' — '+e.message)}
     }
-    for(const rows of [w.groups,w.objects,w.quests,w.scenes]){
+    for(const rows of [w.groups,w.objects,w.quests,w.scenes,w.images||[]]){
       rows.sort((a,b)=>order.get(a)-order.get(b)||a.id.localeCompare(b.id));
     }
     validate(w);
@@ -232,16 +266,21 @@ const Lore=(()=>{
   function validate(w){
     check(typeof w.title==='string'&&w.title.trim(),'Enter a project name.');
     check(w.objects.length<=1500&&w.groups.length<=200&&w.links.length<=8000&&w.fields.length<=600&&w.scenes.length<=1000,'This project exceeds the editor limits.');
-    for(const table of [w.groups,w.objects,w.quests,w.scenes]){
+    for(const table of [w.groups,w.objects,w.quests,w.scenes,w.images||[]]){
       const ids=new Set();
       for(const r of table){
         check(identifier(r.id)&&r.name.trim()&&!ids.has(r.id),'Enter a name and a unique ID for “'+r.id+'”.');
         ids.add(r.id);
       }
     }
+    for(const image of w.images||[]){
+      check(image.name.length<=100,'Use up to 100 characters for the image name.');
+      check(thumbnail(image.webp),'Expected a 256 px WebP thumbnail.');
+    }
     const object=id=>check(byId(w.objects,id),'Unknown entity “'+id+'”.');
     for(const g of w.groups){
       ancestry(w,g.id);
+      check(!g.shape||['circle','square','diamond','hexagon'].includes(g.shape),'Invalid node shape.');
       check(g.id!=='objects'&&/^#[0-9a-f]{6}$/i.test(g.color)&&g.single,'Choose a color and singular name for “'+g.name+'”.');
       const fs=fields(w,g.id);
       check(new Set(fs.map(f=>f.key)).size===fs.length&&new Set(fs.map(f=>f.name.toLowerCase())).size===fs.length,'Duplicate attribute in the “'+g.name+'” branch.');
@@ -265,6 +304,9 @@ const Lore=(()=>{
     for(const o of w.objects){
       check(byId(w.groups,o.group),'Unknown category for “'+o.name+'”.');
       check(!o.art||(/^\d+$/.test(o.art)&&+o.art<72),'Invalid portrait number.');
+      check(!o.image||byId(w.images||[],o.image),'Unknown project image.');
+      check(!o.symbol||symbols.includes(o.symbol),'Unknown node symbol.');
+      check([o.image,o.symbol,o.art].filter(Boolean).length<=1,'Choose one image for the node.');
     }
     for(const f of w.fields){
       check(byId(w.groups,f.group)&&f.name.trim()&&identifier(f.key)&&types.includes(f.type),'Check the definition of “'+f.name+'”.');
@@ -315,6 +357,6 @@ const Lore=(()=>{
       }
     }
   }
-  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,byId,get,tags,choices,types,numeric,columns,editors,syncViewEditors};
+  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,nodeShape,symbols,byId,get,tags,choices,types,numeric,columns,editors,syncViewEditors};
 })();
 if(typeof module!=='undefined')module.exports=Lore;

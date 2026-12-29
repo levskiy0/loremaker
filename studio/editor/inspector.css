@@ -6,6 +6,10 @@
 .li-inspector p{margin:12px 0 0;color:var(--lk-secondary);line-height:1.6}
 .li-identity,.li-actions,.li-weight,.li-path,.li-tags{display:flex;align-items:center}
 .li-identity{gap:13px}
+.li-picture{position:relative;flex:none}
+.li-picture>.lucide{position:absolute;bottom:-3px;right:-4px;width:19px;height:19px;padding:3px;background:#3d4456;color:#f4f5f9;border-radius:50%;box-shadow:0 0 0 2px var(--lk-panel)}
+.li-picture:hover>.lucide{background:var(--lk-primary)}
+.li-picture:hover .li-glyph{outline:1px solid var(--lk-accent)}
 .li-glyph{
   display:grid;place-items:center;flex:none;width:40px;height:40px;border-radius:10px;
   background:color-mix(in srgb,var(--li-color) 11%,transparent);color:var(--li-color);

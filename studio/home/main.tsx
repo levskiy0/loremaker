@@ -46,7 +46,7 @@ export function desktop(element:HTMLElement, host:DesktopHost, starters:Starter[
 }
 
 // The Home component and its host adapter are independent of the v1 editor.
-type Model = {title:string, objects:unknown[], groups:unknown[]};
+type Model = {title:string, objects:{id:string,art:string}[], groups:{id:string,shape?:string}[]};
 type BrowserEditor = {
   starters:{list:Starter[], create:(name:string, starter:string)=>Model};
   codec:{pack:(model:Model)=>Map<string,string>, unpack:(files:Map<string,string>)=>Model};
@@ -57,6 +57,15 @@ type BrowserEditor = {
 
 export function browser(element:HTMLElement, editor:BrowserEditor) {
   const kit = new URLSearchParams(location.search).get('kit');
+  if (kit==='appearance') {
+    element.hidden=true;
+    const story=editor.starters.create('Midnight Express','story');
+    const art:Record<string,string>={tess:'4',ori:'8',depot:'6',platform:'5',ticket:'17'};
+    for(const entity of story.objects)entity.art=art[entity.id]||'';
+    for(const group of story.groups)group.shape=group.id==='places'?'square':group.id==='items'?'diamond':'circle';
+    editor.example(story,'tess',()=>location.replace('?kit'));
+    return;
+  }
   if (kit==='inspector'||kit==='api') {
     const api=kit==='api';
     const model = api?editor.starters.create('Ferry services','architecture'):editor.starters.create('Temporary database','database');
@@ -113,4 +122,4 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
   showHome();
 }
 
-export { applyColumn, columnData, commitCell, mountColumns, mountApi, mountInspector, showEntity, showSchema, showCollection, showArticle } from '../editor/main';
+export { applyColumn, columnData, commitCell, mountColumns, mountApi, mountInspector, showEntity, showSchema, showCollection, showArticle, showAppearance } from '../editor/main';

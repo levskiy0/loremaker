@@ -1,12 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowRight, ChevronRight, CirclePlus, CornerLeftUp, FilePenLine, History, Layers3, Link2,
-  Plus, SlidersHorizontal, Tags, Trash2
+  Plus, SlidersHorizontal, Tags, Trash2, ImagePlus
 } from 'lucide-react';
 import { Button, Combobox, Field, Pager, TagInput, Weight, numberError, pageSize, pageStart, type Option } from '../kit/Controls';
 import { Drawer } from '../kit/Overlays';
 import { JsonEditor, jsonError } from '../kit/JsonEditor';
 import { WikiForm } from './WikiForm';
+import { ImagePicker, type Library, type Selection, type Shape } from './Appearance';
 import './editor.css';
 
 type Relation = { verb:string, to:string, weight:string };
@@ -16,12 +17,12 @@ type Attribute = {
 };
 type Draft = {
   name:string, group:string, parent:string, description:string, history:string, tags:string[],
-  relations:Relation[]
+  relations:Relation[], picture?:Selection
 };
 export type EntityDrawerProps = {
   wiki?:boolean,
   title:string, create:boolean, initial:Draft, addRelation?:boolean,
-  categories:(Option & { ancestry:string[] })[], targets:Option[], fields:Attribute[],
+  categories:(Option & { ancestry:string[], effective?:Shape })[], targets:Option[], fields:Attribute[], library?:Library,
   onSave:(draft:Draft, values:Record<string,string>)=>void, onClose:()=>void, onCustomize:(id:string)=>void
 };
 
@@ -37,7 +38,9 @@ function validate(f:Attribute, value:string) {
 }
 
 export function EntityDrawer({ title, create, initial, addRelation, categories, targets, fields,
-  onSave, onCustomize, onClose, wiki }:EntityDrawerProps) {
+  onSave, onCustomize, onClose, wiki, library }:EntityDrawerProps) {
+  const [pictures,setPictures]=useState(false);
+  const [busy,setBusy]=useState(false);
   const [draft,setDraft] = useState(initial);
   const [tagDraft,setTagDraft] = useState('');
   // A partial number ('-', '1e') has an empty DOM value. Keep it distinct from a deliberate clear.
@@ -62,7 +65,7 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
   const nameError = editedName && !draft.name.trim() ? 'Enter a name.' : '';
   const hiddenIndex = active.findIndex((f,i)=>pageStart(i)!==fieldOffset && issue(f));
   const hiddenField = active[hiddenIndex];
-  const invalid = !draft.name.trim() || !!hiddenField || visibleFields.some(issue);
+  const invalid = busy || !draft.name.trim() || !!hiddenField || visibleFields.some(issue);
   const warning = hiddenField ? <>
     {error && <div>{error}</div>}
     {hiddenField.name} · {issue(hiddenField)}{' '}
@@ -99,7 +102,7 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
   }
   const Frame=wiki?WikiForm:Drawer;
   const dirty=JSON.stringify(current())!==JSON.stringify(initial)||fields.some(f=>values[scope(f)]===null||value(f)!==f.value);
-  return <Frame dirty={dirty} title={title} icon={create?CirclePlus:FilePenLine} action={create?'Create':'Save'}
+  return <Frame dirty={dirty||busy} title={title} icon={create?CirclePlus:FilePenLine} action={create?'Create':'Save'}
     disabled={invalid} error={warning} onSubmit={submit} onClose={onClose}>
     <div className="le-intro">
       <input className="le-name" name="name" aria-label="Name" placeholder="Entity name" autoComplete="off"
@@ -109,6 +112,14 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
       <textarea className="le-description" name="description" rows={2} aria-label="Description"
         placeholder="Add a description…" value={draft.description}
         onChange={e=>update({description:e.target.value})}/>
+      {library&&draft.picture&&<div className="ln-disclosure">
+        <Button aria-expanded={pictures} variant="secondary" disabled={busy} onClick={()=>setPictures(!pictures)}>
+          <ImagePlus size={15}/>{pictures?'Hide images':create?'Choose image':'Change image'}
+        </Button>
+        {pictures&&<ImagePicker library={library} value={draft.picture} onBusy={setBusy}
+          name={draft.name} color={category.color} shape={category.effective||'circle'}
+          onChange={picture=>{setDraft(previous=>({...previous,picture}));setError('')}}/>}
+      </div>}
     </div>
     <div className="le-properties">
       <Field htmlFor="entity-category" label="Category" icon={Layers3}>

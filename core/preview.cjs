@@ -33,7 +33,7 @@ function watchProject(root, notify) {
   };
   try {
     watcher = watch(root, { recursive:true, persistent:false }, (_, name) => {
-      if (!name || (name.endsWith('.md') && /^(?:project\.md|categories[\\/]|quests[\\/])/.test(name))) mark();
+      if (!name || (name.endsWith('.md') && /^(?:project\.md|categories[\\/]|quests[\\/]|images[\\/])/.test(name))) mark();
     });
     watcher.on('error', mark);
   } catch { /* Some network volumes only support the periodic check. */ }

@@ -248,6 +248,7 @@ async function check(browser,url,width) {
     await expect(table).toBeVisible();
     if (width===390) await button('Menu').click();
     await expect(link('Inspector')).toHaveAttribute('href','?kit=inspector');
+    await expect(link('Appearance')).toHaveAttribute('href','?kit=appearance');
     await link('Entity editor').click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await page.keyboard.press('Escape');

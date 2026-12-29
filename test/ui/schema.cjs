@@ -200,6 +200,17 @@ async function training(browser) {
     page.setDefaultTimeout(4000);
     await page.goto(app.url,{waitUntil:'domcontentloaded'});
     const {drawer,button,text,number,combo,choose} = controls(page);
+    await expect(page.locator('#projectName')).toHaveText('Training');
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#query').fill('Tess');
+    const result=page.locator('#matches button').first();
+    await expect(result).toBeVisible();
+    expect(await result.evaluate(el=>{
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));
+    })).toBe(true);
+    await page.locator('#query').press('Escape');
+    await page.setViewportSize({width:1280,height:720});
     await page.locator('#overview').click();
     await role(page.locator('#viewport'),'button','Tess').click({button:'right'});
     await role(page,'menuitem','Edit').click();

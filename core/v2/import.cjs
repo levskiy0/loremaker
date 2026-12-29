@@ -123,9 +123,21 @@ function convert(model) {
     if ((def.type !== 'number' && (f.min || f.max)) || (def.type !== 'enum' && f.options) ||
         (!+f.cost && (f.needs || f.rank))) warnings.push('Unsupported constraints retained as metadata for ' + rankKey(f));
   }
+  const portraits = new Map();
+  // Bound each collection's front matter even for a large gallery of tiny images.
+  for (let start = 0; start < (model.images?.length || 0); start += portraitBatch) {
+    const collection = portraitCollection(start);
+    const items = model.images.slice(start, start + portraitBatch).map(image => {
+      const id = stableId('image', 'portrait', image.id);
+      portraits.set(image.id, { collection, id });
+      return { id, name: image.name, path: id + '.webp' };
+    });
+    add('collection', collection, start ? 'Project images ' + (start / portraitBatch + 1) : 'Project images', { items });
+  }
   for (const [i, g] of model.groups.entries()) {
     add('category', idMap.groups[g.id], g.name, {
       legacy: { role: 'category', id: g.id }, single: g.single, color: g.color, order: i + 1,
+      ...(g.shape && { shape: g.shape }),
       ...(g.parent && { parent: idMap.groups[g.parent] }),
       attributes: model.fields.filter(f => f.group === g.id).map(f => definitions.get(f))
     });
@@ -136,6 +148,8 @@ function convert(model) {
     const obj = entity('object', o.id, o.name, idMap.groups[o.group], i + 1, attributes,
       o.parent && idMap.objects[o.parent]);
     obj.art = o.art;
+    if (o.image) obj.asset = portraits.get(o.image);
+    if (o.symbol) obj.symbol = o.symbol;
     obj.tags = Lore.tags(o.tags);
     obj.legacy.tags = o.tags;
     obj.body = o.description;
@@ -411,10 +425,19 @@ function destination(input, source) {
   return root;
 }
 
+const portraitBatch = 96;
+const portraitCollection = i => i < portraitBatch ? 'portraits' : 'portraits-' + (Math.floor(i / portraitBatch) + 1);
+
 function extrasFor(source, docs, warnings) {
   const managed = new Set(docs.map(d => fold(pathFor(d))));
   const unseen = new Set(source.files.keys());
   const extras = [];
+  for (const [i, image] of (source.model.images || []).entries()) {
+    const key = 'assets/' + portraitCollection(i) + '/' + stableId('image', 'portrait', image.id) + '.webp';
+    const bytes = Buffer.from(image.webp, 'base64');
+    managed.add(fold(key));
+    extras.push({ key, bytes, hash: sha(bytes) });
+  }
   const verify = scan(source.root, (key, file) => {
     if (unseen.delete(key)) {
       if (readLocal(file).bytes.toString('utf8') !== source.files.get(key)) conflict(key);
