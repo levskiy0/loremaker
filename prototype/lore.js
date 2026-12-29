@@ -17,7 +17,19 @@ const Lore=(()=>{
     scene:{ref:'Объект'}
   };
   const sections={project:['views','viewColumns'],group:['fields'],object:['description','history','values','links'],image:[],quest:[],scene:['text','choices']};
-  const symbols='user users brain sparkles sword shield anchor map-pin map route flag book-2 bell diamond award hourglass bolt activity lock eye tag certificate rosette volume'.split(' ');
+  // These stable keys are also used by the offline SVG sprite generator.
+  const symbolGroups={
+    'Technologies':'docker kubernetes github gitlab git ansible terraform nginx linux ubuntu cloudflare grafana prometheus postgresql mysql sqlite redis mongodb elasticsearch apachekafka rabbitmq nodedotjs python javascript typescript go rust react vuedotjs openapiinitiative graphql swagger postman figma discord githubactions jira notion'.split(' '),
+    'Infrastructure':'server server-cog network router cloud cloud-upload hard-drive cpu memory-stick container boxes cable globe monitor smartphone laptop wifi radio tower-control circuit-board database-backup'.split(' '),
+    'Data & API':'database database-zap table-2 columns-3 rows-3 key-round binary file-json braces webhook unplug workflow git-fork arrow-left-right list-filter chart-no-axes-combined sheet archive logs folder-tree'.split(' '),
+    'Development':'code-xml terminal square-terminal bug bug-off git-branch git-pull-request git-merge test-tube-diagonal package layers panels-top-left puzzle cog hammer wrench bot brain-circuit scan-eye'.split(' '),
+    'Security':'shield-check shield-alert shield-off lock-keyhole fingerprint file-key user-check user-lock scan-face vault door-open'.split(' '),
+    'Business':'building-2 briefcase-business contact circle-dollar-sign wallet credit-card shopping-bag shopping-cart store receipt-text calculator banknote landmark handshake scale chart-pie trending-up tags truck factory calendar-days clipboard-list list-checks'.split(' '),
+    'Communication':'mail inbox send messages-square message-circle headset phone video presentation mic camera image headphones at-sign megaphone book-open files newspaper pen-tool notebook-pen paperclip languages'.split(' '),
+    'Worldbuilding':'swords castle crown chess-king wand-sparkles gem scroll-text feather mountain trees tent ship train-front plane car rocket satellite orbit moon sun cloud-lightning snowflake flame droplet heart flask-conical ghost skull paw-print sword shield anchor map-pin map route flag book-2 diamond hourglass bolt'.split(' '),
+    'General':'user users brain sparkles bell award activity lock eye tag certificate rosette volume clock star bookmark heart-handshake search list list-todo pin trophy gift lightbulb circle-help compass target timer circle-dot check'.split(' ')
+  };
+  const symbols=Object.values(symbolGroups).flat();
   function nodeShape(w,id){
     return ancestry(w,id).reverse().map(k=>byId(w.groups,k).shape).find(Boolean)||'circle';
   }
@@ -357,6 +369,6 @@ const Lore=(()=>{
       }
     }
   }
-  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,nodeShape,symbols,byId,get,tags,choices,types,numeric,columns,editors,syncViewEditors};
+  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,nodeShape,symbols,symbolGroups,byId,get,tags,choices,types,numeric,columns,editors,syncViewEditors};
 })();
 if(typeof module!=='undefined')module.exports=Lore;

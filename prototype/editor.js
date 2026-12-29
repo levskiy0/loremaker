@@ -527,7 +527,7 @@ function fieldInput(w,f,explicit){
   return input(title,key,explicit,`${limits} placeholder="${esc(hint)}"`);
 }
 function pictureOf({art='',image='',symbol=''}){return {art,image,symbol}}
-function imageLibrary(w){return {images:w.images||[],symbols:Lore.symbols}}
+function imageLibrary(w){return {images:w.images||[],symbolGroups:Lore.symbolGroups}}
 function applyPicture(next,o,picture){
   const {art,image,symbol,upload}=picture;
   o.art=art;

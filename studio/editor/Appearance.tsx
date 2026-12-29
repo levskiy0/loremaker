@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Box, Check, Circle, CornerLeftUp, Diamond, Hexagon, ImagePlus, Shapes, Square, Upload, X } from 'lucide-react';
 import { Button } from '../kit/Controls';
 import { Drawer } from '../kit/Overlays';
+import { IconPicker, iconName, SymbolIcon, type IconGroups } from './IconPicker';
 import './appearance.css';
 
 const shapes = {circle:Circle, square:Square, diamond:Diamond, hexagon:Hexagon};
@@ -23,7 +24,7 @@ export function ShapePicker({value, parent, onChange}:{
 }
 
 type ImageAsset={id:string, name:string, webp:string};
-export type Library={images:ImageAsset[], symbols:string[]};
+export type Library={images:ImageAsset[], symbolGroups:IconGroups};
 export type Selection={art:string, image:string, symbol:string, upload?:ImageAsset};
 const blank:Selection={art:'',image:'',symbol:''};
 const names=['Tide key','Compass','Echo vial','Bell','Mara','North lock','Harbor','Salt house',
@@ -44,9 +45,6 @@ function Art({id}:{id:number}){
   return <span className={'portrait'+(id<8?'':' more')} style={{
     '--x':id%4*100/3+'%', '--y':(id<8?Math.floor(id/4)*100:Math.floor((id-8)/4)*100/3)+'%'
   } as CSSProperties}/>;
-}
-function SymbolIcon({id}:{id:string}){
-  return <svg className="icon" aria-hidden="true"><use href={'#i-'+id}/></svg>;
 }
 // Inspect encoded dimensions before asking the browser to allocate the bitmap.
 function imageSize(bytes:Uint8Array):[number,number]{
@@ -99,12 +97,12 @@ export function ImagePicker({library, value, onChange, onBusy, shape, color, nam
   library:Library, value:Selection, onChange:(next:Selection)=>void, onBusy:(busy:boolean)=>void,
   shape:Shape, color?:string, name:string
 }){
-  const [tab,select]=useState<keyof typeof sets|'Icons'|'Project'>('Art');
+  const [tab,select]=useState<keyof typeof sets|'Icons'|'Project'>(value.symbol?'Icons':'Art');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const input=useRef<HTMLInputElement>(null);
   const token=useRef(0);
-  const {images,symbols}=library;
+  const {images,symbolGroups}=library;
   const asset=value.upload||images.find(img=>img.id===value.image);
   const hasArt=value.art!==''&&+value.art<24;
   const chosen=asset||hasArt||value.symbol||value.art;
@@ -135,7 +133,7 @@ export function ImagePicker({library, value, onChange, onBusy, shape, color, nam
         {asset?<Thumb asset={asset}/>:hasArt?<Art id={+value.art}/>:value.symbol?<SymbolIcon id={value.symbol}/>:<Box/>}
       </div>
       <div><strong>{name||'New entity'}</strong>
-        <span>{busy?'Preparing image…':asset?.name||(hasArt?names[+value.art]:title(value.symbol)||'Default icon')}</span>
+        <span>{busy?'Preparing image…':asset?.name||(hasArt?names[+value.art]:iconName(value.symbol)||'Default icon')}</span>
         <div className="ln-actions">
           <input ref={input} type="file" hidden aria-label="Choose image file" accept="image/png,image/jpeg,image/webp"
             onChange={e=>{upload(e.target.files?.[0]);e.target.value=''}}/>
@@ -149,14 +147,12 @@ export function ImagePicker({library, value, onChange, onBusy, shape, color, nam
     <div className="ln-tabs" role="group" aria-label="Image library">
       {tabs.map(key=><button type="button" key={key} aria-pressed={tab===key} onClick={()=>select(key)}>{key}</button>)}
     </div>
-    <div className="ln-gallery">
+    {tab==='Icons'?<IconPicker groups={symbolGroups} value={value.symbol} onChange={symbol=>choose({symbol})}/>:<div className="ln-gallery">
       {tab==='Project'?images.map(img=><button key={img.id} type="button" title={img.name} aria-label={img.name}
         onClick={()=>choose({image:img.id})} aria-pressed={value.image===img.id}><Thumb asset={img}/></button>):
-      tab==='Icons'?symbols.map(symbol=><button key={symbol} type="button" title={title(symbol)} aria-label={title(symbol)}
-        onClick={()=>choose({symbol})} aria-pressed={value.symbol===symbol}><SymbolIcon id={symbol}/></button>):
       sets[tab].map(id=><button key={id} type="button" title={names[id]} aria-label={names[id]} aria-pressed={value.art===String(id)}
         onClick={()=>choose({art:String(id)})}><Art id={id}/>{value.art===String(id)&&<Check size={15}/>}</button>)}
-    </div>
+    </div>}
   </div>;
 }
 

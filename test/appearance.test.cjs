@@ -3,6 +3,21 @@ const assert=require('node:assert/strict');
 const {create}=require('../prototype/starters.js');
 const Lore=require('../prototype/lore.js');
 
+test('every icon has one local symbol and can round-trip through a project',()=>{
+  const html=require('node:fs').readFileSync(require.resolve('../prototype/index.html'),'utf8');
+  const w=create('Night train','story');
+  for(const id of ['docker','postgresql','kubernetes','server','webhook','database','anchor','wallet','train-front']){
+    assert(Lore.symbols.includes(id),id);
+    w.objects[0].symbol=id;
+    assert.equal(Lore.unpack(Lore.pack(w)).objects[0].symbol,id);
+  }
+  assert.equal(new Set(Lore.symbols).size,Lore.symbols.length);
+  for(const id of Lore.symbols){
+    assert.match(id,/^[a-z0-9-]+$/);
+    assert.equal(html.split('id="i-'+id+'"').length,2,id);
+  }
+});
+
 test('category node shapes inherit from the nearest override and survive Markdown',()=>{
   const w=create('Night train','story');
   w.groups.push({...w.groups[0],id:'staff',parent:'characters'}, {...w.groups[0],id:'drivers',parent:'staff'});
