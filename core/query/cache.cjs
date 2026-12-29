@@ -40,6 +40,7 @@ function cache(maxBytes) {
   };
 }
 
-// All roots, principals, article sections and query continuations share this budget.
-const payloads = cache(32 * 1024 * 1024);
+// One reader per root, at most two active roots. Article sections and
+// opaque continuations share the reader's half of the host payload budget.
+const payloads = cache(16 * 1024 * 1024);
 module.exports = { cache, payloads };

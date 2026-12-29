@@ -1,0 +1,504 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { EventEmitter, once } = require('node:events');
+const { execFileSync, spawn } = require('node:child_process');
+const { setTimeout: delay } = require('node:timers/promises');
+const { DatabaseSync } = require('node:sqlite');
+const { formatDoc, pathFor } = require('../core/v2/document.cjs');
+const { buildIndex } = require('../core/index/worker.cjs');
+const { openIndex } = require('../core/index/store.cjs');
+const { page } = require('../core/query/page.cjs');
+const { preview } = require('../core/preview.cjs');
+
+const doc = (kind, id, data) => ({ lore: 2, kind, id, name: id, body: '', ...data });
+const entity = (id, data) => doc('entity', id, { category: 'items', ...data });
+const ref = id => ({ project: 'shop', id });
+const put = doc => [{ op: 'put', doc }];
+
+function fixture(t, docs = []) {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-session-'));
+  const root = path.join(base, 'root');
+  const cacheDir = path.join(base, 'index');
+  const previous = process.env.LORE_STATE_DIR;
+  process.env.LORE_STATE_DIR = path.join(base, 'state');
+  const profile = {
+    principal: 'editor', roots: { shop: root }, allowedCategories: '*', allowedFields: '*',
+    audiences: '*', operations: ['read', 'preview', 'commit'], epoch: 1
+  };
+  const sessions = new Set();
+  t.after(async () => {
+    await Promise.all([...sessions].map(s => s.close()));
+    if (previous === undefined) delete process.env.LORE_STATE_DIR;
+    else process.env.LORE_STATE_DIR = previous;
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  function write(d) {
+    const file = path.join(root, pathFor(d));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, formatDoc(d));
+    return file;
+  }
+  write(doc('project', 'shop', { name: 'Магазин' }));
+  for (const d of docs) write(d);
+  async function open(scope = profile) {
+    const session = await require('../core/session.cjs').openSession(root, scope, { cacheDir });
+    sessions.add(session);
+    return session;
+  }
+  return { root, base, cacheDir, profile, write, open, sessions };
+}
+
+async function until(fn) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    const value = await fn();
+    if (value) return value;
+    await delay(20);
+  }
+  assert.fail('Timed out waiting for the session');
+}
+
+test('combined parent and category seek ignores over 1,000 unrelated siblings on old and new indexes', async t => {
+  const { root, cacheDir, profile, open } = fixture(t, [
+    doc('category', 'items'), doc('category', 'columns'),
+    ...Array.from({ length: 1001 }, (_, n) => entity('a-' + n)),
+    ...Array.from({ length: 54 }, (_, n) => entity('b-' + n, { category: 'columns', order: n }))
+  ]);
+  assert.ok((await buildIndex(root, cacheDir)).complete);
+  const query = { category: 'columns', parent: null };
+  function check() {
+    const index = openIndex(cacheDir);
+    try {
+      const first = page(index, profile, query);
+      assert.equal(first.items.length, 50);
+      assert.equal(first.total, 54);
+      const next = page(index, profile, { ...query, cursor: first.next });
+      assert.deepEqual(next.items.map(item => item.ref.id), ['b-50', 'b-51', 'b-52', 'b-53']);
+      assert.equal(next.next, null);
+      assert.equal(page(index, profile, { ...query, category: 'absent' }).next, null);
+    } finally { index.close(); }
+  }
+  check();
+  const db = new DatabaseSync(path.join(cacheDir, 'index.sqlite'));
+  try { db.exec('DROP INDEX child_category'); } finally { db.close(); }
+  check();
+  const session = await open();
+  await session.ready();
+  assert.equal((await session.query({ type: 'page', ...query })).items.length, 50);
+  await session.close();
+  check();
+  const after = openIndex(cacheDir);
+  try {
+    const plan = after.db.prepare('EXPLAIN QUERY PLAN SELECT id,category,parent,position FROM entities ' +
+      'WHERE project=? AND parent IS ? AND category=? ORDER BY position,id LIMIT 51').get('shop', null, 'columns');
+    assert.match(plan.detail, /COVERING INDEX .*parent=.*category=/);
+  } finally { after.close(); }
+});
+
+// Only Electron itself is replaced. Exercise both the real preload allowlist
+// and main-process handlers, including frame checks and the folder picker.
+async function desktop(f) {
+  const events = new EventEmitter(), handlers = new Map();
+  const web = { mainFrame: {}, send: (name, data) => events.emit(name, {}, data) };
+  const event = { sender: web, senderFrame: web.mainFrame };
+  let api;
+  class Window extends EventEmitter {
+    webContents = Object.assign(new EventEmitter(), web, { setWindowOpenHandler() {} });
+    constructor() { super(); event.sender = this.webContents; }
+    isDestroyed() { return false; }
+    setDocumentEdited() {}
+    loadFile(file) { event.senderFrame.url = pathToFileURL(file).href; }
+  }
+  const electron = {
+    app: Object.assign(new EventEmitter(), { setName() {}, getPath: () => f.base, whenReady: async () => {} }),
+    ipcMain: { handle: (name, fn) => handlers.set(name, fn), on() {} },
+    ipcRenderer: Object.assign(events, { invoke: (name, ...args) => handlers.get(name)(event, ...args) }),
+    contextBridge: { exposeInMainWorld: (_, value) => { api = value; } },
+    Menu: { setApplicationMenu() {}, buildFromTemplate() {} }, BrowserWindow: Window,
+    session: { defaultSession: { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
+    dialog: { showOpenDialog: async () => ({ filePaths: [f.root] }) }
+  };
+  const name = require.resolve('electron'), previous = require.cache[name];
+  require.cache[name] = { loaded: true, exports: electron };
+  try {
+    require('../desktop/main.cjs');
+    require('../desktop/preload.cjs');
+    await Promise.resolve();
+  } finally {
+    if (previous) require.cache[name] = previous;
+    else delete require.cache[name];
+  }
+  f.sessions.add({ close: api.home });
+  return { api, foreign: (op, payload) => handlers.get('project:v2:' + op)({ ...event, senderFrame: {} }, payload) };
+}
+
+function client(app) {
+  const { origin, hash } = new URL(app.url);
+  const headers = { Authorization: 'Bearer ' + hash.slice(1), Origin: origin, 'Content-Type': 'application/json' };
+  const post = (op, body, extra) => fetch(origin + '/api/v2/' + op, {
+    method: 'POST', headers: { ...headers, ...extra }, body: JSON.stringify(body)
+  });
+  const get = route => fetch(origin + route, { headers });
+  return { post, get, origin };
+}
+
+test('same bounded response over IPC and HTTP', async t => {
+  const f = fixture(t, [doc('category', 'items'), ...Array.from({ length: 102 }, (_, n) => entity('a-' + n))]);
+  const { api, foreign } = await desktop(f);
+  assert.equal(await api.load(), null);
+  await assert.rejects(api.v2.query({ type: 'page' }));
+  const initial = await api.open();
+  assert.equal(initial.version, 2);
+  assert.equal(initial.files, undefined);
+  await until(async () => (await api.v2.query({ type: 'manifest' })).complete);
+  const q = { type: 'page', category: 'items' };
+  const ipc = await api.v2.query(q);
+  assert.equal(ipc.items.length, 50);
+  await assert.rejects(foreign('query', q), /Untrusted/);
+  await assert.rejects(api.v2.query({ ...q, scope: f.profile }));
+  await assert.rejects(api.save({ files: [] }));
+  await assert.rejects(api.mcp());
+  const app = await preview(f.root);
+  f.sessions.add(app);
+  const { post, get, origin } = client(app);
+  assert.equal((await fetch(origin + '/api/v2/events')).status, 403);
+  const http = await (await post('query', q)).json();
+  assert.deepEqual(ipc.items, http.items);
+  assert.equal((await post('query', { ...q, limit: 1000 }).then(r => r.json())).items.length, 100);
+  const fullSnapshotStatus = (await get('/api/project')).status;
+  assert.equal(fullSnapshotStatus, 404);
+  assert.equal((await get('/api/events')).status, 404);
+  assert.equal((await get('/api/v2/snapshot')).status, 404);
+  const forgedStatus = (await post('query', { ...q, scope: f.profile })).status;
+  assert.equal(forgedStatus, 403);
+  assert.equal((await post('query', q, { Origin: 'https://other.invalid' })).status, 403);
+  assert.equal((await post('query', q, { Origin: '' })).status, 403);
+  assert.equal((await post('query', q, { Authorization: '' })).status, 403);
+  assert.equal((await post('query', { ...q, root: f.root })).status, 403);
+  const delivery = [];
+  const first = api.v2.query({ ...q, requestId: 'first' }).then(r => delivery.push(r.requestId));
+  const cancelled = assert.rejects(first, /ABORTED/);
+  const newestId = 'second';
+  const next = api.v2.query({ ...q, requestId: newestId }).then(r => delivery.push(r.requestId));
+  await api.v2.cancel({ requestId: 'first' });
+  await Promise.all([cancelled, next]);
+  const deliveredRequestId = delivery.at(-1);
+  assert.equal(deliveredRequestId, newestId);
+  assert.equal(delivery.length, 1);
+  const profile = await api.list();
+  assert.equal(JSON.stringify(profile).includes(f.root), false);
+  await api.home();
+  await assert.rejects(api.v2.query(q));
+  assert.equal((await api.openRecent(profile[0].id)).version, 2);
+  await api.home();
+  await app.close();
+  const reopened = await preview(f.root);
+  f.sessions.add(reopened);
+  const warm = await client(reopened).post('query', q).then(r => r.json());
+  assert.deepEqual(warm.items, ipc.items);
+  await reopened.close();
+
+  // A process-wide preload observes real Markdown opens in every worker.
+  const monitor = path.join(f.base, 'reads.cjs'), reads = path.join(f.base, 'reads');
+  fs.writeFileSync(monitor, `
+    const fs = require('node:fs');
+    for (const [owner, name] of [[fs, 'openSync'], [fs.promises, 'open']]) {
+      const original = owner[name];
+      owner[name] = function(file, ...args) {
+        if (String(file).endsWith('.md')) fs.appendFileSync(process.env.LORE_READ_LOG, 'x');
+        return original.call(this, file, ...args);
+      };
+    }
+  `);
+  const metrics = JSON.parse(execFileSync(process.execPath, ['--require', monitor, '-e', `
+    const fs = require('node:fs'), log = process.env.LORE_READ_LOG;
+    (async () => {
+      const session = await require('./core/session.cjs').openSession(process.env.LORE_TEST_ROOT, JSON.parse(process.env.PROFILE));
+      await session.ready();
+      const before = fs.statSync(log).size;
+      await session.query({ type: 'page' });
+      await session.query({ type: 'get', ref: { project: 'shop', id: 'a-1' } });
+      await session.query({ type: 'section', ref: { project: 'shop', id: 'a-1' } });
+      console.log(JSON.stringify({ before, bodyReadsOnWarmQuery: fs.statSync(log).size - before }));
+      await session.close();
+    })();
+  `], { env: { ...process.env, LORE_TEST_ROOT: f.root, LORE_READ_LOG: reads, PROFILE: JSON.stringify(f.profile) } }));
+  assert.ok(metrics.before > 0 && metrics.before <= 8);
+  assert.equal(metrics.bodyReadsOnWarmQuery, 0);
+});
+
+test('cold cancellation, retry, warm stale markers and writer barriers never report partial data as current', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one', { body: 'Original' })]);
+  const session = await f.open();
+  assert.equal((await session.query({ type: 'manifest' })).complete, false);
+  const progress = [];
+  const off = session.subscribe(event => {
+    if (event.phase) { progress.push(event.phase); session.cancel('index'); }
+  });
+  await assert.rejects(session.ready(), /ABORTED/);
+  assert.ok(progress.length > 0);
+  off();
+  await assert.rejects(session.query({ type: 'page' }), /INDEX_PENDING/);
+  await session.retry();
+  assert.equal((await session.query({ type: 'manifest' })).complete, true);
+  await session.close();
+  await assert.rejects(session.query({ type: 'page' }), /CLOSED/);
+  const warm = await f.open();
+  const manifest = await warm.query({ type: 'manifest' });
+  assert.equal(manifest.stale, true);
+  await assert.rejects(warm.query({ type: 'page', fresh: true }), /INDEX_PENDING/);
+  const page = await warm.query({ type: 'page' });
+  assert.equal(page.stale, true);
+  await warm.ready();
+  const lock = path.join(f.root, '.lore-write.lock');
+  fs.writeFileSync(lock, 'unknown');
+  await assert.rejects(warm.query({ type: 'page' }), /INDEX_PENDING/);
+  assert.equal((await warm.query({ type: 'manifest' })).complete, false);
+  assert.equal(fs.readFileSync(lock, 'utf8'), 'unknown');
+  fs.unlinkSync(lock);
+  const file = f.write(entity('one', { name: 'Edited' }));
+  const events = [];
+  const stop = warm.subscribe(event => events.push(event));
+  await until(() => events.some(event => event.changedIds?.includes('one')));
+  assert.equal((await warm.query({ type: 'get', ref: ref('one') })).item.name, 'Edited');
+  fs.writeFileSync(file, '---\nlore: 2\nkind: [\n---\n');
+  await until(() => events.some(event => event.state === 'degraded'));
+  await assert.rejects(warm.query({ type: 'page', fresh: true }), /INDEX_PENDING/);
+  assert.equal((await warm.query({ type: 'page' })).stale, true);
+  stop();
+  f.write(entity('one'));
+  await warm.verify();
+  assert.equal((await warm.query({ type: 'page' })).stale, false);
+});
+
+test('grant changes invalidate in-flight reads, continuations and previews without leaking restricted counts', async t => {
+  const hidden = 'hidden-secret';
+  const f = fixture(t, [
+    doc('category', 'items'), doc('category', 'private'),
+    entity(hidden, { category: 'private', body: hidden }),
+    entity('a', { parent: hidden, tags: [hidden], body: hidden }), entity('b'),
+    doc('proposal', 'draft', { body: hidden })
+  ]);
+  const narrow = { ...f.profile, principal: 'support', allowedCategories: ['items'], allowedFields: ['name', 'parent'] };
+  const session = await f.open(narrow);
+  const events = [];
+  session.subscribe(event => events.push(event));
+  await session.ready();
+  const first = await session.query({ type: 'page', limit: 1 });
+  assert.equal(first.total, 2);
+  assert.deepEqual(first.items[0], { ref: ref('a'), name: 'a', parent: null });
+  for (const type of ['neighbors', 'impact', 'get']) {
+    const result = await session.query({ type, ref: ref('a') });
+    assert.ok(!JSON.stringify(result).includes(hidden));
+    assert.equal(result.header, undefined);
+    await assert.rejects(session.query({ type, ref: ref(hidden) }), /NOT_FOUND/);
+  }
+  for (const id of ['a', 'draft', hidden]) {
+    await assert.rejects(session.query({ type: 'section', ref: ref(id) }), /NOT_FOUND/);
+  }
+  await assert.rejects(session.preview(put(entity('b')), first.revision), /ACCESS_DENIED/);
+  const pending = session.query({ type: 'page' });
+  narrow.allowedDocuments = { shop: ['b'] };
+  narrow.epoch++;
+  await assert.rejects(pending, /ACCESS_DENIED/);
+  await assert.rejects(session.query({ type: 'page', limit: 1, cursor: first.next }), /CURSOR_EXPIRED/);
+  assert.deepEqual((await session.query({ type: 'page' })).items.map(i => i.name), ['b']);
+  const editor = await f.open();
+  const draft = await editor.preview(put(entity('b', { name: 'new' })), first.revision);
+  assert.equal(draft.counts.blocking, 0);
+  f.profile.epoch++;
+  await assert.rejects(editor.commit(draft.reviewId), /UNREVIEWED|ACCESS_DENIED/);
+  assert.equal((await editor.query({ type: 'page' })).total, 3);
+  assert.equal((await session.query({ type: 'page' })).total, 1);
+  const status = await session.query({ type: 'manifest' });
+  assert.doesNotMatch(JSON.stringify([events, status]), /hidden-secret|changedIds|docs|entities|counts|diagnostics|edges|reads/);
+  narrow.operations.length = 0;
+  await assert.rejects(session.query({ type: 'manifest' }), /ACCESS_DENIED/);
+});
+
+test('strict query tags and typed review approval over authenticated loopback', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one', { body: 'A'.repeat(66000) })]);
+  const app = await preview(f.root, 0, f.profile, { cacheDir: f.cacheDir });
+  f.sessions.add(app);
+  const { post, get } = client(app);
+  const stream = await get('/api/v2/events');
+  assert.equal(stream.status, 200);
+  const streamReader = stream.body.getReader();
+  const query = q => post('query', q).then(r => r.json());
+  const status = await until(async () => {
+    const value = await query({ type: 'manifest' });
+    return value.complete && value;
+  });
+  assert.equal(status.title, 'Магазин');
+  for (const bad of [{ type: 'snapshot' }, { type: 'page', offset: 1 }, { type: 'get', ref: ref('../bad') },
+    { type: 'neighbors', ref: ref('one'), depth: 4 }, { type: 'impact', ref: ref('one'), includeNavigation: true },
+    { type: 'section', ref: ref('one'), cursor: 4 }]) {
+    assert.equal((await post('query', bad)).status, 400);
+  }
+  const q = { type: 'section', ref: ref('one') };
+  const body = await query(q);
+  assert.equal(body.items[0].length, 65536);
+  assert.equal((await query({ ...q, cursor: body.next })).items[0].length, 464);
+  const edit = { ops: put(entity('one', { name: 'After', body: 'Updated article' })), base: status.revision };
+  const diff = await post('preview', edit).then(r => r.json());
+  assert.equal(diff.counts.blocking, 0);
+  assert.equal(fs.readFileSync(path.join(f.root, pathFor(edit.ops[0].doc)), 'utf8').includes('After'), false);
+  assert.doesNotMatch(JSON.stringify(diff), /Updated article|private\/|file:\/\//);
+  assert.equal((await post('commit', { reviewId: diff.reviewId, scope: f.profile })).status, 403);
+  assert.equal((await post('commit', { reviewId: 'f'.repeat(64) })).status, 409);
+  assert.equal((await post('commit', { reviewId: diff.reviewId }, { Origin: 'https://other.invalid' })).status, 403);
+  const commit = await post('commit', { reviewId: diff.reviewId }).then(r => r.json());
+  assert.deepEqual(commit.changedIds, ['one']);
+  assert.notEqual(commit.revision, edit.base);
+  assert.equal((await post('commit', { reviewId: diff.reviewId })).status, 409);
+  assert.equal((await query({ type: 'get', ref: ref('one') })).header.name, 'After');
+  assert.deepEqual((await query(q)).items, ['Updated article']);
+  const messages = await streamReader.read();
+  assert.ok(new TextDecoder().decode(messages.value).includes('data: '));
+  await streamReader.cancel();
+  assert.equal((await post('preview', edit)).status, 409);
+  const readonly = await preview(f.root, 0, { ...f.profile, operations: ['read'] }, { cacheDir: f.cacheDir });
+  f.sessions.add(readonly);
+  assert.equal((await client(readonly).post('preview', { ...edit, base: commit.revision })).status, 403);
+  assert.equal((await client(readonly).post('commit', { reviewId: diff.reviewId })).status, 403);
+});
+
+test('root limit, no implicit session grant, abort and manual revision conflicts', async t => {
+  const f = fixture(t), b = fixture(t), c = fixture(t);
+  await assert.rejects(require('../core/session.cjs').openSession(f.root), /ACCESS_DENIED/);
+  await assert.rejects(f.open({ ...f.profile, roots: { shop: b.root } }), /ACCESS_DENIED/);
+  const first = await f.open();
+  await first.ready();
+  const second = await b.open();
+  await second.ready();
+  await assert.rejects(c.open(), /ROOT_LIMIT/);
+  await first.close();
+  const third = await c.open();
+  await third.ready();
+  const ctrl = new AbortController();
+  const pending = third.query({ type: 'page' }, ctrl.signal);
+  ctrl.abort();
+  await assert.rejects(pending, /ABORTED/);
+  const { revision } = await third.query({ type: 'manifest' });
+  const review = await third.preview(put(doc('category', 'items')), revision);
+  c.write(doc('category', 'changed'));
+  await third.verify();
+  await assert.rejects(third.commit(review.reviewId), /STALE_BASE|UNREVIEWED_PATCH/);
+  assert.equal(fs.existsSync(path.join(c.root, 'categories/items/category.md')), false);
+});
+
+test('v2 CLI only prints a redacted URL and cleans up its private launcher file', async t => {
+  const f = fixture(t);
+  const proc = spawn(process.execPath, ['bin/lore.cjs', 'preview', f.root, '--no-open', '--json'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const exit = once(proc, 'exit');
+  f.sessions.add({ close: async () => { proc.kill('SIGTERM'); await exit; } });
+  const [data] = await Promise.race([once(proc.stdout, 'data'), exit.then(() => assert.fail('Preview exited early'))]);
+  const { url, urlFile, version } = JSON.parse(String(data));
+  assert.equal(version, 2);
+  assert.equal(new URL(url).hash.length, 0);
+  assert.equal(fs.statSync(urlFile).mode & 0o777, 0o600);
+  assert.equal(fs.statSync(path.dirname(urlFile)).mode & 0o777, 0o700);
+  assert.ok(!urlFile.startsWith(f.root));
+  const privateURL = fs.readFileSync(urlFile, 'utf8').trim();
+  assert.ok(new URL(privateURL).hash.length > 32);
+  assert.ok(!String(data).includes(new URL(privateURL).hash));
+  assert.equal((await client({ url: privateURL }).post('query', { type: 'manifest' })).status, 200);
+  proc.kill('SIGTERM');
+  assert.deepEqual(await exit, [0, null]);
+  assert.equal(fs.existsSync(urlFile), false);
+});
+
+test('idle sessions release their worker and reopen under the latest grant', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one'), entity('two')]);
+  const session = await f.open();
+  await session.ready();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { next } = await session.query({ type: 'page', limit: 1 });
+  t.mock.timers.tick(60000);
+  t.mock.timers.reset();
+  f.profile.allowedDocuments = { shop: ['two'] };
+  f.profile.epoch++;
+  f.write(entity('two', { name: 'Edited while idle' }));
+  await session.ready();
+  await assert.rejects(session.query({ type: 'page', limit: 1, cursor: next }), /CURSOR_EXPIRED/);
+  const result = await session.query({ type: 'page' });
+  assert.deepEqual(result.items.map(item => item.name), ['Edited while idle']);
+});
+
+test('a revoked approval cannot install files while the editor worker is awaiting the writer lock', async t => {
+  const f = fixture(t);
+  const editor = await f.open();
+  const revision = await editor.ready();
+  const diff = await editor.preview(put(doc('category', 'items')), revision);
+  const save = editor.commit(diff.reviewId);
+  f.profile.epoch++;
+  f.profile.operations = ['read'];
+  await assert.rejects(save, /CONFLICT|ACCESS_DENIED|STALE_BASE/);
+  assert.equal(fs.existsSync(path.join(f.root, 'categories/items/category.md')), false);
+});
+
+test('a narrower grant during event delivery cannot see an earlier listener’s full delta', async t => {
+  const f = fixture(t);
+  const session = await f.open();
+  await session.ready();
+  const events = [];
+  let revoked = false;
+  session.subscribe(event => {
+    if (event.complete && event.changedIds?.length) {
+      revoked = true;
+      f.profile.allowedDocuments = { shop: [] };
+      f.profile.epoch++;
+    }
+  });
+  session.subscribe(event => { if (revoked) events.push(event); });
+  f.write(doc('category', 'hidden-change'));
+  await assert.rejects(session.verify(), /ACCESS_DENIED/);
+  assert.equal(revoked, true);
+  assert.doesNotMatch(JSON.stringify(events), /hidden-change|changedIds|invalidatedIds/);
+});
+
+test('a damaged first build reports a safe diagnostic and can retry after repair', async t => {
+  const f = fixture(t);
+  const file = f.write(doc('category', 'broken'));
+  fs.writeFileSync(file, '---\nlore: 2\nkind: category\nid: mismatch\n---\n');
+  const session = await f.open();
+  await assert.rejects(session.ready(), /INDEX_FAILED/);
+  const status = await session.query({ type: 'manifest' });
+  assert.equal(status.state, 'degraded');
+  assert.equal(status.complete, false);
+  assert.equal(status.revision, null);
+  assert.deepEqual(status.diagnostics, [{ code: 'PATH_MISMATCH' }]);
+  assert.equal(JSON.stringify(status).includes(f.root), false);
+  f.write(doc('category', 'broken'));
+  assert.equal((await session.query({ type: 'manifest', retry: true })).complete, true);
+});
+
+test('an interrupted reader rejects the pending request and the next request uses a new worker', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  const session = await f.open();
+  await session.ready();
+  const started = once(process, 'worker');
+  const pending = session.query({ type: 'page' });
+  const failed = assert.rejects(pending, /WORKER_FAILED/);
+  const [reader] = await started;
+  await reader.terminate();
+  await failed;
+  assert.equal((await session.query({ type: 'page' })).items[0].name, 'one');
+});
+
+test('lost roots do not escape the loopback error boundary, including on event subscription', async t => {
+  const f = fixture(t);
+  const app = await preview(f.root);
+  f.sessions.add(app);
+  const { post, get } = client(app);
+  await until(async () => (await post('query', { type: 'manifest' }).then(r => r.json())).complete);
+  fs.renameSync(f.root, path.join(f.base, 'moved'));
+  for (const response of [await get('/api/v2/events'), await post('query', { type: 'page' })]) {
+    assert.equal(response.status, 409);
+    assert.equal((await response.text()).includes(f.root), false);
+  }
+});

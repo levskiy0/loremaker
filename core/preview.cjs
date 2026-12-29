@@ -13,12 +13,12 @@ assets.set('/brand/LORE.png', 'brand/LORE.png');
 assets.set('/sketches/atlas.png', 'sketches/atlas.png');
 const mime = { '.js':'text/javascript', '.html':'text/html', '.css':'text/css', '.png':'image/png' };
 
-async function receive(request) {
+async function receive(request, limit = 20000000) {
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > 20000000) throw Error('Request too large.');
+    if (size > limit) throw Error('Request too large.');
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -104,8 +104,55 @@ async function home(port = 4242) {
   return {url:server.origin+'/home/', close:server.close};
 }
 
-async function preview(input, port = 0) {
-  const {root} = await readProject(input);
+function v2api(session, streams) {
+  const { dispatch } = require('./session.cjs');
+  let receiving = 0;
+  return async ({ request, response, send, route, origin }) => {
+    if (request.url !== route) return send(403, { error: 'ACCESS_DENIED' });
+    if (route === '/api/v2/events' && request.method === 'GET') {
+      if (streams.size >= 16) return send(429, { error: 'BUSY' });
+      const initial = await dispatch(session, 'query', { type: 'manifest' });
+      const off = session.subscribe(event => {
+        if (!response.write('data: ' + JSON.stringify(event) + '\n\n')) response.end();
+      });
+      streams.add(response);
+      response.on('close', () => { streams.delete(response); off(); });
+      response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
+      response.write('data: ' + JSON.stringify(initial) + '\n\n');
+      return;
+    }
+    const match = /^\/api\/v2\/(query|preview|commit|cancel)$/.exec(route);
+    if (!match || request.method !== 'POST') return send(404, {});
+    if (request.headers.origin !== origin || request.headers['content-type'] !== 'application/json')
+      return send(403, { error: 'ACCESS_DENIED' });
+    const controller = new AbortController();
+    response.on('close', () => controller.abort());
+    let body;
+    const limit = (match[1] === 'preview' ? 16 : 1) * 1024 * 1024;
+    if (receiving + limit > 32 * 1024 * 1024) return send(429, { error: 'BUSY' });
+    receiving += limit;
+    try { body = await receive(request, limit); }
+    catch { return send(400, { error: 'INVALID_QUERY' }); }
+    finally { receiving -= limit; }
+    try {
+      const result = await dispatch(session, match[1], body, controller.signal);
+      send(200, result);
+    } catch (error) {
+      const status = { ACCESS_DENIED: 403, INVALID_QUERY: 400, NOT_FOUND: 404, BUSY: 429 }[error.code] || 409;
+      send(status, { error: error.code });
+    }
+  };
+}
+
+async function preview(input, port = 0, profile, options) {
+  const { identify, localSession } = require('./session.cjs');
+  const info = await identify(input);
+  const { root, version } = info;
+  if (version === 1) {
+    if (profile !== undefined) throw Error('A scoped preview requires a v2 project.');
+    await readProject(root);
+  }
+  const session = version === 2 && await localSession(info, profile, options);
   const token = randomBytes(32).toString('hex');
   const streams = new Set();
   // A scoped preview can run unbuilt. Never load the Home adapter on this origin.
@@ -114,8 +161,16 @@ async function preview(input, port = 0) {
   if (editor.every(file=>existsSync(path.join(__dirname,'../prototype',file)))) {
     for (const file of editor) files.set('/studio/'+file, 'prototype/'+file);
   }
+  const handle = session && v2api(session, streams);
   const server = await serve(port, '127.0.0.1', files, async ({request,response,send,route,origin}) => {
     if (request.headers.authorization !== 'Bearer ' + token) return send(403, {error:'Open the preview link provided by LORE.'});
+    if (handle) {
+      try { return await handle({request,response,send,route,origin}); }
+      catch {
+        if (!response.headersSent) send(409, { error: 'SESSION_FAILED' });
+        return;
+      }
+    }
     if (route === '/api/project' && request.method === 'GET') return send(200, snapshot(await readProject(root)));
     if (route === '/api/project' && request.method === 'POST' &&
         request.headers['content-type'] === 'application/json' && request.headers.origin === origin) {
@@ -129,16 +184,16 @@ async function preview(input, port = 0) {
       return;
     }
     send(404, {});
-  });
-  const unwatch = watchProject(root, () => {
+  }).catch(async error => { if (session) await session.close(); throw error; });
+  const unwatch = !session && watchProject(root, () => {
     for (const client of streams) client.write('data: refresh\n\n');
   });
   return {
-    root, url:server.origin + '/studio/#' + token,
-    close() {
-      unwatch();
+    root, version, url:server.origin + '/studio/#' + token,
+    async close() {
+      if (unwatch) unwatch();
       for (const stream of streams) stream.end();
-      return server.close();
+      await Promise.all([server.close(), session && session.close()]);
     }
   };
 }

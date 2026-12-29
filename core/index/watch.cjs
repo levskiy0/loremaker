@@ -71,7 +71,10 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     }
     schedule();
   }
-  const unsubscribe = onCommit(root, (paths, base, revision) => {
+  // Commit observers are isolate-local. The session forwards the same
+  // receipt here when validation and installation run on a worker.
+  function committed(paths, base, revision) {
+    if (closed) return;
     if (base !== (pending.receipt ?? last.revision)) pending.bytes = true;
     pending.receipt = revision;
     // macOS reports the parent directory on an atomic save. Record its
@@ -89,7 +92,8 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       catch { pending.metadata = true; }
     }
     if (dirty()) schedule();
-  });
+  }
+  const unsubscribe = onCommit(root, committed);
   async function drain() {
     let published = undelivered;
     do {
@@ -182,7 +186,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   }
   enqueue({ metadata: true });
   return {
-    enqueue, flush, verify, close,
+    enqueue, flush, verify, close, committed,
     get state() { return state(); },
     get complete() { return state() === 'ready'; },
     get revision() { return last.revision; },

@@ -79,7 +79,7 @@ function* candidates(context, q, after, anchor) {
     where.push('parent IS ?');
     args.push(q.parent);
   }
-  if (q.category !== undefined && (context.scoped || q.parent === undefined)) {
+  if (q.category !== undefined) {
     index = q.parent === undefined ? 'membership' : 'child_category';
     where.push('category=?');
     args.push(q.category);
@@ -90,8 +90,11 @@ function* candidates(context, q, after, anchor) {
     args.push(key.position, key.id);
   }
   // Only eligible records can affect the scan limit or the continuation.
-  const source = context.scoped ? 'temp.permitted INDEXED BY scoped_' : 'entities INDEXED BY ';
-  const sql = `SELECT id,category,parent,position FROM ${source}${index}
+  // Older read-only v2 indexes acquire the covering index on the next
+  // writer open. Let SQLite choose a fallback until then.
+  const source = context.scoped ? 'temp.permitted INDEXED BY scoped_' + index
+    : index === 'child_category' ? 'entities' : 'entities INDEXED BY ' + index;
+  const sql = `SELECT id,category,parent,position FROM ${source}
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY position,id LIMIT ?`;
   const scan = db.prepare(sql);
   scan.setReturnArrays(true);

@@ -4,7 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { readProject } = require('../core/project.cjs');
 
 // The renderer can request a known ID. Only the host ever resolves that ID to a root.
-function recents(profile) {
+function recents(profile, read = readProject) {
   const file = path.join(profile,'recent-projects.json');
   const legacy = path.join(profile,'project-path.json');
 
@@ -48,7 +48,8 @@ function recents(profile) {
     if (!row) throw Error('UNKNOWN project ID. Choose Open folder to reconnect.');
     return row;
   }
-  function summary(model) {
+  function summary({ version, title, model }) {
+    if (version === 2) return { name: title, detail: 'LORE v2' };
     const groups = model.groups.length, entities = model.objects.length;
     return {
       name:model.title,
@@ -60,7 +61,7 @@ function recents(profile) {
       ({id,name,opened,starred,detail,starter}))),
     async openRecent(id) {
       const root = await access(rows=>find(rows,id).root);
-      try { return await readProject(root); }
+      try { return await read(root); }
       catch { throw Error('Project unavailable. Choose Open folder to locate a valid project.md.'); }
     },
     star:(id,value)=>access(rows=>{
@@ -68,17 +69,19 @@ function recents(profile) {
       find(rows,id).starred = value;
       return persist(rows);
     }),
-    refresh:({root,model})=>access(rows=>{
+    refresh:project=>access(rows=>{
+      const {root}=project;
       const existing = rows.find(row=>row.root===root);
-      const {name,detail} = summary(model);
+      const {name,detail} = summary(project);
       if (!existing || (existing.name===name && existing.detail===detail)) return;
       Object.assign(existing,{name,detail});
       return persist(rows);
     }),
-    remember:({root,model},starter)=>access(rows=>{
+    remember:(project,starter)=>access(rows=>{
+      const {root}=project;
       const existing = rows.find(row=>row.root===root);
       const entry = {
-        id:existing?.id??randomUUID(), root, ...summary(model), opened:Date.now(),
+        id:existing?.id??randomUUID(), root, ...summary(project), opened:Date.now(),
         starred:existing?.starred??false, starter:starter??existing?.starter
       };
       return persist([entry,...rows.filter(row=>row!==existing)]);

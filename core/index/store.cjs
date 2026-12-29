@@ -227,8 +227,8 @@ function catalog(db, stagingProject, cacheDir) {
   };
 }
 
-function openIndex(cacheDir) {
-  const file = cacheFile(cacheDir);
+function openIndex(cacheDir, root) {
+  const file = cacheFile(cacheDir, root);
   const db = connect(file, true);
   try { return catalog(db, undefined, path.dirname(file)); } catch (e) { db.close(); throw e; }
 }
@@ -245,6 +245,7 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true } 
       db.exec('ALTER TABLE edges ADD COLUMN position INTEGER');
       db.exec(schema);
     }
+    db.exec('CREATE INDEX IF NOT EXISTS child_category ON entities(project,parent,category,position,id)');
     const index = catalog(db, project);
     if (index.root && (index.root !== root || index.generation.projectId !== project)) conflict('Cache identity mismatch');
     const old = index.generation;

@@ -2,7 +2,22 @@
 const path = require('node:path');
 const {parseArgs} = require('node:util');
 const {spawn} = require('node:child_process');
-const {existsSync} = require('node:fs');
+const {existsSync, mkdtempSync, writeFileSync, realpathSync, unlinkSync, rmdirSync} = require('node:fs');
+const os = require('node:os');
+
+function privateLink(session) {
+  const temp = realpathSync.native(os.tmpdir());
+  if (temp === session.root || temp.startsWith(session.root + path.sep)) throw Error('Choose a temporary directory outside this project.');
+  const dir = mkdtempSync(path.join(temp, 'lore-preview-'));
+  const file = path.join(dir, 'link');
+  try {
+    writeFileSync(file, session.url + '\n', { mode: 0o600, flag: 'wx' });
+    return { file, remove() { unlinkSync(file); rmdirSync(dir); } };
+  } catch (error) {
+    rmdirSync(dir);
+    throw error;
+  }
+}
 
 function openURL(url) {
   const [exe,args] = process.platform === 'darwin' ? ['open',[url]] :
@@ -55,10 +70,24 @@ async function main(){
     const selected=dir||existsSync(path.join(root,'project.md'))?root:path.join(__dirname,'../examples/sea-of-glass');
     session=await preview(selected,port);
   }
-  const {url}=session;
-  console.log(values.json?JSON.stringify({url,root:session.root}):'LORE · '+(session.root||'Home')+'\n'+url+'\nCtrl+C to stop');
-  if(!values['no-open'])openURL(url);
-  const close=()=>session.close().then(()=>process.exit(0));
+  let link;
+  if(session.version===2){
+    const url=session.url.split('#')[0];
+    try { if(values['no-open'])link=privateLink(session); }
+    catch(error){ await session.close(); throw error; }
+    const instruction=link?'Open the private URL stored in '+link.file+' in your browser.':'Opening '+url;
+    console.log(values.json?JSON.stringify({version:2,url,urlFile:link?.file}):instruction+'\nCtrl+C to stop');
+  }else{
+    const {url}=session;
+    console.log(values.json?JSON.stringify({url,root:session.root}):'LORE · '+(session.root||'Home')+'\n'+url+'\nCtrl+C to stop');
+  }
+  if(!values['no-open'])openURL(session.url);
+  const close=async()=>{
+    try { link?.remove(); }
+    catch { console.error('Could not remove the private preview link.'); }
+    await session.close();
+    process.exit(0);
+  };
   process.once('SIGINT',close);
   process.once('SIGTERM',close);
 }

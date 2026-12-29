@@ -9,11 +9,11 @@ const Starters = require('../prototype/starters.js');
 
 app.setName('LORE');
 const page = path.resolve(__dirname, '../prototype/index.html');
-const history = recents(app.getPath('userData'));
+const history = recents(app.getPath('userData'),read);
 const args = process.argv.slice(app.isPackaged?1:2);
 const index = args.indexOf('--project');
 let initial = index===-1 ? null : args[index+1];
-let win, current, unwatch, studio, dirty=false, busy=false;
+let win, current, v2, unwatch, studio, dirty=false, busy=false;
 let latestRead=0;
 
 function trusted(event){
@@ -27,6 +27,7 @@ function route(name, fn, exclusive=false){
     if(exclusive)busy=true;
     try{return await fn(...args)}
     catch(error){
+      if(name.startsWith('v2:'))throw Error(error.code || 'SESSION_FAILED');
       // Filesystem errors can include absolute paths. Keep those inside the host.
       if(error.code||error.path||(current&&error.message.includes(current)))
         throw Error('Could not access local files. Check the folder location and permissions.');
@@ -44,13 +45,25 @@ function confirmDiscard(){
 function unbind(){
   unwatch?.();unwatch=null;current=null;
   const previous=studio;studio=null;
-  return previous?.close();
+  const bound=v2;v2=null;
+  return Promise.all([previous?.close(),bound?.close()]);
 }
 async function bind(project,starter){
   // Remember only validated reads or completed writes. A history failure must not undo a save.
   latestRead++;
+  if(project.version===2){
+    const bound=await require('../core/session.cjs').localSession(project);
+    await unbind();
+    current=project.root;
+    v2=bound;
+    unwatch=bound.subscribe(delta=>{
+      if(win&&!win.isDestroyed()&&v2===bound)win.webContents.send('project:v2:events',delta);
+    });
+    await history.remember(project).catch(()=>console.error('Could not update recent projects.'));
+    return bound.query({type:'manifest'});
+  }
   await history.remember(project,starter).catch(()=>console.error('Could not update recent projects.'));
-  if(current !== project.root || !unwatch){
+  if(current !== project.root || v2 || !unwatch){
     await unbind();
     current=project.root;
     unwatch=watchProject(current,()=>{if(win&&!win.isDestroyed())win.webContents.send('project:changed')});
@@ -62,7 +75,10 @@ function activeRoot(){
   return current;
 }
 async function read(root){
-  try{return await readProject(root)}
+  try{
+    const info=await require('../core/session.cjs').identify(root);
+    return info.version===2?info:await readProject(root);
+  }
   catch{throw Error('Could not read this project. Choose Open folder and select a valid LORE folder containing project.md.')}
 }
 async function choose(save=false){
@@ -85,9 +101,11 @@ async function saveCopy(payload,starter){
   return bind(project,starter);
 }
 route('load',async()=>{
+  if(v2)return v2.query({type:'manifest'});
   if(current){
     const request=++latestRead;
     const project=await read(current);
+    if(project.version===2)throw Error('Reopen the folder to switch project formats.');
     // A slow read must not overwrite a more recent refresh or save.
     if(request===latestRead&&project.root===current)
       await history.refresh(project).catch(()=>console.error('Could not update recent projects.'));
@@ -119,14 +137,27 @@ route('create',(name,starter)=>{
   if(typeof starter!=='string')throw Error('Unknown starter.');
   return saveCopy({files:[...Lore.pack(Starters.create(name,starter))]},starter);
 },true);
-route('save',async payload=>bind(await writeProject(activeRoot(),payload)),true);
-route('saveAs',payload=>saveCopy(payload),true);
+for(const operation of ['query','preview','commit','cancel']){
+  route('v2:'+operation,async (...args)=>{
+    if(args.length!==1)throw Error('Invalid request.');
+    return require('../core/session.cjs').dispatch(v2,operation,args[0]);
+  });
+}
+route('save',async payload=>{
+  if(v2)throw Error('Review changes before saving.');
+  return bind(await writeProject(activeRoot(),payload));
+},true);
+route('saveAs',payload=>{
+  if(v2)throw Error('Review changes before saving.');
+  return saveCopy(payload);
+},true);
 route('browser',async()=>{
   if(!studio)studio=await preview(activeRoot());
   await shell.openExternal(studio.url);
-  return studio.url;
+  return v2?{opened:true}:studio.url;
 },true);
 route('mcp',()=>{
+  if(v2)throw Error('The v2 tool connection requires a separate profile.');
   return {mcpServers:{lore:{
     command:process.execPath,
     args:[path.join(app.getAppPath(),'bin','lore.cjs'),'mcp',activeRoot()],
