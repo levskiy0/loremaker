@@ -11,6 +11,7 @@ const digest = value => createHash('sha256').update(JSON.stringify(value)).diges
 const label = value => typeof value === 'string' && value.length > 0;
 const issued = new WeakMap();
 const selections = new WeakMap();
+const graphSelections = new WeakMap();
 const directLimit = 1000;
 
 function copyList(value, valid) {
@@ -50,7 +51,8 @@ function issue(input) {
   const rules = {
     field: allow(scope.allowedFields), category: allow(scope.allowedCategories),
     audience: allow(scope.audiences), categories: scope.allowedCategories,
-    allAudiences: scope.audiences === '*', allCategories: scope.allowedCategories === '*'
+    allFields: scope.allowedFields === '*', allAudiences: scope.audiences === '*',
+    allCategories: scope.allowedCategories === '*'
   };
   const grants = new Map();
   for (const [project, root] of Object.entries(scope.roots)) {
@@ -68,9 +70,11 @@ function issue(input) {
   return Object.freeze(scope);
 }
 
-function compileScope(input, index) {
+// The host may warm 'page' first, then call again with 'graph' on its
+// owning worker once the first list is available. Reads also warm lazily.
+function compileScope(input, index, prepare = 'graph') {
   const scope = issued.has(input) ? input : issue(input);
-  if (index) readScope(index, scope, () => {}, null, true);
+  if (index) readScope(index, scope, () => {}, null, prepare === 'page' ? true : 'graph');
   return scope;
 }
 
@@ -100,6 +104,7 @@ function continuation(context, query, cursor) {
   if (state === undefined) fail('CURSOR_EXPIRED');
   return {
     state,
+    release() { if (cursor != null) payloads.invalidate(prefix + cursor); },
     next(value) {
       const token = randomBytes(24).toString('base64url');
       payloads.put(prefix + token, value);
@@ -114,9 +119,12 @@ function access(index, grant, revision) {
   const kind = index.db.prepare('SELECT kind FROM documents WHERE project=? AND id=?');
   const labels = index.db.prepare(`SELECT header->'audience' AS one, header->'audiences' AS many
     FROM documents WHERE project=? AND id=?`);
+  row.setReturnArrays(true);
+  kind.setReturnArrays(true);
+  labels.setReturnArrays(true);
   function visible(id, one, many) {
     if (grant.allAudiences) return true;
-    if (one === undefined) ({ one, many } = labels.get(project, id));
+    if (one === undefined) [one, many] = labels.get(project, id);
     if (one === null && many === null) return true;
     if (one !== null && many !== null) return false;
     const value = JSON.parse(one ?? many);
@@ -128,8 +136,10 @@ function access(index, grant, revision) {
   }
   function permittedRow(id) {
     if (!grant.document(id)) return;
-    const item = row.get(project, id);
-    if (item && permitted(item)) return item;
+    const data = row.get(project, id);
+    if (!data) return;
+    const item = { id, category: data[1], parent: data[2], position: data[3] };
+    if (permitted(item)) return item;
   }
   function entity(id) {
     const item = permittedRow(id);
@@ -138,7 +148,7 @@ function access(index, grant, revision) {
   }
   function document(id) {
     if (!grant.document(id)) return false;
-    const type = kind.get(project, id)?.kind;
+    const type = kind.get(project, id)?.[0];
     if (!type || type === 'proposal') return false;
     if (type === 'entity') return !!permittedRow(id);
     if (type === 'category') return grant.category(id) && visible(id);
@@ -175,14 +185,21 @@ function prepareSelection(index, grant) {
     // On audience-restricted builds, stream authorization labels in
     // document storage order. Probing each large header by ID thrashes
     // the SQLite page cache. CROSS JOIN keeps the smaller ID lookup inner.
-    const rows = grant.allAudiences
-      ? db.prepare('SELECT id,category,parent,position FROM entities WHERE project=?')
-      : db.prepare(`SELECT e.id,e.category,e.parent,e.position,d.header->'audience',d.header->'audiences'
-          FROM documents d NOT INDEXED CROSS JOIN entities e ON e.id=d.id AND e.project=d.project
-          WHERE d.project=? AND d.kind='entity'`);
-    rows.setReturnArrays(true);
-    for (const [id, category, parent, position, one, many] of rows.iterate(grant.project)) {
-      if (context.permitted({ id, category }, one, many)) add.run(id, category, parent, position);
+    if (grant.direct) {
+      for (const id of new Set(grant.documents)) {
+        const row = context.entity(id);
+        if (row) add.run(id, row.category, row.parent, row.position);
+      }
+    } else {
+      const rows = grant.allAudiences
+        ? db.prepare('SELECT id,category,parent,position FROM entities WHERE project=?')
+        : db.prepare(`SELECT e.id,e.category,e.parent,e.position,d.header->'audience',d.header->'audiences'
+            FROM documents d NOT INDEXED CROSS JOIN entities e ON e.id=d.id AND e.project=d.project
+            WHERE d.project=? AND d.kind='entity'`);
+      rows.setReturnArrays(true);
+      for (const [id, category, parent, position, one, many] of rows.iterate(grant.project)) {
+        if (context.permitted({ id, category }, one, many)) add.run(id, category, parent, position);
+      }
     }
     db.exec(`UPDATE temp.permitted SET parent=NULL WHERE parent IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM temp.permitted p WHERE p.id=permitted.parent);
@@ -203,12 +220,15 @@ function readScope(index, scope, fn, cursor, selection = false) {
   if (!index.root) fail('INDEX_PENDING');
   try {
     const grant = projectGrant(scope, index.projectId, 'read');
-    const scoped = selection && grant.restricted && !grant.direct && grant.categories.length > 0;
+    const graph = selection === 'graph' && (grant.restricted || !grant.allFields);
+    const scoped = graph || selection && grant.restricted && !grant.direct && grant.categories.length > 0;
     const key = scoped && prepareSelection(index, grant);
+    if (graph && graphSelections.get(index.db) !== key) prepareGraph(index, grant, key);
     return index.read(() => {
       const context = checkedAccess(index, grant);
       if (scoped && context.key !== key) fail('INDEX_PENDING');
       context.scoped = scoped;
+      context.graph = graph;
       return fn(context);
     });
   } catch (error) {
@@ -218,4 +238,89 @@ function readScope(index, scope, fn, cursor, selection = false) {
   }
 }
 
-module.exports = { authorize, compileScope, readScope, continuation, fail };
+// A usage is a collapsed pair of documents. Check its origin before
+// reporting it. Ownership, navigation and relation targets already have
+// their own edge families, and an attribute key needs its own grant.
+function usageVisible(context, doc, target, field) {
+  const { grant } = context;
+  if (field && !grant.field(field)) return false;
+  function references(value) {
+    if (!value || typeof value !== 'object') return false;
+    if (value.project === grant.project && value.id === target) return true;
+    if (value.category === target && (value.field ?? '') === field) return true;
+    return Object.values(value).some(references);
+  }
+  const attributes = values => Object.entries(values ?? {}).some(([key, value]) => grant.field(key) && references(value));
+  if (doc.kind === 'entity') {
+    if (grant.field('category') && doc.category === target) return true;
+    if (attributes(doc.attributes)) return true;
+    return grant.field('relations') && doc.relations?.some(edge =>
+      (edge.type === target || attributes(edge.attributes)) &&
+      edge.target.project === grant.project && context.document(edge.target.id));
+  }
+  if (['category', 'field', 'type', 'relation'].includes(doc.kind)) return grant.allFields;
+  return Object.entries(doc).some(([key, value]) =>
+    !(doc.kind === 'sheet' && key === 'links') && grant.field(key) && references(value));
+}
+
+// The graph cursor must seek *permitted* adjacency. Filtering a raw high-
+// degree list after LIMIT would expose denied rows via visits and cutoffs.
+// Keep only structural keys, on this reader, for one active grant. Tiny
+// document grants drive the joins from the allowlist via source indexes.
+function prepareGraph(index, grant, key) {
+  const { db } = index;
+  db.exec('BEGIN');
+  try {
+    const context = checkedAccess(index, grant);
+    if (context.key !== key) fail('INDEX_PENDING');
+    db.exec(`DROP TABLE IF EXISTS temp.graph_docs;
+      DROP TABLE IF EXISTS temp.graph_edges;
+      DROP TABLE IF EXISTS temp.graph_shortcuts;
+      DROP TABLE IF EXISTS temp.graph_usages;
+      CREATE TEMP TABLE graph_docs(id TEXT PRIMARY KEY) WITHOUT ROWID;
+      INSERT INTO graph_docs SELECT id FROM temp.permitted;`);
+    const add = db.prepare('INSERT OR IGNORE INTO temp.graph_docs VALUES (?)');
+    const other = grant.direct ? grant.documents : db.prepare(
+      "SELECT id FROM documents WHERE project=? AND kind!='entity' AND kind!='proposal'").iterate(grant.project);
+    for (const row of other) {
+      const id = grant.direct ? row : row.id;
+      if (context.document(id)) add.run(id);
+    }
+    for (const [table, columns, field] of [
+      ['edges', 'e.project,e.source,e.id,e.type,e.targetProject,e.target,e.weight', 'relations'],
+      ['shortcuts', 'e.project,e.source,e.position,e.id,e.targetProject,e.target', 'links']
+    ]) {
+      db.prepare(`CREATE TEMP TABLE graph_${table} AS SELECT ${columns} FROM temp.graph_docs s
+        CROSS JOIN ${table} e ON e.project=? AND e.source=s.id
+        CROSS JOIN temp.graph_docs t ON t.id=e.target WHERE e.targetProject=? AND ?`)
+        .run(grant.project, grant.project, +grant.field(field));
+    }
+    db.exec(`CREATE INDEX temp.graph_outgoing ON graph_edges(project,source,weight DESC,id);
+      CREATE INDEX temp.graph_incoming ON graph_edges(targetProject,target,weight DESC,id,project,source);
+      CREATE INDEX temp.graph_links ON graph_shortcuts(project,source,position);
+      CREATE INDEX temp.graph_backlinks ON graph_shortcuts(targetProject,target,project,source,position);
+      CREATE TEMP TABLE graph_usages(project TEXT,target TEXT,source TEXT,field TEXT,
+        PRIMARY KEY(project,target,source,field)) WITHOUT ROWID;`);
+    const uses = `SELECT u.project,u.target,u.source,u.field FROM temp.graph_docs s
+      CROSS JOIN usages u INDEXED BY usage_source ON u.project=? AND u.source=s.id
+      CROSS JOIN temp.graph_docs t ON t.id=u.target`;
+    const insert = db.prepare('INSERT INTO temp.graph_usages VALUES (?,?,?,?)');
+    const rows = db.prepare(uses);
+    rows.setReturnArrays(true);
+    const allowed = db.prepare('SELECT 1 FROM temp.graph_docs WHERE id=?');
+    allowed.setReturnArrays(true);
+    const visible = { grant, document: id => !!allowed.get(id) };
+    let doc;
+    for (const [project, target, source, field] of rows.iterate(grant.project)) {
+      if (doc?.id !== source) doc = index.header(source);
+      if (usageVisible(visible, doc, target, field)) insert.run(project, target, source, field);
+    }
+    db.exec('COMMIT');
+    graphSelections.set(db, key);
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+module.exports = { authorize, compileScope, readScope, continuation, fail, usageVisible };
