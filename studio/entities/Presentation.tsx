@@ -21,10 +21,10 @@ import {recordColumns} from '../presentations/lists';
 import {PropertyTable,kindOf,kinds} from './Properties';
 import {resolveType} from './Fields';
 import {Glyph,PicturePicker,tint} from './Picture';
+import {PageIcon} from '../pages/data';
 import {newEdge,type Edge,type Entity} from './Drafts';
 import {ArticleEdit,DetailRow,Details,DetailsTable,NameEdit,RelationEdit} from './Direct';
 import {useAhead,type Save} from './inline';
-import type {ShapeChoice} from '../editor/Appearance';
 import '../editor/editor.css';
 import '../editor/inspector.css';
 import './entities.css';
@@ -239,12 +239,13 @@ export function Identity({name,face,category,body,more,editable,doc,full,save,re
       </button>
       {editable?<NameEdit value={name} save={save} open={open} buttonRef={editRef}/>:<h2>{name}</h2>}
     </div>
-    {editable&&picture&&doc&&<Appearance doc={doc} face={face}/>}
+    {editable&&picture&&doc&&<Appearance doc={doc}/>}
     {!full&&(editable?<ArticleEdit refId={refId} save={save} whole={more?undefined:body} label="Description" rows={3}>{edit=>
       <button type="button" className="ld-text ld-body" title="Click to edit" data-empty={!body||undefined} onClick={edit}>{excerpt||'Add a description…'}</button>}</ArticleEdit>:
       excerpt&&<p>{excerpt}</p>)}
     <div className="li-actions">
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
+      <OpenStructure id={refId} role={face?.role} parent={doc?.parent}/>
       <span>
         <TooltipButton label="Locate in graph" onClick={()=>locate()}><LocateFixed size={16}/></TooltipButton>
         <TooltipButton label="Copy link" onClick={copy}><Link2 size={16}/></TooltipButton>
@@ -253,23 +254,23 @@ export function Identity({name,face,category,body,more,editable,doc,full,save,re
     </div>
   </div>;
 }
-// A picture belongs to the record, the shape belongs to its category.
-function Appearance({doc,face}:{doc:Entity,face?:Face}){
+// A process or a skill tree is one page. So are its steps and skills.
+function OpenStructure({id,role,parent}:{id:string,role?:string,parent?:string}){
+  const {openPage}=useWorkspace();
+  const flow=role==='scenario'||role==='step',target=role==='scenario'||role==='tree'?id:role==='step'||role==='rank'?parent:undefined;
+  return target?<Button variant="secondary" onClick={()=>openPage({kind:flow?'flow':'tree',id:target})}><PageIcon kind={flow?'flow':'tree'}/>{flow?'Open process':'Open skill tree'}</Button>:null;
+}
+function Appearance({doc}:{doc:Entity}){
   const {update}=useWorkspace();
   const [error,warn]=useState('');
   const [own,run]=useAhead({art:doc.art,symbol:doc.symbol,asset:doc.asset});
-  const [shape,runShape]=useAhead<ShapeChoice>(face?.ownShape??'');
-  const failed=(e:Error)=>warn(e.message);
-  return <div className="ld-picture">
-    <PicturePicker face={face} doc={{...doc,...own} as Entity} shape={shape===(face?.ownShape??'')?undefined:shape} change={patch=>{
+  return <>
+    <PicturePicker doc={{...doc,...own} as Entity} change={patch=>{
       warn('');
-      const {categoryShape,...rest}=patch as Partial<Entity>&{categoryShape?:ShapeChoice};
-      if(categoryShape!==undefined&&face){
-        runShape(categoryShape,()=>update('attributes/'+doc.id,[{id:doc.category,change:old=>({...old,shape:categoryShape||undefined} as Entity)}])).catch(failed);
-      }else run({...own,...rest},()=>update('attributes/'+doc.id,[{id:doc.id,change:old=>({...old,...rest})}])).catch(failed);
+      run({...own,...patch},()=>update('attributes/'+doc.id,[{id:doc.id,change:old=>({...old,...patch})}])).catch((e:Error)=>warn(e.message));
     }}/>
     {error&&<p role="alert" className="lk-error">{error}</p>}
-  </div>;
+  </>;
 }
 
 // Single resolver for either density. The category's layout decides what

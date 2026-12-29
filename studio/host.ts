@@ -29,7 +29,7 @@ export type DefinitionKind = 'category'|'type'|'relation'|'field';
 export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review'|'unresolved',explicit:boolean,shared?:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
 export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,resolvedDefault?:unknown,values:Record<string,Value>};
 export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,parentShape?:Shape,ownShape?:Shape,
-  color?:string,art?:number,symbol?:string,asset?:P.Asset,presentation?:Record<string,unknown>,renderer?:string,children?:string,zoomDetail?:string};
+  role?:string,color?:string,art?:number,symbol?:string,asset?:P.Asset,presentation?:Record<string,unknown>,renderer?:string,children?:string,zoomDetail?:string};
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
@@ -43,7 +43,7 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   ({type:'definitionFields',parent?:string,bundles?:string[]} & Cursor) |
   ({type:'members',cohort:Cohort|string,limit?:number} & Cursor) |
   {type:'aggregate',view:GroupView} |
-  ({type:'definitions',kind:DefinitionKind|'cohort',text?:string,ids?:string[],limit?:number} & Cursor) |
+  ({type:'definitions',role?:string,kind:DefinitionKind|'cohort',text?:string,ids?:string[],limit?:number} & Cursor) |
   {type:'rowLinks',parents:string[]} | {type:'links',ids:string[]} |
   {type:'locateChild',ref:Ref,category?:string,ordered?:boolean,descending?:boolean} |
   {type:'folders'} |

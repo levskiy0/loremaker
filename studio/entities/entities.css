@@ -138,7 +138,7 @@
 .ld-article textarea{display:block;width:100%;field-sizing:content;min-height:29px;max-height:60vh;line-height:1.6;resize:none}
 .lk-kit .ld-article textarea,.lk-kit .ld-article textarea:is(:hover,:focus){width:calc(100% + 16px);margin-inline:-8px;padding:3px 8px;background:var(--lk-cell);box-shadow:none;outline:none}
 .ld-article small{display:block;margin-top:6px;color:var(--lk-muted);font-size:12px}
-.ld-picture{margin-top:14px;padding:12px;border-radius:10px;background:var(--lk-surface);max-width:470px}
+.ld-picture{container-type:inline-size;margin-top:14px;padding:8px 12px 12px;border-radius:10px;background:var(--lk-surface);max-width:470px}
 .le-inline{--lk-row:34px}
 .ld-value{padding:8px 10px 10px;border-radius:10px;background:var(--lk-surface);margin-block:4px 10px}
 .ld-value .le-relation{border:0;padding:0;margin:0;background:none}

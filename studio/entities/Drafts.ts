@@ -1,5 +1,4 @@
 import type {Header,Ref} from '../host';
-import type {ShapeChoice} from '../editor/Appearance';
 
 export type Attributes=Record<string,unknown>;
 export type Edge={id:string,type:string,target?:Ref,weight:number,attributes?:Attributes};
@@ -7,7 +6,7 @@ export type Entity=Header & {
   kind:'entity',category:string,body:string,parent?:string,order?:number,tags?:string[],attributes?:Attributes,
   relations?:Edge[],art?:number|string,symbol?:string
 };
-type Patch=Partial<Entity> & {categoryShape?:ShapeChoice};
+type Patch=Partial<Entity>;
 export type Draft={ref:Ref,base:string,original?:Entity,patch:Patch,tagDraft?:string,undo:Patch[],redo:Patch[]};
 const key=(ref:Ref)=>ref.project+'/'+ref.id;
 
@@ -63,8 +62,6 @@ export class Drafts {
   carry(ref:Ref,base:string,revision:string){
     for(const [id,draft] of this.records){
       if(id===key(ref)||draft.ref.project!==ref.project||draft.base!==base)continue;
-      if(draft.patch.categoryShape!==undefined||draft.undo.some(step=>step.categoryShape!==undefined)||
-        draft.redo.some(step=>step.categoryShape!==undefined))continue;
       this.records.set(id,{...draft,base:revision});
     }
     this.changed();
@@ -73,8 +70,7 @@ export class Drafts {
 }
 export const modified=(draft:Draft)=>!draft.original||!!draft.tagDraft||!!Object.keys(draft.patch).length;
 function rawEntity(draft:Draft){
-  const {categoryShape,...patch}=draft.patch;
-  return {...draft.original,...patch} as Entity;
+  return {...draft.original,...draft.patch} as Entity;
 }
 
 // Imported optional metadata need not follow the current UI's conventions.

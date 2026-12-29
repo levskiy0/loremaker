@@ -159,10 +159,17 @@ test('graph actions, inherited shape, local art, pending drafts, and deletion',a
   await click('Change image');
   await click('Art');
   await click('Compass');
-  await click('Square');
-  await expect(node).toHaveAttribute('data-shape','square');
-  await click('Inherit');
-  await expect(node).toHaveAttribute('data-shape','diamond');
+  // The picker is only about the picture: the name and portrait stand right above it.
+  const picker=page.getByRole('group',{name:'Picture',exact:true});
+  await expect(picker).not.toContainText('Alex');
+  await expect(picker.getByRole('group',{name:'Node shape'})).toHaveCount(0);
+  await expect(page.locator('.li-inspector .portrait').first()).toBeVisible();
+  for(const [shape,value] of [['Square','square'],['Inherit','diamond']]){
+    await click('Graph appearance');
+    await click(shape);
+    await click('Save');
+    await expect(node).toHaveAttribute('data-shape',value);
+  }
   await click('Icons');
   await input('Search icons').fill('k8s');
   await input('Search icons').press('Enter');

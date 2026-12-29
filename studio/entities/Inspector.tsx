@@ -56,11 +56,11 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
             onChange={e=>change({name:e.target.value})} placeholder="Entity name"/>
           <Button variant="icon" aria-label="Appearance" title="Appearance" aria-expanded={appearance} onClick={()=>toggle(!appearance)}><Shapes size={17}/></Button>
         </div>
-        {appearance&&<PicturePicker doc={doc} face={face} change={change} shape={draft.patch.categoryShape}/>}
+        {appearance&&<PicturePicker doc={doc} change={change}/>}
       </div>
       <div className="le-properties">
         <DefinitionPicker label="Category" kind="category" value={doc.category}
-          onChange={category=>change({category,categoryShape:undefined})}/>
+          onChange={category=>change({category})}/>
         <Reference label="Parent" exclude={ref.id} value={doc.parent?{project,id:doc.parent}:undefined}
           onChange={next=>change({parent:next?.id})}/>
         <TextField type="number" step="any" label="Order" value={doc.order} onChange={v=>change({order:v===''?undefined:Number(v)})}/>

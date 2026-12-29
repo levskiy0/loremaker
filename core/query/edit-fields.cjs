@@ -1,6 +1,6 @@
 const { isDeepStrictEqual } = require('node:util');
 const { readScope, continuation, fail } = require('./access.cjs');
-const { canReadDefinitions } = require('./definitions.cjs');
+const { canReadDefinitions, categoryRole } = require('./definitions.cjs');
 const { resolve, readBudget } = require('../v2/value.cjs');
 const { pathFor } = require('../v2/document.cjs');
 
@@ -168,7 +168,7 @@ function faces(index, scope, { ids, targets }) {
         if (hints.presentation) hints.presentation = JSON.parse(hints.presentation);
         if (hints.asset) hints.asset = JSON.parse(hints.asset);
         categories.set(category, {
-          ...hints,
+          ...hints, role: categoryRole(index, category),
           category, categoryName: typeof name === 'string' ? name.slice(0,256) : category,
           ownShape, parentShape, shape: ownShape ?? parentShape ?? 'circle',
           color: typeof color === 'string' && /^#[\da-f]{6}$/i.test(color) ? color : undefined

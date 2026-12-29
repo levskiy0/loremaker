@@ -11,7 +11,9 @@ export type DiagramNode={id:string,width:number,height:number,label:string,conte
   ports?:Record<string,number>};
 export type DiagramEdge={id:string,from:string,to:string,label?:string,tone?:'active'|'error'|'quiet',port?:string,dashed?:boolean};
 type Props={label:string,nodes:DiagramNode[],edges:DiagramEdge[],direction?:'right'|'down',selected?:string,current?:string,
-  onSelect?:(id?:string)=>void,onOpen?:(id:string)=>void,onConnect?:(from:string,to?:string)=>void,children?:ReactNode};
+  onSelect?:(id?:string)=>void,onOpen?:(id:string)=>void,onConnect?:(from:string,to?:string)=>void,
+  // Width on the right that a floating panel covers.
+  aside?:number,children?:ReactNode};
 
 const edgeOf=(node:DiagramNode,at:Spot,side:1|-1,direction:'right'|'down',port?:string):Spot=>direction==='right'?
   {x:at.x+side*node.width/2,y:at.y+(port?node.ports?.[port]??0:0)}:{x:at.x,y:at.y+side*node.height/2};
@@ -31,7 +33,7 @@ export function route(points:Spot[],direction:'right'|'down'):string{
 }
 
 // Boxes and arrows with an automatic layout: schemas, flows, plans and trees.
-export function Diagram({label,nodes,edges,direction='right',selected,current,onSelect,onOpen,onConnect,children}:Props){
+export function Diagram({label,nodes,edges,direction='right',selected,current,onSelect,onOpen,onConnect,aside=0,children}:Props){
   const surface=useRef<HTMLDivElement>(null),world=useRef<HTMLDivElement>(null);
   const [camera]=useState(()=>new Camera());
   const [line,setLine]=useState<{from:string,to:Spot}>();
@@ -53,14 +55,14 @@ export function Diagram({label,nodes,edges,direction='right',selected,current,on
     const box=surface.current;
     if(!box||!box.clientWidth)return;
     const small=box.clientWidth<736,inset=small?{x:18,top:112,bottom:84}:{x:48,top:128,bottom:84};
-    const width=box.clientWidth-inset.x*2,height=box.clientHeight-inset.top-inset.bottom;
+    const width=box.clientWidth-inset.x*2-(small?0:aside),height=box.clientHeight-inset.top-inset.bottom;
     // Text has to stay readable. A larger picture starts at its first layer.
     const scale=Math.max(small?.5:.62,Math.min(1,width/placed.width,height/placed.height));
     const over={x:placed.width*scale>width,y:placed.height*scale>height};
     camera.set({scale,touched:false,x:-box.clientWidth/2+(over.x?inset.x:inset.x+(width-placed.width*scale)/2),
       y:-box.clientHeight/2+(over.y?inset.top:inset.top+(height-placed.height*scale)/2)});
   }
-  useLayoutEffect(()=>{if(!camera.view.touched)fit()},[key]);
+  useLayoutEffect(()=>{if(!camera.view.touched)fit()},[key,aside]);
   useEffect(()=>{
     if(typeof ResizeObserver==='undefined')return;
     const observer=new ResizeObserver(()=>{
@@ -71,17 +73,18 @@ export function Diagram({label,nodes,edges,direction='right',selected,current,on
     });
     observer.observe(surface.current!);
     return ()=>observer.disconnect();
-  },[key]);
+  },[key,aside]);
   // A step reached by the keyboard, or by a run, never stays out of sight.
   function reveal(id:string){
     const at=placed.points.get(id),node=byId.get(id),box=surface.current;
     if(!at||!node||!box)return;
-    const {x,y,scale}=camera.view,w=box.clientWidth/2,h=box.clientHeight/2;
+    const {x,y,scale}=camera.view,w=box.clientWidth/2,h=box.clientHeight/2,right=w-(box.clientWidth<736?0:aside);
     const px=at.x*scale+x,py=at.y*scale+y,rx=node.width*scale/2+24,ry=node.height*scale/2;
-    const dx=px-rx<-w?-w-px+rx:px+rx>w?w-px-rx:0,dy=py-ry<-h+110?-h+110-py+ry:py+ry>h-70?h-70-py-ry:0;
+    const dx=px-rx<-w?-w-px+rx:px+rx>right?right-px-rx:0,dy=py-ry<-h+110?-h+110-py+ry:py+ry>h-70?h-70-py-ry:0;
     if(dx||dy)camera.set({x:x+dx,y:y+dy,touched:true});
   }
   useEffect(()=>{if(current)reveal(current)},[current,placed]);
+  useEffect(()=>{if(selected&&camera.view.touched)reveal(selected)},[selected,placed,aside]);
   const middle=(event:{clientX:number,clientY:number})=>{
     const box=surface.current!.getBoundingClientRect();
     return {x:event.clientX-box.left-box.width/2,y:event.clientY-box.top-box.height/2};

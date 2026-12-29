@@ -25,13 +25,23 @@ export function entryOf(item:SheetSummary):Entry{
   const mode=modeOf(item.mode);
   return {ref:item.ref,name:item.name||'Untitled',page:{kind:modes[mode].kind,id:item.ref.id},mode,order:item.order};
 }
+// Processes and skill trees are records, found by what their category means.
+function useStructurePages(role:'scenario'|'tree'):Entry[]{
+  const {project}=useSchema();
+  const kinds=useRequest({type:'definitions',kind:'category',role,limit:20}),known=useKept(kinds?.data,project+role,kinds?.error);
+  const clauses=known?.items.map(item=>({op:'descendant-of' as const,category:item.ref.id}))??[];
+  const read=useRequest(clauses.length?{type:'members',limit:12,cohort:{filter:clauses.length===1?clauses[0]:{op:'any',clauses}}}:undefined);
+  const found=useKept(read?.data,project+role,read?.error),kind=role==='scenario'?'flow' as const:'tree' as const;
+  return clauses.length?found?.items.map(({ref,name}):Entry=>({ref,name:name||'Untitled',mode:kind,page:{kind,id:ref.id}}))??[]:[];
+}
 export function usePages(){
   const {project}=useSchema();
   const sheets=useRequest({type:'sheetPage',mode:'directory',limit:100});
   const plans=useRequest({type:'plans',limit:100});
   const found=useKept(sheets?.data,project,sheets?.error),planned=useKept(plans?.data,project,plans?.error);
+  const flows=useStructurePages('scenario'),trees=useStructurePages('tree');
   return {ready:!!found,items:[...found?.items.map(entryOf)??[],
-    ...planned?.items.map(({ref,name}):Entry=>({ref,name,mode:'plan',page:{kind:'plan',id:ref.id}}))??[]]};
+    ...planned?.items.map(({ref,name}):Entry=>({ref,name,mode:'plan',page:{kind:'plan',id:ref.id}}))??[],...flows,...trees]};
 }
 
 type Host=Pick<Workspace,'write'|'openPage'|'notice'|'client'|'page'|'onSelect'>;
@@ -70,6 +80,17 @@ export function usePageActions(){
     try{
       await write('page/'+entry.ref.id,async base=>{
         const doc=await readDocument(client,entry.ref,base);
+        if(entry.page.kind==='flow'||entry.page.kind==='tree'){
+          // Its steps or skills have no meaning on their own.
+          const inside:Header[]=[];
+          let cursor:string|null=null;
+          do{
+            const page:{items:{ref:Ref}[],next:string|null}=await client.query({type:'page',parent:entry.ref.id,limit:100,cursor});
+            for(const item of page.items)inside.push(await readDocument(client,item.ref,base));
+            cursor=page.next;
+          }while(cursor);
+          return {ops:[...inside,doc].map((doc):Operation=>({op:'remove',id:doc.id})),undo:[doc,...inside].map((doc):Operation=>({op:'put',doc:doc as Doc}))};
+        }
         // Links on other pages keep their label and say that the page is gone.
         return {ops:[{op:'remove',id:entry.ref.id,acknowledgeBrokenShortcuts:true}],undo:[{op:'put',doc}]};
       },'Page deleted');

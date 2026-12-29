@@ -36,7 +36,7 @@
 .lp-note{position:absolute;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:10px;max-width:min(400px,86%);text-align:center;color:var(--lk-secondary)}
 .lp-note h2{margin:0;font-size:18px;color:var(--lk-text);font-weight:600}
 .lp-note p{margin:0 0 6px}
-@container main (max-width:640px){
+@container main (max-width:460px){
   .lp-head[data-floating]{left:8px;top:66px;max-width:calc(100% - 16px)}
   .lp-page{padding:16px 14px calc(96px + env(safe-area-inset-bottom))}
   .lp-head h1,.lk-kit input.lp-name{font-size:20px}
@@ -52,7 +52,7 @@
 .lk-kit .lp-picks [aria-selected=true]{background:#323c66}
 .lk-kit .lp-picks [role=option]:hover:not(:disabled,[aria-selected=true]){background:var(--lk-hover)}
 .lk-kit .lp-picks [role=option]:disabled{opacity:.5;cursor:default}
-@container main (max-width:640px){.lp-links{left:8px;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 104px);max-width:calc(100% - 16px)}}
+@container main (max-width:460px){.lp-links{left:8px;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 104px);max-width:calc(100% - 16px)}}
 .lp-head[data-floating] .lk-toggle{min-height:32px;padding:0 8px;gap:7px;font-size:13px}
 /* What is known about the thing selected on a page. */
 .lp-side{position:absolute;z-index:2;right:16px;top:76px;bottom:76px;width:min(330px,calc(100% - 24px));overflow:auto;padding:14px 16px 20px;

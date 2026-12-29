@@ -270,6 +270,26 @@ test('the header keeps the view on the left and search on the right at every wid
   }
 });
 
+test('the views stay in the header beside an open inspector',async({example})=>{
+  const {page}=await example('ferry');
+  await page.setViewportSize({width:1200,height:900});
+  await visit(page,'Notifier');
+  for(const width of [1200,1190,1240]){
+    await page.setViewportSize({width,height:900});
+    const [modes,search,create]=await Promise.all([page.getByRole('group',{name:'Project view'}),page.getByRole('button',{name:'Search and commands'}),page.getByRole('button',{name:'Create',exact:true})].map(box));
+    const middle=(at:{y:number,height:number})=>at.y+at.height/2;
+    expect(Math.abs(middle(modes)-middle(search))).toBeLessThan(2);
+    expect(Math.abs(middle(create)-middle(search))).toBeLessThan(2);
+    expect(modes.x+modes.width).toBeLessThanOrEqual(search.x);
+    // The icon has the same air on both sides of its island.
+    const air=await page.locator('.ls-tools').evaluate(node=>{
+      const island=node.getBoundingClientRect(),first=node.querySelector('button')!.getBoundingClientRect(),last=[...node.querySelectorAll('button')].at(-1)!.getBoundingClientRect();
+      return [first.left-island.left,island.right-last.right];
+    });
+    expect(Math.abs(air[0]-air[1])).toBeLessThan(1);
+  }
+});
+
 test('a cell being edited keeps its exact size, text position and neighbours',async({example})=>{
   const {page}=await example('ferry');
   const steady=async(cell:Locator,start:()=>Promise<void>)=>{

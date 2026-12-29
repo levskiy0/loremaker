@@ -73,13 +73,20 @@ dialog::backdrop{background:#07091080}
   .ls-search input{width:84px}
   .ls-name span{max-width:14cqw}
 }
-/* A narrow board keeps the project at the top and the views under the thumb. */
+/* Between two open panels the header only gets denser. */
 @container main (max-width:640px){
+  .ls-dock .ls-name{display:none}
+  .ls-modes .lk-button{padding-inline:10px}
+  .ls-tools [aria-label=Create]{width:36px;padding:0;font-size:0;gap:0}
+}
+@container main (max-width:560px){.ls-modes svg{display:none}.la-step{bottom:80px}}
+/* A phone keeps the project at the top and the views under the thumb. */
+@container main (max-width:460px){
   .ls-tools:has(>[aria-label=Create]:only-child){min-height:0;padding:0;border:0;background:none;box-shadow:none}
   .ls-toolbar,.ls-shell:not([data-view=Graph]) .ls-toolbar{position:static;grid-template-columns:minmax(0,1fr) auto;padding:max(8px,env(safe-area-inset-top)) 8px 8px}
   .ls-dock,.ls-tools{min-height:46px;padding:4px}
   .ls-name span{max-width:none}
-  .ls-dock .ls-name{min-width:0;padding-inline:4px 10px}
+  .ls-dock .ls-name{display:flex;min-width:0;padding-inline:4px 10px}
   .ls-tools{position:static;gap:0}
   .ls-tools .lk-button,.ls-tools .lk-icon{width:auto;min-width:37px;min-height:38px;padding:0 6px}
   .ls-modes,.ls-tools [aria-label=Create]{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom))}

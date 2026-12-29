@@ -65,7 +65,7 @@
 .ln-preview>[data-shape]{clip-path:var(--cut)}
 .lk-kit .portrait{display:block;width:100%;height:100%;background:url('../../sketches/atlas.png') var(--x) var(--y)/400% 200% no-repeat}
 .lk-kit .portrait.more{background-image:url('../../prototype/sea.png');background-size:400% 400%}
-@container main (max-width:640px){
+@container main (max-width:460px){
   .la-rail{left:8px;top:46%;padding:4px}
   .la-zoom{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 62px)}
   .la-zoom{right:8px}

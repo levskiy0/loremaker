@@ -331,10 +331,6 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         const invalid=document.querySelector<HTMLElement>('.la-editor [aria-invalid=true],.la-editor :invalid');
         if(invalid){invalid.focus();throw Error('invalid')}
         if(!entity(change).name?.trim()||!doc.category)throw Error('invalid');
-        if(change.patch.categoryShape!==undefined){
-          const category=await readDocument(client,ref(doc.category),change.base);
-          ops.push({op:'put',doc:{...category,shape:change.patch.categoryShape||undefined}});
-        }
         ops.push({op:'put',doc});
       }
       const review=await client.preview(JSON.parse(JSON.stringify(ops)),change?.base??base);

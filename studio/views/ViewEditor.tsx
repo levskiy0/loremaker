@@ -1,11 +1,12 @@
 import {createContext,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {ChevronRight,LayoutPanelTop,RotateCcw} from 'lucide-react';
-import {readDocument,type Face,type SessionClient,type Summary} from '../host';
+import {readDocument,type Face,type Operation,type SessionClient,type Summary} from '../host';
 import {Button} from '../kit/Controls';
 import {RadioGroup,Switch} from '../kit/Inputs';
 import {message,Select,Sheet,TextField,useSchema} from '../schema/controls';
 import {useRequest,useWorkspace,type Point} from '../entities/data';
 import {Picture,tint} from '../entities/Picture';
+import {ShapePicker,type ShapeChoice} from '../editor/Appearance';
 import {modified} from '../entities/Drafts';
 import {derivedPlacement,placementKey} from './Projection';
 import {childModes,graphView,incompatible,renderers,resolveAppearance,ruleFor,zoomLevels,
@@ -86,7 +87,7 @@ function Preview({appearance,name,face,count}:{appearance:Appearance,name:string
 }
 
 export function CategoryAppearance({id,name,parent,style,patch}:{
-  id:string,name:string,parent?:string,style:Style,patch:(next:Style)=>void
+  id:string,name:string,parent?:string,style:Style&{shape?:unknown},patch:(next:Style&{shape?:ShapeChoice})=>void
 }){
   const {client,editable,base,project}=useSchema();
   const [inherited,setInherited]=useState<Face>();
@@ -106,8 +107,10 @@ export function CategoryAppearance({id,name,parent,style,patch}:{
     <div className="ls-heading"><h3>Appearance</h3>
       <Button disabled={!style.renderer&&!style.children&&!style.zoomDetail} onClick={()=>patch(reset)}>
         <RotateCcw size={14}/>Reset category</Button></div>
-    <Preview appearance={appearance} name={name||'Category'} face={inherited} count={0}/>
+    <Preview appearance={appearance} name={name||'Category'} face={inherited&&{...inherited,shape:(style.shape||inherited.shape) as Face['shape']}} count={0}/>
     <StyleFields view={graphView} style={style} patch={patch}/>
+    <h3>Shape</h3>
+    <ShapePicker value={(style.shape??'') as ShapeChoice} parent={inherited?.shape} onChange={shape=>patch({shape:shape||undefined})}/>
   </>;
 }
 
@@ -121,7 +124,7 @@ function replace<T extends object>(items:T[],prior:T|undefined,next:T,identity:s
 
 type EditorProps={
   graph:GraphSettings,item:Summary,placement:Placement,face?:Face,count?:number,point?:Point,
-  onSave:(next:GraphSettings)=>Promise<void>,onClose:()=>void,disabled?:boolean,hidden?:boolean,client?:SessionClient
+  onSave:(next:GraphSettings,shape?:ShapeChoice)=>Promise<void>,onClose:()=>void,disabled?:boolean,hidden?:boolean,client?:SessionClient
 };
 export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose,disabled,hidden,client}:EditorProps){
   const category=categoryOf(item,face);
@@ -130,8 +133,10 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
   const prior=ruleFor(graph.view,category);
   const [rule,setRule]=useState<Style>(prior??{});
   const [fixed,setFixed]=useState(placement.x!==undefined||placement.y!==undefined);
+  const [shape,setShape]=useState<ShapeChoice>(face?.ownShape??'');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const shapeChanged=shape!==(face?.ownShape??'');
   const occurrence=scope==='placement';
   const invalid=fixed&&(!Number.isFinite(local.x)||!Number.isFinite(local.y));
   const ruleChanged=JSON.stringify(rule)!==JSON.stringify(prior??{});
@@ -144,7 +149,7 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
     if(occurrence)setLocal({...local,...next});
     else setRule({...rule,...next});
   }
-  const dirty=placementChanged||ruleChanged;
+  const dirty=placementChanged||ruleChanged||shapeChanged;
   function resetScope(){
     if(!occurrence){patch(reset);return}
     setFixed(false);
@@ -166,7 +171,7 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
     const placements=placementChanged?replace(graph.placements,previous,local,['id','ref'],preserve):graph.placements;
     setBusy(true);setError('');
     try{
-      await onSave(JSON.parse(JSON.stringify({...graph,view,placements})));
+      await onSave(JSON.parse(JSON.stringify({...graph,view,placements})),shapeChanged?shape:undefined);
       onClose();
     }catch(e){setError(message(e));setBusy(false)}
   }
@@ -179,7 +184,7 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
       {id:'view',name:'View rule',disabled:!category}]} value={scope} onChange={setScope}/>
     <p>{occurrence?'Only this placement in this graph.':'All '+(face?.categoryName??item.category)+' in this graph. Placement overrides take priority.'}</p>
     {placementChanged&&ruleChanged&&<p role="status">Saving changes to both the placement and the view rule.</p>}
-    <Preview appearance={preview} name={item.name??'Untitled'} face={face} count={count}/>
+    <Preview appearance={preview} name={item.name??'Untitled'} face={face&&{...face,shape:shape||face.parentShape||'circle'}} count={count}/>
     <StyleFields style={style} view={view} patch={patch}/>
     {occurrence&&<section className="ls-section">
       <Switch label="Fixed position" checked={fixed} onChange={next=>{
@@ -191,6 +196,8 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
           required value={local[axis]} onChange={value=>setLocal({...local,[axis]:value===''?undefined:Number(value)})}/>)}
       </div>}
     </section>}
+    {face&&category&&<section className="ls-section"><h3>Category shape</h3><p>For all {face.categoryName}, in every graph.</p>
+      <ShapePicker value={shape} parent={face.parentShape} onChange={setShape}/></section>}
     <div className="ls-end"><Button disabled={!style.renderer&&!style.children&&!style.zoomDetail&&!(occurrence&&fixed)}
       onClick={resetScope}>
       <RotateCcw size={15}/>{occurrence?'Reset placement':'Reset view rule'}</Button></div>
@@ -245,12 +252,15 @@ export function GraphProvider({client,active,checking,disconnected,children}:{
   // memory until a fresh manifest verifies the project and editing grant.
   const retain=disconnected||checking||(sameProject&&editable);
   useEffect(()=>{if(!retain)setEditor(undefined)},[retain]);
-  async function save(next:GraphSettings){
+  async function save(next:GraphSettings,shape?:ShapeChoice){
     if(!editor||!writable.current)throw Error('STALE_BASE');
     const doc=await readDocument(client,{project,id:editor.owner},editor.base);
     if(doc.kind!=='project'&&doc.kind!=='sheet'||!writable.current)throw Error('STALE_BASE');
-    const review=await client.preview([{op:'put',doc:patched(doc,next)}],editor.base);
-    if(!writable.current||review.counts.blocking||review.counts.review)throw Error('STALE_BASE');
+    const ops:Operation[]=[{op:'put',doc:patched(doc,next)}],category=editor.item.category;
+    if(shape!==undefined&&category)ops.push({op:'put',doc:JSON.parse(JSON.stringify({...await readDocument(client,{project,id:category},editor.base),shape:shape||undefined}))});
+    const review=await client.preview(ops,editor.base);
+    // A shape is a change of the data model, which has nothing to confirm by itself.
+    if(!writable.current||review.counts.blocking||shape===undefined&&review.counts.review)throw Error('STALE_BASE');
     await client.commit(review.reviewId);
     const update=next.placements.find(p=>p.id===editor.placement.id);
     if(update?.x!==editor.placement.x||update?.y!==editor.placement.y)place(placementKey(editor.owner,editor.placement.id));
@@ -283,7 +293,7 @@ export function GraphProvider({client,active,checking,disconnected,children}:{
 
 export function GraphAppearance({item,face,count}:{item:Summary,face?:Face,count?:number}){
   const {graph,open}=useContext(GraphContext);
-  const {view,placementKey:active,page}=useWorkspace();
+  const {view,placementKey:active,page,busy}=useWorkspace();
   const {editable}=useSchema();
   const board=view==='Page'&&page?.kind==='board';
   if(view!=='Graph'&&!board||!editable)return null;
@@ -296,7 +306,7 @@ export function GraphAppearance({item,face,count}:{item:Summary,face?:Face,count
   const custom=[renderer.origin!=='default'&&renderers[renderer.name],children.origin!=='default'&&childModes[children.name],
     zoomDetail.origin!=='default'&&zoomLevels[zoomDetail.name]].filter(Boolean);
   return <section className="lv-summary">
-    <Button aria-label="Graph appearance" className="ls-expand" disabled={!open||!face}
+    <Button aria-label="Graph appearance" className="ls-expand" disabled={!open||!face||busy}
       onClick={()=>open?.({item,face,count,placement})}><LayoutPanelTop size={15}/>Graph appearance<ChevronRight size={15}/></Button>
     {!!custom.length&&<small>{custom.join(' · ')}</small>}
     {renderer.reason&&<small className="lv-warning">{renderer.reason} Using a circle and list.</small>}

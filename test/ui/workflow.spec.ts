@@ -1,0 +1,228 @@
+import {test,expect} from './session';
+import type {Page} from 'playwright/test';
+import {createHash} from 'node:crypto';
+import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
+const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
+
+type Doc=Record<string,any>;
+const make=(kind:string,id:string,rest:Doc={}):Doc=>({lore:2,kind,id,name:id,body:'',...rest});
+async function write(root:string,...docs:Doc[]){
+  for(const doc of docs){const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc))}
+}
+async function docs(root:string):Promise<Doc[]>{
+  const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md'));
+  return Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))));
+}
+const bytes=async(root:string)=>{
+  const hash=createHash('sha256');
+  for(const file of (await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md')).sort())hash.update(file).update(await readFile(join(root,file)));
+  return hash.digest('hex');
+};
+const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
+const diagram=(page:Page)=>page.getByRole('region',{name:/^Process /});
+const step=(page:Page,name:string|RegExp)=>diagram(page).getByRole('button',{name:typeof name==='string'?new RegExp('^'+name+', '):name});
+const side=(page:Page)=>page.locator('.lw-side');
+const trial=(page:Page)=>page.getByRole('complementary',{name:'Try the process'});
+async function choose(page:Page,label:string,option:string|RegExp){
+  await side(page).getByRole('combobox',{name:label,exact:true}).click();
+  await page.getByRole('option',{name:option}).first().click();
+}
+async function add(page:Page,kind:string){
+  await page.getByRole('button',{name:'Add step'}).click();
+  await page.getByRole('menuitem',{name:kind,exact:true}).click();
+  await expect(side(page).getByLabel('Name',{exact:true})).toHaveValue(kind);
+}
+async function name(page:Page,text:string){
+  const field=side(page).getByLabel('Name',{exact:true});
+  await field.fill(text);await field.press('Enter');
+  await expect(step(page,text)).toBeVisible();
+}
+
+test('a process is put together from nothing and tried out without writing anything',async({fixture:{page,root}})=>{
+  await pages(page).getByRole('button',{name:'New page'}).click();
+  await page.getByRole('menuitem',{name:'Process',exact:true}).click();
+  await expect(step(page,'Start')).toBeVisible();
+  await expect(step(page,'Done')).toBeVisible();
+  // A new step goes in front of the end by itself.
+  await add(page,'Ask for data');
+  await name(page,'Order details');
+  await side(page).getByRole('button',{name:'New value'}).click();
+  await side(page).getByLabel('Name of the new value').fill('Order ID');
+  await side(page).getByLabel('Name of the new value').press('Enter');
+  await expect(step(page,'Order details')).toContainText('Order ID');
+  await add(page,'Choice');
+  await name(page,'Condition of the parcel');
+  const answers=side(page).getByRole('region',{name:'Answers'});
+  await answers.getByLabel('Answer 1 text').fill('Unopened');
+  await answers.getByLabel('Answer 1 text').press('Enter');
+  await expect(diagram(page).getByText('Unopened')).toBeVisible();
+  await expect(page.getByRole('button',{name:/to fix$/})).toHaveCount(0);
+  await expect.poll(async()=>(await docs(root)).filter(doc=>doc.step).length).toBe(4);
+  const saved=await docs(root),named=(text:string)=>saved.find(doc=>doc.name===text)!;
+  const next=(doc:Doc)=>doc.relations.map((edge:Doc)=>[edge.label,edge.target.id]);
+  expect(next(named('Start'))).toEqual([[undefined,named('Order details').id]]);
+  expect(next(named('Order details'))).toEqual([[undefined,named('Condition of the parcel').id]]);
+  expect(next(named('Condition of the parcel'))).toEqual([['Unopened',named('Done').id]]);
+  const before=await bytes(root);
+  await page.getByRole('button',{name:'Try it'}).click();
+  await trial(page).getByRole('button',{name:'Start',exact:true}).click();
+  await expect(trial(page).getByRole('button',{name:'Continue'})).toBeDisabled();
+  await trial(page).getByLabel('Order ID',{exact:true}).fill('A-17');
+  await trial(page).getByLabel('Order ID',{exact:true}).press('Tab');
+  await trial(page).getByRole('button',{name:'Continue'}).click();
+  await expect(step(page,'Condition of the parcel')).toHaveAttribute('aria-current','step');
+  await trial(page).getByRole('button',{name:'Unopened'}).click();
+  await expect(trial(page).getByRole('heading',{name:'Finished: Done'})).toBeVisible();
+  await expect(trial(page).getByRole('list',{name:'Steps so far'}).getByRole('listitem')).toHaveCount(4);
+  await trial(page).getByRole('button',{name:'Start again'}).click();
+  await expect(trial(page).getByLabel('Order ID',{exact:true})).toHaveValue('');
+  expect(await bytes(root)).toBe(before);
+  // Deleting a step takes its arrows with it and one undo brings both back.
+  await step(page,'Condition of the parcel').click();
+  await page.getByRole('button',{name:'Try it'}).click();
+  await step(page,'Condition of the parcel').click();
+  await side(page).getByRole('button',{name:'Delete step'}).click();
+  await expect(step(page,'Condition of the parcel')).toHaveCount(0);
+  await expect(page.getByRole('button',{name:/to fix$/})).toBeVisible();
+  await page.getByRole('button',{name:'Undo last change'}).click();
+  await expect(step(page,'Condition of the parcel')).toBeVisible();
+  await expect(page.getByRole('button',{name:/to fix$/})).toHaveCount(0);
+});
+
+async function returns(root:string){
+  const project=(await docs(root)).find(doc=>doc.kind==='project')!;
+  const at=(id:string)=>({project:project.id,id});
+  const then=(id:string,target:string,extra:Doc={})=>({id,type:'then',target:at(target),weight:1,...extra});
+  await write(root,{...project,modules:[...new Set([...project.modules??[],'scenarios'])]},
+    make('category','policy',{name:'Policies',attributes:[{key:'window',name:'Return window',type:'integer',unit:'day'}]}),
+    make('category','step',{name:'Steps',role:'step'}),make('category','flow',{name:'Processes',role:'scenario'}),
+    make('relation','then',{name:'Then',role:'transition',source:'step',target:'step'}),
+    make('entity','eu',{name:'EU returns',category:'policy',attributes:{window:14}}),
+    make('entity','us',{name:'US returns',category:'policy',attributes:{window:60}}),
+    make('entity','refund',{name:'Return an order',category:'flow',scenario:{subject:'policy',
+      inputs:[{key:'orderId',name:'Order ID',type:'text',required:true},{key:'age',name:'Days since delivery',type:'integer',unit:'day',required:true}],
+      variables:[{key:'label',name:'Label',type:'text'}],outputs:[{key:'answer',name:'Answer',type:'text'}]}}),
+    make('entity','r-start',{name:'Start',category:'step',parent:'refund',step:{type:'start'},relations:[then('a','r-ask')]}),
+    make('entity','r-ask',{name:'Order',category:'step',parent:'refund',step:{type:'input',inputs:['orderId','age']},relations:[then('b','r-late')]}),
+    make('entity','r-late',{name:'In time?',category:'step',parent:'refund',step:{type:'condition',
+      when:{op:'lte',left:{input:'age'},right:{field:{ref:'subject',path:'window'}}}},relations:[then('c','r-label',{outcome:'true'}),then('d','r-no',{outcome:'false'})]}),
+    make('entity','r-label',{name:'Print label',category:'step',parent:'refund',step:{type:'subscenario',call:at('label'),inputs:{order:{input:'orderId'}},outputs:{code:'label'}},relations:[then('e','r-out')]}),
+    make('entity','r-out',{name:'Tell the customer',category:'step',parent:'refund',step:{type:'output',outputs:{answer:{input:'label'}}},relations:[then('f','r-end')]}),
+    make('entity','r-end',{name:'Accepted',category:'step',parent:'refund',step:{type:'end'}}),
+    make('entity','r-no',{name:'Refused',category:'step',parent:'refund',step:{type:'end'}}),
+    make('entity','label',{name:'Make a label',category:'flow',scenario:{inputs:[{key:'order',name:'Order',type:'text',required:true}],variables:[],outputs:[{key:'code',name:'Code',type:'text'}]}}),
+    make('entity','l-start',{name:'Begin',category:'step',parent:'label',step:{type:'start'},relations:[then('g','l-pick')]}),
+    make('entity','l-pick',{name:'Carrier',category:'step',parent:'label',step:{type:'choice'},relations:[then('h','l-out',{outcome:'post',label:'Post'}),then('i','l-out',{outcome:'courier',label:'Courier'})]}),
+    make('entity','l-out',{name:'Code',category:'step',parent:'label',step:{type:'output',outputs:{code:{input:'order'}}},relations:[then('j','l-end')]}),
+    make('entity','l-end',{name:'Label ready',category:'step',parent:'label',step:{type:'end'}}));
+}
+
+test('edit and step through a return',async({fixture:{page,root}})=>{
+  await returns(root);
+  const calls:string[]=[];
+  page.on('request',request=>{if(/\/action$/.test(new URL(request.url()).pathname))calls.push(request.url())});
+  await pages(page).getByRole('button',{name:'Return an order',exact:true}).click();
+  await expect(step(page,'In time\\?')).toContainText('Days since delivery ≤ Return window');
+  await expect(page.locator('body')).not.toContainText(/r-late|orderId/);
+  const before=await bytes(root);
+  await page.getByRole('button',{name:'Try it'}).click();
+  // Without a policy nobody knows the window. The run says which value is missing.
+  const start=async(days:string)=>{
+    await trial(page).getByRole('button',{name:/^Start/}).click();
+    await trial(page).getByLabel('Order ID',{exact:true}).fill('A-17');
+    await trial(page).getByLabel('Days since delivery',{exact:true}).fill(days);
+    await trial(page).getByLabel('Days since delivery',{exact:true}).press('Tab');
+    await trial(page).getByRole('button',{name:'Continue'}).click();
+  };
+  await start('30');
+  await expect(trial(page)).toContainText('Return window is not known');
+  await expect(step(page,'In time\\?')).toHaveAttribute('aria-current','step');
+  const subject=async(text:string)=>{
+    await trial(page).getByRole('button',{name:/^(Choose|Change)$/}).click();
+    await page.getByRole('dialog').getByRole('searchbox').fill(text);
+    await page.getByRole('dialog').getByRole('option',{name:new RegExp('^'+text)}).first().click();
+    await expect(trial(page)).toContainText('Runs for '+text);
+  };
+  await subject('EU returns');
+  await start('30');
+  await expect(trial(page).getByRole('heading',{name:'Finished: Refused'})).toBeVisible();
+  // The same order under another policy takes the other way.
+  await subject('US returns');
+  await start('30');
+  await expect(trial(page).getByRole('heading',{name:'Carrier'})).toBeVisible();
+  await expect(step(page,'Print label')).toHaveAttribute('aria-current','step');
+  await trial(page).getByRole('button',{name:'Courier'}).click();
+  await expect(trial(page).getByRole('heading',{name:'Finished: Accepted'})).toBeVisible();
+  await expect(trial(page).getByLabel('Results')).toContainText('AnswerA-17');
+  await expect(trial(page).getByRole('list',{name:'Steps so far'})).toContainText('Courier');
+  expect(await bytes(root)).toBe(before);
+  // Looking at a called process never moves a run, and Back returns.
+  await step(page,'Print label').dblclick();
+  await expect(diagram(page)).toHaveAccessibleName('Process Make a label');
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(diagram(page)).toHaveAccessibleName('Process Return an order');
+  await expect(trial(page)).toHaveCount(0);
+  // The rule is changed in words and the next run follows it.
+  await step(page,'In time\\?').click();
+  await choose(page,'Condition 1 comparison','is more than');
+  await expect(step(page,'In time\\?')).toContainText('Days since delivery > Return window');
+  await page.getByRole('button',{name:'Try it'}).click();
+  await subject('EU returns');
+  await start('30');
+  await expect(trial(page).getByRole('heading',{name:'Carrier'})).toBeVisible();
+  await trial(page).getByRole('button',{name:'Stop'}).click();
+  await expect(trial(page).getByRole('button',{name:'Start',exact:true})).toBeVisible();
+  expect(calls).toEqual([]);
+});
+
+test('a condition is written without a single key or unit typed by hand',async({fixture:{page,root}})=>{
+  await returns(root);
+  await pages(page).getByRole('button',{name:'Return an order',exact:true}).click();
+  await step(page,'In time\\?').click();
+  await side(page).getByRole('button',{name:'Add another'}).click();
+  await choose(page,'Condition 2',/^Order ID/);
+  await choose(page,'Condition 2 other side','A fixed value');
+  await side(page).getByLabel('Condition 2 other side value').fill('A-17');
+  await side(page).getByLabel('Condition 2 other side value').press('Enter');
+  await expect(step(page,'In time\\?')).toContainText('and Order ID is A-17');
+  const rule=async()=>(await docs(root)).find(doc=>doc.id==='r-late')!.step.when;
+  await expect.poll(async()=>(await rule()).op).toBe('all');
+  expect((await rule()).of[1]).toEqual({op:'eq',left:{input:'orderId'},right:{value:'A-17',type:'text'}});
+  await side(page).getByText('Any of these').click();
+  await expect(step(page,'In time\\?')).toContainText('or Order ID is A-17');
+  await side(page).getByRole('button',{name:'Remove condition 2'}).click();
+  await expect.poll(async()=>(await rule()).op).toBe('lte');
+  // An arrow drawn from the free side of a decision asks nothing.
+  await side(page).getByRole('button',{name:'Remove No'}).click();
+  await expect(page.getByRole('button',{name:/to fix$/})).toBeVisible();
+  await page.getByRole('button',{name:/to fix$/}).click();
+  await expect(side(page).getByRole('note')).toHaveText('No arrow leads here.');
+  await page.getByRole('button',{name:/to fix$/}).click();
+  await expect(side(page).getByRole('note')).toHaveText('Connect what happens on “No”.');
+  await choose(page,'No','Refused');
+  await expect(page.getByRole('button',{name:/to fix$/})).toHaveCount(0);
+});
+
+test('processes are reached from a record and can be switched off and on again',async({fixture:{page,root}})=>{
+  await returns(root);
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('combobox',{name:'Search records and commands'}).fill('Print label');
+  await page.getByRole('option',{name:/Print label/}).first().click();
+  await page.locator('.li-inspector').getByRole('button',{name:'Open process'}).click();
+  await expect(diagram(page)).toHaveAccessibleName('Process Return an order');
+  const project=(await docs(root)).find(doc=>doc.kind==='project')!;
+  await write(root,{...project,modules:[]});
+  await expect(page.getByRole('heading',{name:'Processes are turned off'})).toBeVisible();
+  await page.getByRole('button',{name:'Turn on'}).click();
+  await expect(step(page,'Order')).toBeVisible();
+  // Deleting the page takes its steps along, and undo restores all of them.
+  await pages(page).getByRole('button',{name:'Return an order',exact:true}).press('Delete');
+  await expect(page.getByRole('dialog')).toContainText('Return an order and its steps');
+  await page.getByRole('button',{name:'Delete page'}).click();
+  await expect(pages(page).getByRole('button',{name:'Return an order',exact:true})).toHaveCount(0);
+  expect((await docs(root)).filter(doc=>doc.parent==='refund')).toEqual([]);
+  await page.getByRole('button',{name:'Undo last change'}).click();
+  await expect(pages(page).getByRole('button',{name:'Return an order',exact:true})).toBeVisible();
+  expect((await docs(root)).filter(doc=>doc.parent==='refund')).toHaveLength(7);
+});

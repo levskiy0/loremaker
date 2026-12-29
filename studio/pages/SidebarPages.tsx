@@ -4,6 +4,7 @@ import {Menu} from '../kit/Patterns';
 import {Confirmation} from '../kit/Overlays';
 import {useKept,useRequest,useWorkspace} from '../entities/data';
 import {useSchema} from '../schema/controls';
+import {useStructures} from '../flow/roles';
 import {modes,PageIcon,usePageActions,usePages,type Entry} from './data';
 
 // Boards, dashboards and plans of the project, above its records.
@@ -12,13 +13,14 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
   const {editable,project}=useSchema();
   const {items,ready}=usePages();
   const {create,rename,duplicate,remove,reorder}=usePageActions();
+  const {createProcess,createTree}=useStructures();
   const [naming,setNaming]=useState<string>();
   const [removing,setRemoving]=useState<Entry>();
   const [drag,setDrag]=useState<string>();
   const [over,setOver]=useState<string>();
   const suggested=useRequest(editable?{type:'proposals',limit:50}:undefined);
   const proposals=useKept(suggested?.data,project,suggested?.error)?.items,waiting=proposals?.filter(item=>item.state==='pending').length??0;
-  const sheets=items.filter(item=>item.mode!=='plan');
+  const sheets=items.filter(item=>Object.hasOwn(modes,item.mode)&&item.mode!=='plan');
   function move(id:string,to:number){
     const from=sheets.findIndex(item=>item.ref.id===id);
     if(from<0||to<0||to>=sheets.length||from===to)return;
@@ -34,7 +36,7 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
   if(!ready)return null;
   return <section className="lb-pages" aria-label="Pages">
     <div className="lb-head"><h2>Pages</h2>
-      {editable&&<Menu label="New page" icon={<Plus size={15}/>} commands={Object.entries(modes).map(([mode,{name}])=>({name,run:()=>{void create(mode);onVisit()}}))}/>}</div>
+      {editable&&<Menu label="New page" icon={<Plus size={15}/>} commands={Object.entries(modes).map(([mode,{name}])=>({name,icon:<PageIcon mode={mode}/>,run:()=>{void create(mode);onVisit()}})).concat([{name:'Process',icon:<PageIcon kind="flow"/>,run:()=>{void createProcess();onVisit()}},{name:'Skill tree',icon:<PageIcon kind="tree"/>,run:()=>{void createTree();onVisit()}}])}/>}</div>
     <ul>
       {items.map(entry=>{
         const {ref:{id},name}=entry,at=sheets.indexOf(entry);
@@ -44,7 +46,7 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
           onDragEnd={()=>{setDrag(undefined);setOver(undefined)}}
           onDragOver={event=>{if(drag&&at>=0&&drag!==id){event.preventDefault();if(over!==id)setOver(id)}}}
           onDrop={event=>{event.preventDefault();if(drag)move(drag,at);setDrag(undefined);setOver(undefined)}}>
-          {naming===id?<span className="lb-name"><PageIcon mode={entry.mode}/><input autoFocus aria-label={'Rename '+name} defaultValue={name} onFocus={event=>event.target.select()}
+          {naming===id?<span className="lb-name"><PageIcon mode={entry.mode} kind={entry.page.kind}/><input autoFocus aria-label={'Rename '+name} defaultValue={name} onFocus={event=>event.target.select()}
             onBlur={event=>save(entry,event.target.value)} onKeyDown={event=>{
               if(event.nativeEvent.isComposing)return;
               if(event.key==='Enter')event.currentTarget.blur();
@@ -55,9 +57,9 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
                 if(!editable)return;
                 if(event.key==='F2'){event.preventDefault();setNaming(id)}
                 if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();setRemoving(entry)}
-              }}><PageIcon mode={entry.mode}/><span title={name}>{name}</span></button>}
+              }}><PageIcon mode={entry.mode} kind={entry.page.kind}/><span title={name}>{name}</span></button>}
           {editable&&<span className="lb-add"><Menu icon={<Ellipsis size={14}/>} label={'Actions for '+name} commands={[
-            {name:'Rename',run:()=>setNaming(id)},{name:'Duplicate',run:()=>void duplicate(entry)},
+            {name:'Rename',run:()=>setNaming(id)},...Object.hasOwn(modes,entry.mode)?[{name:'Duplicate',run:()=>void duplicate(entry)}]:[],
             ...at>0?[{name:'Move up',run:()=>move(id,at-1)}]:[],...at>=0&&at<sheets.length-1?[{name:'Move down',run:()=>move(id,at+1)}]:[],
             {name:'Delete',run:()=>setRemoving(entry)}]}/></span>}
         </li>;
@@ -67,6 +69,6 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
       {!!proposals?.length&&<li className="lb-row" aria-current={view==='Page'&&page?.kind==='proposals'?'page':undefined}>
         <button type="button" className="lb-name" onClick={()=>{openPage({kind:'proposals'});onVisit()}}><PageIcon kind="proposals"/><span>Suggestions</span>{!!waiting&&<small aria-label={waiting+' waiting'}>{waiting}</small>}</button></li>}</ul>
     {removing&&<Confirmation title="Delete this page?" action="Delete page" onCancel={()=>setRemoving(undefined)}
-      onConfirm={()=>{void remove(removing);setRemoving(undefined)}}><p>{removing.mode==='plan'?'Delete '+removing.name+' and its tasks?':'Delete '+removing.name+'? The records on it stay in the project.'} You can undo it.</p></Confirmation>}
+      onConfirm={()=>{void remove(removing);setRemoving(undefined)}}><p>{removing.mode==='plan'?'Delete '+removing.name+' and its tasks?':removing.mode==='flow'?'Delete '+removing.name+' and its steps?':removing.mode==='tree'?'Delete '+removing.name+' and its skills?':'Delete '+removing.name+'? The records on it stay in the project.'} You can undo it.</p></Confirmation>}
   </section>;
 }
