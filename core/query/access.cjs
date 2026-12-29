@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const { createHash, randomBytes } = require('node:crypto');
-const { isId, isMap } = require('../v2/value.cjs');
+const { isId, isMap, childField } = require('../v2/value.cjs');
+const { compileSchema } = require('../v2/schema.cjs');
 const { payloads } = require('./cache.cjs');
 
 function fail(code) {
@@ -154,8 +155,12 @@ function access(index, grant, revision) {
     if (type === 'category') return grant.category(id) && visible(id);
     return (grant.allCategories || grant.documents !== '*') && visible(id);
   }
+  // Resolve field origins once inside the same verified snapshot, and
+  // only when a candidate contains a potentially reference-valued field.
+  let compiled;
   return {
     grant, project, revision, db: index.db, permitted, entity, document,
+    schema: () => compiled ??= compileSchema(index.definitions()),
     key: digest([grant.key, revision])
   };
 }
@@ -238,29 +243,62 @@ function readScope(index, scope, fn, cursor, selection = false) {
   }
 }
 
-// A usage is a collapsed pair of documents. Check its origin before
-// reporting it. Ownership, navigation and relation targets already have
-// their own edge families, and an attribute key needs its own grant.
+// An indexed (source, target, field) can have multiple origins. Recheck
+// explicit values against the same compiled descriptors as ingestion.
+// Map keys named project and id do not turn a map of text into a ref.
+function typedReference(def, value, project, target, depth = 0) {
+  if (!def || !value || typeof value !== 'object' || depth > 16) return false;
+  if (def.type === 'reference') {
+    return isMap(value) && Object.keys(value).length === 2 && value.project === project && value.id === target;
+  }
+  const list = def.type === 'list' && Array.isArray(value);
+  const record = (def.type === 'map' || def.type === 'composite') && isMap(value);
+  if (!list && !record) return false;
+  return Object.keys(value).some(key =>
+    typedReference(childField(def, key), value[key], project, target, depth + 1));
+}
+
+function entityUses(context, doc, target) {
+  const { grant } = context;
+  function attributes(values, type) {
+    if (!values) return false;
+    for (const [key, value] of Object.entries(values)) {
+      if (!grant.field(key) || !value || typeof value !== 'object') continue;
+      const schema = context.schema();
+      const owner = type ? schema.relations.get(type) : schema.categories.get(doc.category);
+      if (typedReference(owner?.fields.get(key), value, grant.project, target)) return true;
+    }
+    return false;
+  }
+  if (grant.field('category') && doc.category === target) return true;
+  if (attributes(doc.attributes)) return true;
+  return grant.field('relations') && doc.relations?.some(edge =>
+    (edge.type === target || attributes(edge.attributes, edge.type)) &&
+    edge.target.project === grant.project && context.document(edge.target.id));
+}
+
 function usageVisible(context, doc, target, field) {
   const { grant } = context;
   if (field && !grant.field(field)) return false;
+  if (doc.kind === 'entity') return !field && entityUses(context, doc, target);
+  if (['category', 'field', 'type', 'relation'].includes(doc.kind)) return grant.allFields;
+
+  // Structured metadata allows both plain refs and category/field pairs,
+  // including at the document root. Match the exact indexed tuple and
+  // prune inaccessible top-level fields and navigation before recursing.
   function references(value) {
     if (!value || typeof value !== 'object') return false;
-    if (value.project === grant.project && value.id === target) return true;
-    if (value.category === target && (value.field ?? '') === field) return true;
-    return Object.values(value).some(references);
+    const root = value === doc;
+    if (!field && value.project === grant.project && value.id === target &&
+        (!root || grant.field('project'))) return true;
+    if (value.category === target && (value.field ?? '') === field &&
+        (!root || (grant.field('category') && (!field || grant.field('field'))))) return true;
+    return Object.entries(value).some(([key, child]) => {
+      if (root && (!grant.field(key) || (doc.kind === 'sheet' && key === 'links'))) return false;
+      return references(child);
+    });
   }
-  const attributes = values => Object.entries(values ?? {}).some(([key, value]) => grant.field(key) && references(value));
-  if (doc.kind === 'entity') {
-    if (grant.field('category') && doc.category === target) return true;
-    if (attributes(doc.attributes)) return true;
-    return grant.field('relations') && doc.relations?.some(edge =>
-      (edge.type === target || attributes(edge.attributes)) &&
-      edge.target.project === grant.project && context.document(edge.target.id));
-  }
-  if (['category', 'field', 'type', 'relation'].includes(doc.kind)) return grant.allFields;
-  return Object.entries(doc).some(([key, value]) =>
-    !(doc.kind === 'sheet' && key === 'links') && grant.field(key) && references(value));
+  return references(doc);
 }
 
 // The graph cursor must seek *permitted* adjacency. Filtering a raw high-
@@ -309,7 +347,7 @@ function prepareGraph(index, grant, key) {
     rows.setReturnArrays(true);
     const allowed = db.prepare('SELECT 1 FROM temp.graph_docs WHERE id=?');
     allowed.setReturnArrays(true);
-    const visible = { grant, document: id => !!allowed.get(id) };
+    const visible = { grant, schema: context.schema, document: id => !!allowed.get(id) };
     let doc;
     for (const [project, target, source, field] of rows.iterate(grant.project)) {
       if (doc?.id !== source) doc = index.header(source);

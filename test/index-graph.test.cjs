@@ -212,8 +212,12 @@ test('opaque cursors expire on scope, query, revision and cache changes', async 
   assert.throws(() => resume({}, { minWeight: 2 }), /CURSOR_EXPIRED/);
   assert.throws(() => impact(index, scope, q.ref, cursor), /CURSOR_EXPIRED/);
   assert.equal(resume().edges.length, 1);
-  await publish(item('b', [], { name: 'Changed' }));
   assert.throws(() => resume(), /CURSOR_EXPIRED/);
+  const before = neighbors(index, scope, q);
+  assert.ok(before.next);
+  await publish(item('b', [], { name: 'Changed' }));
+  assert.notEqual(index.revision, before.revision);
+  assert.throws(() => resume({}, { cursor: before.next }), /CURSOR_EXPIRED/);
   const recent = neighbors(index, scope, q);
   payloads.invalidate();
   assert.throws(() => resume({}, { cursor: recent.next }), /CURSOR_EXPIRED/);
@@ -292,5 +296,84 @@ test('a hidden relation endpoint cannot reveal a use of its type or attached att
       assert.deepEqual(paths(w), []);
       assert.equal(w.visits, 0);
     }
+  }
+});
+
+test('a text map cannot expose a denied relation through reverse usage', async t => {
+  const fields = { category: 'named', attributes: { labels: ref('hub') } };
+  const { index, scope, publish } = await fixture(t, [
+    { kind: 'category', id: 'named', attributes: [
+      { key: 'labels', name: 'Labels', type: 'map', values: 'text' }
+    ] },
+    item('hub'), item('a', [], fields)
+  ]);
+  const read = () => {
+    const { revision, ...window } = impact(index, { ...scope, allowedFields: ['labels'] }, ref('hub'));
+    return window;
+  };
+  const before = read();
+  assert.equal(before.total, 1);
+  assert.equal(before.visits, 0);
+  await publish(item('a', [edge('denied', 'hub')], fields));
+  assert.deepEqual(read(), before);
+  assert.deepEqual(impact(index, scope, ref('hub')).edges.map(e => e.family), ['relation']);
+});
+
+test('typed origins distinguish nested values from lookalikes on entities and relation attributes', async t => {
+  const labels = { key: 'labels', name: 'Labels', type: 'map', values: 'text' };
+  const nested = { key: 'actual', name: 'Actual', type: 'list', items: 'record' };
+  const typed = { actual: [{ targets: { first: ref('hub') } }] };
+  const { index, scope } = await fixture(t, [
+    { kind: 'type', id: 'record', attributes: [
+      { key: 'targets', name: 'Targets', type: 'map', values: 'reference' }
+    ] },
+    { kind: 'category', id: 'named', attributes: [nested] },
+    { kind: 'category', id: 'child', parent: 'named' },
+    { kind: 'relation', id: 'contains', attributes: [labels, nested] },
+    item('hub'), item('dest'),
+    item('a', [{ ...edge('points', 'dest'), type: 'contains', attributes: { labels: ref('hub'), ...typed } }]),
+    item('b', [], { category: 'child', attributes: typed })
+  ]);
+  const read = allowedFields => impact(index, { ...scope, allowedFields }, ref('hub'));
+  const hidden = read(['relations', 'labels']);
+  assert.deepEqual([paths(hidden), hidden.edges, hidden.visits, hidden.total], [[], [], 0, 1]);
+  assert.deepEqual(paths(read(['actual'])), ['hub/b']);
+  const visible = read(['actual', 'relations']);
+  assert.deepEqual(paths(visible), ['hub/a', 'hub/b']);
+  assert.equal(visible.total, 3);
+});
+
+test('a visible plain metadata reference cannot authorize a hidden field-specific usage', async t => {
+  const doc = { kind: 'sheet', id: 'saved', shown: ref('items') };
+  const { index, scope, publish } = await fixture(t, [doc]);
+  const read = () => {
+    const { revision, ...window } = impact(index, { ...scope, allowedFields: ['shown', 'owner'] }, ref('items'));
+    return window;
+  };
+  const before = read();
+  assert.deepEqual(paths(before), ['items/saved']);
+  assert.equal(before.edges.length, 1);
+  assert.equal(before.visits, 1);
+  await publish({ ...doc, secret: { category: 'items', field: 'owner' } });
+  assert.deepEqual(read(), before);
+  const reverse = impact(index, { ...scope, allowedFields: ['secret', 'owner'] }, ref('items'));
+  assert.deepEqual(reverse.edges.map(edge => edge.field), ['owner']);
+  assert.equal(reverse.visits, 1);
+});
+
+test('document-level category and field metadata contribute permitted impact paths', async t => {
+  const { index, scope } = await fixture(t, [
+    { kind: 'sheet', id: 'saved', category: 'items', field: 'owner' }
+  ]);
+  for (const allowedFields of ['*', ['category', 'field', 'owner']]) {
+    const w = impact(index, { ...scope, allowedFields }, ref('items'));
+    assert.deepEqual(paths(w), ['items/saved']);
+    assert.deepEqual(w.edges.map(edge => edge.field), ['owner']);
+    assert.equal(w.total, 2);
+    assert.ok(w.complete && !w.next);
+  }
+  for (const allowedFields of [['category', 'field'], ['owner'], ['field', 'owner'], ['category', 'owner']]) {
+    const w = impact(index, { ...scope, allowedFields }, ref('items'));
+    assert.deepEqual([w.visits, w.edges, w.total], [0, [], 1]);
   }
 });
