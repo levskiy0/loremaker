@@ -408,6 +408,42 @@ recover pending project writes before retrying. SQLite rolls back abandoned
 index transactions on reopen. A rebuild sets aside corrupt cache files
 with a `.bad-` suffix. Never discard writer state to repair an index.
 
+### Tracking local edits
+
+After opening a complete index, call `track(root, index, onDelta)` from
+`core/index/watch.cjs`. Keep one watcher per host catalog. Opening starts
+a metadata sweep. Await `watcher.flush()` before the first preview or fresh
+answer. While the watcher is pending, degraded or closed, the catalog's
+`revision` is null. The previous complete snapshot in `index.generation`
+remains available for navigation with a stale indicator. Require
+`watcher.complete` and the same revision both before and after a fresh
+read. Use `index.read` to guard each synchronous query against writers.
+
+The watcher accepts a relative path via `enqueue(path)` or
+`enqueue({path})`. It coalesces hints for 150 ms and starts work within
+one second of the first hint. A local successful `commitPatch` enqueues
+all touched paths automatically, including both sides of moves. Await
+`watcher.flush()` after committing. Concurrent flushes share a worker
+and deliver the combined changes after publication.
+
+Every 60 seconds the worker compares file and directory metadata.
+Every 15 minutes it checks file bytes. Use `enqueue({metadata: true})`
+or `enqueue({overflow: true})` to schedule either sweep. Call
+`await watcher.verify()` for an immediate full byte check. An unavailable
+system watch also triggers byte verification. Periodic checks and receipt
+notifications continue independently. Only changed file bytes are parsed.
+The index stores explicit scalar and composite bindings separately so an
+inherited definition can refresh diagnostics without reading descendant
+Markdown. Rebuild older cache versions with `buildIndex`.
+
+Both methods return a delta with `state` (`ready`, `pending`, `degraded` or
+`closed`), `complete`, `revision`, sorted `changedIds`, `removedIds`,
+`invalidatedIds`, `diagnostics` and `metrics`. The callback receives
+published changes and failures. Keep these unscoped values private to
+the host. A failed validation leaves the previous revision intact. Fix
+the source and retry verification. Await `watcher.close()` before
+`index.close()` to stop observation and cancel any worker.
+
 ### Diff and commit boundary
 
 The frozen diff includes `base`, a page-independent `reviewId`, sorted
@@ -453,7 +489,7 @@ standard error at that point. This warning is expected on that runtime.
 
 ### Connecting the catalog
 
-`core/v2/commit.cjs` exports three functions.
+`core/v2/commit.cjs` provides three host operations.
 
 - `revisionFor(entries)` consumes a synchronous iterable of unique
   `[path, hash]` pairs for published v2 documents, including the manifest.
@@ -476,7 +512,7 @@ standard error at that point. This warning is expected on that runtime.
   touched bytes under the lock. A stale base conflicts even when another
   commit touched different files. The result is
   `{revision, changedIds, removedIds}`. IDs are sorted. A move lists the
-  entity once in `changedIds`. Apply the receipt to the index separately.
+  entity once in `changedIds`. Flush the active watcher before the next review.
 
 For an incremental index, compute each row's contribution as the unsigned
 big-endian integer SHA-256 of the UTF-8 bytes of

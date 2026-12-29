@@ -3,12 +3,12 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { Worker, isMainThread, parentPort, workerData } = require('node:worker_threads');
 const { projectRoot } = require('../project.cjs');
-const { parseDoc } = require('../v2/document.cjs');
+const { parseDoc, pathFor } = require('../v2/document.cjs');
 const { compileSchema } = require('../v2/schema.cjs');
 const { counts } = require('../v2/import.cjs');
-const { reconcile, revisionFor } = require('../v2/commit.cjs');
+const { reconcile, revisionFor, revised } = require('../v2/commit.cjs');
 const { read, conflict, fingerprint } = require('../v2/recovery.cjs');
-const { startGeneration, inputRows, derivedRows, summary, entries, headers, verify } = require('./store.cjs');
+const { startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify } = require('./store.cjs');
 
 const trees = new Set(['types', 'fields', 'categories', 'relations', 'cohorts', 'sheets', 'assets',
   'templates', 'plans', 'proposals']);
@@ -86,7 +86,7 @@ async function build({ root: input, cacheDir, options, control, progress }) {
     const root = await projectRoot(input);
     const lock = path.join(root, '.lore-write.lock');
     if (stat(lock)) conflict('Pending project write');
-    const revision = await reconcile(root, async dir => {
+    await reconcile(root, async dir => {
       if (dir !== root) conflict('Root replaced');
       const manifest = read(path.join(root, 'project.md'));
       const project = manifest && parseDoc('project.md', manifest.bytes);
@@ -155,11 +155,13 @@ async function build({ root: input, cacheDir, options, control, progress }) {
       verify(root, db, check);
       check();
       return revision;
+    }, revision => {
+      check();
+      result.revision = revision;
+      result.complete = true;
+      stage.publish(result);
     });
     if (stat(lock)) conflict('Pending project write');
-    result.revision = revision;
-    result.complete = true;
-    stage.publish(result);
     return result;
   } catch (error) {
     const { code = 'INDEX_FAILED', message, path, ref, file } = error;
@@ -168,7 +170,262 @@ async function build({ root: input, cacheDir, options, control, progress }) {
   } finally { stage?.close(); }
 }
 
+function observations(root, stage, request, check) {
+  const { db } = stage;
+  const find = db.prepare('SELECT * FROM files WHERE path=?');
+  const update = db.prepare('INSERT OR REPLACE INTO files VALUES (?,?,?,?,?)');
+  const touched = new Map();
+  let seen;
+  const absent = new Set();
+  let sweep = request.metadata || request.bytes;
+  const same = (old, info) => old?.identity === info.id && old.changed === info.changed;
+  function note(key, info, directory, hash) {
+    update.run(key, info.id, info.changed, directory, hash);
+    if (!sweep) touched.set(key, info);
+  }
+  function directory(key, info) {
+    if (sweep) seen.run(key);
+    note(key, info, 1, null);
+  }
+  // Inspect each ancestor before touching a hinted file. Hints never grant
+  // access to an absolute, redirected or unrelated path.
+  const keys = new Set();
+  for (const key of request.paths) {
+    check();
+    if (sweep) break;
+    const parts = key.split('/');
+    if (parts.some(p => !p || p === '..' || p === '.' || p.includes('\\'))) fail('UNSAFE_PATH', key);
+    if (parts.some(p => p.startsWith('.'))) continue;
+    if (key !== 'project.md' && !trees.has(parts[0].toLowerCase())) continue;
+    for (let i = 1; i < parts.length; i++) {
+      const prefix = parts.slice(0, i).join('/');
+      if (touched.has(prefix)) continue;
+      const dir = path.join(root, prefix);
+      if (i > 64 || !stat(dir)?.isDirectory() || fs.realpathSync.native(dir) !== dir) {
+        sweep = true;
+        break;
+      }
+      directory(prefix, fingerprint(dir));
+    }
+    if (sweep) break;
+    const file = path.join(root, key);
+    const type = stat(file);
+    if (type?.isDirectory() || find.get(key)?.directory) sweep = true;
+    else if (type?.isSymbolicLink()) fail('UNSAFE_PATH', key);
+    else if (key.endsWith('.md')) keys.add(key);
+  }
+  const missing = [];
+  if (sweep) {
+    keys.clear();
+    db.exec('CREATE TEMP TABLE seen (path TEXT PRIMARY KEY) WITHOUT ROWID');
+    seen = db.prepare('INSERT INTO seen VALUES (?)');
+    for (const key of walk(root, directory)) {
+      check();
+      seen.run(key);
+      if (request.bytes || !same(find.get(key), fingerprint(path.join(root, key)))) keys.add(key);
+    }
+    for (const row of db.prepare('SELECT path FROM files WHERE NOT EXISTS (SELECT 1 FROM seen WHERE seen.path=files.path)').iterate()) {
+      check();
+      missing.push(row.path);
+    }
+  } else {
+    directory('', fingerprint(root));
+    for (const key of keys) {
+      if (!stat(path.join(root, key))) {
+        missing.push(key);
+        absent.add(key);
+        keys.delete(key);
+      }
+    }
+  }
+  return {
+    keys, missing, note, sweep,
+    verify() {
+      if (sweep) return verify(root, db, check);
+      for (const [key, before] of touched) {
+        check();
+        const after = fingerprint(path.join(root, key));
+        if (before.id !== after.id || before.changed !== after.changed) conflict('Changed while reading ' + key);
+      }
+      for (const key of absent) if (stat(path.join(root, key))) conflict('Replaced ' + key);
+    }
+  };
+}
+
+async function refresh({ root, cacheDir, request, control, progress }) {
+  const metrics = { reads: 0, reparsed: 0, entityWrites: 0, revalidated: 0, reviewCount: 0 };
+  const changed = new Set(), removed = new Set(), affected = new Set(), propagate = new Set();
+  const check = () => { if (Atomics.load(control, 0)) fail('ABORTED'); };
+  const notify = phase => {
+    check();
+    if (!progress) return;
+    Atomics.store(control, 1, 0);
+    check();
+    parentPort.postMessage({ progress: { phase, ...metrics } });
+    Atomics.wait(control, 1, 0);
+    check();
+  };
+  let stage, result, current;
+  try {
+    check();
+    if (stat(path.join(root, '.lore-write.lock'))) fail('INDEX_PENDING');
+    await reconcile(root, async (canonical, head, manifestHash) => {
+      if (root !== canonical) conflict('Root replaced');
+      const { projectId, fts5, base } = request;
+      stage = startGeneration(cacheDir, root, projectId, { reset: false, fts5 });
+      const { db, index } = stage;
+      const old = index.generation;
+      // A restored cache, missed commit or a second publisher invalidates
+      // the shortcut from a verified generation to a set of changed paths.
+      if (base !== old.revision || head !== (request.receipt ?? base)) request.bytes = true;
+      if (index.hash('project.md') !== manifestHash) request.paths.push('project.md');
+      const inputs = inputRows(stage, projectId);
+      let revision = old.revision;
+      const generation = { ...old, counts: { ...old.counts } };
+      const source = db.prepare('SELECT id,kind,hash FROM documents WHERE path=?');
+      const before = new Map();
+      function account(doc, sign) {
+        if (doc.kind === 'proposal') {
+          delete generation.proposalDigest;
+          return;
+        }
+        generation.docs += sign;
+        if (doc.kind === 'entity') {
+          const n = counts([doc]);
+          for (const key of Object.keys(n)) generation.counts[key] += sign * n[key];
+        }
+      }
+      function replace(key, file) {
+        check();
+        current = key;
+        const row = source.get(key);
+        if (row) {
+          const previous = index.header(row.id);
+          account(previous, -1);
+          before.set(row.id, { kind: row.kind, category: previous.category, parent: previous.parent });
+          removed.add(row.id);
+        }
+        inputs.remove(key);
+        let doc;
+        if (file) {
+          metrics.reparsed++;
+          doc = inputs.insert(file);
+          if (doc) {
+            changed.add(doc.id);
+            account(doc, 1);
+            if (doc.kind === 'entity') metrics.entityWrites++;
+          }
+        }
+        revision = revised(revision, [{ path: key, expectedHash: row?.hash ?? null, hash: doc ? file.hash : null }]);
+      }
+      notify('reading');
+      const scan = observations(root, stage, request, check);
+      for (const key of scan.missing) replace(key);
+      // Process occupied destinations first, including a move that left an
+      // ordinary, unmarked note behind at its previous location.
+      for (const existing of [true, false]) {
+        const batch = [];
+        async function drain() {
+          const files = await Promise.all(batch.splice(0).map(key => readPath(root, key, check)));
+          for (const file of files) {
+            const { key, hash, identity, changed } = file;
+            metrics.reads++;
+            if (hash !== index.hash(key)) replace(key, file);
+            scan.note(key, { id: identity, changed }, 0, hash);
+            if (metrics.reads % 128 === 0) notify('reading');
+          }
+        }
+        for (const key of scan.keys) {
+          check();
+          if (existing && !source.get(key)) continue;
+          if (existing) scan.keys.delete(key);
+          batch.push(key);
+          if (batch.length === 4) await drain();
+        }
+        if (batch.length) await drain();
+      }
+      current = null;
+      const manifest = index.header(projectId);
+      if (manifest?.kind !== 'project' || index.hash('project.md') !== manifestHash) conflict('Manifest changed');
+      generation.title = manifest.name;
+      for (const id of changed) removed.delete(id);
+      for (const id of removed) propagate.add(id);
+      for (const id of changed) {
+        const prev = before.get(id);
+        const doc = index.header(id);
+        if (!prev || prev.kind !== doc.kind || prev.category !== doc.category ||
+          ['type', 'field', 'category', 'relation'].includes(doc.kind)) propagate.add(id);
+        affected.add(id);
+      }
+      // Read old usages before deleting any of them. A plain body edit to
+      // a high-degree entity has no effect on its incoming targets.
+      const kind = db.prepare('SELECT kind FROM documents WHERE id=?');
+      const ancestryChanged = [...changed].some(id => before.get(id)?.kind === 'category' &&
+        before.get(id).parent !== index.header(id)?.parent);
+      for (const id of propagate) {
+        check();
+        for (const { id: source } of index.usages(id)) {
+          check();
+          if (removed.has(source) || affected.has(source)) continue;
+          affected.add(source);
+          const type = kind.get(source)?.kind;
+          if (['type', 'field', 'category', 'relation'].includes(type) ||
+            ancestryChanged && type === 'entity') propagate.add(source);
+        }
+      }
+      if (affected.size || removed.size) {
+        notify('validating');
+        const schema = compileSchema(index.definitions());
+        const get = projections(stage, changed);
+        const derived = derivedRows(stage, schema, get, generation);
+        for (const id of removed) { check(); derived.remove(id); }
+        for (const id of affected) { check(); derived.remove(id, !changed.has(id)); }
+        for (const id of affected) {
+          check();
+          const doc = get(id);
+          if (!doc || doc.kind === 'proposal') continue;
+          current = pathFor(doc);
+          if (doc.kind === 'category') derived.ancestry(schema.categories.get(id));
+          derived.insert(doc, !changed.has(id));
+          if (++metrics.revalidated % 128 === 0) notify('validating');
+        }
+      }
+      current = null;
+      generation.entities = generation.counts.totalEntities;
+      generation.edges = generation.counts.totalLinks;
+      result = summary(db, generation, check);
+      metrics.reviewCount = result.reviewCounts.review;
+      notify('verifying');
+      if (scan.sweep) revision = revisionFor(entries(db, check));
+      scan.verify();
+      check();
+      return revision;
+    }, revision => {
+      check();
+      result.revision = revision;
+      stage.publish(result);
+    });
+    return {
+      state: 'ready', complete: true, revision: result.revision, metrics, diagnostics: [],
+      changedIds: [...changed].sort(), removedIds: [...removed].sort(), invalidatedIds: [...affected].sort()
+    };
+  } catch (error) {
+    const { code = 'INDEX_FAILED', message, path: field, ref, file } = error;
+    const pending = code === 'INDEX_PENDING' || code === 'ABORTED' || stat(path.join(root, '.lore-write.lock'));
+    return { state: pending ? 'pending' : 'degraded', complete: false, revision: request.base,
+      metrics, changedIds: [], removedIds: [], invalidatedIds: [], diagnostics: [{ code, message, file: file ?? current, path: field, ref }] };
+  } finally { stage?.close(); }
+}
+
 function buildIndex(root, cacheDir, signal, onProgress, { fts5, manifestHash } = {}) {
+  return runWorker(root, cacheDir, signal, onProgress, { fts5, manifestHash });
+}
+
+function updateIndex(root, cacheDir, signal, onProgress, request) {
+  return runWorker(root, cacheDir, signal, onProgress, undefined, request);
+}
+
+function runWorker(root, cacheDir, signal, onProgress, options, request) {
   const control = new Int32Array(new SharedArrayBuffer(8));
   const abort = () => {
     Atomics.store(control, 0, 1);
@@ -177,7 +434,7 @@ function buildIndex(root, cacheDir, signal, onProgress, { fts5, manifestHash } =
   };
   if (signal?.aborted) abort();
   return new Promise((resolve, reject) => {
-    const data = { marker, root, cacheDir, control, progress: !!onProgress, options: { fts5, manifestHash } };
+    const data = { marker, root, cacheDir, control, progress: !!onProgress, options, request };
     const worker = new Worker(__filename, { workerData: data });
     signal?.addEventListener('abort', abort, { once: true });
     let result, failure;
@@ -202,7 +459,7 @@ function buildIndex(root, cacheDir, signal, onProgress, { fts5, manifestHash } =
 }
 
 if (!isMainThread && workerData?.marker === marker) {
-  build(workerData).then(result => parentPort.postMessage({ result }));
+  (workerData.request ? refresh : build)(workerData).then(result => parentPort.postMessage({ result }));
 }
 
-module.exports = { buildIndex, walk, readPath };
+module.exports = { buildIndex, updateIndex, walk, readPath };

@@ -1,13 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
-const { isId } = require('../v2/value.cjs');
+const { isId, isMap } = require('../v2/value.cjs');
 const { parseDoc } = require('../v2/document.cjs');
 const { validateStored } = require('../v2/patch.cjs');
 const { DatabaseSync } = require('node:sqlite');
 const { fingerprint, sha, conflict } = require('../v2/recovery.cjs');
 
-const version = 1;
+const version = 2;
 const schema = `
   CREATE TABLE IF NOT EXISTS generation (
     slot INTEGER PRIMARY KEY CHECK(slot=1), root TEXT, project TEXT, revision TEXT, summary TEXT);
@@ -25,6 +25,8 @@ const schema = `
   CREATE TABLE IF NOT EXISTS ancestry (
     project TEXT, category TEXT, ancestor TEXT, depth INTEGER, PRIMARY KEY(project,category,ancestor)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS descendants ON ancestry(project,ancestor,category);
+  CREATE TABLE IF NOT EXISTS bindings (
+    project TEXT, id TEXT, field TEXT, value TEXT, PRIMARY KEY(project,id,field)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS facets (
     project TEXT, id TEXT, field TEXT, origin TEXT, type TEXT, text TEXT, number REAL, explicit INTEGER,
     PRIMARY KEY(project,id,field)) WITHOUT ROWID;
@@ -38,7 +40,7 @@ const schema = `
     project TEXT, id TEXT, tag TEXT, PRIMARY KEY(project,id,tag)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS tagged ON tags(project,tag,id);
   CREATE TABLE IF NOT EXISTS edges (
-    project TEXT, source TEXT, id TEXT, type TEXT, targetProject TEXT, target TEXT, weight INTEGER, attributes TEXT,
+    project TEXT, source TEXT, id TEXT, type TEXT, targetProject TEXT, target TEXT, weight INTEGER, attributes TEXT, position INTEGER,
     PRIMARY KEY(project,source,id)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS outgoing ON edges(project,source,weight DESC,id);
   CREATE INDEX IF NOT EXISTS incoming ON edges(targetProject,target,weight DESC,id,project,source);
@@ -115,6 +117,7 @@ function writable(file, reset) {
     db = connect(file, false);
     const current = db.prepare('PRAGMA user_version').get().user_version;
     if (current > version) conflict('Newer index version');
+    if (!reset && current !== version) conflict('Full rebuild required');
     if (!reset || db.prepare('PRAGMA quick_check(1)').get().quick_check === 'ok') return db;
     db.close();
   } catch (e) {
@@ -142,11 +145,13 @@ const absent = { complete: false, revision: null, docs: 0, entities: 0, edges: 0
 
 // This is a trusted host connection. Renderers and tools never receive db,
 // unfiltered documents, file paths or the unrestricted validation catalog.
-function catalog(db, stagingProject) {
+function catalog(db, stagingProject, cacheDir) {
+  let fresh;
   const prepare = sql => db.prepare(sql);
   const meta = prepare('SELECT root,project,revision FROM generation');
   const summary = prepare('SELECT summary FROM generation');
   const occupied = prepare('SELECT hash FROM files WHERE path=?');
+  const observed = prepare('SELECT identity,changed,directory FROM files WHERE path=?');
   const find = prepare('SELECT header FROM documents WHERE id=?');
   const article = prepare('SELECT text FROM chunks WHERE project=? AND id=? ORDER BY part');
   const definitions = prepare(`SELECT header FROM documents WHERE project=?
@@ -161,12 +166,24 @@ function catalog(db, stagingProject) {
     if (row) return JSON.parse(row.header);
   }
   return {
-    db, close: () => db.close(), header,
-    get revision() { return meta.get()?.revision ?? null; },
+    db, cacheDir, close: () => db.close(), header,
+    guard(check) { fresh = check; },
+    get revision() {
+      const revision = meta.get()?.revision ?? null;
+      return !fresh || fresh(revision) ? revision : null;
+    },
     get projectId() { return local(); },
     get root() { return meta.get()?.root; },
     get generation() { return JSON.parse(summary.get()?.summary ?? 'null') ?? { ...absent }; },
     hash: key => occupied.get(key)?.hash ?? null,
+    observed(key) {
+      const row = observed.get(key);
+      if (!row) return false;
+      try {
+        const info = fingerprint(path.join(meta.get().root, key));
+        return info.id === row.identity && info.changed === row.changed;
+      } catch { return false; }
+    },
     unmounted: project => project !== local(),
     get(id) {
       const doc = header(id);
@@ -211,21 +228,27 @@ function catalog(db, stagingProject) {
 }
 
 function openIndex(cacheDir) {
-  const db = connect(cacheFile(cacheDir), true);
-  try { return catalog(db); } catch (e) { db.close(); throw e; }
+  const file = cacheFile(cacheDir);
+  const db = connect(file, true);
+  try { return catalog(db, undefined, path.dirname(file)); } catch (e) { db.close(); throw e; }
 }
 
 function startGeneration(cacheDir, root, project, { fts5 = true, reset = true } = {}) {
   const db = writable(cacheFile(cacheDir, root), reset);
   try {
-    if (reset) db.exec(schema);
+    const upgrade = reset && db.prepare('PRAGMA user_version').get().user_version === 1;
+    if (reset && !upgrade) db.exec(schema);
     // BEGIN IMMEDIATE is the one-writer lease. SQLite checks live OS locks,
     // discards abandoned transactions, and keeps previous WAL readers alive.
     db.exec('BEGIN IMMEDIATE');
+    if (upgrade) {
+      db.exec('ALTER TABLE edges ADD COLUMN position INTEGER');
+      db.exec(schema);
+    }
     const index = catalog(db, project);
     if (index.root && (index.root !== root || index.generation.projectId !== project)) conflict('Cache identity mismatch');
     const old = index.generation;
-    if (fts5) {
+    if (reset && fts5) {
       try {
         db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(project UNINDEXED,id UNINDEXED,part UNINDEXED,text,tokenize='unicode61')");
       } catch (e) {
@@ -234,7 +257,7 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true } 
       }
     }
     if (reset) {
-      for (const table of ['files', 'documents', 'entities', 'ancestry', 'facets', 'unique_values',
+      for (const table of ['files', 'documents', 'entities', 'ancestry', 'bindings', 'facets', 'unique_values',
         'tags', 'edges', 'usages', 'shortcuts', 'plans', 'issues', 'unresolved', 'chunks', 'postings']) {
         db.exec('DELETE FROM ' + table);
       }
@@ -290,6 +313,8 @@ function inputRows({ db, fts5 }, project) {
   const file = db.prepare('INSERT INTO files VALUES (?,?,?,?,?)');
   const document = db.prepare('INSERT INTO documents VALUES (?,?,?,?,?,?,?)');
   const entity = db.prepare('INSERT INTO entities VALUES (?,?,?,?,?,?,?)');
+  const binding = db.prepare('INSERT INTO bindings VALUES (?,?,?,?)');
+  const delBindings = db.prepare('DELETE FROM bindings WHERE project=? AND id=?');
   const chunk = db.prepare('INSERT INTO chunks VALUES (?,?,?,?)');
   // Even FTS rowids point to document titles and odd rowids to chunks.
   // Deletes use those exact rowids instead of scanning unindexed FTS columns.
@@ -317,6 +342,7 @@ function inputRows({ db, fts5 }, project) {
         if (fts5) unindex.run(project, id, project, id);
         else unindex.run(project, id);
         delChunks.run(project, id);
+        delBindings.run(project, id);
         delEntity.run(id);
         delDoc.run(key);
       }
@@ -339,6 +365,9 @@ function inputRows({ db, fts5 }, project) {
         throw e;
       }
       if (kind === 'entity') {
+        if (isMap(doc.attributes)) for (const [key, value] of Object.entries(doc.attributes)) {
+          binding.run(project, id, key, JSON.stringify(value));
+        }
         entity.run(id, project, doc.category, isId(doc.parent) ? doc.parent : null,
           Number.isFinite(doc.order) ? doc.order : 0, name, JSON.stringify(doc.icon ?? doc.art ?? null));
       }
@@ -354,11 +383,46 @@ function inputRows({ db, fts5 }, project) {
   };
 }
 
-function derivedRows({ db, index }, schema) {
+// Only bindings and structural columns are needed for schema validation.
+// Lazy edge and value reads also keep parent and target checks inexpensive.
+function projections({ db, index }, changed) {
+  const entity = db.prepare('SELECT id,category,parent FROM entities WHERE id=?');
+  const values = db.prepare('SELECT field,value FROM bindings WHERE project=? AND id=?');
+  const edges = db.prepare('SELECT * FROM edges WHERE project=? AND source=? ORDER BY position');
+  const project = index.projectId;
+  return id => {
+    if (changed.has(id)) return index.header(id);
+    const row = entity.get(id);
+    if (!row) return index.header(id);
+    const doc = { kind: 'entity', id, category: row.category, parent: row.parent ?? undefined };
+    let attributes, relations;
+    Object.defineProperties(doc, {
+      attributes: { get() {
+        return attributes ??= Object.fromEntries(values.all(project, id).map(v => [v.field, JSON.parse(v.value)]));
+      } },
+      relations: { get() {
+        return relations ??= edges.all(project, id).map(e => ({
+          id: e.id, type: e.type, weight: e.weight, target: { project: e.targetProject, id: e.target },
+          attributes: JSON.parse(e.attributes)
+        }));
+      } }
+    });
+    return doc;
+  };
+}
+
+function addReview(counts, code, amount) {
+  counts.review += amount;
+  if (code === 'BROKEN_SHORTCUT') counts.brokenShortcuts += amount;
+  else if (code === 'MISSING_REQUIRED') counts.missingRequired += amount;
+  else counts.needsReview += amount;
+}
+
+function derivedRows({ db, index }, schema, get = index.header, totals) {
   const project = schema.projectId;
   const use = db.prepare('INSERT OR IGNORE INTO usages VALUES (?,?,?,?)');
   const unresolved = db.prepare('INSERT OR IGNORE INTO unresolved VALUES (?,?,?,?)');
-  const edge = db.prepare('INSERT INTO edges VALUES (?,?,?,?,?,?,?,?)');
+  const edge = db.prepare('INSERT INTO edges VALUES (?,?,?,?,?,?,?,?,?)');
   const shortcut = db.prepare('INSERT INTO shortcuts VALUES (?,?,?,?,?,?)');
   const tag = db.prepare('INSERT OR IGNORE INTO tags VALUES (?,?,?)');
   const plan = db.prepare('INSERT INTO plans VALUES (?,?,?)');
@@ -367,11 +431,16 @@ function derivedRows({ db, index }, schema) {
   const unique = db.prepare('INSERT INTO unique_values VALUES (?,?,?,?,?)');
   const ancestor = db.prepare('INSERT INTO ancestry VALUES (?,?,?,?)');
   const deletes = Object.entries({
-    facets: 'id', unique_values: 'id', tags: 'id', issues: 'id', plans: 'id', ancestry: 'category',
-    edges: 'source', usages: 'source', shortcuts: 'source', unresolved: 'source'
+    facets: 'id', unique_values: 'id', usages: 'source',
+    ancestry: 'category', plans: 'id', shortcuts: 'source'
   }).map(([table, key]) => db.prepare('DELETE FROM ' + table + ' WHERE project=? AND ' + key + '=?'));
+  const clearIssues = db.prepare('DELETE FROM issues WHERE project=? AND id=? RETURNING code');
+  const clearUnresolved = db.prepare('DELETE FROM unresolved WHERE project=? AND source=?');
+  const clearEdges = db.prepare('DELETE FROM edges WHERE project=? AND source=?');
+  const clearTags = db.prepare('DELETE FROM tags WHERE project=? AND id=?');
+  const children = db.prepare("SELECT id,category,'entity' AS kind FROM entities WHERE project=? AND parent=?");
   const catalog = {
-    projectId: project, children: index.children, get: index.header,
+    projectId: project, children: id => children.iterate(project, id), get,
     usages: index.usages, uniqueCandidates: index.uniqueCandidates, unmounted: index.unmounted
   };
   function usage(source, target, field = '') {
@@ -379,7 +448,10 @@ function derivedRows({ db, index }, schema) {
   }
   function reference(source, ref) {
     if (ref.project === project) usage(source, ref.id, ref.field);
-    else unresolved.run(project, source, ref.project, ref.id);
+    else {
+      const { changes } = unresolved.run(project, source, ref.project, ref.id);
+      if (totals) totals.unresolved += changes;
+    }
   }
   function definition(source, def) {
     if (typeof def === 'string') def = { type: def };
@@ -397,15 +469,29 @@ function derivedRows({ db, index }, schema) {
     if (def.type === 'map') definition(source, def.values);
   }
   return {
-    remove(id) { for (const stmt of deletes) stmt.run(project, id); },
+    remove(id, retainStructure = false) {
+      for (const stmt of deletes) stmt.run(project, id);
+      const { changes } = clearUnresolved.run(project, id);
+      if (totals) totals.unresolved -= changes;
+      for (const { code } of clearIssues.iterate(project, id)) {
+        if (totals) addReview(totals.reviewCounts, code, -1);
+      }
+      if (!retainStructure) {
+        clearEdges.run(project, id);
+        clearTags.run(project, id);
+      }
+    },
     ancestry(category) {
       let depth = 0;
       for (let c = category; c; c = c.parent) ancestor.run(project, category.id, c.id, depth++);
     },
-    insert(doc) {
+    insert(doc, retainStructure = false) {
       const { id, kind } = doc;
       validateStored(doc, schema, catalog, {
-        review(item) { issue.run(project, id, item.code, JSON.stringify(item)); },
+        review(item) {
+          issue.run(project, id, item.code, JSON.stringify(item));
+          if (totals) addReview(totals.reviewCounts, item.code, 1);
+        },
         block(item) { throw Object.assign(new Error(item.code), item); },
         use(ref) { reference(id, ref); }
       }, (field, key, value, origin, explicit) => {
@@ -417,13 +503,15 @@ function derivedRows({ db, index }, schema) {
       if (kind === 'entity') {
         usage(id, doc.category);
         usage(id, doc.parent);
-        if (Array.isArray(doc.tags)) for (const label of doc.tags) {
+        if (!retainStructure && Array.isArray(doc.tags)) for (const label of doc.tags) {
           if (typeof label === 'string') tag.run(project, id, label);
         }
-        for (const e of doc.relations ?? []) {
+        for (const [position, e] of (doc.relations ?? []).entries()) {
           usage(id, e.type);
           reference(id, e.target);
-          edge.run(project, id, e.id, e.type, e.target.project, e.target.id, e.weight, JSON.stringify(e.attributes ?? {}));
+          if (!retainStructure) {
+            edge.run(project, id, e.id, e.type, e.target.project, e.target.id, e.weight, JSON.stringify(e.attributes ?? {}), position);
+          }
         }
       } else if (['category', 'field', 'type', 'relation'].includes(kind)) {
         if (kind === 'category') usage(id, doc.parent);
@@ -440,21 +528,25 @@ function derivedRows({ db, index }, schema) {
 }
 
 function summary(db, generation, check = () => {}) {
-  const digest = createHash('sha256');
-  for (const row of db.prepare("SELECT path,hash FROM documents WHERE kind='proposal' ORDER BY path").iterate()) {
-    check();
-    digest.update(JSON.stringify([row.path, row.hash]));
+  let { proposalDigest, reviewCounts, unresolved } = generation;
+  if (!proposalDigest) {
+    const digest = createHash('sha256');
+    const drafts = db.prepare("SELECT path,hash FROM documents WHERE project=? AND kind='proposal' ORDER BY path");
+    for (const row of drafts.iterate(generation.projectId)) {
+      check();
+      digest.update(JSON.stringify([row.path, row.hash]));
+    }
+    proposalDigest = digest.digest('hex');
   }
-  const proposalDigest = digest.digest('hex');
-  const reviewCounts = { affected: generation.docs, needsReview: 0, missingRequired: 0, brokenShortcuts: 0, review: 0, blocking: 0 };
-  for (const { code, n } of db.prepare('SELECT code,count(*) AS n FROM issues GROUP BY code').iterate()) {
-    reviewCounts.review += n;
-    if (code === 'BROKEN_SHORTCUT') reviewCounts.brokenShortcuts += n;
-    else if (code === 'MISSING_REQUIRED') reviewCounts.missingRequired += n;
-    else reviewCounts.needsReview += n;
+  if (!reviewCounts) {
+    reviewCounts = { needsReview: 0, missingRequired: 0, brokenShortcuts: 0, review: 0, blocking: 0 };
+    for (const { code, n } of db.prepare('SELECT code,count(*) AS n FROM issues GROUP BY code').iterate()) {
+      addReview(reviewCounts, code, n);
+    }
+    unresolved = db.prepare('SELECT count(*) AS n FROM unresolved').get().n;
   }
+  reviewCounts.affected = generation.docs;
   const review = db.prepare('SELECT issue FROM issues ORDER BY rowid LIMIT 50').all().map(r => JSON.parse(r.issue));
-  const unresolved = db.prepare('SELECT count(*) AS n FROM unresolved').get().n;
   return { ...generation, proposalDigest, reviewCounts, review, unresolved };
 }
 
@@ -482,4 +574,4 @@ function verify(root, db, check = () => {}) {
   }
 }
 
-module.exports = { openIndex, startGeneration, inputRows, derivedRows, summary, entries, headers, verify };
+module.exports = { openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };

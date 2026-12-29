@@ -1,10 +1,27 @@
 const fs = require('node:fs');
+const { AsyncLocalStorage } = require('node:async_hooks');
 const { parseDoc } = require('./document.cjs');
 const { changesFor, verifyReview } = require('./patch.cjs');
 const {
   withWriter, target, names, read, check, writeNew, syncDirectory, evacuate, discard,
   conflict, sha, fingerprint, verifyOwner
 } = require('./recovery.cjs');
+
+// Only the host revalidating its own patch can read the guarded revision
+// while a writer lock is present.
+const reviewing = new AsyncLocalStorage();
+const ownsReview = root => reviewing.getStore() === root;
+const subscribers = new Map();
+
+function onCommit(root, listener) {
+  if (!subscribers.has(root)) subscribers.set(root, new Set());
+  const observers = subscribers.get(root);
+  observers.add(listener);
+  return () => {
+    observers.delete(listener);
+    if (!observers.size) subscribers.delete(root);
+  };
+}
 
 const digest = /^[a-f0-9]{64}$/;
 const hex = n => BigInt.asUintN(256, n).toString(16).padStart(64, '0');
@@ -41,14 +58,22 @@ function manifest(root) {
 
 // A host has to finish its independent source verification under this lock.
 // Never infer a new head from the base supplied with a stale edit.
-async function reconcile(input, verify) {
+async function reconcile(input, verify, publish) {
   return withWriter(input, async ctx => {
     const before = manifest(ctx.root);
-    const revision = await verify(ctx.root);
+    const previous = ctx.get('head');
+    const revision = await verify(ctx.root, previous?.revision, before.manifestHash);
     if (!digest.test(revision) || (!before.projectId && revision !== revisionFor([]))) conflict('Invalid revision');
     check(target(ctx.root, 'project.md'), before.manifestHash);
     verifyOwner(ctx);
     ctx.set('head', { ...before, revision });
+    // Publish synchronously under the same lock. A cancelled or failed index
+    // transaction must leave the previous writer base usable.
+    try { publish?.(revision); }
+    catch (error) {
+      ctx.set('head', previous);
+      throw error;
+    }
     return revision;
   });
 }
@@ -108,8 +133,12 @@ function install(ctx, entry) {
 
 async function commitPatch(input, diff, { verifyInitial } = {}) {
   const changes = changesFor(diff);
-  return withWriter(input, async ctx => {
-    const { projectId, checkBase } = await verifyReview(diff);
+  let root;
+  const receipt = await withWriter(input, async ctx => {
+    root = ctx.root;
+    const review = await reviewing.run(root, () => verifyReview(diff));
+    const { projectId } = review;
+    const checkBase = () => reviewing.run(root, review.checkBase);
     const head = ctx.get('head');
     // Only init and copy import verify the entire empty destination under
     // this lock. An ordinary patch must still match the last generation.
@@ -154,6 +183,13 @@ async function commitPatch(input, diff, { verifyInitial } = {}) {
     });
     return receipt;
   });
+  // Observers run only after successful settlement and lock release. A
+  // failing observer cannot turn a durable commit into a failed save.
+  for (const listener of subscribers.get(root) ?? []) {
+    try { listener(diff.touchedPaths, diff.base, receipt.revision); }
+    catch (error) { process.emitWarning(error); }
+  }
+  return receipt;
 }
 
-module.exports = { commitPatch, reconcile, revisionFor };
+module.exports = { commitPatch, reconcile, revisionFor, revised, onCommit, ownsReview };
