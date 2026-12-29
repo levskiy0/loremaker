@@ -79,7 +79,7 @@ test('one definition, 500 swords', async () => {
   assert.equal(diff.preview.length, 50);
   assert.equal(diff.review.length, 50);
   assert.deepEqual(diff.review[0], {
-    ref: ref('sword-1'), file: pathFor(items[1]), path: 'damage', code: 'NEEDS_REVIEW'
+    ref: ref('sword-1'), file: pathFor(items[1]), path: 'damage', code: 'NEEDS_REVIEW', source: 'attributes'
   });
   assert.equal(diff.blocking.length, 0);
   const files = projectFiles(current, diff);
@@ -346,4 +346,46 @@ test('an edited display expression uses its new field even when an older depende
   assert.equal(bad.blocking[0].path, 'other');
   const ok = await previewPatch(index, 'r1', [edit, put(view('size'))]);
   assert.deepEqual(ok.blocking, []);
+});
+
+test('a field named relations cannot borrow the review state of an edge at the same path', async () => {
+  const goods = category('goods', [field('relations', 'list', {
+    items: { type: 'composite', attributes: [field('target', 'integer')] }
+  })]);
+  const edge = { id: 'out', type: 'r', target: ref('item'), weight: 1 };
+  const owner = target => entity('owner', 'goods', { relations: [{ target }] }, { relations: [edge] });
+  const index = catalog([project, goods, doc('relation', 'r'), owner('old'), entity('item', 'goods')]);
+  const bad = await previewPatch(index, 'r1', [put(owner('new'))]);
+  assert.equal(bad.counts.blocking, 1);
+  assert.equal(bad.blocking[0].path, 'relations.0.target');
+  assert.equal(bad.blocking[0].source, 'attributes');
+  assert.throws(() => changesFor(bad));
+  const ok = await previewPatch(index, 'r1', [put({ ...owner('old'), name: 'Renamed' })]);
+  assert.deepEqual(ok.blocking, []);
+  assert.equal(ok.review[0].source, 'attributes');
+});
+
+test('saved and staged expressions must keep a valid index when a map becomes a list', async () => {
+  const row = { type: 'composite', attributes: [field('qty', 'integer')] };
+  const map = category('goods', [field('rows', 'map', { values: row })]);
+  const list = category('goods', [field('rows', 'list', { items: row })]);
+  const display = key => doc('sheet', 'overview', { view: { rules: [{ category: 'goods', field: 'rows.' + key + '.qty' }] } });
+  const index = catalog([project, map, display('apple')], {
+    goods: [{ ...ref('overview'), field: 'rows.apple.qty' }]
+  });
+  for (const ops of [[put(list)], [put(list), put(display('apple'))], [put(list), put(display('01'))]]) {
+    const diff = await previewPatch(index, 'r1', ops);
+    assert.equal(diff.blocking[0]?.code, 'REFERENCED_FIELD');
+  }
+  for (const ops of [[put(map)], [put(list), put(display('0'))], [put(list), put(display('12'))]]) {
+    assert.deepEqual((await previewPatch(index, 'r1', ops)).blocking, []);
+  }
+});
+
+test('malformed primitive members produce a blocked preview instead of a thrown traversal error', async () => {
+  const index = catalog([project]);
+  const bad = category('goods', [field('label', 'text', { attributes: {} })]);
+  const diff = await previewPatch(index, 'r1', [put(bad)]);
+  assert.equal(diff.blocking[0]?.code, 'INVALID_FIELD');
+  assert.throws(() => changesFor(diff));
 });

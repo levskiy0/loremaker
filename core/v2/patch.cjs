@@ -2,7 +2,7 @@ const { createHash } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { pathFor, formatDoc } = require('./document.cjs');
 const { compileSchema } = require('./schema.cjs');
-const { isId, isMap, splitPath, targetError } = require('./value.cjs');
+const { isId, isMap, splitPath, childField, targetError } = require('./value.cjs');
 
 const definitions = new Set(['project', 'category', 'field', 'type', 'relation']);
 const privateChanges = new WeakMap();
@@ -175,7 +175,10 @@ function hasField(schema, target, path) {
   const owner = target.kind === 'relation' ? schema.relations.get(target.id)
     : schema.categories.get(target.kind === 'entity' ? target.category : target.id);
   let field = owner?.fields.get(key);
-  for (const part of rest) field = field?.members?.get(part) ?? field?.item;
+  for (const part of rest) {
+    if (!field) return false;
+    field = childField(field, part);
+  }
   return !!field;
 }
 
@@ -242,7 +245,7 @@ function valueIssue(doc, issue) {
   const path = splitPath(issue.path);
   let raw = doc.attributes;
   let scope = [doc.category];
-  if (path[0] === 'relations' && ['attributes', 'target'].includes(path[2]) && doc.relations?.[path[1]]) {
+  if (issue.source === 'relations') {
     const edge = doc.relations[path[1]];
     scope = [edge.type, edge.id];
     raw = edge;
@@ -255,13 +258,15 @@ function valueIssue(doc, issue) {
 function validateEntity(ctx, result, doc) {
   const { schema, view, catalog } = ctx;
   const old = ctx.docs.has(doc.id) ? catalog.get(doc.id) : doc;
+  const options = { withSource: true };
+  const reviewable = issue => ['NEEDS_REVIEW', 'MISSING_REQUIRED', 'TARGET_TYPE'].includes(issue.code);
   let original;
-  for (const issue of schema.validate(doc, view)) {
+  for (const issue of schema.validate(doc, view, options)) {
     const item = { ...issue, file: pathFor(doc), ref: ctx.ref(doc.id) };
-    if (old && ['NEEDS_REVIEW', 'MISSING_REQUIRED', 'TARGET_TYPE'].includes(issue.code)) {
+    if (old && reviewable(issue)) {
       // Only a definition change may introduce review. Apply the projected
       // schema to the original values and original reference targets first.
-      original ??= new Map(schema.validate(old, catalog).map(i => valueIssue(old, i)));
+      original ??= new Map(schema.validate(old, catalog, options).filter(reviewable).map(i => valueIssue(old, i)));
       const [key, value] = valueIssue(doc, issue);
       if (original.has(key) && isDeepStrictEqual(original.get(key), value)) {
         result.review(item);

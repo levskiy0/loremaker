@@ -148,7 +148,8 @@ attributes:
 - An `enum` has distinct string `options` or entries such as
   `{key: USD, name: US dollar}`. Store the key. A separate `kind: type`
   document with `options` defines a named enum. A type with `attributes`
-  defines a composite, also available inline as `type: composite`.
+  defines a composite, also available inline as `type: composite`. Only
+  composite descriptors can declare nested `attributes`.
 - A `list` has ordered `items`. A `map` has string keys and typed `values`.
   Either descriptor can be a type name or a nested mapping beginning with
   `type`. A `reference` stores exactly `{project, id}` and defaults to an
@@ -200,8 +201,13 @@ or `needs_review`. Only valid results carry a typed `value`. The host may
 pass `{editor: true}` after checking edit permission to inspect incompatible
 `raw` data. Pass `{catalog}` to check reference targets during resolution.
 
-`validate(entity, catalog)` reports issues with codes and paths. Supply a
-scoped catalog with `get(id)` for local documents, `children(id)` for directly
+`validate(entity, catalog)` reports issues with codes and paths. Pass
+`{withSource: true}` as a third argument to distinguish an entity field
+(`source: 'attributes'`) from an outgoing edge (`source: 'relations'`).
+For example, both can have the path `relations.0.target`. A patch preview
+includes this source for value diagnostics.
+
+Supply a scoped catalog with `get(id)` for local documents, `children(id)` for directly
 owned entities and `usages(id)` for references to users of a definition,
 including direct category members. A catalog can provide `projectId` when
 the manifest is omitted. A reference uses `get(id)` only if its project

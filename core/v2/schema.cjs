@@ -112,6 +112,7 @@ function compileSchema(definitions) {
   function descriptor(def, path, types, depth = 0) {
     if (!isMap(def) || depth > 16) fail('INVALID_TYPE', path);
     const name = typeName(def);
+    if (name !== 'composite' && def.attributes !== undefined) fail('INVALID_FIELD', path);
     const named = types.get(name);
     if (!named && !primitives.has(name)) fail('UNKNOWN_TYPE', path + '.' + name);
     const field = named ? { ...named, def, path } : { def, type: name, path };
@@ -196,7 +197,7 @@ function compileSchema(definitions) {
       return Array.from(entry.fields.values(), f => f.def);
     },
     resolve(entity, path, options) { return resolve(entity, path, schema, options); },
-    validate(entity, catalog) { return validateEntity(entity, schema, catalog); }
+    validate(entity, catalog, options) { return validateEntity(entity, schema, catalog, options); }
   };
   return schema;
 }

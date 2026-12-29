@@ -90,8 +90,15 @@ function splitPath(path) {
   return segments;
 }
 
+function childField(field, key) {
+  if (field.type === 'list' && !/^(0|[1-9]\d*)$/.test(key)) return;
+  return field.members?.get(key) ?? field.item;
+}
+
 function issue(ctx, code, path) {
-  ctx.issues.push({ code, path: Array.isArray(path) ? encodePath(path) : path });
+  const item = { code, path: Array.isArray(path) ? encodePath(path) : path };
+  if (ctx.source) item.source = ctx.source;
+  ctx.issues.push(item);
 }
 
 // Share one counter across all roots of a read, including repeated named defaults.
@@ -132,9 +139,8 @@ function read(field, raw, ctx, path, depth, explicit, segments = []) {
   }
   if (segments.length) {
     const [key, ...rest] = segments;
-    const child = field.members?.get(key) ?? field.item;
-    if (!child || (!field.members && !Object.hasOwn(value, key)) ||
-        (field.type === 'list' && !/^(0|[1-9]\d*)$/.test(key))) {
+    const child = childField(field, key);
+    if (!child || (!field.members && !Object.hasOwn(value, key))) {
       return { ...result, explicit: false, state: 'unset' };
     }
     return read(child, own(value, key), ctx, [...path, key], depth + 1, result.explicit, rest);
@@ -297,14 +303,17 @@ function relations(entity, ctx) {
   }
 }
 
-function validateEntity(entity, schema, catalog) {
+function validateEntity(entity, schema, catalog, { withSource = false } = {}) {
   const category = schema.categories.get(entity.category);
   if (!category) return [{ code: 'UNKNOWN_CATEGORY', path: 'category' }];
   const ctx = { schema, entity, catalog, issues: [], budget: readBudget() };
   containment(entity, category, ctx);
   if (entity.order !== undefined && !Number.isFinite(entity.order)) issue(ctx, 'INVALID_ORDER', 'order');
   try {
+    // A user-defined field can have the same path as an outgoing edge.
+    if (withSource) ctx.source = 'attributes';
     attributes(category.fields, entity.attributes, ctx, []);
+    if (withSource) ctx.source = 'relations';
     relations(entity, ctx);
   } catch (error) {
     if (!(error instanceof ValueLimit)) throw error;
@@ -314,5 +323,5 @@ function validateEntity(entity, schema, catalog) {
 }
 
 module.exports = {
-  validateEntity, resolve, validDefault, readBudget, compareDecimal, isDecimal, isMap, isId, splitPath, targetError
+  validateEntity, resolve, validDefault, readBudget, compareDecimal, isDecimal, isMap, isId, splitPath, childField, targetError
 };

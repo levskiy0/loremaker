@@ -349,3 +349,28 @@ test('converging paths in a scoped diamond are valid until the leaf points back 
   index.get('leaf').relations = node('leaf', 'root').relations;
   assert.deepEqual(schema.validate(source, index), [{ code: 'RELATION_CYCLE', path: 'relations.0.target' }]);
 });
+
+test('validation can disambiguate an entity field and an edge with identical issue codes and paths', () => {
+  const rank = field('rank', 'integer');
+  const goods = category('goods', [field('relations', 'list', {
+    items: { type: 'composite', attributes: [field('attributes', 'composite', { attributes: [rank] })] }
+  })]);
+  const relation = doc('relation', 'r', { attributes: [rank] });
+  const schema = compileSchema([shop, goods, relation]);
+  const item = entity('item', 'goods', { relations: [{ attributes: { rank: false } }] }, {
+    relations: [{ id: 'e', type: 'r', target: ref('item'), weight: 1, attributes: { rank: 'bad' } }]
+  });
+  const issue = { code: 'NEEDS_REVIEW', path: 'relations.0.attributes.rank' };
+  assert.deepEqual(schema.validate(item, catalog(item)), [issue, issue]);
+  assert.deepEqual(schema.validate(item, catalog(item), { withSource: true }), [
+    { ...issue, source: 'attributes' }, { ...issue, source: 'relations' }
+  ]);
+});
+
+test('only composite descriptors declare nested attributes', () => {
+  for (const extra of [{}, [], [field('unused', 'integer')]]) {
+    const label = field('label', 'text', { attributes: extra });
+    assert.throws(() => compileSchema([category('goods', [label])]), /INVALID_FIELD/);
+    assert.throws(() => compileSchema([category('goods', [field('rows', 'list', { items: label })])]), /INVALID_FIELD/);
+  }
+});
