@@ -150,8 +150,11 @@ function createOutbox({ db, project, provider, check, version, now = Date.now })
       .all(...args, limit, offset).map(row => getAction(row.id));
     return { items, total, next: offset + items.length < total ? String(offset + items.length) : null };
   }
+  const bound = db.prepare("SELECT id FROM actions WHERE record->>'$.run.runId'=? ORDER BY created, id");
+  const runActions = runId => bound.all(runId).map(row => getAction(row.id));
   const settle = () => Promise.allSettled([...inflight]);
-  return { stageAction, reviseAction, rejectAction, confirmAction, reconcile, resolveAction, getAction, listActions, settle };
+  return { stageAction, reviseAction, rejectAction, confirmAction, reconcile, resolveAction, getAction, listActions,
+    runActions, authorize: grant, settle };
 }
 
 module.exports = { createOutbox, digestOf };
