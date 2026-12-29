@@ -1,7 +1,7 @@
 /* Records in columns. */
 .lk-kit .ly-page{position:relative;display:flex;flex-direction:column;padding:26px 0 0;overflow:hidden}
-.ly-page>.lp-head,.ly-page>.ly-setup,.ly-page>.lk-pages,.ly-page>.ly-choice{display:grid;gap:12px;border:0;padding:0;margin:0}
-fieldset.ly-setup{border:0;padding:0}
+.ly-page>.lp-head,.ly-page>.ly-setup,.ly-page>.lk-pages,.ly-page>.ly-choice{margin-inline:max(24px,3cqw)}
+fieldset.ly-setup{display:grid;gap:12px;border:0;padding:0;margin:0}
 .ly-start>svg{color:var(--lk-accent);width:22px;height:22px}
 .ly-warn{margin-inline:max(24px,3cqw)}
 .ly-page>.lp-head{margin-bottom:16px}
@@ -70,7 +70,7 @@ li[aria-current]>.lz-bar{background:var(--lk-primary)}
 .lz-bar button>span{display:flex;align-items:center;gap:7px;min-width:0;height:100%}
 .lz-bar strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:540}
 /* A name that does not fit stands next to its bar, not inside it. */
-.lz-bar[data-short] button>span{position:absolute;left:calc(100% + 7px);width:max-content;max-width:260px;color:var(--lk-secondary)}
+.lz-bar[data-short] button>span{position:absolute;top:0;left:calc(100% + 7px);width:max-content;max-width:260px;color:var(--lk-secondary)}
 .lz-bar .li-glyph{flex:none;width:18px;height:18px}
 .lz-bar i{position:absolute;top:0;bottom:0;width:9px;cursor:ew-resize;touch-action:none;border-radius:8px}
 .lz-bar i[data-part=start]{left:-2px}.lz-bar i[data-part=end]{right:-2px}

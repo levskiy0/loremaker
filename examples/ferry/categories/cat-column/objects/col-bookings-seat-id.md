@@ -14,7 +14,7 @@ relations:
     target:
       project: project-ferry
       id: col-seats-id
-    weight: 1
+    weight: 2
     attributes:
       onDelete: restrict
 ---

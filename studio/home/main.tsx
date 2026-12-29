@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client';
 import { Home } from './Home';
 import { Catalog } from '../kit/Catalog';
 import { Playground } from '../kit/Playground';
-import { drafts, type HomeAdapter, type Starter, type Summary } from './library';
+import { drafts, readyStarts, type HomeAdapter, type Starter, type Summary } from './library';
 import './home.css';
 
 export { Home };
@@ -16,10 +16,10 @@ type Snapshot = {name:string, revision:string, files:[string,string][]};
 type DesktopHost = Pick<HomeAdapter,'list'|'star'> & {
   open:()=>Promise<Snapshot|null>;
   openRecent:(id:string)=>Promise<Snapshot|null>;
-  create:(name:string, starter:string, chooseFolder?:boolean)=>Promise<Snapshot|null>;
+  create:(name:string, starter:string, chooseFolder?:boolean, samples?:boolean)=>Promise<Snapshot|null>;
 };
 
-export function desktop(element:HTMLElement, host:DesktopHost, starters:Starter[],
+export function desktop(element:HTMLElement, host:DesktopHost,
   edit:(snapshot:Snapshot)=>void, message:(error:unknown)=>string) {
   document.title = 'Home · LORE';
   element.hidden = false;
@@ -35,12 +35,12 @@ export function desktop(element:HTMLElement, host:DesktopHost, starters:Starter[
     edit(snapshot);
   }
   const unmount = mount(element,{
-    starters,
+    starters:readyStarts,
     location:'This computer',localFolders:true,
     list:()=>invoke(host.list()),
     star:(id,value)=>invoke(host.star(id,value)),
     open:id=>open(host.openRecent(id)),
-    create:(name,starter,chooseFolder)=>open(host.create(name,starter,chooseFolder)),
+    create:(name,starter,chooseFolder,samples)=>open(host.create(name,starter,chooseFolder,samples)),
     importFolder:()=>open(host.open())
   });
 }

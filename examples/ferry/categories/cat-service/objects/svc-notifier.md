@@ -16,14 +16,14 @@ relations:
     target:
       project: project-ferry
       id: tbl-passengers
-    weight: 1
+    weight: 2
     attributes: {}
   - id: edge-12
     type: rel-runs-on
     target:
       project: project-ferry
       id: inf-cluster
-    weight: 1
+    weight: 2
     attributes: {}
 ---
 Sends tickets and delay notices by email. Losing it never blocks a booking.

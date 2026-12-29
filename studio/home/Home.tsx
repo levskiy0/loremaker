@@ -19,12 +19,13 @@ function lastOpened(opened:number, now:number) {
 }
 
 function NameDialog({starter, busy, error, onSubmit, close,localFolders}:{
-  starter:Starter, busy:boolean, error:string, onSubmit:(name:string,chooseFolder:boolean)=>void, close:()=>void,localFolders?:boolean
+  starter:Starter, busy:boolean, error:string, onSubmit:(name:string,chooseFolder:boolean,samples:boolean)=>void, close:()=>void,localFolders?:boolean
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [name,setName] = useState('');
   const [chooseFolder,setChooseFolder] = useState(false);
+  const [samples,setSamples] = useState(true);
   useLayoutEffect(()=>{
     const node=dialog.current!;
     node.showModal();
@@ -33,14 +34,20 @@ function NameDialog({starter, busy, error, onSubmit, close,localFolders}:{
   },[]);
   return <dialog className="lh-name" ref={dialog} aria-labelledby="lh-new-title"
     onCancel={event=>{event.preventDefault(); if (!busy) close();}}>
-    <form onSubmit={event=>{event.preventDefault(); if (name.trim()&&!busy) onSubmit(name.trim(),chooseFolder);}}>
+    <form onSubmit={event=>{event.preventDefault(); if (name.trim()&&!busy) onSubmit(name.trim(),chooseFolder,samples);}}>
       <header>
-        <h2 id="lh-new-title">{starter.id==='blank'?'Blank project':'New '+starter.name.toLowerCase()+' project'}</h2>
+        <h2 id="lh-new-title">{starter.id==='blank'?'Blank project':starter.about?starter.name:'New '+starter.name.toLowerCase()+' project'}</h2>
         <button type="button" className="lh-icon" aria-label="Close" onClick={close} disabled={busy}><X/></button>
       </header>
       <section>
+        {starter.about&&<p className="lh-about">{starter.about}</p>}
         <label>Project name<input ref={input} value={name} onChange={e=>setName(e.target.value)} required readOnly={busy}/></label>
-        {localFolders&&starter.id==='blank'&&<>
+        {starter.about&&<>
+          <label className="lh-folder"><input type="checkbox" checked={samples} disabled={busy}
+            onChange={e=>setSamples(e.target.checked)}/>Include the sample records</label>
+          {!samples&&<small>You get the categories, fields and pages, ready for your own records.</small>}
+        </>}
+        {localFolders&&(starter.id==='blank'||starter.about)&&<>
           <label className="lh-folder"><input type="checkbox" checked={chooseFolder} disabled={busy}
             onChange={e=>setChooseFolder(e.target.checked)}/>Choose an empty folder</label>
           {!chooseFolder&&<small>LORE will create a private folder on this computer.</small>}
@@ -307,6 +314,6 @@ export function Home({adapter}:{adapter:HomeAdapter}) {
     {cover&&<CoverDialog project={cover} current={library.images.get(cover.id)} close={()=>setCover(null)}
       saved={()=>{library.refresh();setCover(null);}}/>}
     {starter&&<NameDialog starter={starter} busy={busy} error={error} close={()=>{setStarter(null);setError('');}}
-      localFolders={adapter.localFolders} onSubmit={(name,choose)=>run(()=>adapter.create(name,starter.id,choose))}/>}
+      localFolders={adapter.localFolders} onSubmit={(name,choose,samples)=>run(()=>adapter.create(name,starter.id,choose,samples))}/>}
   </div>;
 }

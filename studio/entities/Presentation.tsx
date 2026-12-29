@@ -13,7 +13,7 @@ import {renderTemplate,templateFields} from '../schema/template';
 import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
 import type {Face,Graph,Ref,Summary,Value} from '../host';
 import {More,useFaces,useFields,recordId,useKept,useLabels,useQualified,useSteady,useRequest,useWindow,useWorkspace} from './data';
-import {boundKeys,layoutOf,rowsOf} from '../presentations/model';
+import {boundKeys,isFact,layoutOf,rowsOf} from '../presentations/model';
 import {EndpointList,LayoutPage} from '../presentations/Pages';
 import {useAttributes} from '../presentations/data';
 import {RecordGrid} from '../presentations/RecordGrid';
@@ -278,7 +278,7 @@ export function Presentation({refId,full=false,editRef}:{
   const leaf=['column','endpoint','document'].includes(layout.kind)&&!children.length;
   const plain=!leaf&&layout.kind!=='process'&&(children.length>routes||!!rows.next||!routes);
   const shown=new Set(boundKeys(layout));
-  const properties=schema.data?.items.filter(({field})=>!shown.has(field.key)&&!recordColumns(field,schema.data!.types))??[];
+  const properties=schema.data?.items.filter(({field})=>(!shown.has(field.key)||layout.kind==='profile'&&!isFact(resolveType(field,schema.data!.types).type))&&!recordColumns(field,schema.data!.types))??[];
   const attributes=useAttributes(refId);
   const live=attributes.editable&&!!doc;
   const parent=useRequest(item?.parent?{type:'page',ids:[item.parent]}:undefined)?.data?.items[0];

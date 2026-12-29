@@ -62,7 +62,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const still=useSyncExternalStore(watchMotion,()=>media?.matches??true);
   const far=useSyncExternalStore(camera.subscribe,()=>camera.view.scale<.5);
   const [depth,setDepth]=useState<1|2|3>(2);
-  const look=usePreferences(),showWeak=look.weak;
+  const look=usePreferences(),showWeak=look.weak||!!page;
   const [connecting,setConnecting]=useState(false);
   const filtered=useHidden(project),hidden=page?[]:filtered,change=(ids:string[])=>setHidden(project,ids);
   const [menu,setMenu]=useState<Menu>();
@@ -219,7 +219,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     const name=edge.note||(edge.type?labels.get(edge.type)??'':'');
     return [{key:edge.family+'/'+edge.source.id+'/'+edge.id,id:edge.id,family:edge.family,from:a.key,to:b.key,
       source:slot(a,edge.source.id),target:slot(b,edge.target.id),weight,
-      label:(active||small&&edges.length<15)&&look.links&&!containment&&name?name+' · '+weight:'',
+      label:(active||small&&edges.length<15)&&look.links&&!containment&&name?page?name:name+' · '+weight:'',
       color:active?colors.get(other)!:'#a6b2c7',active,muted:peek!==undefined&&!active,arrow:!containment&&(active||structured||small)}];
   });
   // Quiet lines first, so the focused ones stay on top.
@@ -330,7 +330,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
             options={[{id:'compact',name:'Compact'},{id:'normal',name:'Normal'},{id:'wide',name:'Wide'}]}/></>}
           <Switch label="Show every name" checked={look.names==='all'} onChange={all=>setPreferences({names:all?'all':'auto'})}/>
           <Switch label="Show relation names" checked={look.links} onChange={links=>setPreferences({links})}/>
-          <Switch label="Show weak links" checked={look.weak} onChange={weak=>setPreferences({weak})}/>
+          {!page&&<Switch label="Show weak links" checked={look.weak} onChange={weak=>setPreferences({weak})}/>}
           {JSON.stringify(look)!==JSON.stringify(defaults)&&<Button onClick={()=>setPreferences(defaults)}>Reset view</Button>}
         </Popover.Content></Popover.Portal>
       </Popover.Root>

@@ -179,11 +179,12 @@ route('open',async()=>{
   const requested=select(),root=await choose();
   return root?bind(await read(root),undefined,requested):null;
 },true);
-route('create',async(name,starter,chooseFolder=false)=>{
+route('create',async(name,starter,chooseFolder=false,samples=true)=>{
   if(!confirmDiscard())return null;
-  if(typeof starter!=='string'||typeof chooseFolder!=='boolean')throw Error('Unknown starter.');
+  if(typeof starter!=='string'||typeof chooseFolder!=='boolean'||typeof samples!=='boolean')throw Error('Unknown starter.');
   const requested=select();
-  if(starter==='blank'){
+  const ready=require('../core/starters.cjs');
+  if(ready.starters.some(item=>item.id===starter)){
     if(typeof name!=='string'||!name.trim())throw Error('Enter a project name.');
     let root;
     if(chooseFolder){
@@ -194,11 +195,13 @@ route('create',async(name,starter,chooseFolder=false)=>{
       await fs.mkdir(parent,{recursive:true,mode:0o700});
       root=await fs.mkdtemp(path.join(parent,'project-'));
     }
-    try{await require('../core/v2/import.cjs').initProject(root,name.trim())}
+    try{await ready.createProject(root,name.trim(),starter,{samples})}
     catch{throw Error('Could not create this project. Choose an empty folder with write access.')}
-    return bind(await read(root),'blank',requested);
+    return bind(await read(root),starter,requested);
   }
-  if(starter==='legacy')starter='blank';
+  // The first project format stays available to people who already use it.
+  if(starter!=='legacy'&&!starter.startsWith('legacy:'))throw Error('Unknown starter.');
+  starter=starter.slice(7)||'blank';
   return saveCopy({files:[...Lore.pack(Starters.create(name,starter))]},starter);
 },true);
 route('v2:attach',async expected=>{

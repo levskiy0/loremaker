@@ -13,7 +13,7 @@ relations:
     target:
       project: project-ferry
       id: inf-database
-    weight: 1
+    weight: 2
     attributes: {}
 ---
 One schema, five tables. Every table except the timetable import is written only by Booking API.

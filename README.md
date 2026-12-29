@@ -19,7 +19,7 @@ npm start
 
 Electron opens Home. Choose **Blank project**, enter a name and click **Create project**. Your new v2 project contains only `project.md`. By default it lives in a private folder under the LORE profile. Select **Choose an empty folder** to pick the location yourself.
 
-**Open folder** and `npm start -- --project /path/to/project` open an existing v1 or v2 project in place. The four starters and **New project** (+) → **Legacy blank (v1)** use the original editor and ask for an empty folder. The arrow beside the logo returns Home.
+**Open folder** and `npm start -- --project /path/to/project` open an existing v1 or v2 project in place. **Blank project**, **Game world**, **Database**, **Small company** and **Software project** on Home create a private copy, with sample records or only the structure. **New project** (+) → **Legacy blank (v1)** uses the original editor and ask for an empty folder. The arrow beside the logo returns Home.
 
 ## Browser
 
@@ -34,7 +34,7 @@ npm run preview -- examples/approval --no-open --port 4000
 
 The first command opens a tab. The second prints a private access URL for the v1 example. Keep it on your machine. The server listens on `127.0.0.1` until you press Ctrl C. Use `--json` for integrations. Without a path, preview requires a project in the current directory.
 
-For a new v2 project run `node bin/lore.cjs init /path/to/project` then `npm run preview -- /path/to/project`. With `--no-open`, v2 writes the private link to an owner-only file and prints its location. Open the link from that file. The v2 **Commands** button (⌘ K or Ctrl K) includes **UI kit** in both hosts.
+For a new v2 project run `node bin/lore.cjs init /path/to/project`, or add `--start game|database|company|software` for a ready one and `--empty` to leave its sample records out. Then run `npm run preview -- /path/to/project`. With `--no-open`, v2 writes the private link to an owner-only file and prints its location. Open the link from that file. The v2 **Commands** button (⌘ K or Ctrl K) includes **UI kit** in both hosts.
 
 **Saving in preview writes to the selected folder.** Copy an example before experimenting. A clean window reloads disk changes automatically. If there are unsaved edits, LORE warns you so you can download a ZIP before reloading. Draft edits and playtests stay in their own window.
 
@@ -85,6 +85,10 @@ npm run package
 
 ## Примеры
 
+- [Emberfall](examples/emberfall/) — the lore of a small game: places, characters, two linked quests, upgrade trees and a plan.
+- [Market Database](examples/market/) — a shop database: tables, keys, rules, migrations and a schema board.
+- [Northlight Studio](examples/northlight/) — a five-person company: staffing, invoices, payroll, a ledger and a dashboard with decisions.
+- [Ferry](examples/ferry/) — a small product: services, an API, a database, screens and a pipeline.
 - [Согласование закупки](examples/approval/) — роли, лимиты и документы. Введи `#предложение` в поиске, чтобы найти планируемое изменение процесса.
 - [Море стекла](examples/sea-of-glass/) — 72 объекта и 255 связей. Вкладка «Квесты» открывает граф заданий с текстовыми развилками. «Прокачка» позволяет проверить, как ранг умения меняет варианты ответа.
 

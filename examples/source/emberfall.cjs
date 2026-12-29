@@ -1,0 +1,119 @@
+const { project, processes, trees, text, field, choice } = require('./kit.cjs');
+
+module.exports = () => {
+  const p = project('project-emberfall', 'Emberfall', `Emberfall is a small story game about a courier, a borrowed ship and a lighthouse that went dark. This project holds the whole design: the world, two linked quests, two upgrade trees and the plan to ship the demo.
+
+## Start here
+
+Open **The dark lighthouse** and press **Try it** to play the quest as text. Then open **Ash’s skills** to spend points, and **World map** to see who lives where.
+`, undefined, ['scenarios', 'progression']);
+  p.category('cat-place', 'Places', { color: '#e9b872', shape: 'hexagon', symbol: 'map', attributes: [
+    choice('danger', 'Danger', ['Safe', 'Risky', 'Deadly'], { default: 'safe' }), text('mood', 'Mood'), field('art', 'Concept art', 'image')],
+    presentation: { kind: 'profile', subtitle: 'mood', status: 'danger', facts: [] } });
+  p.category('cat-character', 'Characters', { color: '#96aaff', symbol: 'users', attributes: [
+    text('role', 'Role'), field('height', 'Height', 'integer', { unit: 'cm', min: 0 }), text('wants', 'Wants'),
+    field('home', 'Home', 'reference', { target: 'cat-place' }), field('portrait', 'Portrait', 'image')],
+    presentation: { kind: 'profile', subtitle: 'role', facts: ['home', 'height'] } });
+  p.category('cat-hero', 'Playable', { parent: 'cat-character', color: '#f5c65d', symbol: 'star', attributes: [
+    field('level', 'Level', 'integer', { min: 1, max: 20, default: 1 }), field('trust', 'Trust of Port Ember', 'integer', { min: 0, max: 10, default: 0 })],
+    presentation: { kind: 'profile', subtitle: 'role', facts: ['level', 'trust', 'home'] } });
+  p.category('cat-material', 'Materials', { color: '#a9b4c4', symbol: 'gem', attributes: [
+    choice('rarity', 'Rarity', ['Common', 'Rare', 'Unique'], { default: 'common' }), field('found', 'Found in', 'reference', { target: 'cat-place' })] });
+  p.category('cat-item', 'Items', { color: '#73cdb5', shape: 'square', symbol: 'package', attributes: [
+    field('material', 'Material', 'reference', { target: 'cat-material', open: true }), field('price', 'Price', 'integer', { unit: 'coins', min: 0 }), text('effect', 'Effect')],
+    presentation: { kind: 'profile', subtitle: 'effect', facts: ['material', 'price'] } });
+  p.category('cat-ship', 'Ships', { color: '#77c8ef', shape: 'hexagon', symbol: 'ship', attributes: [
+    field('crew', 'Crew', 'integer', { min: 0 }), field('speed', 'Speed', 'integer', { unit: 'knots', min: 0 })],
+    presentation: { kind: 'profile', facts: ['crew', 'speed'] } });
+  p.relation('rel-lives', 'lives in', { source: 'cat-character', target: 'cat-place', attributes: [] });
+  p.relation('rel-knows', 'knows', { source: 'cat-character', target: 'cat-character', attributes: [text('how', 'How')] });
+  p.relation('rel-carries', 'carries', { source: 'cat-character', target: 'cat-item', attributes: [] });
+  p.relation('rel-road', 'leads to', { source: 'cat-place', target: 'cat-place', attributes: [text('way', 'Way')] });
+  p.relation('rel-appears', 'takes place in', { source: 'cat-process', target: ['cat-place', 'cat-character'], attributes: [] });
+  const { process } = processes(p, { many: 'Quests',
+    attributes: [text('summary', 'Summary'), field('coins', 'Coins', 'integer', { min: 0 }), field('xp', 'Experience', 'integer', { min: 0 })],
+    presentation: { kind: 'profile', subtitle: 'summary', facts: ['coins', 'xp'] } });
+  const { tree } = trees(p, 'Upgrade trees', 'Upgrades');
+
+  p.entity('loc-port', 'Port Ember', 'cat-place', { attributes: { danger: 'safe', mood: 'Warm lamps, cold sea' }, links: [['rel-road', 'loc-coast', { way: 'Coast path, one hour' }], ['rel-road', 'loc-deep', { way: 'By ship only' }]] },
+    'The last harbour that still keeps a fire at night. Everyone here owes somebody a delivery.');
+  p.entity('loc-coast', 'Cinder Coast', 'cat-place', { attributes: { danger: 'risky', mood: 'Black sand and gulls' }, links: [['rel-road', 'loc-lighthouse', { way: 'Broken stairs' }]] },
+    'A strip of volcanic sand under the lighthouse. Low tide opens a cave with driftglass.');
+  p.entity('loc-lighthouse', 'Old lighthouse', 'cat-place', { attributes: { danger: 'risky', mood: 'Silent, smells of oil' } },
+    'Dark since the night the Warden took its lens. The first quest ends here.');
+  p.entity('loc-deep', 'The Quiet Deep', 'cat-place', { attributes: { danger: 'deadly', mood: 'No wind, no echo' } },
+    'Ships drift here with their lamps still burning. Reachable once the lighthouse shows the way.');
+
+  p.entity('hero-ash', 'Ash', 'cat-hero', { mark: 'star', attributes: { role: 'Courier', height: 172, wants: 'To pay for the ship', home: p.ref('loc-port'), level: 2, trust: 1 },
+    links: [['rel-lives', 'loc-port'], ['rel-knows', 'npc-mira', { how: 'Apprentice' }, 3], ['rel-carries', 'itm-lantern', {}, 2]] },
+    `Ash carries parcels nobody else wants to carry. The player.
+
+Ash never lies to Mira, even when a lie would be kinder. Dialogue should keep that rule.`);
+  p.entity('npc-mira', 'Mira Holt', 'cat-character', { attributes: { role: 'Lampwright', height: 164, wants: 'The lighthouse lit again', home: p.ref('loc-port') },
+    links: [['rel-lives', 'loc-port'], ['rel-knows', 'npc-warden', { how: 'Former partner' }, 2]] }, 'Built the lens of the old lighthouse. Teaches Ash to read light.');
+  p.entity('npc-warden', 'The Warden', 'cat-character', { mark: 'skull', attributes: { role: 'Keeper of the Quiet Deep', height: 198, wants: 'Nobody else to follow the light', home: p.ref('loc-deep') },
+    links: [['rel-lives', 'loc-deep'], ['rel-carries', 'itm-lens', {}, 3]] }, 'Not evil. His crew followed the light into the Deep and never came back, so he put the light out.');
+  p.entity('npc-tam', 'Tam', 'cat-character', { attributes: { role: 'Ferryman', height: 181, wants: 'A quiet season', home: p.ref('loc-port') }, links: [['rel-lives', 'loc-port'], ['rel-knows', 'hero-ash', { how: 'Lent the ship' }]] },
+    'Owns the Kestrel and lends it with a long list of rules.');
+
+  p.entity('mat-driftglass', 'Driftglass', 'cat-material', { attributes: { rarity: 'rare', found: p.ref('loc-coast') } }, 'Sea-worn volcanic glass. Holds light for a night. Collected at **Cinder Coast** when the tide is low.');
+  p.entity('mat-brass', 'Brass', 'cat-material', { attributes: { rarity: 'common', found: p.ref('loc-port') } }, 'Salvaged from ship fittings.');
+  p.entity('mat-deepsalt', 'Deepsalt', 'cat-material', { attributes: { rarity: 'unique', found: p.ref('loc-deep') } }, 'Only forms where nothing moves. Makes any lamp burn cold and blue.');
+  p.entity('itm-lantern', 'Courier lantern', 'cat-item', { attributes: { material: p.ref('mat-brass'), price: 15, effect: 'Shows hidden footprints' } }, 'The first tool. Every puzzle in the demo can be solved with it.');
+  p.entity('itm-lens', 'Lighthouse lens', 'cat-item', { mark: 'key-round', attributes: { material: p.ref('mat-driftglass'), effect: 'Lights the way to the Quiet Deep' } }, 'The object both quests are about.');
+  p.entity('itm-rope', 'Tarred rope', 'cat-item', { attributes: { material: 'Hemp and tar', price: 4, effect: 'Opens the cliff shortcut' } }, 'Sold by Tam.');
+  p.entity('ship-kestrel', 'Kestrel', 'cat-ship', { attributes: { crew: 2, speed: 7 }, links: [] }, 'A small two-mast ship with room for one cabin upgrade at a time. See **Kestrel upgrades**.');
+
+  const gte = (path, value) => ({ op: 'gte', left: { field: { ref: 'subject', path } }, right: { value } });
+  process('qst-lighthouse', 'The dark lighthouse', { order: 1, mark: 'flame', attributes: { summary: 'Find out why the light went out', coins: 40, xp: 120 },
+    scenario: { inputs: [], variables: [{ key: 'told', name: 'Mira knows', type: 'boolean' }], outputs: [{ key: 'told', name: 'Mira knows the truth', type: 'boolean' }] },
+    links: [['rel-appears', 'loc-lighthouse', {}, 3], ['rel-appears', 'npc-mira', {}, 2]] }, [
+    ['start', 'Mira asks for help', { type: 'start' }, [['climb']], {}, '"The lamp was fine," says Mira. "Somebody took the lens. Go and look before the tide does."'],
+    ['climb', 'How do you go up?', { type: 'choice' }, [['footprints', 'lantern', { label: 'Follow the footprints with the lantern' }], ['fall', 'stairs', { label: 'Run up the broken stairs' }]], {}, 'The stairs are missing every third step. Wet footprints shine on the wall.'],
+    ['fall', 'The stairs give way', { type: 'step' }, [['footprints']], {}, 'You lose an hour and a boot. The prints are still there.'],
+    ['footprints', 'A note under the lamp', { type: 'step' }, [['mira']], {}, '"It called them down. I will not let it call anyone else." Signed by the Warden.'],
+    ['mira', 'What do you tell Mira?', { type: 'choice' }, [['truth', 'truth', { label: 'The truth. Her partner did it' }], ['hide', 'hide', { label: 'Only that the lens is gone' }]], {}, 'She already has her coat on.'],
+    ['truth', 'Mira sits down', { type: 'action', action: { name: 'Mira knows', simulate: { told: { value: true } } } }, [['result']], {}, 'She is quiet for a long time. Then she hands you her own key. In the second quest she comes along.'],
+    ['hide', 'Mira nods', { type: 'action', action: { name: 'Mira does not know', simulate: { told: { value: false } } } }, [['result']], {}, 'She does not believe you. In the second quest you go alone.'],
+    ['result', 'Remember the choice', { type: 'output', outputs: { told: { input: 'told' } } }, [['end']]],
+    ['end', 'The light stays dark', { type: 'end', result: 'completed' }, [], {}, 'Reward: 40 coins and 120 experience.']
+  ], 'The first quest. It teaches the lantern and asks one honest question. Whatever you answer returns in **Into the Quiet Deep**.');
+  process('qst-deep', 'Into the Quiet Deep', { order: 2, attributes: { summary: 'Bring the lens home, or leave it', coins: 150, xp: 400 },
+    scenario: { inputs: [{ key: 'told', name: 'Mira knows the truth', type: 'boolean', required: true }], variables: [], outputs: [],
+      requires: { op: 'all', of: [{ op: 'eq', left: { completed: p.ref('qst-lighthouse') }, right: { value: true } }, gte('level', 3)] } },
+    links: [['rel-appears', 'loc-deep', {}, 3], ['rel-appears', 'npc-warden', {}, 3]] }, [
+    ['start', 'The Kestrel sails', { type: 'start' }, [['who']], {}, 'No wind, and still the ship moves.'],
+    ['who', 'Is Mira on board?', { type: 'condition', when: { op: 'eq', left: { input: 'told' }, right: { value: true } } }, [['together', 'true'], ['alone', 'false']]],
+    ['together', 'Mira speaks first', { type: 'step' }, [['warden']], {}, '"You could have asked me," she tells the Warden. He lowers his lamp.'],
+    ['alone', 'The Warden waits', { type: 'step' }, [['warden']], {}, '"She sent a courier," he says. "Of course she did."'],
+    ['warden', 'The lens is on the table', { type: 'choice' }, [
+      ['home', 'talk', { label: 'Ask him to come home', when: gte('trust', 3) }], ['taken', 'take', { label: 'Take the lens' }], ['left', 'leave', { label: 'Leave it with him' }]], {}, 'He does not try to stop you. The first answer needs trust 3 in Port Ember.'],
+    ['home', 'Two lamps return', { type: 'end', result: 'together' }, [], {}, 'The lighthouse is lit and the Warden keeps it.'],
+    ['taken', 'The light returns', { type: 'end', result: 'light' }, [], {}, 'Ships find the harbour again. Some follow the light too far.'],
+    ['left', 'The coast stays dark', { type: 'end', result: 'dark' }, [], {}, 'Nobody else is lost. Port Ember slowly empties.']
+  ], 'Opens when **The dark lighthouse** is completed **and** Ash is level 3 or higher. Three endings.');
+
+  tree('tree-ash', 'Ash’s skills', 5, [
+    ['read', 'Read the light', 3, 1, [], 'The lantern shows older footprints with each rank.'],
+    ['steps', 'Quiet steps', 2, 1, [], 'Gulls and guards notice you later.'],
+    ['climb', 'Cliff runner', 1, 2, [['steps', 1]], 'Climb without a rope.'],
+    ['memory', 'Light memory', 1, 2, [['read', 2]], 'Replay what a lamp has seen.'],
+    ['whisper', 'Speak to the Deep', 1, 3, [['memory', 1], ['climb', 1]], 'The Warden answers a question honestly.']
+  ], 'Personal upgrades. One point per level. A locked skill says what it needs.', { order: 1 });
+  tree('tree-kestrel', 'Kestrel upgrades', 4, [
+    ['hull', 'Tarred hull', 2, 1, [], 'Survive one more reef hit per rank.'],
+    ['sail', 'Storm sail', 2, 1, [['hull', 1]], '+2 knots per rank.'],
+    ['lamp', 'Bow lamp', 1, 2, [], 'See drifting wrecks in the Quiet Deep.'],
+    ['cabin', 'Second cabin', 1, 2, [['hull', 2]], 'Room for Mira.']
+  ], 'Ship upgrades use the same rules as personal skills, with their own points.', { order: 2 });
+
+  p.sheet('sheet-map', 'World map', 1, { mode: 'graph' }, [['loc-port', 0, 0], ['loc-coast', 320, -120], ['loc-lighthouse', 640, -190], ['loc-deep', 420, 250],
+    ['npc-mira', -260, -110], ['hero-ash', -300, 60], ['npc-tam', -200, 210], ['npc-warden', 720, 260], ['ship-kestrel', 170, 330]]);
+  p.plan('plan-demo', 'Demo in spring', [
+    ['write-one', 'Write the first quest', 'Ira', 'done', '2026-02-13', [], ['qst-lighthouse']],
+    ['draw-port', 'Draw Port Ember', 'Leo', 'review', '2026-02-20', [], ['loc-port']],
+    ['write-two', 'Write the second quest', 'Ira', 'doing', '2026-03-06', ['write-one'], ['qst-deep']],
+    ['balance', 'Balance both upgrade trees', 'Sam', 'todo', '2026-03-13', [], ['tree-ash', 'tree-kestrel']],
+    ['play', 'Play it from start to end', 'Sam', 'todo', '2026-03-20', ['write-two', 'draw-port', 'balance']]]);
+  return p.docs;
+};

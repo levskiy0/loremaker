@@ -1,12 +1,13 @@
 import {ArrowDown,ArrowRight,ArrowUp,ArrowUpRight,Braces,Clock3,KeyRound,Link2,Plus,UserRound} from 'lucide-react';
 import {Button} from '../kit/Controls';
-import {More,useKept,useRequest,useWindow,useWorkspace} from '../entities/data';
+import {More,useKept,useLabels,useRequest,useWindow,useWorkspace} from '../entities/data';
 import {useSchema} from '../schema/controls';
-import {readDocument,type Operation,type Summary} from '../host';
+import {readDocument,type Ref,type Operation,type Summary} from '../host';
 import {sqlIcon} from '../kit/SqlTypeCell';
 import type {Entity} from '../entities/Drafts';
-import {boundKeys,money,multiply,rowsOf,sum,words,type Layout} from './model';
-import {useAttributes,useBound} from './data';
+import {boundKeys,isFact,money,multiply,rowsOf,sum,words,type Layout} from './model';
+import {useAttributes,useBound,type Bound as BoundField} from './data';
+import {Reference} from '../entities/Fields';
 import {Heading,Inline,Verb} from './Parts';
 import {RecordGrid} from './RecordGrid';
 import {recordColumns} from './lists';
@@ -17,9 +18,21 @@ type PageProps={refId:string,category?:string,layout:Layout,full:boolean};
 type Bound=ReturnType<typeof useBound>;
 type Edit=ReturnType<typeof useAttributes>;
 
+// A linked record reads as its name, opens with a click and is chosen in place.
+function Linked({item,label=item.field.name,placeholder,onChange}:{item:BoundField,label?:string,placeholder?:string,onChange?:(next?:Ref)=>Promise<unknown>}){
+  const {project}=useSchema(),{onSelect,openWorkspace,notice}=useWorkspace();
+  const ref=item.value&&typeof item.value==='object'?item.value as Ref:undefined,own=typeof item.value==='string'?item.value:undefined;
+  const names=useLabels(onChange||!ref?[]:[ref]);
+  const open=()=>{if(ref)ref.project===project?onSelect(ref.id):openWorkspace(ref)};
+  if(!onChange)return ref?<button type="button" className="lp-linked" onClick={open}>{names(ref)??'Linked record'}</button>:<span>{own??placeholder}</span>;
+  const change=(next?:Ref|string)=>void onChange(next as Ref).catch((error:Error)=>notice(error.message));
+  return <Reference label={label} placeholder={placeholder} target={item.field.target} value={ref} words={own} own={item.field.open?{use:change}:undefined}
+    onChange={change} chip={{open,...!item.field.required&&ref&&{clear:()=>change()}}}/>;
+}
 function Editable({bound,edit,name,label,placeholder,mono}:{bound:Bound,edit:Edit,name:unknown,label?:string,placeholder?:string,mono?:boolean}){
   const item=bound.get(name);
   if(!item)return null;
+  if(item.type==='reference')return <Linked item={item} label={label} placeholder={placeholder} onChange={edit.editable?next=>edit.set(item.key,next):undefined}/>;
   const simple=['text','url','integer','number','decimal','date','enum'].includes(item.type);
   return <Inline label={label??item.field.name} value={words(item.value)} options={item.options} placeholder={placeholder} mono={mono}
     onSave={edit.editable&&simple?async text=>{
@@ -40,7 +53,7 @@ export function Status({bound,edit,name,plain}:{bound:Bound,edit:Edit,name:unkno
 }
 function Profile({refId,category,layout}:PageProps){
   const bound=useBound(category,refId,boundKeys(layout)),edit=useAttributes(refId);
-  const facts=Array.isArray(layout.facts)?layout.facts.filter(key=>bound.get(key)):[];
+  const facts=Array.isArray(layout.facts)?layout.facts.filter(key=>isFact(bound.get(key)?.type??'')):[];
   if(!bound.ready)return null;
   return <div className="lp-profile">
     <p className="lp-subtitle"><Editable bound={bound} edit={edit} name={layout.subtitle}/><Status bound={bound} edit={edit} name={layout.status}/></p>

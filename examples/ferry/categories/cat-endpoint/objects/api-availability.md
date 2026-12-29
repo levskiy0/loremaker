@@ -92,7 +92,7 @@ relations:
     target:
       project: project-ferry
       id: col-sailings-id
-    weight: 1
+    weight: 2
     attributes: {}
 ---
 Lists open seats on a sailing. Availability can change before checkout.

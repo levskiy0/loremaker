@@ -5,8 +5,8 @@ const field = (key, name, type, more) => ({ key, name, type, ...more });
 const choice = (key, name, options, more) => ({ key, name, type: 'enum',
   options: options.map(option => typeof option === 'string' ? { key: option.toLowerCase().replaceAll(' ', '-'), name: option } : option), ...more });
 
-function project(id, name, body, graph) {
-  const docs = [{ lore: 2, kind: 'project', id, name, modules: [], ...(graph && { graph }), body }];
+function project(id, name, body, graph, modules = []) {
+  const docs = [{ lore: 2, kind: 'project', id, name, modules, ...(graph && { graph }), body }];
   let edges = 0;
   const add = (kind, itemId, title, data = {}, article = '') => {
     docs.push({ lore: 2, kind, id: itemId, name: title, ...data, body: article });
@@ -18,9 +18,15 @@ function project(id, name, body, graph) {
     category: (itemId, title, data) => add('category', itemId, title, data),
     type: (itemId, title, attributes, data) => add('type', itemId, title, { attributes, ...data }),
     relation: (itemId, title, data) => add('relation', itemId, title, data),
+    sheet: (itemId, title, order, view, placements = [], links = []) => add('sheet', itemId, title, { order,
+      view: { layout: 'manual', ...view },
+      placements: placements.map(([target, x, y], i) => ({ id: 'place-' + (i + 1), ref: { project: id, id: target }, x, y })), links }),
+    plan: (itemId, title, tasks) => add('plan', itemId, title, { tasks: tasks.map(([taskId, name, owner, status, due, requires = [], targets = []]) =>
+      ({ id: taskId, title: name, owner, status, due, ...(requires.length && { requires }),
+        ...(targets.length && { targets: targets.map(target => ({ project: id, id: target })) }) })) }),
     entity: (itemId, title, category, { links = [], ...data } = {}, article = '') => add('entity', itemId, title, {
       category, ...data,
-      ...(links.length && { relations: links.map(([type, target, attributes = {}, weight = 1]) =>
+      ...(links.length && { relations: links.map(([type, target, attributes = {}, weight = 2]) =>
         ({ id: 'edge-' + ++edges, type, target: { project: id, id: target }, weight, attributes })) })
     }, article)
   };
@@ -90,4 +96,37 @@ function api(p) {
   return { endpoint };
 }
 
-module.exports = { project, database, api, text, field, choice };
+// A process anyone can step through: named steps, typed answers, saved branches.
+function processes(p, names = {}) {
+  p.category('cat-process', names.many ?? 'Processes', { role: 'scenario', color: '#7f9bff', symbol: 'workflow', allowedChildren: ['cat-step'],
+    attributes: names.attributes ?? [], ...(names.presentation && { presentation: names.presentation }) });
+  p.category('cat-step', 'Steps', { role: 'step', color: '#8f96ab', symbol: 'bolt', attributes: names.step ?? [] });
+  p.relation('rel-then', 'Then', { role: 'transition', source: 'cat-step', target: 'cat-step' });
+  // Each step: [key, name, step data, [[target, outcome, extra]], entity data, article]
+  const process = (id, title, { scenario = {}, ...data }, steps, article) => {
+    p.entity(id, title, 'cat-process', { ...data, scenario }, article);
+    steps.forEach(([key, name, step, next = [], extra = {}, text = ''], order) => p.entity(id + '-' + key, name, 'cat-step', {
+      parent: id, order, step, ...extra,
+      ...(next.length && { relations: next.map(([target, outcome, more], i) => ({ id: 'then-' + (i + 1), type: 'rel-then',
+        target: p.ref(id + '-' + target), weight: 1, ...(outcome && { outcome }), ...more })) })
+    }, text));
+  };
+  return { process };
+}
+function trees(p, many = 'Skill trees', one = 'Skills') {
+  p.category('cat-tree', many, { role: 'tree', color: '#59c7a7', symbol: 'trending-up', allowedChildren: ['cat-rank'] });
+  p.category('cat-rank', one, { role: 'rank', color: '#e2a55e', symbol: 'sparkles' });
+  p.relation('rel-needs', 'Needs', { role: 'prerequisite', source: 'cat-rank', target: 'cat-rank',
+    attributes: [field('rank', 'Rank', 'integer', { min: 1, default: 1 })] });
+  // Each skill: [key, name, max rank, cost, [[needed key, rank]], what it gives]
+  const tree = (id, title, points, skills, article, data) => {
+    p.entity(id, title, 'cat-tree', { ...data, progression: { points, subjectCategory: 'cat-hero' } }, article);
+    skills.forEach(([key, name, maxRank, cost, needs, gives], order) => p.entity(id + '-' + key, name, 'cat-rank', {
+      parent: id, order, progression: { maxRank, cost },
+      links: needs.map(([need, rank]) => ['rel-needs', id + '-' + need, { rank }])
+    }, gives));
+  };
+  return { tree };
+}
+
+module.exports = { processes, trees, project, database, api, text, field, choice };

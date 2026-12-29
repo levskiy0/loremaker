@@ -4,6 +4,7 @@ import {Dialog} from './kit/Overlays';
 import {Glyph} from './entities/Picture';
 import {useFaces,useKept,useRequest,useWorkspace} from './entities/data';
 import {useDefinitions,useSchema} from './schema/controls';
+import {modes,PageIcon,usePages} from './pages/data';
 import type {Page,Summary} from './host';
 import './quick.css';
 
@@ -13,7 +14,7 @@ type Choice={id:string,name:string,detail?:string,icon:ReactNode,inside?:boolean
 // One place to get anywhere: open a record, browse a category or run a command.
 export function QuickOpen({actions,recent,initial='',close}:{actions:Action[],recent:string[],initial?:string,close:()=>void}){
   const {project,editable}=useSchema();
-  const {onSelect}=useWorkspace();
+  const {onSelect,openPage}=useWorkspace();
   const [text,setText]=useState(initial);
   const [inside,enter]=useState<{id:string,name:string}>();
   const [limit,grow]=useState(20);
@@ -30,12 +31,19 @@ export function QuickOpen({actions,recent,initial='',close}:{actions:Action[],re
   const definitions=useDefinitions('category',editable&&!inside);
   const categories=definitions.items.filter(item=>item.name?.toLowerCase().includes(wanted.toLowerCase())).slice(0,wanted?4:12);
   const records:Summary[]=wanted||inside?kept?.items??[]:last.flatMap(id=>visited?.data?.items.find(item=>item.ref.id===id)??[]);
+  const usable=usePages();
   const change=(value:string)=>{setText(value);pick(undefined);grow(20)};
   const browse=(category?:{id:string,name:string})=>{enter(category);change('');field.current?.focus()};
   const {faces}=useFaces(records.map(item=>item.ref.id));
   const owners=[...new Set(records.flatMap(item=>item.parent?[item.parent]:[]))].slice(0,50);
   const parents=new Map(useRequest(owners.length?{type:'page',ids:owners}:undefined)?.data?.items.map(item=>[item.ref.id,item.name]));
-  const places:Choice[]=records.map(item=>{
+  // A process is a record as well. It is offered once, as the page people know.
+  const pages=inside?[]:usable.items.filter((item,i,all)=>all.findIndex(other=>other.ref.id===item.ref.id)===i&&item.name.toLowerCase().includes(wanted.toLowerCase())).slice(0,wanted?6:8);
+  const sheets:Choice[]=pages.map(({ref,name,mode,page})=>({id:'page/'+ref.id,name,icon:<PageIcon mode={mode} kind={page.kind}/>,
+    detail:page.kind==='flow'?'Process':page.kind==='tree'?'Skill tree':modes[mode]?.name,
+    run:wiki=>wiki&&(page.kind==='flow'||page.kind==='tree')?onSelect(ref.id,'Wiki'):openPage(page)}));
+  const opened=new Set(pages.map(item=>item.ref.id));
+  const places:Choice[]=records.filter(item=>!opened.has(item.ref.id)).map(item=>{
     const face=faces.get(item.ref.id);
     return {id:'record/'+item.ref.id,name:item.name??'Untitled',icon:<Glyph face={face}/>,
       detail:[face?.categoryName,item.parent&&parents.get(item.parent)].filter(Boolean).join(' · '),
@@ -46,7 +54,7 @@ export function QuickOpen({actions,recent,initial='',close}:{actions:Action[],re
     run:()=>browse({id:ref.id,name:name!})}));
   const commands:Choice[]=inside?[]:actions.filter(item=>item.name.toLowerCase().includes(wanted.toLowerCase()))
     .map(({id,name,run,icon})=>({id:'command/'+id,name,run,icon:icon??<ArrowRight size={15}/>}));
-  const all=[...places,...groups,...commands];
+  const all=[...sheets,...places,...groups,...commands];
   const pending=!!(wanted||inside)&&!found?.data&&!found?.error;
   // The highlight never moves to another action while Enter is on its way.
   const index=picked===undefined?0:all.findIndex(item=>item.id===picked);
@@ -72,6 +80,7 @@ export function QuickOpen({actions,recent,initial='',close}:{actions:Action[],re
             e.preventDefault();
           }}/></div>
       <div id={base} ref={list} role="listbox" aria-label="Results" className="lq-list" aria-busy={pending}>
+        {!!sheets.length&&<><h3>Pages</h3>{sheets.map(option)}</>}
         {!!places.length&&<><h3>{inside?inside.name:wanted?'Records':'Recent'}</h3>{places.map(option)}</>}
         {!!groups.length&&<><h3>{wanted?'Categories':'Browse'}</h3>{groups.map(option)}</>}
         {!!commands.length&&<><h3>Commands</h3>{commands.map(option)}</>}

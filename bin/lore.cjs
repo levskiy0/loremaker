@@ -29,10 +29,10 @@ function openURL(url) {
 
 async function main(){
   const {positionals:[cmd,dir,...extra],values}=parseArgs({allowPositionals:true, options:{
-    port:{type:'string'},workspace:{type:'string',multiple:true},profile:{type:'string'},out:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
+    port:{type:'string'},workspace:{type:'string',multiple:true},profile:{type:'string'},out:{type:'string'},start:{type:'string'},name:{type:'string'},empty:{type:'boolean'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
   }});
   if (!cmd||values.help){
-    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--workspace <dir>] [--port 4000] [--no-open] [--json]\n  Repeat --workspace for each other v2 project to read during this session.\n  Defaults to the current project. Choose an example with lore preview examples/sea-of-glass.\nlore mcp <project> [--profile support|planner]\n  v2 projects require an owner-configured profile. See docs/agent-access.md.\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
+    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--workspace <dir>] [--port 4000] [--no-open] [--json]\n  Repeat --workspace for each other v2 project to read during this session.\n  Defaults to the current project. Choose an example with lore preview examples/sea-of-glass.\nlore mcp <project> [--profile support|planner]\n  v2 projects require an owner-configured profile. See docs/agent-access.md.\nlore validate <project>\nlore init <dir> [--name <name>] [--start game|database|company|software] [--empty]\n  --start copies a ready project. --empty keeps its structure without the sample records.\nlore import-v1 <dir> --out <empty-dir>');
     return;
   }
   if(extra.length)throw Error('Specify one project directory.');
@@ -40,10 +40,12 @@ async function main(){
   if(values.profile!==undefined&&cmd!=='mcp')throw Error('Only mcp accepts --profile.');
   if(values.workspace && cmd!=='preview')throw Error('Only preview accepts --workspace.');
   if(values.workspace?.some(dir=>!dir.trim()))throw Error('Specify a workspace folder.');
+  if([values.start,values.name,values.empty].some(value=>value!==undefined)&&cmd!=='init')throw Error('Only init accepts --start, --name and --empty.');
+  if(values.empty&&!values.start)throw Error('--empty needs --start.');
   const root=path.resolve(dir||'.');
   if(cmd==='init'){
     if(!dir)throw Error('Usage: lore init <dir>');
-    console.log(JSON.stringify(await require('../core/v2/import.cjs').initProject(root)));
+    console.log(JSON.stringify(await require('../core/starters.cjs').createProject(root,values.name??path.basename(root),values.start,{samples:!values.empty})));
     return;
   }
   if(cmd==='import-v1'){

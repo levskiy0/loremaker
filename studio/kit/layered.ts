@@ -6,7 +6,7 @@ export type Spot={x:number,y:number};
 export type Placed={points:Map<string,Spot>,routes:Map<string,Spot[]>,width:number,height:number};
 
 type Cell={id:string,size:number,depth:number,dummy?:boolean,at:number};
-const gap={layer:92,node:26,part:64};
+const gap={layer:72,node:26,part:64};
 
 function parts(boxes:Box[],arrows:Arrow[]){
   const around=new Map<string,string[]>(boxes.map(box=>[box.id,[]]));

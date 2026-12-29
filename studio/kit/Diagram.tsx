@@ -10,7 +10,7 @@ export type DiagramNode={id:string,width:number,height:number,label:string,conte
   // Where arrows of a named row leave the box, measured from its middle.
   ports?:Record<string,number>};
 export type DiagramEdge={id:string,from:string,to:string,label?:string,tone?:'active'|'error'|'quiet',port?:string,dashed?:boolean};
-type Props={label:string,nodes:DiagramNode[],edges:DiagramEdge[],direction?:'right'|'down',selected?:string,current?:string,
+type Props={label:string,nodes:DiagramNode[],edges:DiagramEdge[],direction?:'right'|'down'|'auto',selected?:string,current?:string,
   onSelect?:(id?:string)=>void,onOpen?:(id:string)=>void,onConnect?:(from:string,to?:string)=>void,
   // Width on the right that a floating panel covers.
   aside?:number,children?:ReactNode};
@@ -33,11 +33,22 @@ export function route(points:Spot[],direction:'right'|'down'):string{
 }
 
 // Boxes and arrows with an automatic layout: schemas, flows, plans and trees.
-export function Diagram({label,nodes,edges,direction='right',selected,current,onSelect,onOpen,onConnect,aside=0,children}:Props){
+export function Diagram({label,nodes,edges,direction:wanted='right',selected,current,onSelect,onOpen,onConnect,aside=0,children}:Props){
   const surface=useRef<HTMLDivElement>(null),world=useRef<HTMLDivElement>(null);
   const [camera]=useState(()=>new Camera());
   const [line,setLine]=useState<{from:string,to:Spot}>();
   const [hover,setHover]=useState<string>();
+  const [room,measure]=useState<{width:number,height:number}>();
+  useLayoutEffect(()=>{const box=surface.current;if(box?.clientWidth)measure({width:box.clientWidth-96-aside,height:box.clientHeight-212})},[]);
+  // The way that shows more of the picture at a readable size. It is chosen
+  // once, so adding a step never turns the whole drawing around.
+  const settled=useRef<'right'|'down'>(undefined);
+  if(wanted==='auto'&&!settled.current&&room&&nodes.length){
+    const size=(way:'right'|'down')=>{const {width,height}=layered(nodes,edges,way);return Math.min(1,room.width/width,room.height/height)};
+    const across=size('right');
+    settled.current=across>=.85||across>=size('down')?'right':'down';
+  }
+  const direction=wanted==='auto'?settled.current??'right':wanted;
   const key=JSON.stringify([direction,nodes.map(node=>[node.id,node.width,node.height]),edges.map(edge=>[edge.id,edge.from,edge.to])]);
   const placed=useMemo(()=>layered(nodes,edges,direction),[key]);
   const byId=new Map(nodes.map(node=>[node.id,node]));
@@ -153,7 +164,7 @@ export function Diagram({label,nodes,edges,direction='right',selected,current,on
   const lead=hover??selected??current;
   const scale=useSyncExternalStore(camera.subscribe,()=>Math.round(camera.view.scale*100));
   return <section className="lg-diagram" aria-label={label}>
-    <div className="lg-surface" ref={surface} data-connecting={!!line||undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <div className="lg-surface" data-way={direction} ref={surface} data-connecting={!!line||undefined} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <div className="lg-world" ref={world}>
         <svg aria-hidden="true" className="lg-lines"><defs>
           {['','active','error'].map(tone=><marker key={tone} id={'lg-tip-'+tone} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
@@ -173,9 +184,12 @@ export function Diagram({label,nodes,edges,direction='right',selected,current,on
           const a=byId.get(edge.from),b=byId.get(edge.to),p=placed.points.get(edge.from),q=placed.points.get(edge.to);
           if(!a||!b||!p||!q)return null;
           const lane=placed.routes.get(edge.id)??[],start=edgeOf(a,p,1,direction,edge.port),end=lane[0]??edgeOf(b,q,-1,direction);
-          // Labels sit near the source, where parallel branches are apart.
+          // Labels sit near the source, where parallel branches are apart. Going
+          // down they are side by side, so every other one stands lower.
+          const beside=direction==='down'?edges.filter(item=>item.from===edge.from&&item.label):[];
+          const along=beside.length>1?.7:.5,deep=beside.length>1?beside.indexOf(edge)%2?.74:.27:.5;
           return <span key={edge.id} className="lg-label" data-tone={edge.tone??(lead===edge.from||lead===edge.to?'active':undefined)}
-            style={{left:start.x+(end.x-start.x)*.5,top:start.y+(end.y-start.y)*.5}}>{edge.label}</span>;
+            style={{left:start.x+(end.x-start.x)*along,top:start.y+(end.y-start.y)*deep}}>{edge.label}</span>;
         })}
         {nodes.map(node=>{
           const at=placed.points.get(node.id)!;

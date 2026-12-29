@@ -103,10 +103,10 @@ export function Flow({id}:{id:string}){
     return {id:item.id,width:226,height:64,label:(item.name??'Step')+', '+kindNames[item.kind]+(bad?', needs attention':''),tone:bad?'error':been.has(item.id)?'ready':undefined,shape:item.kind==='start'||item.kind==='end'?'pill':undefined,
       content:<span className="lw-box" data-kind={item.kind}><i>{bad?<CircleAlert size={17}/>:icons[item.kind]}</i><span><strong>{item.name}</strong><small>{line||kindNames[item.kind]}</small></span></span>};
   });
-  const lines=steps.flatMap(item=>item.transitions.filter(way=>flow.steps[way.to]).map((way):DiagramEdge=>({id:way.id,from:item.id,to:way.to,label:way.label??(item.kind==='condition'?outcomeName(item.kind,way.outcome):undefined),
+  const lines=steps.flatMap(item=>item.transitions.filter(way=>flow.steps[way.to]).map((way):DiagramEdge=>({id:item.id+'/'+way.id,from:item.id,to:way.to,label:way.label??(item.kind==='condition'?outcomeName(item.kind,way.outcome):undefined),
     tone:at===way.to&&been.has(item.id)?'active':undefined})));
   return <div className="lp-canvas">
-    <Diagram label={'Process '+flow.name} nodes={boxes} edges={lines} selected={picked} current={at} onSelect={select}
+    <Diagram direction="auto" label={'Process '+flow.name} nodes={boxes} edges={lines} selected={picked} current={at} onSelect={select}
       onOpen={target=>{const call=flow.steps[target]?.call;if(call)openPage({kind:'flow',id:call.id});else if(target)onSelect(target,'Wiki')}} onConnect={editable?(from,to)=>{if(to)void link(from,to)}:undefined}/>
     <PageHead id={id} kind="flow" name={flow.name??'Process'} floating>
       {editable&&<Menu label="Add step" text="Step" icon={<Plus size={15}/>} commands={addable.map(kind=>({name:kindNames[kind],icon:icons[kind],run:()=>void add(kind)}))}/>}

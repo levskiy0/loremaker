@@ -1,6 +1,14 @@
 export type Section = 'Home' | 'Starred' | 'Browse' | 'Search';
 export type View = 'list' | 'grid';
-export type Starter = {id:string, name:string};
+export type Starter = {id:string, name:string, about?:string};
+// These become complete projects in the current format. The host copies them.
+export const readyStarts:Starter[] = [
+  {id:'blank', name:'Blank'},
+  {id:'game', name:'Game world', about:'Characters, places, two linked quests and upgrade trees.'},
+  {id:'database', name:'Database', about:'Tables with their columns and keys, rules, migrations and a plan.'},
+  {id:'company', name:'Small company', about:'Five people, a staffing table, invoices, a ledger and a dashboard.'},
+  {id:'software', name:'Software project', about:'Services, an API with its answers, a database and screens.'}
+];
 export type Project = {
   id:string, name:string, opened:number, starred:boolean,
   starter?:string, detail?:string
@@ -10,7 +18,7 @@ export type HomeAdapter = {
   location:string;
   list:()=>Promise<Project[]>;
   open:(id:string)=>Promise<void>;
-  create:(name:string, starter:string,chooseFolder?:boolean)=>Promise<void>;
+  create:(name:string, starter:string,chooseFolder?:boolean,samples?:boolean)=>Promise<void>;
   localFolders?:boolean;
   showKit?:()=>void;
   importFolder:()=>Promise<void>;

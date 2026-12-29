@@ -20,7 +20,7 @@ relations:
     target:
       project: project-ferry
       id: api-cancel-booking
-    weight: 1
+    weight: 2
     attributes:
       why: Cancel button
 ---

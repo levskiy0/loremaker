@@ -51,3 +51,6 @@
 .lp-methods .lk-button small{display:block;color:var(--lk-muted);font-size:12.5px;margin-top:1px}
 .lp-methods .lk-button>svg{color:var(--lk-muted)}
 @media(hover:none){.lp-move{opacity:1}}
+.lp-facts .lp-chip{margin-left:-6px}
+.lp-facts .lp-chip[data-empty]{margin:-4px 0 0}
+.lk-kit .lp-linked{color:var(--lk-accent);text-align:left}

@@ -22,7 +22,7 @@ relations:
     target:
       project: project-ferry
       id: inf-cluster
-    weight: 1
+    weight: 2
     attributes: {}
 ---
 Answers one question: is this seat free on this sailing right now?

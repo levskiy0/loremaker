@@ -83,9 +83,10 @@ async function run(){
     const destination=path.join(dir,folder);
     await fs.mkdir(destination);
     await app.evaluate((_,root)=>{globalThis.selection=globalThis.interruptCopy=root},await fs.realpath(destination));
-    await submit();
-    await expect(warning).toContainText(/inspect.*folder/i);
-    await expect(warning).not.toContainText(dir);
+    const told=await submit();
+    if(warning)await expect(warning).toContainText(/inspect.*folder/i);
+    else expect(told).toMatch(/inspect.*folder/i);
+    expect(warning?await warning.textContent():told).not.toContain(dir);
     expect(await fs.readFile(path.join(destination,'project.md'),'utf8')).toContain('Concurrent edit');
   }
   const button=name=>page.getByRole('button',{name,exact:true});
@@ -161,13 +162,15 @@ async function run(){
     await expect(button('Unstar 森 🌲')).toBeVisible();
     console.log('Clean Home startup, cancellation, blank creation, dirty guard and save passed');
 
+    // Projects in the first format are made by the host for older workflows.
+    const legacy=kind=>page.evaluate(kind=>loreDesktop.create('Orders',kind).then(()=>'',error=>error.message),kind);
     await pick(first);
-    await start('Database','Orders');
-    await expect(page.getByRole('alert')).toContainText(/empty folder/i);
+    expect(await legacy('legacy:database')).toMatch(/empty folder/i);
     expect((await readProject(first)).model.title).toBe('森 🌲');
-    await partialCopy('interrupted-create',()=>button('Create project').click(),page.getByRole('alert'));
+    await partialCopy('interrupted-create',()=>legacy('legacy:database'));
     await pick(second);
-    await button('Create project').click();
+    expect(await legacy('legacy:database')).toBe('');
+    await page.reload();
     await title('Orders');
     await expect(page.locator('#viewport')).toContainText('users');
     await page.locator('#details').click();
@@ -320,7 +323,8 @@ async function run(){
     const api=path.join(dir,'api');
     await fs.mkdir(api);
     await pick(api);
-    await start('Architecture','Method edits');
+    expect(await page.evaluate(()=>loreDesktop.create('Method edits','legacy:architecture').then(()=>'',error=>error.message))).toBe('');
+    await page.reload();
     await title('Method edits');
     await page.locator('#wikiMode').click();
     const article=page.locator('#article'), editor=page.locator('#wikiEditor');

@@ -154,13 +154,14 @@
 .la-article .li-actions{position:absolute;right:0;bottom:21px;margin:0}
 .la-article .li-identity{padding-right:130px}
 .lp-chip{min-width:0;max-width:100%}
+.lp-facts .lp-chip,.lp-subtitle .lp-chip{display:inline-flex;width:auto}
 .lp-chip.lk-tag{padding:0 2px 0 0;gap:0;min-height:26px}
 .lp-chip[data-default]{background:#ffffff12;color:var(--lk-secondary)}
-.lk-kit .lp-props .lp-chip .lk-combo{width:auto;min-width:0;min-height:26px;padding:0 4px 0 8px;border-radius:5px;color:inherit;background:none;box-shadow:none}
-.lk-kit .lp-props .lp-chip .lk-combo>svg:last-child{display:none}
-.lk-kit .lp-props .lp-chip .lk-combo:is(:hover,:focus-visible,[aria-expanded=true]){background:#ffffff14}
-.lk-kit .lp-props .lp-chip[data-empty] .lk-combo{padding-inline:0 8px;color:var(--lk-muted)}
-.lk-kit .lp-props .lp-chip[data-empty] .lk-combo:hover{background:none;color:var(--lk-text)}
+.lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip .lk-combo{width:auto;min-width:0;min-height:26px;padding:0 4px 0 8px;border-radius:5px;color:inherit;background:none;box-shadow:none}
+.lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip .lk-combo>svg:last-child{display:none}
+.lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip .lk-combo:is(:hover,:focus-visible,[aria-expanded=true]){background:#ffffff14}
+.lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip[data-empty] .lk-combo{padding-inline:0 8px;color:var(--lk-muted)}
+.lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip[data-empty] .lk-combo:hover{background:none;color:var(--lk-text)}
 .ld-reading[data-compact]{max-height:148px;overflow:hidden;margin-top:9px;line-height:1.6;color:var(--lk-secondary);cursor:text}
 /* Numbers in a cell: the value, a quiet unit and two steps that wait for the pointer. */
 .lk-kit .lp-props td>.lk-number{margin-left:0;min-height:30px;padding:0 2px 0 0;gap:0;box-shadow:none;background:none;border-radius:0}

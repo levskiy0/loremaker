@@ -47,7 +47,15 @@ export function project(window:Window,sheet:Sheet):SceneModel{
       const group=overrides.get(key);
       if(group)group.forEach(add);else add(derivedPlacement(item.ref,reserved));
     }
-  }else for(const placement of sheet.placements)add(placement);
+  }else{
+    for(const placement of sheet.placements)add(placement);
+    // Rows are part of a placed table. They carry its keys, not cards.
+    const open=new Set([...staged.values()].filter(item=>window.rows?.has(item.key)).map(item=>address(item.ref)));
+    const reserved=new Set(sheet.placements.map(item=>item.id));
+    for(const [key,item] of allowed){
+      if(item.parent&&!used.has(key)&&open.has(address({project:item.ref.project,id:item.parent})))add(derivedPlacement(item.ref,reserved));
+    }
+  }
   const placements:ScenePlacement[]=[],endpoints:Anchor[]=[],proxies:Anchor[]=[];
   const containers=new Map<string,ScenePlacement>();
   for(const placement of staged.values()){

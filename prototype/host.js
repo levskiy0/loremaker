@@ -69,7 +69,7 @@ function applySnapshot(data,preserve=false){
   boot(next,state);
 }
 function showDesktopHome(){
-  LoreHome.desktop($('home'),desktop,Starters.list,data=>{
+  LoreHome.desktop($('home'),desktop,data=>{
     applySnapshot(data);graph.focus();
   },projectError);
 }

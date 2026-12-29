@@ -93,9 +93,22 @@ function Cover({image}:{image:Blob}) {
   return <img ref={ref} alt="" loading="lazy" draggable={false}/>;
 }
 
+function Company() {
+  return <>
+    <g fill="#212837" stroke="#3b465e">
+      <rect x="12" y="12" width="82" height="40" rx="7"/><rect x="104" y="12" width="84" height="40" rx="7"/>
+      <rect x="12" y="62" width="112" height="46" rx="7"/><rect x="134" y="62" width="54" height="46" rx="7"/>
+    </g>
+    <g fontSize="9" fill="#aab4c9"><text x="21" y="26">To pay</text><text x="113" y="26">Salaries</text></g>
+    <g fontSize="14" fontWeight="650" fill="#f4f7fd"><text x="21" y="43">1 200</text><text x="113" y="43">14 300</text></g>
+    <g fill="#7d8ff2">{[14,20,11,27,33].map((height,i)=><rect key={i} x={24+i*19} y={101-height} width="11" height={height} rx="2.5" fill={i===4?'#a9b7ff':undefined}/>)}</g>
+    <g fill="none" stroke="#71d9c2" strokeWidth="1.6" strokeLinecap="round"><path d="M144 77l3 3 5-6M144 94l3 3 5-6"/><path d="M160 78h18M160 95h13" stroke="#aab4c9"/></g>
+  </>;
+}
+
 export function Preview({kind, starter=false, image}:{kind?:string, starter?:boolean, image?:Blob}) {
-  const Drawing = kind==='architecture'?Architecture:kind==='database'?Schema:
-    kind==='process'?Process:kind==='story'?Story:null;
+  const Drawing = kind==='architecture'||kind==='software'?Architecture:kind==='database'?Schema:
+    kind==='process'?Process:kind==='story'||kind==='game'?Story:kind==='company'?Company:null;
   return <span className={'lh-preview '+(starter&&kind==='blank'?'lh-blank':'')} aria-hidden="true">
     {image?<Cover image={image}/>:Drawing?<svg viewBox="0 0 200 120" className="lh-art"><Drawing/></svg>:
       starter?<Plus size={36} strokeWidth={1.6}/>:<File size={24} strokeWidth={1.5}/>}

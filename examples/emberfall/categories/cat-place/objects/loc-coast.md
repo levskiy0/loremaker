@@ -1,0 +1,20 @@
+---
+lore: 2
+kind: entity
+id: loc-coast
+name: Cinder Coast
+category: cat-place
+attributes:
+  danger: risky
+  mood: Black sand and gulls
+relations:
+  - id: edge-3
+    type: rel-road
+    target:
+      project: project-emberfall
+      id: loc-lighthouse
+    weight: 2
+    attributes:
+      way: Broken stairs
+---
+A strip of volcanic sand under the lighthouse. Low tide opens a cave with driftglass.

@@ -577,6 +577,10 @@ async function initProject(directory, name = path.basename(path.resolve(director
   return publish(destination(directory), [manifest(name)]);
 }
 
+async function createFrom(directory, docs) {
+  return publish(destination(directory), docs);
+}
+
 async function importV1(source, destinationPath) {
   const root = await projectRoot(source);
   const dest = destination(destinationPath, root);
@@ -590,4 +594,4 @@ async function importV1(source, destinationPath) {
   return { receipt, idMap, warnings, counts: counts(docs), copiedFiles };
 }
 
-module.exports = { initProject, importV1, validateProject, counts };
+module.exports = { initProject, createFrom, importV1, validateProject, counts };

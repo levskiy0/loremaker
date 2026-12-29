@@ -37,6 +37,9 @@ export function boundKeys(layout:Layout){
   return [...new Set(keys.filter((key):key is string=>typeof key==='string'&&!!key))];
 }
 
+// A fact is one short value. Lists, pictures and files keep their full row.
+export const isFact=(type:string)=>['text','url','integer','number','decimal','date','enum','boolean','reference'].includes(type);
+
 export type Row=Record<string,unknown>;
 export const isRow=(value:unknown):value is Row=>!!value&&typeof value==='object'&&!Array.isArray(value);
 export const rowsOf=(value:unknown):Row[]=>Array.isArray(value)?value.filter(isRow):[];

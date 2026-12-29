@@ -23,7 +23,7 @@ relations:
     target:
       project: project-ferry
       id: svc-notifier
-    weight: 1
+    weight: 2
     attributes:
       why: Send the ticket
   - id: edge-7
@@ -38,7 +38,7 @@ relations:
     target:
       project: project-ferry
       id: inf-cluster
-    weight: 1
+    weight: 2
     attributes: {}
 ---
 Checks availability, reserves a seat and manages a passenger's booking.

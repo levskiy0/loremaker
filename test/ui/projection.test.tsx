@@ -6,7 +6,7 @@ import {ProjectShell} from '../../studio/ProjectShell';
 import {connectHost,type Ref} from '../../studio/host';
 import {ViewEditor} from '../../studio/views/ViewEditor';
 import {resolveRenderer,resolveAppearance,type View} from '../../studio/views/registry';
-import {project,type Sheet} from '../../studio/views/Projection';
+import {placementKey,project,type Sheet} from '../../studio/views/Projection';
 
 Object.assign(HTMLDialogElement.prototype,{
   showModal(this:HTMLDialogElement){this.open=true},
@@ -246,4 +246,19 @@ test('the kit demonstrates empty frames and persists repair of a missing rendere
     await user.click(screen.getByRole('button',{name:'Graph appearance'}));
     expect(preview()).not.toHaveTextContent(/unavailable/i);
   }finally{instance.unmount()}
+});
+
+test('a board shows the keys between two tables though their rows were never placed',()=>{
+  const at=(id:string)=>({project:'demo',id}),row=(id:string,parent:string,order:number)=>({ref:at(id),name:id,category:'columns',parent,order});
+  const tables=['users','orders'].map(id=>({ref:at(id),name:id,category:'tables'}));
+  const rows=[row('users-id','users',1),row('orders-user','orders',2)];
+  const edge={id:'fk',family:'relation' as const,type:'references',weight:1,source:at('orders-user'),target:at('users-id')};
+  const board:Sheet={id:'er',view:graph,placements:tables.map(table=>({id:'at-'+table.ref.id,ref:table.ref}))};
+  const frames=new Map(tables.map(table=>[placementKey('er','at-'+table.ref.id),{start:0,end:1,total:1,loaded:rows,visible:rows.filter(item=>item.parent===table.ref.id)} as never]));
+  const scene=project({nodes:[...tables,...rows],edges:[edge],rows:frames},board);
+  expect(scene.edges.map(item=>item.id)).toEqual(['fk']);
+  // The rows stay inside their tables and never become cards of their own.
+  expect(scene.placements.map(item=>item.ref.id)).toEqual(['users','orders']);
+  // A row whose table is not on this board stays out.
+  expect(project({nodes:[...tables,...rows],edges:[edge],rows:frames},{...board,placements:board.placements.slice(0,1)}).edges).toEqual([]);
 });

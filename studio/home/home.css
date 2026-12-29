@@ -202,3 +202,5 @@
   .lh *{transition:none!important;scroll-behavior:auto!important}
   .lh-strip button:hover .lh-art{transform:none}
 }
+.lh-about{margin:0;color:#aeb4c2;font-size:14px;line-height:1.5}
+.lh-name form small{margin-top:-6px;color:#8f96a6;font-size:13px}

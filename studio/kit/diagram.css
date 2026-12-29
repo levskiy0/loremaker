@@ -37,5 +37,6 @@
 .lg-port{position:absolute;right:-9px;top:calc(50% - 9px);width:18px;height:18px;display:grid;place-items:center;cursor:crosshair;opacity:0;touch-action:none}
 .lg-port::after{content:'';width:10px;height:10px;border-radius:50%;background:var(--lk-focus);box-shadow:0 0 0 3px var(--lk-workspace)}
 .lg-node:is(:hover,:focus-within,[data-selected]) .lg-port{opacity:1}
+[data-way=down] .lg-port{right:auto;left:calc(50% - 9px);top:auto;bottom:-9px}
 @media(hover:none){.lg-port{opacity:1}}
 @media(prefers-reduced-motion:no-preference){.lg-line,.lg-node .lg-box{transition:stroke 130ms,background 130ms,box-shadow 130ms}}

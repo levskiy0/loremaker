@@ -89,7 +89,7 @@ relations:
     target:
       project: project-ferry
       id: col-bookings-id
-    weight: 1
+    weight: 2
     attributes: {}
 ---
 Looks up the booking and its current seat.
