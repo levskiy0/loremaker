@@ -179,6 +179,26 @@ const mutations = [
     }
   },
   {
+    id:'graph-switch', file:'studio/kit/GraphSettings.tsx', browser:true,
+    from:'onChange(patch);', to:"if (!('bridges' in patch)) onChange(patch);",
+    assertion:'Disabling links between categories removes lines from the graph',
+    async check(message) {
+      await withPage(async (page,expect,url)=>{
+        await page.goto(url+'?kit=api');
+        const edges = page.locator('#edges line');
+        await expect(page.locator('#drawer .la-method')).toHaveCount(4);
+        await page.getByRole('button',{name:'Graph settings'}).click();
+        const toggle = page.getByRole('switch',{name:'Links between categories'});
+        await expect(toggle).toBeChecked();
+        const before = await edges.count();
+        expect(before).toBeGreaterThan(1);
+        await toggle.click();
+        await expect(toggle).not.toBeChecked();
+        expect(await edges.count(),message).toBeLessThan(before);
+      });
+    }
+  },
+  {
     id:'hover', file:'prototype/preview.js', browser:true,
     from:'hover=i;paintLinks()', to:"hover=i;badges[i].style.fontSize='22px';paintLinks()",
     assertion:'Hover keeps the visible caption in place',
