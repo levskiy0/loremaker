@@ -8,7 +8,7 @@ This record separates the reviewer’s decisions from tests run by the developme
 | --- | --- | --- |
 | R0 | Review sequence and acceptance rules | REVISE, then AGREE on revision 2 |
 | R1 | Home covers, isolated from Markdown and the index | PASS WITH OPEN ISSUES at `65dd190`, then PASS at `23cf7ec` |
-| R1b | 01, 02, 04, 05.1, 05.2, 05.3 in order | REVISE, then AGREE on criteria. Six separate decisions pending |
+| R1b | 01, 02, 04, 05.1, 05.2, 05.3 in order | REVISE, then AGREE on criteria. 01 passed. Five separate decisions pending |
 | R2a | 05.4 table integrity and authorization | Pending R1b |
 | R2b | 05.4 geometry, keyboard and windowing | Pending R1b and R2a |
 | R3 | 00, 10, 11, earlier UI and 03 search and citations | Pending separate reviews |
@@ -40,7 +40,7 @@ Each profile stores a cropped 768 × 384 WebP independently of project content. 
 
 | Boundary | Observable requirements | External verdict |
 | --- | --- | --- |
-| 01 | Validate paths, sizes, identities, inheritance and preview bases. Interrupt each publication transition. A second recovery must be a no-op, either with complete old or new bytes, or with recoverable human and project versions in a reported conflict. Preserve v1 input bytes and identify conversion losses. | Pending |
+| 01 | Validate paths, sizes, identities, inheritance and preview bases. Interrupt each publication transition. A second recovery must be a no-op, either with complete old or new bytes, or with recoverable human and project versions in a reported conflict. Preserve v1 input bytes and identify conversion losses. | FAIL at `da8bfe2`, then PASS at `b0514a4` |
 | 02 | Compare the rebuild with Markdown. Exercise missing, corrupt and stale indexes. Check host grants at publication and delivery, hidden data in counts and errors, pending work and revocation. Verify explicit limits on both hosts. | Pending |
 | 04 | A dirty session is volatile before a durable receipt. Exercise crash and reload on both sides, save failures, conflicts, host refusal and navigation. Check keyboard, focus, labels, contrast and errors against applicable WCAG 2.2 AA criteria. | Pending |
 | 05.1 | Verify cross-project references and removal or revocation without metadata disclosure. | Pending |
@@ -48,6 +48,20 @@ Each profile stores a cropped 768 × 384 WebP independently of project content. 
 | 05.3 | Reverse input order and check deterministic output. Swap endpoints and check direction while retaining identities. Bound the visible graph and test empty and error states. | Pending |
 
 For 02, verify 50 records by default and 100 maximum, 200 nodes, 400 edges, 4,000 visits, 32 waiting reads per queue and two open roots per pool. The SQLite page cache target is 32 MiB. Measure total memory separately. A completed write after revocation requires evidence that it had already crossed an irreversible boundary.
+
+## R1b/01 · Markdown and import
+
+The first review of `da8bfe2` failed. A string containing three dashes between Unicode line separators could make the reader end a header early. Reproductions lost fields and links after a successful write. The reviewer also flagged numeric rounding, missing counts for skipped entries and the need to test case-sensitive storage.
+
+On `b0514a4` the reviewer closed all four findings after inspecting the diff, two modules, regression tests, volume checks and logs. The team ran the following checks.
+
+- `node --test test/v2-*.test.cjs` passed 136 tests on both Node 26.14.0 and 22.18.0. `npm test` passed 433.
+- Three previously failing tests verify that only LF and CRLF lines delimit the header. Commit and import read the documents back from disk including nested data, links and relations.
+- Four alias, rename and import destination checks passed on each runtime on both default and case-sensitive APFS. The temporary disk image was detached. An earlier attempt with an invalid image format produced no evidence.
+- The controller caught 21 of 21 mutations. A separate import run caught nine of nine, including weight, bound and underflow changes. The reviewer saw the controller results only. These sets overlap.
+- The earlier recovery tests simulated process termination and manual conflicts. They did not exercise power failure or network filesystems.
+
+The importer keeps original text and reports a warning for numeric fields that cannot round-trip without digit loss. A hidden directory counts once. Skipped names are omitted. A special file at a managed Markdown path still blocks input validation.
 
 ## R2 · Accepted criteria
 
