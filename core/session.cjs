@@ -130,19 +130,26 @@ async function connect(info, profile, options = {}, local = false) {
   let closed, dormant, opening, scope, owner, broad, review, warmTimer, shared;
   function grant(operation = 'read', expected) {
     if (closed) fail('CLOSED');
-    const raw = typeof profile === 'function' ? profile() : profile;
-    // Retain one issued allowlist. A host may replace its profile or
-    // revoke permissions in place, even while work is in flight.
-    if (!scope || raw !== scope && (!raw || Object.keys(scope).some(key => !isDeepStrictEqual(raw[key], scope[key])) ||
-        Object.hasOwn(raw, 'allowedDocuments') !== Object.hasOwn(scope, 'allowedDocuments'))) {
-      let next;
-      try {
+    let next;
+    try {
+      const raw = typeof profile === 'function' ? profile() : profile;
+      // Compare against an immutable snapshot even if the provider mutates in place.
+      if (!owner || raw !== scope && (!raw || Object.keys(scope).some(key => !isDeepStrictEqual(raw[key], scope[key])) ||
+          Object.hasOwn(raw, 'allowedDocuments') !== Object.hasOwn(scope, 'allowedDocuments'))) {
         next = compileScope(raw);
-        if (scope && typeof next.epoch === 'number' && next.epoch < scope.epoch) fail('ACCESS_DENIED');
-      } catch (error) {
-        registry.observe(profile);
-        throw error;
+        // A change of identity requires a new connection and new subscriptions.
+        if (scope && (next.principal !== scope.principal ||
+            typeof next.epoch === 'number' && next.epoch < scope.epoch)) fail('ACCESS_DENIED');
       }
+    } catch {
+      // Keep the previous principal and epoch as a floor, but retire all
+      // outstanding capabilities even if the same profile later returns.
+      owner = review = undefined;
+      clearTimeout(warmTimer);
+      registry.observe(profile);
+      fail('ACCESS_DENIED');
+    }
+    if (next) {
       if (scope) registry.observe(profile, next);
       scope = next;
       owner = randomUUID();
@@ -268,6 +275,12 @@ async function connect(info, profile, options = {}, local = false) {
       if (!listeners.size) stopIdleWatch();
     };
   }
+  // A transport can still await work between the session's last check
+  // and sending bytes. Capture the current grant before dispatch.
+  function deliveryGuard() {
+    const token = grant();
+    return () => grant('read', token);
+  }
   async function work(query, signal, fresh, revision, token = owner, paths) {
     const write = query.type === 'commit' || query.type === 'preview';
     const operation = write ? query.type : 'read';
@@ -286,11 +299,13 @@ async function connect(info, profile, options = {}, local = false) {
     if (cursors && (query.type === 'search' || query.type === 'section')) {
       query = { ...query, relay: { previous: query.cursor && cursors.get(query.cursor) } };
     }
-    const result = await shared.work({ query, owner: token, scope, signal, check, revision, paths }, write);
-    if (query.type === 'commit') {
-      grant('commit', token);
-      return result;
+    let result;
+    try {
+      result = await shared.work({ query, owner: token, scope, signal, check, revision, paths }, write);
+    } finally {
+      if (write) grant(operation, token);
     }
+    if (query.type === 'commit') return result;
     const current = check();
     if (write || query.type === 'warm') return result;
     if (result.revision !== revision) fail('INDEX_PENDING');
@@ -326,10 +341,11 @@ async function connect(info, profile, options = {}, local = false) {
     });
     try {
       const result = restart ? shared.retry(member, identify) : shared.ready(verify);
-      const revision = await Promise.race([result, cancelled]);
+      return await Promise.race([result, cancelled]);
+    } finally {
+      waits.delete(cancel);
       grant('read', token);
-      return revision;
-    } finally { waits.delete(cancel); }
+    }
   }
   const retry = () => ready(false, true);
   // Host-only entry point. A renderer cannot supply or discover the root.
@@ -395,13 +411,15 @@ async function connect(info, profile, options = {}, local = false) {
         const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
         result = await work(q, controller.signal, requireFresh, current.revision, token);
       }
-      grant('read', token);
       if (controller.signal.aborted) fail('ABORTED');
       if (requestId) result.requestId = requestId;
       return result;
     } finally {
       signal?.removeEventListener('abort', abort);
       requests.delete(key);
+      // A worker error can carry as much information as a successful
+      // lookup. Apply the same delivery check to both outcomes.
+      grant('read', token);
     }
   }
   function cancel(key) {
@@ -439,7 +457,7 @@ async function connect(info, profile, options = {}, local = false) {
     await close();
     throw error;
   }
-  return { query, preview, commit, subscribe, close, ready, retry, cancel, verify: () => ready(true),
+  return { query, preview, commit, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
     attach, registry, refreshTarget: id => shared.refreshTarget(id) };
 }
 

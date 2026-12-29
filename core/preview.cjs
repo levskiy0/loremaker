@@ -111,10 +111,22 @@ function v2api(session, streams) {
     if (request.url !== route) return send(403, { error: 'ACCESS_DENIED' });
     if (route === '/api/v2/events' && request.method === 'GET') {
       if (streams.size >= 16) return send(429, { error: 'BUSY' });
-      const initial = await dispatch(session, 'query', { type: 'manifest' });
-      const off = session.subscribe(event => {
-        if (!response.write('data: ' + JSON.stringify(event) + '\n\n')) response.end();
-      });
+      let initial, off;
+      try {
+        const check = session.deliveryGuard();
+        try {
+          initial = await dispatch(session, 'query', { type: 'manifest' });
+          off = session.subscribe(event => {
+            if (!response.write('data: ' + JSON.stringify(event) + '\n\n')) response.end();
+          });
+        } finally {
+          check();
+        }
+      } catch (error) {
+        off?.();
+        if (error.code === 'ACCESS_DENIED') return send(403, { error: error.code });
+        throw error;
+      }
       streams.add(response);
       response.on('close', () => { streams.delete(response); off(); });
       response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
@@ -135,7 +147,10 @@ function v2api(session, streams) {
     catch { return send(400, { error: 'INVALID_QUERY' }); }
     finally { receiving -= limit; }
     try {
-      const result = await dispatch(session, match[1], body, controller.signal);
+      const check = session.deliveryGuard();
+      let result;
+      try { result = await dispatch(session, match[1], body, controller.signal); }
+      finally { check(); }
       send(200, result);
     } catch (error) {
       const status = { ACCESS_DENIED: 403, INVALID_QUERY: 400, NOT_FOUND: 404, BUSY: 429 }[error.code] || 409;

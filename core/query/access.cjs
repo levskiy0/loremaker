@@ -47,7 +47,7 @@ function fieldRules(fields) {
 
 // Host only. Issue a new immutable snapshot whenever a grant changes.
 // Only an object created here can reuse its compiled sets and fingerprint.
-function issue(input) {
+function issue(input, cursorOwner) {
   if (!isMap(input) || !label(input.principal) || !isMap(input.roots) ||
       !(label(input.epoch) || (Number.isSafeInteger(input.epoch) && input.epoch >= 0)) ||
       !Array.isArray(input.operations)) fail('ACCESS_DENIED');
@@ -79,7 +79,7 @@ function issue(input) {
     const direct = documents !== '*' && documents.length <= directLimit;
     const restricted = documents !== '*' || !rules.allAudiences || !rules.allCategories;
     grants.set(project, Object.freeze({
-      ...rules, project, root, documents, direct, restricted,
+      ...rules, project, root, documents, direct, restricted, cursorOwner,
       document: allow(documents), key: digest([project, root, key])
     }));
   }
@@ -116,7 +116,9 @@ function authorize(scope, ref, operation) {
 
 // Keep sort keys on the host. Eviction expires the opaque continuation.
 function continuation(context, query, cursor, relay) {
-  const prefix = 'cursor:' + context.key + ':' + digest(query) + ':';
+  // A local cursor belongs to one uninterrupted grant. Relay cursors
+  // already have an attachment-specific store that survives worker rotation.
+  const prefix = 'cursor:' + context.key + ':' + digest([relay ? null : context.grant.cursorOwner, query]) + ':';
   // The host can keep a workspace continuation across worker rotation.
   // Its original binding still has to match this authorized snapshot.
   let state = null;
@@ -387,4 +389,4 @@ function prepareGraph(index, grant, key) {
   }
 }
 
-module.exports = { authorize, compileScope, readScope, continuation, fail, usageVisible };
+module.exports = { authorize, compileScope, issue, readScope, continuation, fail, usageVisible };

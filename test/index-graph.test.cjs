@@ -123,6 +123,17 @@ test('weight order, BFS depth and links between selected neighbors', async t => 
   assert.deepEqual([ids(empty), empty.edges, empty.paths, empty.complete], [['z'], [], [], true]);
 });
 
+test('edge budget returns exactly 400 direct edges and resumes at the next edge', async t => {
+  const edges = Array.from({ length: 401 }, (_, i) => edge('link-' + i, 'target', i ? 3 : 2));
+  const { index, scope } = await fixture(t, [item('hub', edges), item('target')]);
+  const query = { ref: ref('hub'), direction: 'out', depth: 1 };
+  const exact = neighbors(index, scope, { ...query, minWeight: 3 });
+  assert.deepEqual([exact.edges.length, exact.complete, exact.next], [400, true, null]);
+  const pages = collect(cursor => neighbors(index, scope, { ...query, cursor }));
+  assert.deepEqual(pages.map(p => [p.edges.length, p.reason]), [[400, 'edge_limit'], [1, null]]);
+  assert.deepEqual(pages.flatMap(p => p.edges.map(e => e.id)), [...exact.edges.map(e => e.id), 'link-0']);
+});
+
 test('edge budget resumes a dense selection and includes cross links even on a full first page', async t => {
   const leaves = Array.from({ length: 210 }, (_, i) => 'leaf-' + String(i).padStart(3, '0'));
   const parallel = Array.from({ length: 430 }, (_, i) => edge('edge-' + i, leaves[1]));

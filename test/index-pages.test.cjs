@@ -281,13 +281,18 @@ test('small grants seek past denied categories and a traversal retains only cont
   payloads.invalidate();
   assert.throws(() => page(index, publicScope, { limit: 1, cursor: start.next }), /CURSOR_EXPIRED/);
   // Walking 1% of the L workload should leave space for articles and cursors.
-  let cursor, seen = 0;
+  let cursor;
+  const seen = [];
   do {
     const batch = page(index, scope, { limit: 100, cursor });
-    seen += batch.items.length;
+    // Only 1,000 candidates are counted. A continuation must not turn
+    // that prefix into an exact total for the 1,003 accessible entities.
+    assert.equal(batch.total, null);
+    assert.equal(batch.complete, batch.next === null);
+    seen.push(...ids(batch));
     cursor = batch.next;
   } while (cursor);
-  assert.equal(seen, 1003);
+  assert.deepEqual(seen, [...denied.map(d => d.id), 'visible-a', 'visible-b'].sort());
   assert.ok(payloads.bytes < 256 * 1024, 'one-off summaries occupied ' + payloads.bytes + ' bytes');
 });
 

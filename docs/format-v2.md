@@ -564,6 +564,15 @@ Resolve any interrupted save at its original path before reusing it.
    together in one durable transaction. The host can look up the receipt
    with `await receiptFor(root, transactionId)` from `recovery.cjs`.
    A missing receipt returns `null`.
+   For a session write, the host authorizes installation and checks the
+   live grant again after verifying the installed bytes. The final
+   positive authorization sent to the worker under the writer lock is
+   the point after which revocation can no longer cancel publication.
+   Before this decision a revoked save rolls back. After it the worker
+   can finish the transaction, but a revoked client receives no receipt.
+   Reopening reads the durable state. A principal change requires a new
+   session. Grant providers must surface changes or advance their epoch
+   if permissions change and return between observations.
 4. On restart, `recover` checks owner liveness and the journal. It rolls
    back a recognized incomplete write or finishes cleanup for an existing
    receipt. Successful recovery returns `'recovered'`. A further call

@@ -11,7 +11,13 @@ npm test
 npm run test:kit
 npm run test:mutations
 npm run test:visual
+npm run test:host-parity
 ```
+
+The host parity check runs the same Markdown fixture through Electron IPC
+and browser HTTP. It follows every continuation before comparing results,
+including a 401st edge and a 4,001st visit. It also checks the source
+revision before and after each host run.
 
 ## Mutation checks
 

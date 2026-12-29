@@ -311,6 +311,24 @@ test('a cold retry cannot redirect a grant to a different project or a replaced 
   assert.equal((await session.query({ type: 'manifest', fresh: true })).title, 'shop');
 });
 
+test('a corrupt SQLite file cannot supply a current answer and a clean rebuild matches the Markdown', async t => {
+  const f = fixture(t, [doc('category','items'), entity('one')]);
+  assert.equal((await buildIndex(f.root, f.cacheDir)).complete, true);
+  fs.writeFileSync(path.join(f.cacheDir, 'index.sqlite'), Buffer.alloc(4096, 0x55));
+  const changed = f.write(entity('one', { name: 'From Markdown' }));
+  const expected = fs.readFileSync(changed);
+  const session = await f.open();
+  const page = { type: 'page', fresh: true };
+  assert.equal((await session.query({ type:'manifest' })).complete, false);
+  await assert.rejects(session.query(page), { code:'INDEX_PENDING' });
+  await session.ready();
+  const saved = fs.readdirSync(f.cacheDir).filter(name => name.startsWith('index.sqlite.bad-'));
+  assert.equal(saved.length, 1);
+  assert.deepEqual(fs.readFileSync(path.join(f.cacheDir, saved[0])), Buffer.alloc(4096, 0x55));
+  assert.deepEqual((await session.query(page)).items.map(row => row.name), ['From Markdown']);
+  assert.deepEqual(fs.readFileSync(changed), expected);
+});
+
 test('a complete obsolete cache upgrades before serving pages and follows incremental edits', async t => {
   const f = fixture(t, [doc('category', 'items'), entity('one')]);
   assert.ok((await buildIndex(f.root, f.cacheDir)).complete);
@@ -395,6 +413,146 @@ test('grant changes invalidate in-flight reads, continuations and previews witho
   narrow.operations.length = 0;
   await assert.rejects(session.query({ type: 'manifest' }), /ACCESS_DENIED/);
 });
+
+test('a pending response after a grant change has the same denial even for a missing document', async t => {
+  const f = fixture(t, [doc('category','items'), entity('a')]);
+  const session = await f.open();
+  await session.ready();
+  const get = id => session.query({ type: 'get', ref: ref(id) });
+  for (const id of ['missing', 'a']) {
+    const pending = get(id);
+    f.profile.allowedDocuments = { shop: [] };
+    await assert.rejects(pending, { code: 'ACCESS_DENIED' });
+    await assert.rejects(get(id), { code: 'NOT_FOUND' });
+    delete f.profile.allowedDocuments;
+  }
+});
+
+for (const reason of ['missing', 'exception', 'older epoch']) {
+  test('an observed ' + reason + ' grant retires pending reads and approvals even after restoration', async t => {
+    const f = fixture(t, [doc('category','items'), entity('a')]);
+    let available = true;
+    const session = await f.open(() => {
+      if (available) return f.profile;
+      if (reason === 'exception') throw Error('Provider unavailable');
+      if (reason === 'older epoch') return { ...f.profile, epoch: 0 };
+      return null;
+    });
+    const base = await session.ready();
+    const approved = await session.preview(put(entity('b')), base);
+    const pending = session.query({ type: 'get', ref: ref('a') });
+    available = false;
+    await assert.rejects(session.query({ type: 'manifest' }), { code: 'ACCESS_DENIED' });
+    available = true;
+    await assert.rejects(pending, { code: 'ACCESS_DENIED' });
+    await assert.rejects(session.commit(approved.reviewId), { code: 'UNREVIEWED_PATCH' });
+    const rows = await session.query({ type: 'page' });
+    assert.deepEqual(rows.items.map(i => i.ref.id), ['a']);
+    assert.equal(rows.revision, base);
+    assert.equal(fs.existsSync(path.join(f.root, pathFor(entity('b')))), false);
+  });
+}
+
+test('a restored same-epoch grant issues new continuations without reviving retired ones', async t => {
+  const f = fixture(t, [doc('category','items'), entity('a'), entity('b')]);
+  const session = await f.open();
+  await session.ready();
+  const query = { type: 'page', limit: 1 };
+  const first = await session.query(query);
+  f.profile.allowedDocuments = { shop: ['a'] };
+  assert.equal((await session.query(query)).total, 1);
+  delete f.profile.allowedDocuments;
+  await assert.rejects(session.query({ ...query, cursor: first.next }), { code: 'CURSOR_EXPIRED' });
+  const restored = await session.query(query);
+  assert.equal((await session.query({ ...query, cursor: restored.next })).items[0].ref.id, 'b');
+});
+
+test('a change of principal needs a new session and never transfers an existing subscription', async t => {
+  const f = fixture(t, [doc('category','items'), entity('a')]);
+  let profile = { ...f.profile, principal:'reader', operations:['read'], allowedDocuments:{shop:['a']} };
+  const reader = await f.open(() => profile);
+  await reader.ready();
+  const events = [];
+  reader.subscribe(event => events.push(event));
+  profile = f.profile;
+  f.write(entity('b'));
+  const editor = await f.open();
+  await editor.verify();
+  assert.equal((await editor.query({ type:'page' })).total, 2);
+  assert.deepEqual(events, []);
+  await assert.rejects(reader.query({ type:'manifest' }), { code:'ACCESS_DENIED' });
+});
+
+test('loopback verifies the grant at the response boundary for payloads and errors', async t => {
+  const f = fixture(t, [doc('category','items'), entity('a')]);
+  const api = require('../core/session.cjs');
+  // Keep the real worker, but pause at the return from dispatch, before HTTP sends the result.
+  const dispatch = api.dispatch;
+  let revoke = false, busy = false;
+  t.mock.method(api, 'dispatch', async (...args) => {
+    try {
+      if (busy) throw Object.assign(Error('BUSY'), { code: 'BUSY' });
+      return await dispatch(...args);
+    }
+    finally {
+      if (revoke) {
+        revoke = false;
+        f.profile.allowedDocuments = { shop: [] };
+      }
+    }
+  });
+  const app = await preview(f.root, 0, f.profile);
+  f.sessions.add(app);
+  const { post } = client(app);
+  await until(async () => (await (await post('query', { type: 'manifest' })).json()).complete);
+  for (const id of ['a', 'missing']) {
+    delete f.profile.allowedDocuments;
+    revoke = true;
+    const res = await post('query', { type: 'get', ref: ref(id) });
+    assert.equal(revoke, false);
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), { error: 'ACCESS_DENIED' });
+  }
+  for (const simulateFailure of [false, true]) {
+    busy = simulateFailure;
+    delete f.profile.allowedDocuments;
+    revoke = true;
+    const initial = await client(app).get('/api/v2/events');
+    assert.equal(initial.status, 403);
+    assert.deepEqual(await initial.json(), { error: 'ACCESS_DENIED' });
+  }
+});
+
+for (const phase of ['before', 'after']) {
+  test('revocation ' + phase + ' the final writer grant withholds the receipt and respects the publication decision', async t => {
+    const f = fixture(t);
+    manualWatch(t, f.root);
+    const file = path.join(f.root, 'project.md');
+    const original = fs.readFileSync(file);
+    let armed = false, observed = false;
+    const editor = await f.open(() => {
+      if (armed && !observed && fs.existsSync(path.join(f.root, '.lore-write.lock')) &&
+          fs.readFileSync(file, 'utf8').includes('Updated project')) {
+        observed = true;
+        const revoke = () => { f.profile.operations = ['read']; };
+        if (phase === 'before') revoke();
+        else queueMicrotask(revoke);
+      }
+      return f.profile;
+    });
+    const base = await editor.ready();
+    const change = doc('project','shop', { name: 'Updated project' });
+    const diff = await editor.preview(put(change), base);
+    armed = true;
+    await assert.rejects(editor.commit(diff.reviewId), { code: 'ACCESS_DENIED' });
+    assert.equal(observed, true);
+    assert.equal(fs.existsSync(path.join(f.root,'.lore-write.lock')), false);
+    assert.deepEqual(fs.readFileSync(file), phase === 'before' ? original : Buffer.from(formatDoc(change)));
+    const saved = await editor.verify();
+    assert.equal(saved === base, phase === 'before');
+    assert.equal((await editor.query({ type: 'manifest' })).editable, false);
+  });
+}
 
 test('strict query tags and typed review approval over authenticated loopback', async t => {
   const f = fixture(t, [doc('category', 'items'), entity('one', { body: 'A'.repeat(66000) })]);
@@ -506,6 +664,21 @@ test('idle sessions release their worker and reopen under the latest grant', asy
   await assert.rejects(session.query({ type: 'page', limit: 1, cursor: next }), /CURSOR_EXPIRED/);
   const result = await session.query({ type: 'page' });
   assert.deepEqual(result.items.map(item => item.name), ['Edited while idle']);
+});
+
+test('one active read and 32 waiting reads fit a shared root, overflow is busy and retry succeeds', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('a')]);
+  const a = await f.open(), b = await f.open();
+  await Promise.all([a.ready(), b.ready()]);
+  // Dispatch synchronously so the active worker cannot finish delivery
+  // until both sessions have filled their shared queue.
+  const read = client => client.query({ type: 'page' });
+  const accepted = Array.from({ length: 33 }, (_, i) => read(i % 2 ? a : b));
+  const rejected = assert.rejects(read(a), /BUSY/);
+  const batches = await Promise.all(accepted);
+  await rejected;
+  for (const batch of batches) assert.equal(batch.total, 1);
+  assert.equal((await read(b)).total, 1);
 });
 
 test('a revoked approval cannot install files while the editor worker is awaiting the writer lock', async t => {

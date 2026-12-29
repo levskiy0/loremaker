@@ -7,7 +7,7 @@ const path = require('node:path');
 const { fingerprint } = require('./v2/recovery.cjs');
 const { rootEntry } = require('./index/paths.cjs');
 const { openIndex, sessionCache } = require('./index/store.cjs');
-const { readScope, compileScope, fail } = require('./query/access.cjs');
+const { readScope, compileScope, issue, fail } = require('./query/access.cjs');
 const { page, section, summaries, locateChild, rowLinks } = require('./query/page.cjs');
 const { members, validateCohort } = require('./query/cohort.cjs');
 const { aggregate } = require('./query/aggregate.cjs');
@@ -172,7 +172,7 @@ parentPort.on('message', async message => {
     request = message;
     if (owner !== message.owner) {
       review = undefined;
-      if (!editor) scope = compileScope(message.scope);
+      if (!editor) scope = issue(message.scope, message.owner);
       owner = message.owner;
     }
     const result = editor ? await write(message.query) : read(message.query);
