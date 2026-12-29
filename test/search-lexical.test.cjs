@@ -1,0 +1,328 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
+const { pathFor, formatDoc } = require('../core/v2/document.cjs');
+const { buildIndex } = require('../core/index/worker.cjs');
+const { openIndex } = require('../core/index/store.cjs');
+const { track } = require('../core/index/watch.cjs');
+const { openSession } = require('../core/session.cjs');
+const { compileScope } = require('../core/query/access.cjs');
+
+const entity = (id, data) => ({ kind: 'entity', id, category: 'items', ...data });
+const id = hit => hit.ref.id;
+const identifiers = result => result.items.map(id);
+
+async function fixture(t, fts5, docs, project = 'shop') {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-lexical-'));
+  const root = path.join(dir, 'root'), cacheDir = path.join(dir, 'cache');
+  const previous = process.env.LORE_STATE_DIR;
+  process.env.LORE_STATE_DIR = path.join(dir, 'state');
+  let index, watcher, session;
+  t.after(async () => {
+    await session?.close();
+    await watcher?.close();
+    index?.close();
+    if (previous === undefined) delete process.env.LORE_STATE_DIR;
+    else process.env.LORE_STATE_DIR = previous;
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const file = doc => path.join(root, pathFor(doc));
+  function write(doc) {
+    fs.mkdirSync(path.dirname(file(doc)), { recursive: true });
+    fs.writeFileSync(file(doc), formatDoc({ lore: 2, name: doc.id, body: '', ...doc }));
+  }
+  write({ kind: 'project', id: project });
+  write({ kind: 'category', id: 'items', attributes: [
+    { key: 'sku', type: 'text', name: 'SKU' }, { key: 'cost', type: 'text', name: 'Cost' }
+  ] });
+  for (const doc of docs) write(doc);
+  const generation = await buildIndex(root, cacheDir, undefined, undefined, { fts5 });
+  assert.ok(generation.complete, JSON.stringify(generation.diagnostics));
+  assert.equal(generation.fts5, fts5);
+  index = openIndex(cacheDir);
+  const scope = {
+    principal: 'reader', roots: { [project]: root }, allowedCategories: '*', audiences: ['public'],
+    allowedFields: '*', operations: ['read'], epoch: 1
+  };
+  return {
+    scope, index, file, write, cacheDir,
+    open: profile => openSession(root, profile ?? scope, { cacheDir }).then(s => session = s),
+    watch: () => watcher = track(root, index, () => {}, { watch: false, fts5 }),
+    find(text, options, grant = scope) {
+      return require('../core/search/lexical.cjs').search(index, grant, { text, ...options });
+    }
+  };
+}
+
+test('terms preserve punctuation and NFC, split identifiers and fold Unicode case', () => {
+  const { terms } = require('../core/search/terms.cjs');
+  assert.deepEqual(terms('orders.user_ID/testKey-A10'), {
+    exact: 'orders.user_id/testkey-a10', parts: ['orders', 'user', 'id', 'test', 'key', 'a10']
+  });
+  assert.equal(terms('CAFE\u0301').exact, 'café');
+  assert.equal(terms('Straße').exact, terms('STRASSE').exact);
+});
+
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(fts5 ? 'punctuation and script' : 'fallback postings', async t => {
+    const fixtureRows = [
+      entity('hidden', { name: 'A-10', audience: 'staff', body: 'Привет order привет order' }),
+      entity('sku-plain', { name: 'Product A10' }),
+      entity('sku-hyphen', { attributes: { sku: 'A-10' }, aliases: ['BlueMoon'], tags: ['sale', 'eu'] }),
+      entity('aaa', { name: 'orders-user_id' }),
+      entity('col-orders-user', { name: 'Column orders.user_id (deprecated)' }),
+      entity('route', { name: 'Column orders/user_id (legacy)' }),
+      entity('cafe', { name: 'Café du Monde', body: '## Оплата\nПривет order' }),
+      entity('shopper', { body: '## About\n\n## Заказы\nLook up Привет order' }),
+      entity('operators', { body: 'Literal OR near and NOT' }),
+      entity('also', { name: 'SKU-hyphen' }),
+      { kind: 'proposal', id: 'unpublished', body: 'unpublished' }
+    ];
+    const f = await fixture(t, fts5, fixtureRows);
+    const find = text => f.find(text).items;
+    assert.equal(find('A-10')[0].ref.id, 'sku-hyphen');
+    assert.equal(find('A10')[0].ref.id, 'sku-plain');
+    assert.equal(find('orders.user_id')[0].ref.id, 'col-orders-user');
+    assert.equal(id(find('ORDERS/USER_ID')[0]), 'route');
+    assert.equal(id(find('ORDERS-user_ID')[0]), 'aaa');
+    assert.equal(id(find('SKU-HYPHEN')[0]), 'sku-hyphen');
+    assert.equal(id(find('cafe\u0301 DU MONDE')[0]), 'cafe');
+    assert.equal(id(find('moon')[0]), 'sku-hyphen');
+    assert.equal(id(find('bluem')[0]), 'sku-hyphen');
+    assert.equal(id(find('sale')[0]), 'sku-hyphen');
+    assert.deepEqual(find('unpublished'), []);
+    const mixed = 'ПРИВЕТ order';
+    assert.deepEqual(find(mixed).map(id), ['cafe', 'shopper']);
+    assert.doesNotThrow(() => find('" OR *'));
+    assert.deepEqual(find('" OR *').map(id), ['operators']);
+    for (const text of ['"NOT" NEAR (foo)', '}})) OR *', 'tags:"abc"', "'", '*']) assert.doesNotThrow(() => find(text));
+    const hit = find('привет').find(row => id(row) === 'shopper');
+    assert.equal(hit.heading, 'Заказы');
+    assert.equal(hit.path, 'categories/items/objects/shopper.md');
+    assert.equal(hit.revision, f.index.revision);
+    assert.match(hit.excerpt, /Привет order/);
+    assert.equal(Number.isFinite(hit.rank), true);
+  });
+
+  test(engine + ' aligns postings and excerpts with physical chunks even after an oversized word', async t => {
+    const body = 'a'.repeat(65536) + '\uE000zeppelin';
+    const f = await fixture(t, fts5, [entity('ship', { body })]);
+    const match = f.index.db.prepare(fts5
+      ? 'SELECT part FROM search WHERE search MATCH ? AND id=?'
+      : 'SELECT part FROM postings WHERE term=? AND id=?').all('zeppelin', 'ship');
+    assert.deepEqual(match.map(row => row.part), [1]);
+    const chunks = f.index.db.prepare("SELECT text FROM chunks WHERE id='ship' ORDER BY part").all();
+    assert.ok(chunks.every(c => c.text.length <= 65536));
+    assert.equal(Buffer.concat(chunks.map(c => c.text)).toString(), body);
+    const hit = f.find('zeppelin').items[0];
+    assert.equal(hit.part, 1);
+    assert.match(hit.excerpt, /zeppelin/);
+    assert.ok(!hit.excerpt.includes('aaaa'));
+  });
+
+  test(engine + ' scopes fields before ranking, filtering and issuing cursors', async t => {
+    const f = await fixture(t, fts5, [
+      entity('a', { name: 'Private', attributes: { sku: 'Public', cost: 'Classified' },
+        tags: ['red', 'blue'], body: '## Hidden\nConfidential', aliases: ['Customer'] }),
+      entity('b', { name: 'Public', tags: ['red'] }),
+      entity('c', { name: 'Public', audience: 'internal', body: 'Classified' }),
+      { kind: 'category', id: 'other' }, entity('d', { name: 'Public', category: 'other' })
+    ]);
+    const limited = compileScope({ ...f.scope, allowedCategories: ['items'], allowedFields: ['sku'] }, f.index, 'page');
+    const find = (text, options) => f.find(text, options, limited);
+    for (const word of ['Classified', 'Customer', 'Confidential', 'Hidden', 'Private', 'red']) {
+      assert.deepEqual(find(word).items, []);
+    }
+    assert.deepEqual(find('', { tags: ['red'] }).items, []);
+    assert.deepEqual(find('', { category: 'items' }).items, []);
+    const match = find('public');
+    assert.deepEqual(identifiers(match), ['a']);
+    assert.equal(match.items[0].excerpt, 'Public');
+    assert.equal(match.items[0].fieldPath, 'sku');
+    assert.ok(!/Private|Confidential|Hidden|Classified|Customer|red/.test(JSON.stringify(match)));
+    assert.deepEqual(identifiers(f.find('public', { category: 'items', tags: ['blue', 'red'] })), ['a']);
+    assert.deepEqual(identifiers(f.find('', { tags: ['red'] })), ['a', 'b']);
+    const restricted = { ...f.scope, allowedDocuments: { shop: ['a', 'c'] } };
+    assert.deepEqual(identifiers(f.find('Public', {}, restricted)), ['a']);
+    assert.deepEqual(identifiers(f.find('', {}, restricted)), ['a']);
+    const q = { limit: 1, category: 'items' };
+    const cursor = f.find('Public', q).next;
+    assert.ok(cursor);
+    const next = f.find('Public', { ...q, cursor });
+    assert.equal(next.next, null);
+    assert.equal(next.complete, true);
+    assert.throws(() => f.find('Hidden', { ...q, cursor }), /CURSOR_EXPIRED/);
+    assert.throws(() => f.find('Public', { ...q, cursor }, { ...f.scope, epoch: 2 }), /CURSOR_EXPIRED/);
+    assert.deepEqual(identifiers(find('public')), ['a']);
+  });
+
+  test(engine + ' replaces and removes only dirty sources and expires stale pages', async t => {
+    const old = entity('x', { name: 'Before', body: '## Old\nFirst', attributes: { sku: 'X-42' } });
+    const f = await fixture(t, fts5, [old, entity('y')]);
+    const watcher = f.watch();
+    await watcher.flush();
+    const cursor = f.find('', { limit: 1 }).next;
+    const changed = entity('x', { name: 'After', body: '## New\nSecond', attributes: { sku: 'Y-37' } });
+    f.write(changed);
+    watcher.enqueue(pathFor(old));
+    const delta = await watcher.flush();
+    assert.equal(delta.state, 'ready');
+    assert.equal(delta.metrics.reparsed, 1);
+    for (const text of ['Before', 'First', 'X-42', 'Old']) assert.deepEqual(f.find(text).items, []);
+    for (const text of ['After', 'Second', 'Y-37', 'New']) assert.deepEqual(identifiers(f.find(text)), ['x']);
+    assert.throws(() => f.find('', { limit: 1, cursor }), /CURSOR_EXPIRED/);
+    fs.unlinkSync(f.file(old));
+    watcher.enqueue(pathFor(old));
+    assert.equal((await watcher.flush()).state, 'ready');
+    assert.deepEqual(f.find('Second').items, []);
+    assert.deepEqual(f.find('Y-37').items, []);
+  });
+}
+
+test('search pages have stable ties, capped limits and validation before executing user input', async t => {
+  const docs = Array.from({ length: 125 }, (_, i) => entity('row-' + String(i).padStart(3, '0'), {
+    name: 'Duplicate', body: '## Notes\n' + '🔥'.repeat(500) + '<b>innocent</b>'
+  })).reverse();
+  const f = await fixture(t, true, docs);
+  const page = f.find('Duplicate');
+  assert.equal(page.items.length, 50);
+  assert.equal(f.find('Duplicate', { limit: 500 }).items.length, 100);
+  const all = [...identifiers(page)];
+  for (let current = page; current.next;) {
+    current = f.find('Duplicate', { cursor: current.next });
+    all.push(...identifiers(current));
+  }
+  assert.deepEqual(all, docs.map(d => d.id).sort());
+  const hit = f.find('innocent').items[0];
+  assert.match(hit.excerpt, /innocent/);
+  assert.ok(hit.excerpt.length < 1024 && !hit.excerpt.includes('�'));
+  for (const text of ['x'.repeat(129), 'x '.repeat(33), 'x.'.repeat(33), '\u0000']) {
+    assert.throws(() => f.find(text), /INVALID_QUERY/);
+  }
+  for (const options of [{ limit: -1 }, { tags: 'x' }, { scope: {} }, { category: '../other' }, { offset: 1 }]) {
+    assert.throws(() => f.find('a', options), /INVALID_QUERY/);
+  }
+});
+
+test('session runs search on its scoped worker with the codec project ID, revision and request ID', async t => {
+  const project = 'p'.repeat(300);
+  const f = await fixture(t, true, [entity('one', { name: 'Alpha' }), entity('two', { name: 'Alpha', audience: 'staff' })], project);
+  const session = await f.open();
+  const revision = await session.ready();
+  const query = { type: 'search', text: 'Alpha', requestId: 'r', fresh: true };
+  const result = await session.query(query);
+  assert.deepEqual(result.items.map(hit => hit.ref), [{ project, id: 'one' }]);
+  assert.equal(result.revision, revision);
+  assert.equal(result.requestId, 'r');
+  assert.equal(result.stale, false);
+  await assert.rejects(session.query({ ...query, scope: f.scope }), /ACCESS_DENIED/);
+  await assert.rejects(session.query({ ...query, text: 'a'.repeat(129) }), /INVALID_QUERY/);
+});
+
+for (const fts5 of [true, false]) {
+  test((fts5 ? 'FTS5' : 'postings') + ' drops invalidated attributes after a category-only update', async t => {
+    const f = await fixture(t, fts5, [entity('one', { attributes: { sku: 'Before' } })]);
+    const watcher = f.watch();
+    await watcher.flush();
+    assert.deepEqual(identifiers(f.find('Before')), ['one']);
+    for (const type of ['integer', 'text']) {
+      const schema = { kind: 'category', id: 'items', attributes: [{ key: 'sku', name: 'SKU', type }] };
+      f.write(schema);
+      watcher.enqueue(pathFor(schema));
+      const result = await watcher.flush();
+      assert.equal(result.state, 'ready');
+      assert.equal(result.metrics.reparsed, 1);
+      assert.deepEqual(identifiers(f.find('Before')), type === 'text' ? ['one'] : []);
+    }
+  });
+}
+
+for (const version of [1, 2]) {
+  test('upgrades an obsolete v' + version + ' cache without relying on new postings or passages', async t => {
+    const f = await fixture(t, true, [entity('sku', { attributes: { sku: 'A-10' } })]);
+    // Restore the old schema, including its four-column term key and the
+    // original v1 edges layout. Leave a complete prior generation in place.
+    const db = new DatabaseSync(path.join(f.cacheDir, 'index.sqlite'));
+    try {
+      if (version === 1) db.exec('ALTER TABLE edges DROP COLUMN position');
+      db.exec(`DROP TABLE IF EXISTS passages;
+        DROP TABLE postings;
+        CREATE TABLE postings (
+          project TEXT, term TEXT, id TEXT, part INTEGER, PRIMARY KEY(project,term,id,part)) WITHOUT ROWID;
+        CREATE INDEX posting_source ON postings(project,id);
+        PRAGMA user_version=${version}`);
+    } finally { db.close(); }
+    assert.throws(() => openIndex(f.cacheDir), { code: 'INDEX_REBUILD_REQUIRED' });
+    const session = await f.open();
+    await session.ready();
+    const query = text => session.query({ type: 'search', text, fresh: true });
+    assert.deepEqual(identifiers(await query('A-10')), ['sku']);
+    f.write(entity('sku', { attributes: { sku: 'B-29' } }));
+    await session.verify();
+    assert.deepEqual(identifiers(await query('A-10')), []);
+    assert.deepEqual(identifiers(await query('B-29')), ['sku']);
+  });
+}
+
+for (const fts5 of [true, false]) {
+  test((fts5 ? 'FTS5' : 'postings') + ' finds case variants and prefixes in article prose', async t => {
+    const f = await fixture(t, fts5, [entity('a', { body: 'Find a reference to zeugma or AzureMoon here.' })]);
+    for (const text of ['ZEUgma', 'REFereNcE!!', 'azuremoon', 'refe', 'Moon', 'AzuReMooN']) {
+      assert.deepEqual(identifiers(f.find(text)), ['a'], text);
+    }
+  });
+}
+
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(engine + ' preserves an embedded identifier across a physical cut and prioritizes SKUs in questions', async t => {
+    const f = await fixture(t, fts5, [
+      entity('z', { body: ' '.repeat(65530) + 'orders.user_id' }),
+      entity('a', { name: 'orders-user_id' }),
+      entity('article', { name: 'What is the return window for A10?' }),
+      entity('sku', { attributes: { sku: 'A-10' } })
+    ]);
+    const hit = f.find('orders.user_id').items[0];
+    assert.equal(hit.ref.id, 'z');
+    assert.equal(hit.part, 1);
+    assert.match(hit.excerpt, /orders\.user_id/);
+    assert.equal(f.find('What is the return window for A-10?').items[0].ref.id, 'sku');
+  });
+}
+
+test('a capped search never counts excluded terms or fields and reports incomplete coverage', async t => {
+  const docs = Array.from({ length: 300 }, (_, i) => entity('r-' + i, {
+    name: 'Shared', audience: 'internal', body: '## Shared\nShared', attributes: { sku: 'Shared' }
+  }));
+  const f = await fixture(t, true, [...docs, entity('z', { name: 'Private', attributes: { sku: 'Shared' } })]);
+  const allowed = { ...f.scope, audiences: '*', allowedFields: ['sku'] };
+  assert.deepEqual(identifiers(f.find('Priv', {}, allowed)), []);
+  const single = f.find('Sha');
+  assert.deepEqual(identifiers(single), ['z']);
+  assert.equal(single.total, 1);
+  assert.equal(single.complete, true);
+  assert.equal(single.truncated, false);
+  const wide = f.find('Sha', { limit: 100 }, allowed);
+  assert.equal(wide.items.length, 100);
+  assert.equal(wide.total, null);
+  assert.equal(wide.complete, false);
+  assert.equal(wide.truncated, true);
+  const seen = new Set();
+  let page = wide;
+  while (true) {
+    for (const item of page.items) {
+      assert.equal(item.fieldPath, 'sku');
+      assert.ok(!seen.has(id(item)));
+      seen.add(id(item));
+    }
+    if (!page.next) break;
+    page = f.find('Sha', { limit: 100, cursor: page.next }, allowed);
+  }
+  assert.equal(page.complete, false);
+  assert.equal(page.truncated, true);
+  assert.ok(seen.size < 301);
+});

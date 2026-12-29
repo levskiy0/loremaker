@@ -50,7 +50,7 @@ function issue(input) {
   }
   const key = digest(scope);
   const rules = {
-    field: allow(scope.allowedFields), category: allow(scope.allowedCategories),
+    fields: scope.allowedFields, field: allow(scope.allowedFields), category: allow(scope.allowedCategories),
     audience: allow(scope.audiences), categories: scope.allowedCategories,
     allFields: scope.allowedFields === '*', allAudiences: scope.audiences === '*',
     allCategories: scope.allowedCategories === '*'
@@ -226,7 +226,10 @@ function readScope(index, scope, fn, cursor, selection = false) {
   try {
     const grant = projectGrant(scope, index.projectId, 'read');
     const graph = selection === 'graph' && (grant.restricted || !grant.allFields);
-    const scoped = graph || selection && grant.restricted && !grant.direct && grant.categories.length > 0;
+    // Search must constrain even a tiny allowlist by category and audience
+    // before it reads passages. Use the same grant-keyed TEMP selection.
+    const scoped = graph || selection && grant.restricted &&
+      (!grant.direct || selection === 'search') && grant.categories.length > 0;
     const key = scoped && prepareSelection(index, grant);
     if (graph && graphSelections.get(index.db) !== key) prepareGraph(index, grant, key);
     return index.read(() => {

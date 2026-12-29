@@ -8,6 +8,7 @@ const { fingerprint } = require('./v2/recovery.cjs');
 const { openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, fail } = require('./query/access.cjs');
 const { page, section, summaries } = require('./query/page.cjs');
+const { search } = require('./search/lexical.cjs');
 const { neighbors, impact } = require('./query/graph.cjs');
 const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
@@ -106,6 +107,7 @@ function lookup(ref) {
 
 function read({ type, ...params }) {
   switch (type) {
+    case 'search': return search(index, scope, params);
     case 'page': return page(index, scope, params);
     case 'get': return lookup(params.ref);
     case 'section': return section(index, scope, params.ref, params.cursor ?? 0);

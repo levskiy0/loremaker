@@ -9,6 +9,7 @@ const { read, sha, fingerprint, recover } = require('./v2/recovery.cjs');
 const { parseDoc } = require('./v2/document.cjs');
 const { isId } = require('./v2/value.cjs');
 const { compileScope, fail } = require('./query/access.cjs');
+const { searchFields } = require('./search/lexical.cjs');
 const { acquire } = require('./session-pool.cjs');
 
 const id = z.string().refine(isId);
@@ -21,6 +22,7 @@ const variant = (type, fields = {}) => z.strictObject({
 });
 const querySchema = z.discriminatedUnion('type', [
   variant('manifest', { retry: z.boolean().optional() }),
+  variant('search', searchFields),
   variant('page', {
     category: id.optional(), parent: id.nullable().optional(), ids: z.array(id).max(1000).optional(),
     seek: id.optional(), limit: z.int().positive().optional(), cursor

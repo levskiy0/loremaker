@@ -91,7 +91,7 @@ async function build({ root: input, cacheDir, options, control, progress }) {
       const manifest = read(path.join(root, 'project.md'));
       const project = manifest && parseDoc('project.md', manifest.bytes);
       if (!project || options.manifestHash && options.manifestHash !== manifest.hash) conflict('Manifest changed');
-      stage = startGeneration(cacheDir, root, project.id, options);
+      stage = startGeneration(cacheDir, root, project.id, { ...options, check });
       const { index, db, fts5 } = stage;
       const rows = inputRows(stage, project.id);
       notify('reading');
@@ -282,7 +282,7 @@ async function refresh({ root, cacheDir, request, control, progress }) {
     await reconcile(root, async (canonical, head, manifestHash) => {
       if (root !== canonical) conflict('Root replaced');
       const { projectId, fts5, base } = request;
-      stage = startGeneration(cacheDir, root, projectId, { reset: false, fts5, cacheKiB: request.cacheKiB });
+      stage = startGeneration(cacheDir, root, projectId, { reset: false, fts5, cacheKiB: request.cacheKiB, check });
       const { db, index } = stage;
       const old = index.generation;
       // A restored cache, missed commit or a second publisher invalidates

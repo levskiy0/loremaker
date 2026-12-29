@@ -6,8 +6,9 @@ const { parseDoc } = require('../v2/document.cjs');
 const { validateStored } = require('../v2/patch.cjs');
 const { DatabaseSync } = require('node:sqlite');
 const { fingerprint, sha, conflict } = require('../v2/recovery.cjs');
+const { fold: searchKey, tokens } = require('../search/terms.cjs');
 
-const version = 2;
+const version = 3;
 const schema = `
   CREATE TABLE IF NOT EXISTS generation (
     slot INTEGER PRIMARY KEY CHECK(slot=1), root TEXT, project TEXT, revision TEXT, summary TEXT);
@@ -62,9 +63,14 @@ const schema = `
     PRIMARY KEY(project,source,targetProject,target)) WITHOUT ROWID;
   CREATE TABLE IF NOT EXISTS chunks (
     project TEXT, id TEXT, part INTEGER, text BLOB, PRIMARY KEY(project,id,part));
+  CREATE TABLE IF NOT EXISTS passages (
+    project TEXT, id TEXT, kind TEXT, field TEXT, part INTEGER, heading TEXT, value BLOB);
+  CREATE INDEX IF NOT EXISTS passage_source ON passages(project,id);
   CREATE TABLE IF NOT EXISTS postings (
-    project TEXT, term TEXT, id TEXT, part INTEGER, PRIMARY KEY(project,term,id,part)) WITHOUT ROWID;
+    project TEXT, term TEXT, priority INTEGER, field TEXT, id TEXT, source INTEGER, part INTEGER,
+    PRIMARY KEY(project,term,priority,field,id,source)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS posting_source ON postings(project,id);
+  CREATE INDEX IF NOT EXISTS posting_field ON postings(project,field,term);
   PRAGMA user_version=${version};
 `;
 
@@ -250,16 +256,18 @@ function openIndex(cacheDir, root, cacheKiB) {
   } catch (e) { db.close(); throw e; }
 }
 
-function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, cacheKiB } = {}) {
+function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, cacheKiB, check = () => {} } = {}) {
   const db = writable(cacheFile(cacheDir, root), reset, cacheKiB);
   try {
-    const upgrade = reset && db.prepare('PRAGMA user_version').get().user_version === 1;
+    const current = reset && db.prepare('PRAGMA user_version').get().user_version;
+    const upgrade = current && current < version;
     if (reset && !upgrade) db.exec(schema);
     // BEGIN IMMEDIATE is the one-writer lease. SQLite checks live OS locks,
     // discards abandoned transactions, and keeps previous WAL readers alive.
     db.exec('BEGIN IMMEDIATE');
     if (upgrade) {
-      db.exec('ALTER TABLE edges ADD COLUMN position INTEGER');
+      if (current === 1) db.exec('ALTER TABLE edges ADD COLUMN position INTEGER');
+      db.exec('DROP TABLE IF EXISTS postings');
       db.exec(schema);
     }
     db.exec('CREATE INDEX IF NOT EXISTS child_category ON entities(project,parent,category,position,id)');
@@ -276,13 +284,13 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
     }
     if (reset) {
       for (const table of ['files', 'documents', 'entities', 'ancestry', 'bindings', 'facets', 'unique_values',
-        'tags', 'edges', 'usages', 'shortcuts', 'plans', 'issues', 'unresolved', 'chunks', 'postings']) {
+        'tags', 'edges', 'usages', 'shortcuts', 'plans', 'issues', 'unresolved', 'chunks', 'postings', 'passages']) {
         db.exec('DELETE FROM ' + table);
       }
       if (fts5) db.exec('DELETE FROM search');
     } else if (!old.complete || old.fts5 !== fts5) conflict('Full rebuild required');
     return {
-      index, db, fts5,
+      index, db, fts5, lexical: searchRows(db, fts5, project, check),
       publish(generation) {
         db.prepare('INSERT OR REPLACE INTO generation VALUES (1,?,?,?,?)')
           .run(root, project, generation.revision, JSON.stringify(generation));
@@ -295,7 +303,9 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
 
 function* parts(body) {
   const bytes = Buffer.from(body);
-  const words = /[\p{L}\p{N}\p{M}\p{Co}]+/gu;
+  // Use the same lexical boundaries as the retrieval tokenizer, including
+  // private-use separators. Never move a token into an earlier physical part.
+  const words = /[\p{L}\p{N}\p{M}]+/gu;
   let word, offset = 0, start = 0;
   function boundary(limit) {
     let end = Math.min(offset + 65536, limit);
@@ -311,12 +321,19 @@ function* parts(body) {
       end = start + bytes.toString('utf8', offset, cut).length;
       while (word !== null && (!word || words.lastIndex <= end)) word = words.exec(body);
       if (word && word.index < end) end = word.index > start ? word.index : words.lastIndex;
+      // A word boundary can fall inside a qualified identifier. Retreat
+      // across its previous components, bounded by the 128-scalar query
+      // limit. Never retreat past the start of this physical part.
+      if (/[._/-]/.test(body.slice(end - 1, end + 1))) {
+        const tail = body.slice(Math.max(start, end - 257), end).match(/[\p{L}\p{N}\p{M}._/-]+$/u);
+        if (tail?.index > 0) end -= tail[0].length;
+      }
     }
-    // A word longer than 64 KiB still has one lexical entry. Only the
-    // article reader sees the continuation parts, each bounded in bytes.
+    // A single word larger than a part exceeds the query limit too.
+    // Store its bytes without inventing searchable prefix/suffix fragments.
     const text = body.slice(start, end);
     const limit = offset + Buffer.byteLength(text);
-    let searchable = text;
+    let searchable = limit - offset > 65536 ? '' : text;
     while (offset < limit) {
       const next = boundary(limit);
       yield { bytes: bytes.subarray(offset, next), searchable };
@@ -327,38 +344,99 @@ function* parts(body) {
   }
 }
 
-function inputRows({ db, fts5 }, project) {
+// A passage belongs to one entity field. Its parent ID joins the same
+// audience/category selection as ordinary pages. Keep verbatim UTF-8 bytes
+// for evidence, separately from case-folded keys and unicode61 input.
+function searchRows(db, fts5, project, check) {
+  const passage = db.prepare('INSERT INTO passages VALUES (?,?,?,?,?,?,?)');
+  const posting = db.prepare('INSERT INTO postings VALUES (?,?,?,?,?,?,?)');
+  const fullText = fts5 && db.prepare('INSERT INTO search(rowid,project,id,part,text) VALUES (?,?,?,?,?)');
+  const unindex = fts5 && db.prepare('DELETE FROM search WHERE rowid IN (SELECT rowid FROM passages WHERE project=? AND id=?)');
+  const attributes = "SELECT rowid FROM passages WHERE project=? AND id=? AND kind='attribute'";
+  const removeValues = db.prepare('DELETE FROM postings WHERE project=? AND id=? AND source IN (' + attributes + ')');
+  const clearValues = db.prepare("DELETE FROM passages WHERE project=? AND id=? AND kind='attribute'");
+  const clearKeys = db.prepare('DELETE FROM postings WHERE project=? AND id=?');
+  const clearText = db.prepare('DELETE FROM passages WHERE project=? AND id=?');
+
+  function add(id, kind, field, text, part = -1, heading = null) {
+    if (!text) return;
+    check();
+    const keys = new Map(), words = [];
+    const metadata = kind !== 'body';
+    // Stable sort tiers: ID, whole title/alias/value, embedded identifiers,
+    // then split words. Full prose is indexed by FTS5 or by word postings.
+    if (metadata && text.length <= 8192) keys.set(searchKey(text.trim()), kind === 'id' ? 0 : 1);
+    for (const { exact, parts } of tokens(text)) {
+      if (exact.length <= 256 && (metadata || exact !== parts[0]) && !keys.has(exact)) keys.set(exact, 2);
+      for (const word of parts) {
+        if (word.length > 256) continue;
+        if (fts5 && !metadata) words.push(word);
+        if ((!fts5 || metadata) && !keys.has(word)) keys.set(word, 3);
+      }
+    }
+    if (!keys.size && !words.length) return;
+    const source = passage.run(project, id, kind, field, part, heading, Buffer.from(text)).lastInsertRowid;
+    if (words.length) fullText.run(source, project, id, part, words.join(' '));
+    for (const [term, priority] of keys) posting.run(project, term, priority, field, id, source, part);
+  }
+
+  return {
+    remove(id) {
+      if (unindex) unindex.run(project, id);
+      clearKeys.run(project, id);
+      clearText.run(project, id);
+    },
+    metadata(doc) {
+      const { id } = doc;
+      add(id, 'id', '', id);
+      if (typeof doc.name === 'string') add(id, 'name', 'name', doc.name);
+      for (const key of ['aliases', 'tags']) {
+        const list = Array.isArray(doc[key]) ? doc[key] : [doc[key]];
+        for (const text of list) if (typeof text === 'string') add(id, key, key, text);
+      }
+    },
+    removeAttributes(id) {
+      removeValues.run(project, id, project, id);
+      clearValues.run(project, id);
+    },
+    attribute(id, field, value) {
+      add(id, 'attribute', field, String(value));
+    },
+    article(id, text, part, heading) {
+      // Record heading ranges within a physical section. Carry the heading
+      // into following parts until another Markdown ATX heading replaces it.
+      let start = 0;
+      for (const match of text.matchAll(/^ {0,3}#{1,6}[ \t]+([^\r\n]+)/gm)) {
+        add(id, 'body', 'body', text.slice(start, match.index), part, heading);
+        const label = match[1].replace(/[ \t]+#+[ \t]*$/, '').trim();
+        heading = Array.from(label).slice(0, 256).join('');
+        add(id, 'heading', 'body', label, part, heading);
+        start = match.index + match[0].length;
+      }
+      add(id, 'body', 'body', text.slice(start), part, heading);
+      return heading;
+    }
+  };
+}
+
+function inputRows({ db, lexical }, project) {
   const file = db.prepare('INSERT INTO files VALUES (?,?,?,?,?)');
   const document = db.prepare('INSERT INTO documents VALUES (?,?,?,?,?,?,?)');
   const entity = db.prepare('INSERT INTO entities VALUES (?,?,?,?,?,?,?)');
   const binding = db.prepare('INSERT INTO bindings VALUES (?,?,?,?)');
   const delBindings = db.prepare('DELETE FROM bindings WHERE project=? AND id=?');
   const chunk = db.prepare('INSERT INTO chunks VALUES (?,?,?,?)');
-  // Even FTS rowids point to document titles and odd rowids to chunks.
-  // Deletes use those exact rowids instead of scanning unindexed FTS columns.
-  const search = fts5 && db.prepare('INSERT INTO search(rowid,project,id,part,text) VALUES (?,?,?,?,?)');
-  const unindex = fts5 ? db.prepare(`DELETE FROM search WHERE rowid IN (
-    SELECT rowid*2 FROM documents WHERE project=? AND id=?
-    UNION ALL SELECT rowid*2+1 FROM chunks WHERE project=? AND id=?)`)
-    : db.prepare('DELETE FROM postings WHERE project=? AND id=?');
   const byPath = db.prepare('SELECT id FROM documents WHERE path=?');
   const delDoc = db.prepare('DELETE FROM documents WHERE path=?');
   const delEntity = db.prepare('DELETE FROM entities WHERE id=?');
   const delChunks = db.prepare('DELETE FROM chunks WHERE project=? AND id=?');
   const delFile = db.prepare('DELETE FROM files WHERE path=?');
-  const posting = !fts5 && db.prepare('INSERT OR IGNORE INTO postings VALUES (?,?,?,?)');
-  function lexical(id, part, text, row) {
-    if (search) return search.run(2 * row.lastInsertRowid + (part >= 0 ? 1 : 0), project, id, part, text);
-    const terms = new Set(text.normalize('NFC').toLowerCase().match(/[\p{L}\p{N}]+/gu));
-    for (const term of terms) posting.run(project, term, id, part);
-  }
   return {
     remove(key) {
       const row = byPath.get(key);
       if (row) {
         const { id } = row;
-        if (fts5) unindex.run(project, id, project, id);
-        else unindex.run(project, id);
+        lexical.remove(id);
         delChunks.run(project, id);
         delBindings.run(project, id);
         delEntity.run(id);
@@ -373,9 +451,8 @@ function inputRows({ db, fts5 }, project) {
       if (!doc) return;
       const { id, kind, body, ...rest } = doc;
       const name = typeof doc.name === 'string' ? doc.name : id;
-      let row;
       try {
-        row = document.run(id, project, kind, key, hash, name, JSON.stringify({ id, kind, ...rest }));
+        document.run(id, project, kind, key, hash, name, JSON.stringify({ id, kind, ...rest }));
       } catch (e) {
         if ((e.errcode & 255) === 19) {
           throw Object.assign(new Error('DUPLICATE_ID: ' + id), { code: 'DUPLICATE_ID' });
@@ -388,12 +465,12 @@ function inputRows({ db, fts5 }, project) {
         }
         entity.run(id, project, doc.category, isId(doc.parent) ? doc.parent : null,
           Number.isFinite(doc.order) ? doc.order : 0, name, JSON.stringify(doc.icon ?? doc.art ?? null));
+        lexical.metadata(doc);
       }
-      if (kind !== 'proposal') lexical(id, -1, name, row);
-      let part = 0;
+      let part = 0, heading = null;
       for (const { bytes, searchable } of parts(body)) {
-        const row = chunk.run(project, id, part, bytes);
-        if (kind !== 'proposal' && searchable) lexical(id, part, searchable, row);
+        chunk.run(project, id, part, bytes);
+        if (kind === 'entity' && searchable) heading = lexical.article(id, searchable, part, heading);
         part++;
       }
       return doc;
@@ -436,7 +513,7 @@ function addReview(counts, code, amount) {
   else counts.needsReview += amount;
 }
 
-function derivedRows({ db, index }, schema, get = index.header, totals) {
+function derivedRows({ db, index, lexical }, schema, get = index.header, totals) {
   const project = schema.projectId;
   const use = db.prepare('INSERT OR IGNORE INTO usages VALUES (?,?,?,?)');
   const unresolved = db.prepare('INSERT OR IGNORE INTO unresolved VALUES (?,?,?,?)');
@@ -494,7 +571,8 @@ function derivedRows({ db, index }, schema, get = index.header, totals) {
       for (const { code } of clearIssues.iterate(project, id)) {
         if (totals) addReview(totals.reviewCounts, code, -1);
       }
-      if (!retainStructure) {
+      if (retainStructure) lexical.removeAttributes(id);
+      else {
         clearEdges.run(project, id);
         clearTags.run(project, id);
       }
@@ -515,6 +593,9 @@ function derivedRows({ db, index }, schema, get = index.header, totals) {
       }, (field, key, value, origin, explicit) => {
         if (field.def.unique) unique.run(project, origin, key, uniqueKey(value, field.type), id);
         if (value && typeof value === 'object') return;
+        // Only validated, explicit scalar values are eligible. Rebuild these
+        // on schema changes as well, without reparsing an unchanged article.
+        if (explicit && value != null) lexical.attribute(id, key, value);
         const numeric = typeof value === 'boolean' || typeof value === 'number';
         scalar.run(project, id, key, origin, field.type, numeric ? null : value, numeric ? +value : null, +explicit);
       });

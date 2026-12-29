@@ -1,0 +1,263 @@
+const { z } = require('zod');
+const { isId } = require('../v2/value.cjs');
+const { readScope, continuation, fail } = require('../query/access.cjs');
+const { summaries } = require('../query/page.cjs');
+const { terms, tokens, fold } = require('./terms.cjs');
+
+const searchFields = {
+  text: z.string().max(8256).optional(), category: z.string().refine(isId).optional(),
+  tags: z.array(z.string().min(1).max(256)).max(32).optional(),
+  limit: z.int().positive().optional(), cursor: z.string().max(128).nullable().optional()
+};
+const schema = z.strictObject(searchFields);
+const tooLong = word => Array.from(word).length > 128;
+
+// Validate the caller's text independently of the search syntax. Technical
+// names form one group of words. They can match as a unit or via all their
+// parts. Ordinary question words contribute independently to ranking.
+function parse(text) {
+  const raw = text.split(/\s+/u);
+  const { exact, parts } = terms(text);
+  if (!text.isWellFormed() || text.includes('\0') || raw.length > 32 || raw.some(tooLong) ||
+      parts.length > 32 || parts.some(tooLong)) fail('INVALID_QUERY');
+  const groups = [...tokens(text)];
+  // A qualified identifier inside a question outranks a near-identical
+  // sentence about another product or column. Probe these keys first.
+  const identifiers = new Set(groups.map(g => g.exact).filter(word =>
+    /[._/-]/u.test(word) || /\p{L}/u.test(word) && /\p{N}/u.test(word)));
+  const words = [...new Set([...identifiers, ...groups.map(g => g.exact), ...parts])];
+  const prefix = groups.length === 1 && groups[0].exact === exact;
+  return { exact, groups, words, prefix, identifiers };
+}
+
+// FTS only sees literal quoted words and our own operators. SQL inputs,
+// including the complete MATCH expression, are always bound parameters.
+function expression({ groups, prefix }) {
+  const quote = word => '"' + word.replaceAll('"', '""') + '"';
+  return groups.map(({ parts, exact }) => {
+    const split = parts.map(quote).join(' AND ');
+    if (/[._/-]/u.test(exact)) return '(' + split + ')';
+    const plain = quote(exact) + (prefix ? '*' : '');
+    return parts.length === 1 ? plain : '(' + plain + ' OR (' + split + '))';
+  }).join(' OR ');
+}
+
+// Membership is checked in SQL before LIMIT, frequency collection or
+// projection. Broad grants use the worker's revision-bound TEMP selection.
+function filters(context, q) {
+  const { project } = context;
+  const where = [], args = [];
+  const eligible = context.scoped ? 'temp.permitted' : 'entities';
+  if (!context.scoped) {
+    where.push('e.project=?');
+    args.push(project);
+  }
+  if (q.category !== undefined) {
+    where.push('e.category=?');
+    args.push(q.category);
+  }
+  for (const tag of q.tags ?? []) {
+    where.push('EXISTS (SELECT 1 FROM tags t WHERE t.project=? AND t.id=e.id AND t.tag=?)');
+    args.push(project, tag);
+  }
+  return { eligible, where, args };
+}
+
+function browse(context, q, after) {
+  const { eligible, where, args } = filters(context, q);
+  if (after) {
+    where.push('(e.position,e.id)>(?,?)');
+    args.push(after.position, after.id);
+  }
+  const rows = context.db.prepare('SELECT e.id,e.position FROM ' + eligible + ' e ' +
+    (where.length ? 'WHERE ' + where.join(' AND ') : '') +
+    ' ORDER BY e.position,e.id LIMIT ?').all(...args, q.limit + 1);
+  return rows.map(({ id, position }) => ({ id, position, rank: 0, heading: null }));
+}
+
+// Score only a bounded window of permitted passages. FTS5's built-in
+// bm25() uses the *entire* table for IDF and average length, including
+// forbidden rows, and can walk every occurrence of a common term. Use
+// BM25 (k1=1.2, b=0.75) over this window identically for both engines.
+function rank(matches, words) {
+  const frequency = new Map();
+  let total = 0;
+  for (const row of matches) {
+    total += row.length;
+    for (const term of row.counts.keys()) frequency.set(term, (frequency.get(term) ?? 0) + 1);
+  }
+  const average = total / matches.length || 1;
+  const best = new Map();
+  for (const row of matches) {
+    let score = 0;
+    for (const [term, tf] of row.counts) {
+      const df = frequency.get(term);
+      const idf = Math.log(1 + (matches.length - df + 0.5) / (df + 0.5));
+      score += idf * tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * row.length / average));
+    }
+    row.rank = row.tier * 100 + score / (words.length || 1);
+    const previous = best.get(row.id);
+    if (!previous || row.rank > previous.rank) best.set(row.id, row);
+  }
+  return [...best.values()].sort((a, b) => b.rank - a.rank || (a.id < b.id ? -1 : 1));
+}
+
+// Keep excerpts as original plain text. Render them with textContent,
+// never innerHTML. No highlighting markup or raw FTS snippet directives.
+function excerpt(text, offset) {
+  let start = Math.max(0, offset - 72);
+  if (start && /[\uDC00-\uDFFF]/.test(text[start])) start--;
+  return Array.from(text.slice(start, start + 640)).slice(0, 320).join('');
+}
+
+function evaluate(row, query) {
+  const text = Buffer.from(row.value).toString('utf8');
+  const { exact, groups, words, prefix } = query;
+  const counts = new Map();
+  let length = 0, offset, full, partial, identifier;
+  const whole = fold(text.trim()) === exact;
+  for (const token of tokens(text)) {
+    if (token.exact === exact) full ??= token.offset;
+    if (query.identifiers.has(token.exact)) identifier ??= token.offset;
+    if (token.parts.length > 1 && words.includes(token.exact)) {
+      counts.set(token.exact, (counts.get(token.exact) ?? 0) + 1);
+      offset ??= token.offset;
+    }
+    if (prefix && token.exact.startsWith(exact)) partial ??= token.offset;
+    for (const word of token.parts) {
+      length++;
+      if (prefix && word.startsWith(exact)) partial ??= token.offset;
+      if (!words.includes(word)) continue;
+      counts.set(word, (counts.get(word) ?? 0) + 1);
+      offset ??= token.offset;
+    }
+  }
+  const split = groups.some(group => counts.has(group.exact) || group.parts.every(word => counts.has(word)));
+  if (!whole && full === undefined && !split && partial === undefined) return;
+  const { kind, id, field, part, heading } = row;
+  let tier = 0;
+  if (whole && kind === 'id') tier = 10;
+  else if (whole && kind !== 'body') tier = 9;
+  else if (identifier !== undefined) tier = 8;
+  else if (whole) tier = 7;
+  else if (split || full !== undefined) tier = kind === 'body' ? 2 : kind === 'heading' ? 4 : 5;
+  else tier = 1;
+  return { id, kind, field, part, heading, excerpt: excerpt(text, full ?? identifier ?? offset ?? partial ?? 0), tier, counts, length };
+}
+
+function retrieve(context, q, query, fts5) {
+  const { db, project, grant } = context;
+  const { eligible, where, args } = filters(context, q);
+  const selection = eligible + ' e';
+  const found = [], visited = new Set();
+  let truncated = false, bytes = 0;
+  const cap = 256;
+  // Probe only enough IDs to choose a join direction. Searching a few
+  // allowed documents via a common word's entire posting list is costly.
+  const narrow = (context.scoped || q.category) && db.prepare('SELECT 1 FROM ' + selection +
+    (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' LIMIT 257').all(...args).length <= cap;
+  function collect(source, condition, bindings, limit) {
+    const tables = narrow ? selection + ' CROSS JOIN ' + source : source + ' CROSS JOIN ' + selection;
+    const sql = 'SELECT s.rowid,s.id,s.kind,s.field,s.part,s.heading,s.value FROM ' + tables +
+      ' WHERE ' + [condition, ...where].join(' AND ') + ' LIMIT ?';
+    let n = 0;
+    for (const row of db.prepare(sql).iterate(...bindings, ...args, limit + 1)) {
+      if (++n > limit || visited.size === 512 || bytes >= 2 * 1024 * 1024) {
+        truncated = true;
+        break;
+      }
+      if (visited.has(row.rowid)) continue;
+      visited.add(row.rowid);
+      bytes += row.value.length;
+      const match = evaluate(row, query);
+      if (match) found.push(match);
+    }
+  }
+  function key(term, limit, prefix = false) {
+    const columns = narrow ? 'postings p INDEXED BY posting_source'
+      : prefix && !grant.allFields ? 'postings p INDEXED BY posting_field' : 'postings p';
+    const source = columns + ' CROSS JOIN passages s ON s.rowid=p.source';
+    const condition = ['p.project=?', 'p.id=e.id', prefix ? 'p.term>? AND p.term<?' : 'p.term=?'];
+    const bindings = [project, term];
+    if (prefix) bindings.push(term + '\u{10ffff}');
+    if (!grant.allFields) {
+      // Probe the field dimension of the covering key before any passage
+      // reads. The empty field denotes the stable entity ID, always visible.
+      if (!prefix) condition.push('p.priority IN (0,1,2,3)');
+      condition.push('p.field IN (SELECT value FROM json_each(?))');
+      bindings.push(JSON.stringify(['', ...grant.fields]));
+    }
+    collect(source, condition.join(' AND '), bindings, limit);
+  }
+  key(query.exact, cap);
+  // A resolved ID or punctuated key is a direct lookup. Do not widen
+  // it with unrelated documents containing only its component words.
+  const technical = query.prefix && /[._/-]/u.test(query.exact);
+  if (!found.some(row => row.tier === 10) && !(technical && found.length)) {
+    const lookups = query.words.filter(word => word !== query.exact);
+    for (const word of lookups) key(word, Math.floor(cap / lookups.length));
+    if (fts5 && grant.field('body') && query.groups.length) {
+      const source = narrow
+        ? 'passages s INDEXED BY passage_source CROSS JOIN search ON search.rowid=s.rowid'
+        : 'search CROSS JOIN passages s ON s.rowid=search.rowid';
+      collect(source, "search MATCH ? AND s.project=? AND e.id=s.id AND s.kind='body'",
+        [expression(query), project], cap);
+    }
+    // SQL range bounds preserve punctuation and never treat input as LIKE.
+    if (query.prefix) key(query.exact, cap, true);
+  }
+  return { rows: rank(found, query.words), truncated };
+}
+
+// Browse uses normal (position, ID) keysets. Ranked pages use opaque
+// continuations within a bounded, deterministic result window. Exhausting
+// that window leaves truncated=true, complete=false and total=null: clients
+// can narrow an overly broad query without mistaking it for an exhaustive one.
+function search(index, scope, input = {}) {
+  const parsed = schema.safeParse(input);
+  if (!parsed.success) fail('INVALID_QUERY');
+  const { cursor, ...q } = parsed.data;
+  q.limit = Math.min(q.limit ?? 50, 100);
+  q.text = (q.text ?? '').trim();
+  const query = parse(q.text);
+  return readScope(index, scope, context => {
+    const { grant, db, revision } = context;
+    const resume = continuation(context, ['search', q], cursor);
+    const allowed = grant.categories.length &&
+      (q.category === undefined || grant.field('category') && grant.category(q.category)) &&
+      (!q.tags?.length || grant.field('tags'));
+    const offset = resume.state?.offset ?? 0;
+    let rows = [], truncated = false;
+    if (allowed && q.text) {
+      const result = retrieve(context, q, query, index.generation.fts5);
+      rows = result.rows.slice(offset);
+      truncated = result.truncated;
+    } else if (allowed) rows = browse(context, q, resume.state?.after);
+    const summary = summaries(context);
+    const locate = db.prepare('SELECT path FROM documents WHERE id=?');
+    const items = [];
+    let bytes = 0, next = null;
+    for (const row of rows) {
+      const item = summary(row.id);
+      if (!item) fail('INDEX_PENDING');
+      item.path = grant.field('category') ? locate.get(row.id).path : null;
+      item.revision = revision;
+      item.rank = row.rank;
+      item.heading = row.heading;
+      item.excerpt = row.excerpt ?? excerpt(item.name ?? row.id, 0);
+      if (row.part >= 0) item.part = row.part;
+      if (row.kind === 'attribute') item.fieldPath = row.field;
+      bytes += Buffer.byteLength(JSON.stringify(item));
+      if (items.length === q.limit || (items.length && bytes > 1024 * 1024)) {
+        const last = rows[items.length - 1];
+        next = resume.next(q.text ? { offset: offset + items.length } : { after: { id: last.id, position: last.position } });
+        break;
+      }
+      items.push(item);
+    }
+    return { items, next, complete: !next && !truncated, truncated, revision,
+      total: truncated || !q.text && (next || resume.state) ? null : offset + rows.length };
+  }, cursor, 'search');
+}
+
+module.exports = { search, searchFields };
