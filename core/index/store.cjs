@@ -6,7 +6,7 @@ const { parseDoc } = require('../v2/document.cjs');
 const { validateStored } = require('../v2/patch.cjs');
 const { DatabaseSync } = require('node:sqlite');
 const { categoryPairs } = require('./category-pairs.cjs');
-const { fingerprint, sha, conflict } = require('../v2/recovery.cjs');
+const { fingerprint, sha, conflict, writeNew, syncDirectory } = require('../v2/recovery.cjs');
 const { fold: searchKey, tokens, spans } = require('../search/terms.cjs');
 
 const version = 3;
@@ -128,6 +128,40 @@ function connect(file, readOnly, cacheKiB) {
 // SQLITE_CORRUPT and SQLITE_NOTADB, including their extended result codes.
 function isCorrupt(error) {
   return error.code === 'ERR_SQLITE_ERROR' && [11, 26].includes(error.errcode & 255);
+}
+
+// A reader cannot take the writer lock to report damage: a refresh may
+// already hold it. Publish an empty, exclusive sentinel outside SQLite.
+function reportDamage(cacheDir, root) {
+  const file = cacheFile(cacheDir, root);
+  try { writeNew(file + '.repair', ''); }
+  catch (error) { if (error.code !== 'EEXIST') throw error; }
+}
+
+const validMarker = item => item.isFile() && item.nlink === 1 && item.size === 0;
+
+// Only a full build under the project writer lock can claim a report.
+// A crash leaves the claim in place and a later report has its own name.
+function claimRepair(file) {
+  const pending = stat(file + '.repair'), active = stat(file + '.repairing');
+  for (const item of [pending, active]) {
+    if (item && !validMarker(item)) conflict('Unsafe repair marker');
+  }
+  if (pending) {
+    fs.renameSync(file + '.repair', file + '.repairing');
+    syncDirectory(path.dirname(file));
+  }
+  return pending ?? active;
+}
+
+function checkRepair(file, claim) {
+  const pending = stat(file + '.repair'), active = stat(file + '.repairing');
+  const expected = claim
+    ? active && validMarker(active) && active.dev === claim.dev && active.ino === claim.ino
+    : !active;
+  if (pending || !expected) {
+    throw Object.assign(new Error('Full rebuild required'), { code: 'INDEX_REBUILD_REQUIRED' });
+  }
 }
 
 // The project writer lock serializes repair. Keep unknown bytes aside and
@@ -268,6 +302,7 @@ function supportsFts5(db) {
 
 function openIndex(cacheDir, root, cacheKiB) {
   const file = cacheFile(cacheDir, root);
+  checkRepair(file);
   const db = connect(file, true, cacheKiB);
   try {
     const current = db.prepare('PRAGMA user_version').get().user_version;
@@ -276,12 +311,15 @@ function openIndex(cacheDir, root, cacheKiB) {
     if (!reader || reader.generation.fts5 && !supportsFts5(db)) {
       throw Object.assign(new Error('Full rebuild required'), { code: 'INDEX_REBUILD_REQUIRED' });
     }
+    checkRepair(file);
     return reader;
   } catch (e) { db.close(); throw e; }
 }
 
 function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, cacheKiB, check = () => {} } = {}) {
-  const db = writable(cacheFile(cacheDir, root), reset, cacheKiB);
+  const file = cacheFile(cacheDir, root);
+  const claim = reset ? claimRepair(file) : checkRepair(file);
+  const db = writable(file, reset, cacheKiB);
   try {
     const current = reset && db.prepare('PRAGMA user_version').get().user_version;
     const upgrade = current && current < version;
@@ -322,7 +360,9 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
           .run(root, project, generation.revision, JSON.stringify({
             ...generation, categoryPairRevision: pairs ? generation.revision : undefined
           }));
+        checkRepair(file, claim);
         db.exec('COMMIT');
+        if (claim) fs.unlinkSync(file + '.repairing');
       },
       close: () => db.close()
     };
@@ -701,4 +741,4 @@ function verify(root, db, check = () => {}) {
   }
 }
 
-module.exports = { isCorrupt, sessionCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };
+module.exports = { isCorrupt, reportDamage, sessionCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };

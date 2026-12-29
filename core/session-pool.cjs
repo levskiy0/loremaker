@@ -1,13 +1,18 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
-const { isCorrupt, openIndex, sessionCache } = require('./index/store.cjs');
+const { isCorrupt, reportDamage, openIndex, sessionCache } = require('./index/store.cjs');
 const { buildIndex } = require('./index/worker.cjs');
 const { track } = require('./index/watch.cjs');
 const { fail } = require('./query/access.cjs');
 const { fingerprint, recover } = require('./v2/recovery.cjs');
 
 const roots = new Map();
+// If a volume cannot record a report, keep the host from trusting that
+// cache after pool eviction. Bound this exceptional state even on a broken
+// volume: on overflow, require cold opens for the rest of this process.
+const unsavedReports = new Set();
+let coldOnly = false;
 const error = code => Object.assign(new Error(code), { code });
 const idle = 60000;
 
@@ -125,7 +130,7 @@ function channel(data, editor, onCorrupt) {
 
 function pool(data, firstMember) {
   const { root, cacheDir, project, hash } = data;
-  let readers, editor, retiring;
+  let readers, editor, retiring, attachedDir;
   const members = new Set();
   let index, watcher, build, controller, timer, warmTimer, state = 'pending', phase, failure, closing;
   let foreground = 0, expiring = false, diagnostics, buildOwner;
@@ -158,6 +163,13 @@ function pool(data, firstMember) {
     return stopped.then(() => old?.close());
   }
   function corrupt() {
+    // A worker can discover damage after close has detached its catalog.
+    // Record the failure even when no session is left to notify.
+    try { reportDamage(attachedDir, root); }
+    catch {
+      if (unsavedReports.size < 16) unsavedReports.add(attachedDir);
+      else coldOnly = true;
+    }
     if (!index || closing) return;
     state = 'degraded';
     phase = diagnostics = undefined;
@@ -191,12 +203,16 @@ function pool(data, firstMember) {
     }
     return watcher;
   }
-  function attach() {
+  function attach(rebuilt = false) {
+    if (!rebuilt && (coldOnly || unsavedReports.has(cacheDir))) return false;
     const reader = openIndex(cacheDir, root, sessionCache.host);
     try {
+      if (!rebuilt && unsavedReports.has(reader.cacheDir)) return false;
       if (!reader.generation.complete) return false;
       if (reader.root !== root || reader.projectId !== project) fail('ACCESS_DENIED');
       index = reader;
+      attachedDir = reader.cacheDir;
+      if (rebuilt) unsavedReports.delete(attachedDir);
       readers = channel(data, false, corrupt);
       editor = channel(data, true, corrupt);
       return true;
@@ -226,7 +242,7 @@ function pool(data, firstMember) {
       const result = await buildIndex(root, cacheDir, controller.signal, progress, { manifestHash });
       phase = undefined;
       if (closing) return;
-      if (!result.complete || !attach()) {
+      if (!result.complete || !attach(true)) {
         diagnostics = issues(result.diagnostics);
         failure = controller.signal.aborted ? 'ABORTED' : 'INDEX_FAILED';
         state = failure === 'ABORTED' ? 'cancelled' : 'degraded';

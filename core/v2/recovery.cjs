@@ -213,6 +213,16 @@ function stateDir(root) {
   return current;
 }
 
+// Only wrap operations on the writer database. The callback under its lock
+// can itself read a disposable index, which has a different recovery path.
+function writerSql(operation) {
+  try { return operation(); }
+  catch (error) {
+    if (error.code !== 'ERR_SQLITE_ERROR' || ![11, 26].includes(error.errcode & 255)) throw error;
+    throw Object.assign(new Error('Writer state is damaged', { cause: error }), { code: 'WRITER_STATE_CORRUPT' });
+  }
+}
+
 // The per-root database serializes stale-lock adoption between processes.
 // Its journal and receipts are private host state, independent of any index.
 async function withState(input, fn) {
@@ -230,44 +240,47 @@ async function withState(input, fn) {
     if (info && (!info.isFile() || info.nlink !== 1)) conflict(file);
   }
   const { DatabaseSync } = require('node:sqlite');
-  const db = new DatabaseSync(file);
+  const db = writerSql(() => new DatabaseSync(file));
+  const exec = sql => writerSql(() => db.exec(sql));
   try {
-    db.exec(`PRAGMA synchronous=FULL;
+    exec(`PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS staged (hash TEXT PRIMARY KEY, data BLOB NOT NULL);`);
-    const get = key => JSON.parse(db.prepare('SELECT data FROM state WHERE name=?').get(key)?.data ?? 'null');
-    const set = (key, data) => db.prepare('INSERT OR REPLACE INTO state VALUES (?,?)').run(key, JSON.stringify(data));
+    const get = key => JSON.parse(writerSql(() => db.prepare('SELECT data FROM state WHERE name=?').get(key))?.data ?? 'null');
+    const set = (key, data) => writerSql(() => db.prepare('INSERT OR REPLACE INTO state VALUES (?,?)').run(key, JSON.stringify(data)));
     const atomic = action => {
-      db.exec('BEGIN IMMEDIATE');
+      exec('BEGIN IMMEDIATE');
       try {
         const result = action();
-        db.exec('COMMIT');
+        exec('COMMIT');
         return result;
-      } catch (e) { db.exec('ROLLBACK'); throw e; }
+      } catch (e) { if (db.isTransaction) exec('ROLLBACK'); throw e; }
     };
     // The .after file and the installed document can be the same inode.
     // An in-place edit can overwrite both. Retain one independent copy per
     // changed hash only while this root's single writer journal is active.
     const stage = (journal, changes) => atomic(() => {
-      const insert = db.prepare('INSERT OR IGNORE INTO staged VALUES (?, ?)');
-      for (const change of changes) if (change.bytes) insert.run(change.hash, change.bytes);
+      writerSql(() => {
+        const insert = db.prepare('INSERT OR IGNORE INTO staged VALUES (?, ?)');
+        for (const change of changes) if (change.bytes) insert.run(change.hash, change.bytes);
+      });
       set('journal', journal);
     });
-    const staged = hash => db.prepare('SELECT data FROM staged WHERE hash=?').get(hash)?.data;
+    const staged = hash => writerSql(() => db.prepare('SELECT data FROM staged WHERE hash=?').get(hash))?.data;
     const clear = () => {
-      db.exec('DELETE FROM staged');
+      exec('DELETE FROM staged');
       set('journal', null);
     };
     function clearJournal() {
       if (!db.isTransaction) return atomic(clear);
       // Recovery records a suspended transaction on failure. Isolate the
       // cleanup so that recording that decision cannot commit half of it.
-      db.exec('SAVEPOINT cleanup');
+      exec('SAVEPOINT cleanup');
       try {
         clear();
-        db.exec('RELEASE cleanup');
+        exec('RELEASE cleanup');
       } catch (e) {
-        if (db.isTransaction) db.exec('ROLLBACK TO cleanup; RELEASE cleanup');
+        if (db.isTransaction) exec('ROLLBACK TO cleanup; RELEASE cleanup');
         throw e;
       }
     }
@@ -276,7 +289,7 @@ async function withState(input, fn) {
   } catch (e) {
     if (e.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(e.errcode)) conflict('Writer busy');
     throw e;
-  } finally { db.close(); }
+  } finally { writerSql(() => db.close()); }
 }
 
 function owner(ctx) {

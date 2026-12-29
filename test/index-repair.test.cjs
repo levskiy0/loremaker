@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
+const { execFileSync } = require('node:child_process');
+const { openIndex } = require('../core/index/store.cjs');
 const { formatDoc, pathFor } = require('../core/v2/document.cjs');
 const { buildIndex } = require('../core/index/worker.cjs');
 const { openSession, dispatch } = require('../core/session.cjs');
@@ -67,7 +69,7 @@ async function fixture(t) {
   }
   const saved = () => fs.readdirSync(cacheDir).filter(name => name.startsWith('index.sqlite.bad-'))
     .map(name => path.join(cacheDir, name));
-  return { open, item, damage, saved, root, file, revision: initial.revision };
+  return { open, item, damage, saved, root, file, cacheDir, revision: initial.revision };
 }
 
 const page = { type: 'page', fresh: true };
@@ -201,5 +203,127 @@ test('a damaged article encountered in the editor cannot masquerade as a validat
   await assertBlocked(session);
   assert.equal(await session.retry(), f.revision);
   assert.equal((await session.preview(ops, base)).counts.blocking, 0);
+  assert.equal(f.saved().length, 1);
+});
+
+async function detectDamage(f) {
+  f.damage('entities');
+  const session = await f.open();
+  await session.ready();
+  await assert.rejects(session.query(page), { code: 'INDEX_FAILED' });
+  await assertBlocked(session);
+  return session;
+}
+
+test('one retry after idle expiry repairs the damaged generation before returning a revision', async t => {
+  const f = await fixture(t);
+  const session = await detectDamage(f);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await session.query({ type: 'manifest' });
+  t.mock.timers.tick(60000);
+  t.mock.timers.reset();
+  assert.equal(await session.retry(), f.revision);
+  assert.equal((await session.query({ type: 'manifest' })).complete, true);
+  assert.equal((await session.query(page)).items[0].name, 'Original');
+  assert.equal(f.saved().length, 1);
+});
+
+test('closing before retry cannot reattach the corrupt generation on reopen', async t => {
+  const f = await fixture(t);
+  const session = await detectDamage(f);
+  await session.close();
+  const reopened = await f.open();
+  assert.equal((await reopened.query({ type: 'manifest' })).revision, null);
+  assert.equal(await reopened.ready(), f.revision);
+  assert.equal((await reopened.query(page)).items[0].name, 'Original');
+  assert.equal(f.saved().length, 1);
+  await reopened.close();
+  const warm = await f.open();
+  assert.equal((await warm.query({ type: 'manifest' })).revision, f.revision);
+});
+
+test('a fresh process and an interrupted reset both respect the persistent damage report', async t => {
+  const f = await fixture(t);
+  await (await detectDamage(f)).close();
+  // The marker must survive the loss of all process-local bookkeeping.
+  const probe = execFileSync(process.execPath, ['-e', `
+    const { openIndex } = require('./core/index/store.cjs');
+    try { openIndex(process.argv[1], process.argv[2]).close(); }
+    catch (error) { process.stdout.write(error.code); }
+  `, f.cacheDir, f.root], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(probe, 'INDEX_REBUILD_REQUIRED');
+  const controller = new AbortController();
+  const stopped = await buildIndex(f.root, f.cacheDir, controller.signal, () => controller.abort());
+  assert.equal(stopped.complete, false);
+  assert.equal(stopped.diagnostics[0].code, 'ABORTED');
+  assert.throws(() => openIndex(f.cacheDir, f.root), { code: 'INDEX_REBUILD_REQUIRED' });
+  const session = await f.open();
+  assert.equal(await session.ready(), f.revision);
+  assert.equal((await session.query(page)).items[0].name, 'Original');
+  assert.equal(f.saved().length, 1);
+});
+
+test('a report arriving during repair cannot be cleared by the earlier rebuild', async t => {
+  const f = await fixture(t);
+  await (await detectDamage(f)).close();
+  let reported = false;
+  const result = await buildIndex(f.root, f.cacheDir, undefined, () => {
+    if (reported) return;
+    reported = true;
+    fs.writeFileSync(f.file + '.repair', '', { flag: 'wx' });
+  });
+  assert.equal(reported, true);
+  assert.equal(result.complete, false);
+  assert.throws(() => openIndex(f.cacheDir, f.root), { code: 'INDEX_REBUILD_REQUIRED' });
+  const session = await f.open();
+  assert.equal(await session.ready(), f.revision);
+  assert.equal((await session.query(page)).items[0].name, 'Original');
+});
+
+test('a marker creation failure blocks warm reattachment in the host until a reset succeeds', async t => {
+  const f = await fixture(t);
+  const open = fs.openSync;
+  let denied = false;
+  const mock = t.mock.method(fs, 'openSync', (file, ...options) => {
+    if (file === f.file + '.repair') {
+      denied = true;
+      throw Object.assign(new Error('read-only cache'), { code: 'EROFS' });
+    }
+    return open(file, ...options);
+  });
+  await (await detectDamage(f)).close();
+  mock.mock.restore();
+  assert.equal(denied, true);
+  const session = await f.open();
+  assert.equal((await session.query({ type: 'manifest' })).revision, null);
+  assert.equal(await session.ready(), f.revision);
+  assert.equal((await session.query(page)).items[0].name, 'Original');
+  assert.equal(f.saved().length, 1);
+});
+
+test('an unsafe marker never overwrites or removes an unrelated file', async t => {
+  const f = await fixture(t);
+  const unrelated = path.join(f.root, 'project.md');
+  const before = fs.readFileSync(unrelated);
+  fs.symlinkSync(unrelated, f.file + '.repair');
+  const session = await f.open();
+  await assert.rejects(session.ready(), { code: 'INDEX_FAILED' });
+  await assertBlocked(session);
+  assert.equal(fs.readlinkSync(f.file + '.repair'), unrelated);
+  assert.deepEqual(fs.readFileSync(unrelated), before);
+  assert.equal(f.saved().length, 0);
+});
+
+test('an in-flight reader still records damage while its last session closes', async t => {
+  const f = await fixture(t);
+  f.damage('entities');
+  const session = await f.open();
+  await session.ready();
+  const read = assert.rejects(session.query(page), { code: 'CLOSED' });
+  await Promise.all([session.close(), read]);
+  const reopened = await f.open();
+  assert.equal((await reopened.query({ type: 'manifest' })).revision, null);
+  assert.equal(await reopened.ready(), f.revision);
+  assert.equal((await reopened.query(page)).items[0].name, 'Original');
   assert.equal(f.saved().length, 1);
 });
