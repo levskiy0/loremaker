@@ -13,6 +13,7 @@ const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { sheetFields, sheetQuery } = require('./workspace/sheets.cjs');
+const { schemaGraphFields } = require('./query/schema-graph.cjs');
 const { acquire } = require('./session-pool.cjs');
 
 const id = z.string().refine(isId);
@@ -34,6 +35,7 @@ const querySchema = z.discriminatedUnion('type', [
   variant('workspaceDetach', { project: id }),
   variant('members', { cohort: z.unknown(), limit: z.int().positive().optional(), cursor }),
   variant('aggregate', { view: z.unknown() }),
+  variant('schemaWindow', schemaGraphFields),
   ...Object.entries(sheetFields).map(([type, fields]) => variant(type, fields)),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
@@ -380,7 +382,8 @@ async function connect(info, profile, options = {}, local = false) {
     if (signal?.aborted) fail('ABORTED');
     if (Array.isArray(input?.ids) && input.ids.length > 1000) fail('INVALID_QUERY');
     const { requestId, fresh, ...q } = checked(querySchema, input);
-    const definitions = q.type === 'definitions' || q.type === 'definitionFields' || q.type === 'editFields' || q.type === 'faces';
+    const definitions = q.type === 'definitions' || q.type === 'definitionFields' || q.type === 'editFields' || q.type === 'faces' ||
+      q.type === 'schemaWindow';
     if (definitions) grant('preview', token);
     const key = requestId ?? Symbol();
     if (key === 'index' || Buffer.byteLength(JSON.stringify(q)) > 1024 * 1024) fail('INVALID_QUERY');
