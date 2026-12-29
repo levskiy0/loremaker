@@ -6,7 +6,7 @@ const { readProject, projectRoot } = require('../project.cjs');
 const { manifest, pathFor, parseDoc } = require('./document.cjs');
 const { previewPatch } = require('./patch.cjs');
 const { commitPatch, reconcile, revisionFor } = require('./commit.cjs');
-const { read, sha, fingerprint, writeNew, conflict } = require('./recovery.cjs');
+const { read, sha, fingerprint, writeNew, conflict, receiptFor } = require('./recovery.cjs');
 
 // Every copy gets its own project ID. Within the project a legacy identity
 // always maps to the same UUID, even after a rename or a change of owner.
@@ -164,12 +164,26 @@ function convert(model) {
   if (Object.keys(idMap.ranks).length) progression();
   return { docs, idMap, warnings };
 
+  // A shared field has one type for all of its instances. Preserve the
+  // original strings for the entire field if any value would lose digits.
+  function quantity(rows, key, name, source = key, type = 'integer') {
+    const text = rows.some(row => tooLarge(row[source]));
+    if (text) warnings.push('Preserved large numbers as text for ' + key);
+    return {
+      def: field(key, name, text ? 'text' : type),
+      value: row => text ? row[source] : Number(row[source])
+    };
+  }
+
   function scenarios(subjectKey) {
+    const level = quantity(model.quests, 'minLevel', 'Minimum level', 'level');
+    const coins = quantity(model.quests, 'coins', 'Coins');
+    const xp = quantity(model.quests, 'xp', 'Experience');
+    const min = quantity(model.choices.filter(c => c.key), 'min', 'Minimum', 'min', 'number');
     const step = category('step', 'Steps', [field('block', 'Block', 'text')]);
     const scenario = category('scenario', 'Scenarios', [
       field('mode', 'Mode', 'text'), field('subject', 'Subject', 'reference'),
-      field('levelField', 'Level field', 'text'), field('minLevel', 'Minimum level', 'integer'),
-      field('coins', 'Coins', 'integer'), field('xp', 'Experience', 'integer')
+      field('levelField', 'Level field', 'text'), level.def, coins.def, xp.def
     ], step);
     relation('start', 'Start', scenario, step);
     relation('requires-completion', 'Requires completion', scenario, scenario, [], true);
@@ -177,12 +191,12 @@ function convert(model) {
     relation('context', 'Context', step, 'entity');
     relation('transition', 'Transition', step, step, [
       field('label', 'Label', 'text'), field('order', 'Order', 'integer'),
-      field('key', 'Subject field', 'text'), field('min', 'Minimum', 'number')
+      field('key', 'Subject field', 'text'), min.def
     ]);
     const choicesByScene = Map.groupBy(model.choices, c => c.scene);
     for (const [i, q] of model.quests.entries()) {
       const quest = entity('scenario', q.id, q.name, scenario, i + 1, {
-        ...project.legacy, mode: q.mode, minLevel: +q.level, coins: +q.coins, xp: +q.xp
+        ...project.legacy, mode: q.mode, minLevel: level.value(q), coins: coins.value(q), xp: xp.value(q)
       });
       quest.tags = Lore.tags(q.tags);
       quest.legacy.tags = q.tags;
@@ -197,7 +211,7 @@ function convert(model) {
         if (s.ref) edge(scene, 'context', idMap.objects[s.ref]);
         for (const [k, c] of choices.entries()) {
           const attrs = { label: c.label, order: k + 1 };
-          if (c.key) Object.assign(attrs, { key: subjectKey(c.key), min: +c.min });
+          if (c.key) Object.assign(attrs, { key: subjectKey(c.key), min: min.value(c) });
           edge(scene, 'transition', c.to ? idMap.scenes[c.to] : idMap.ends[q.id], attrs);
         }
       }
@@ -208,26 +222,29 @@ function convert(model) {
   }
 
   function progression() {
+    const ranks = model.fields.filter(f => +f.cost);
+    const maximum = quantity(ranks, 'maxRank', 'Maximum rank', 'max');
+    const cost = quantity(ranks, 'cost', 'Cost per rank');
+    const required = quantity(ranks.filter(f => f.needs), 'rank', 'Minimum rank');
     const rank = category('rank', 'Rank definitions', [
-      field('field', 'Subject field', 'text'), field('maxRank', 'Maximum rank', 'integer'),
-      field('cost', 'Cost per rank', 'integer')
+      field('field', 'Subject field', 'text'), maximum.def, cost.def
     ]);
     const tree = category('tree', 'Progression trees', [field('subjectCategory', 'Subject category', 'text')], rank);
-    relation('prerequisite', 'Prerequisite', rank, rank, [field('rank', 'Minimum rank', 'integer')], true);
+    relation('prerequisite', 'Prerequisite', rank, rank, [required.def], true);
     relation('article', 'Article', rank, 'entity');
     for (const [i, g] of model.groups.entries()) {
-      const fields = model.fields.filter(f => f.group === g.id && +f.cost);
+      const fields = ranks.filter(f => f.group === g.id);
       if (!fields.length) continue;
       const owner = entity('tree', g.id, g.name, tree, i + 1, { subjectCategory: idMap.groups[g.id] });
       for (const [j, f] of fields.entries()) {
         const node = entity('rank', rankKey(f), f.name, rank, j + 1, {
-          field: definitions.get(f).key, maxRank: +f.max, cost: +f.cost
+          field: definitions.get(f).key, maxRank: maximum.value(f), cost: cost.value(f)
         }, owner.id);
         node.body = f.description;
         if (f.ref) edge(node, 'article', idMap.objects[f.ref]);
         if (f.needs) {
           const source = branches.get(g.id).get(f.needs);
-          edge(node, 'prerequisite', idMap.ranks[rankKey(source)], { rank: +f.rank });
+          edge(node, 'prerequisite', idMap.ranks[rankKey(source)], { rank: required.value(f) });
         }
       }
     }
@@ -432,11 +449,39 @@ function extrasFor(source, docs, warnings) {
   return { extras, verify };
 }
 
+// Compare the entire destination, including hidden entries and empty
+// directories. Never descend into an unexpected or redirected directory.
+function checkDestination(root, copied, installed) {
+  const files = new Set([lock, ...copied.map(item => item.key), ...installed]);
+  const dirs = new Set();
+  for (const file of files) {
+    for (let i = file.indexOf('/'); i !== -1; i = file.indexOf('/', i + 1)) dirs.add(file.slice(0, i));
+  }
+  function walk(dir, prefix) {
+    if (canonical(dir) !== dir) conflict(dir);
+    const before = fingerprint(dir);
+    const stream = fs.opendirSync(dir);
+    try {
+      for (let entry; (entry = stream.readSync());) {
+        const key = prefix + entry.name;
+        if (entry.isDirectory() && dirs.delete(key)) walk(path.join(dir, entry.name), key + '/');
+        else if (!entry.isFile() || !files.delete(key)) conflict('Unexpected destination entry ' + key);
+      }
+    } finally { stream.closeSync(); }
+    unchanged(dir, before);
+  }
+  walk(root, '');
+  if (files.size || dirs.size) conflict('Destination changed during creation');
+  for (const item of copied) unchanged(item.file, item.before);
+}
+
 async function publish(root, docs, extras = [], verify = () => {}) {
   const diff = await review(docs, undefined, verify);
   fs.mkdirSync(root, { recursive: true });
   if (canonical(root) !== root || fs.readdirSync(root).length) throw Error('Choose an empty directory');
+  const identity = fingerprint(root).id;
   const copied = [];
+  let transaction;
   try {
     // These are unmanaged user files. Only the transaction writer installs
     // LORE documents, and the manifest cannot appear before notes are ready.
@@ -452,11 +497,26 @@ async function publish(root, docs, extras = [], verify = () => {}) {
       const file = path.join(dir, name);
       if (canonical(dir) !== dir) conflict(dir);
       writeNew(file, bytes);
-      copied.push({ file, hash, before: fingerprint(file) });
+      copied.push({ key, file, hash, before: fingerprint(file) });
     }
     verify();
-    return await commitPatch(root, diff);
+    return await commitPatch(root, diff, {
+      verifyInitial(dir, id, installed) {
+        transaction = id;
+        if (dir !== root || fingerprint(dir).id !== identity) conflict('Destination replaced');
+        checkDestination(dir, copied, installed ? diff.touchedPaths : []);
+      }
+    });
   } catch (error) {
+    // Lock release or directory syncing can fail after durable publication.
+    // Only undo our own note copies after confirming no pending or committed save.
+    if (transaction && copied.length) {
+      let safeToUndo = false;
+      try {
+        safeToUndo = !stat(path.join(root, lock)) && !await receiptFor(root, transaction);
+      } catch { /* Unknown outcome. Keep the copied files and report the original error. */ }
+      if (!safeToUndo) throw error;
+    }
     for (const { file, before, hash } of copied) {
       try {
         unchanged(file, before);

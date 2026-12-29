@@ -47,14 +47,19 @@ seven steps, two end steps, one tree and nine ranks bring the totals to 93
 entities and 285 edges. The purchase example keeps six objects and six links.
 Tags, portrait numbers, article text and history travel with the object.
 The adapter preserves old choice spellings including leading hashes. It warns
-about reserved keys, unsupported constraints and large integers kept as text.
+about reserved keys and unsupported constraints. If an integer exceeds the
+safe range, the adapter preserves all values of that field as text and
+reports a warning. This includes scenario gates, rewards and rank costs.
 
 Unmanaged notes (`.md`, `.markdown`, `.txt`) and common local images
 (PNG, JPEG, GIF, WebP, AVIF and SVG) copy byte for byte at the same relative
 paths. Hidden entries are ignored. Other file types produce warnings.
 Links and collisions with project records stop the copy. Unmanaged files
-copy before the document transaction. After interruption inspect the
-destination for leftover files and use a fresh destination for a retry.
+copy before the document transaction. The importer checks the destination
+under the writer lock before staging and again before publication. It
+keeps copied files if a receipt exists or the outcome is uncertain.
+After interruption inspect the destination and recover any pending write
+before deciding whether to retry in a fresh folder.
 
 `validate` detects the manifest version. V1 keeps its original output.
 For v2, validation checks the published documents under a temporary writer

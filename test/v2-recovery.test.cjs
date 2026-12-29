@@ -397,3 +397,38 @@ test('a case-only rename after preparation is checked again before installation'
   assert.equal(await recover(root), 'recovered');
   assert.deepEqual(read(root, a), formatDoc(a));
 });
+
+test('a post-receipt cleanup failure preserves copied notes and images through recovery', async t => {
+  const { dir, root } = await fixture(t, []);
+  const source = path.join(dir, 'legacy');
+  fs.mkdirSync(source);
+  fs.writeFileSync(path.join(source, 'project.md'), '<!-- LORE 1 · project -->\n# Legacy\n');
+  fs.writeFileSync(path.join(source, 'memo.md'), '# Keep me\r\n');
+  fs.writeFileSync(path.join(source, 'portrait.png'), Buffer.from([137,80,78,71]));
+  // Let a real writer exit while releasing its lock. The receipt and
+  // manifest have been published and the next host may recover the lock.
+  const child = require('node:child_process').spawnSync(process.execPath, ['-e', `
+    const fs = require('node:fs');
+    const { importV1 } = require('./core/v2/import.cjs');
+    const original = fs.unlinkSync;
+    fs.unlinkSync = file => {
+      if (file.endsWith('.lore-write.lock')) throw Error('post-receipt lock release failed');
+      return original(file);
+    };
+    importV1(process.argv[1], process.argv[2]).catch(error => {
+      console.error(error.message);
+      process.exitCode = 1;
+    });
+  `, source, root], { cwd: path.join(__dirname, '..'), encoding: 'utf8' });
+  assert.equal(child.status, 1);
+  assert.match(child.stderr, /post-receipt lock release failed/);
+  const { transactionId } = JSON.parse(fs.readFileSync(path.join(root, '.lore-write.lock')));
+  const receipt = await receiptFor(root, transactionId);
+  assert.equal(receipt.revision, revisionFor([['project.md', sha(read(root, project))]]));
+  assert.equal(await recover(root), 'recovered');
+  assert.equal(await recover(root), 'clean');
+  assert.deepEqual(fs.readdirSync(root).sort(), ['memo.md', 'portrait.png', 'project.md']);
+  for (const key of ['memo.md', 'portrait.png']) {
+    assert.deepEqual(fs.readFileSync(path.join(root, key)), fs.readFileSync(path.join(source, key)));
+  }
+});

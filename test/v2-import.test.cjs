@@ -312,3 +312,72 @@ test('import rejects private state in source and copied note redirection through
   assert.equal(fs.readlinkSync(at('input/notes')), at('private'));
   assert.equal(fs.existsSync(at('out')), false);
 });
+
+test('large v1 scenario gates, rewards, transition thresholds and progression ranks retain every digit', async t => {
+  const at = fixture(t), model = Starters.create('Large values', 'database');
+  const big = '9007199254740993';
+  const number = { ...model.fields[0], type: Lore.types[0], initial: '1' };
+  model.fields.push(
+    { ...number, key: 'level', name: 'Level' },
+    { ...number, key: 'skill', name: 'Skill', cost: big, max: big },
+    { ...number, key: 'perk', name: 'Perk', cost: '1', max: '1', needs: 'skill', rank: big }
+  );
+  model.games.push({ hero: 'users-id', level: 'level' });
+  model.quests.push({ id: 'trial', name: 'Trial', mode: 'Текстовый', level: big, coins: big, xp: big });
+  model.scenes.push({ quest: 'trial', id: 'start', name: 'Start' });
+  model.choices.push({ scene: 'start', label: 'Done', to: '', key: 'skill', min: big });
+  draft(at('large'), model);
+  const { importV1 } = require('../core/v2/import.cjs');
+  const { idMap, warnings } = await importV1(at('large'), at('copy'));
+  const { get, edges } = inspect(at('copy'));
+  const q = get(idMap.quests.trial).attributes;
+  assert.deepEqual([q.minLevel, q.coins, q.xp], [big, big, big]);
+  assert.equal(edges(get(idMap.scenes.start), 'transition')[0].attributes.min, big);
+  const skill = get(idMap.ranks['columns/skill']);
+  assert.deepEqual([skill.attributes.maxRank, skill.attributes.cost], [big, big]);
+  const perk = get(idMap.ranks['columns/perk']);
+  assert.equal(edges(perk, 'prerequisite')[0].attributes.rank, big);
+  assert.ok(warnings.some(w => w.includes('minLevel')));
+  assert.equal(cli('validate', at('copy')).reviewCounts.review, 0);
+});
+
+for (const stage of ['claim', 'install']) {
+  test('a concurrent addition during ' + stage + ' blocks publication and survives rollback', async t => {
+    const at = fixture(t), root = at('source'), dest = at('copy');
+    draft(root, Starters.create('Safe'));
+    put(root, 'note.md', 'Source note');
+    const manual = formatDoc({ lore: 2, kind: 'sheet', id: 'x', name: 'Manual', body: 'Keep this' });
+    const { importV1 } = require('../core/v2/import.cjs');
+    const method = stage === 'claim' ? 'openSync' : 'linkSync';
+    const original = fs[method];
+    t.mock.method(fs, method, (...args) => {
+      const result = original(...args);
+      const intervene = stage === 'claim'
+        ? args[0] === path.join(dest, '.lore-write.lock') && args[1] === 'wx'
+        : args[1] === path.join(dest, 'project.md');
+      if (intervene) put(dest, 'sheets/x.md', manual);
+      return result;
+    });
+    await assert.rejects(importV1(root, dest), /CONFLICT/);
+    assert.deepEqual(files(dest), ['sheets/x.md']);
+    assert.deepEqual(fs.readFileSync(path.join(dest, 'sheets/x.md')), manual);
+    assert.deepEqual(files(root), ['note.md', 'project.md']);
+  });
+}
+
+test('a release error after unlink keeps copies referenced by an already published project', async t => {
+  const at = fixture(t), root = at('source'), dest = at('copy');
+  draft(root, Starters.create('Published'));
+  put(root, 'notes/memo.md', 'Owned notes');
+  const { importV1 } = require('../core/v2/import.cjs');
+  const unlink = fs.unlinkSync;
+  const failure = t.mock.method(fs, 'unlinkSync', file => {
+    unlink(file);
+    if (file === path.join(dest, '.lore-write.lock')) throw Error('release failed after unlink');
+  });
+  await assert.rejects(importV1(root, dest), /release failed after unlink/);
+  failure.mock.restore();
+  assert.deepEqual(files(dest), ['notes/memo.md', 'project.md']);
+  assert.equal(fs.readFileSync(path.join(dest, 'notes/memo.md'), 'utf8'), 'Owned notes');
+  assert.equal(cli('validate', dest).title, 'Published');
+});

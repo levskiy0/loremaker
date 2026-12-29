@@ -107,12 +107,16 @@ function install(ctx, entry) {
   }
 }
 
-async function commitPatch(input, diff) {
+async function commitPatch(input, diff, { verifyInitial } = {}) {
   const changes = changesFor(diff);
   return withWriter(input, async ctx => {
     const { projectId, checkBase } = await verifyReview(diff);
     const { journal, receipt } = prepare(ctx, diff, projectId, changes);
     const { entries, manifestHash, revision, transactionId } = journal;
+    // Only a host creating a new manifest needs to verify an entire empty
+    // destination. Existing projects retain the incremental writer path.
+    const creating = verifyInitial && entries.some(e => e.path === 'project.md' && e.expectedHash === null);
+    if (creating) verifyInitial(ctx.root, transactionId, false);
     ctx.set('journal', journal);
     for (const entry of entries) {
       if (entry.hash) {
@@ -133,6 +137,7 @@ async function commitPatch(input, diff) {
     }
     check(target(ctx.root, 'project.md'), manifestHash);
     checkBase();
+    if (creating) verifyInitial(ctx.root, transactionId, true);
     verifyOwner(ctx);
     ctx.atomic(() => {
       ctx.set('receipt/' + transactionId, receipt);
