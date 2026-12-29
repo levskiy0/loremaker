@@ -39,7 +39,20 @@ function editFields(index, scope, { cursor, ...query }) {
     const schema = context.schema();
     const entry = schema.categories.get(owner) ?? schema.relations.get(owner);
     if (!entry) fail('NOT_FOUND');
+    // Edge IDs are local to one source. Never resolve a stale or retargeted
+    // edge under another relation's shape, even if the keys happen to match.
+    const relation = query.source !== undefined;
+    let edges;
+    if (relation) {
+      if (!schema.relations.has(owner) || !context.entity(query.source)) fail('NOT_FOUND');
+      const list = index.header(query.source).relations;
+      edges = new Map((Array.isArray(list) ? list : []).filter(edge => edge?.type === owner).map(edge => [edge.id, edge]));
+    }
     const rows = ids.map(id => {
+      if (relation) {
+        if (!edges.has(id)) fail('NOT_FOUND');
+        return edges.get(id);
+      }
       if (context.entity(id)?.category !== owner) fail('NOT_FOUND');
       return index.header(id);
     });
@@ -57,7 +70,7 @@ function editFields(index, scope, { cursor, ...query }) {
       const item = { ref: { project, id: source.id }, origin: typeof source.name === 'string' ? source.name : source.id,
         file: pathFor(source), field, values: Object.create(null) };
       for (const [i, row] of rows.entries()) {
-        const value = resolve(row, [field.key], schema, { editor: true, catalog }, budgets[i]);
+        const value = resolve(row, [field.key], schema, { editor: true, catalog, relation }, budgets[i]);
         if (query.compact && bytes(value) > 512) {
           const preview = value.raw ?? value.value;
           item.values[row.id] = { state: value.state, explicit: value.explicit, truncated: true,

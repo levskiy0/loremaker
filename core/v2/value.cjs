@@ -194,9 +194,10 @@ function validDefault(field, budget) {
   return read(field, absent, { issues: [], budget }, [field.path], 0, false).state === 'valid';
 }
 
-function resolve(entity, path, schema, { editor = false, catalog } = {}, budget) {
+function resolve(entity, path, schema, { editor = false, catalog, relation = false } = {}, budget) {
   const [key, ...rest] = splitPath(path);
-  const field = schema.categories.get(entity.category)?.fields.get(key);
+  const owner = relation ? schema.relations.get(entity.type) : schema.categories.get(entity.category);
+  const field = owner?.fields.get(key);
   if (!field) return { state: 'unset', explicit: false, origin: undefined };
   const ctx = { schema, catalog, editor, issues: [], origin: field.origin, budget: budget ?? readBudget() };
   const raw = own(entity.attributes ?? {}, key);

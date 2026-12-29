@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState,type CSSProperties,type MouseEvent,type KeyboardEvent} from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import {Hand,Layers,Maximize,Minus,MousePointer2,Plus,Settings2,SlidersHorizontal,TableOfContents} from 'lucide-react';
-import {Button,MultiSelect,Pager,pageSize} from '../kit/Controls';
+import {Button,MultiSelect,Pager,pageSize,pageStart} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
@@ -31,9 +31,9 @@ function boundary(shape:string|undefined,x:number,y:number){
   if(shape==='hexagon')return 31/Math.max(a+b/2,b);
   return 31;
 }
-type MenuState={item:Summary,trigger:HTMLElement,x:number,y:number};
+type MenuState={item?:Summary,trigger:HTMLElement,x:number,y:number};
 export function Neighborhood(){
-  const {selection,records,onSelect,create,edit}=useWorkspace();
+  const {selection,records,onSelect,create,edit,addRelation}=useWorkspace();
   const {editable,project}=useSchema();
   const surface=useRef<HTMLElement>(null);
   const [bounds,setBounds]=useState({width:900,height:750});
@@ -47,7 +47,7 @@ export function Neighborhood(){
   const [showWeak,setWeak]=useState(false);
   const [list,setList]=useState(false);
   const [hand,setHand]=useState(false);
-  const [offset,setOffset]=useState(0);
+  const [start,setOffset]=useState(0);
   const [filters,setFilters]=useState<string[]>([]);
   const [scale,zoom]=useState(1);
   const [pan,move]=useState<Point>({x:0,y:0});
@@ -64,23 +64,30 @@ export function Neighborhood(){
   const categories=new Map<string,string>();
   for(const item of all.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??item.category);
   const visible=[...all.values()].filter(item=>!filters.length||filters.includes(item.category??''));
+  const offset=Math.min(start,pageStart(visible.length-1));
   const anchors=new Map(visible.map(({ref},i)=>[ref.id,positions.get(ref.id)??location(i,visible.length,bounds.width,bounds.height)]));
   const edges=window?.edges??[];
   const labels=useNames('relation',edges.flatMap(edge=>edge.type?[edge.type]:[]));
   function select(id:string){if(!drag.current?.active)onSelect(id);drag.current=undefined}
-  function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item:Summary){
+  function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item?:Summary){
+    if(!item&&(list||!editable))return;
     event.preventDefault();
+    event.stopPropagation();
     const trigger=event.currentTarget;
     trigger.focus();
     const rect=trigger.getBoundingClientRect();
-    setMenu({trigger,item,x:rect.left+rect.width/2,y:rect.bottom});
+    const pointer='clientX' in event;
+    setMenu({trigger,item,x:pointer?event.clientX:rect.left+rect.width/2,
+      y:pointer?event.clientY:item?rect.bottom:rect.top+rect.height/2});
   }
   function reset(){setPositions(new Map());move({x:0,y:0});zoom(1)}
-  const actions=menu?[
-    ...editable?[{label:'Edit',run:()=>edit(menu.item.ref.id)},{label:'Add child',run:()=>create(menu.item.ref.id)}]:[],
-    {label:'Open in Wiki',run:()=>onSelect(menu.item.ref.id,'Wiki')},
-    {label:'Locate in graph',run:()=>{onSelect(menu.item.ref.id);reset()}}
-  ]:[];
+  const target=menu?.item?.ref.id;
+  const actions=target?[
+    ...editable?[{label:'Edit',run:()=>edit(target)},{label:'Add child',run:()=>create(target)},
+      {label:'Add relation',run:()=>addRelation(target)}]:[],
+    {label:'Open in Wiki',run:()=>onSelect(target,'Wiki')},
+    {label:'Locate in graph',run:()=>{onSelect(target);reset()}}
+  ]:[{label:'Create entity',run:()=>create()}];
   const step=(by:number)=>zoom(value=>Math.max(.25,Math.min(2,value+by)));
   return <section ref={surface} className="la-board" aria-label="Neighborhood">
     <div className="la-rail">
@@ -107,7 +114,10 @@ export function Neighborhood(){
         </Popover.Content></Popover.Portal>
       </Popover.Root>
     </div>
-    <div className={list?'la-node-list':'la-canvas'} data-hand={hand} onPointerDown={event=>{
+    <div className={list?'la-node-list':'la-canvas'} data-hand={hand} role="group" tabIndex={list?-1:0}
+      aria-label={list?'Entity list':'Graph canvas'} onContextMenu={event=>context(event)}
+      onKeyDown={event=>{if(event.key==='ContextMenu'||event.key==='F10'&&event.shiftKey)context(event)}}
+      onPointerDown={event=>{
       drag.current=undefined;
       if(list||event.button!==0)return;
       const id=hand?undefined:(event.target as HTMLElement).closest<HTMLElement>('[data-entity]')?.dataset.entity;

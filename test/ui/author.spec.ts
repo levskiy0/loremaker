@@ -385,3 +385,130 @@ test('a collapsed composite does not mount every nested member, paging preserves
   const file=pathFor(original);
   expect(parseDoc(file,await readFile(join(root,file))).attributes).toEqual({nested:{d0:0,d51:17}});
 });
+
+test('imported metadata survives unrelated edits, pending tags survive escape and stale refresh',async({fixture:{root,page}})=>{
+  const {click,input,button}=controls(page);
+  await write(root,{lore:2,kind:'category',id:'items',name:'Items',body:''});
+  const item={lore:2,kind:'entity',category:'items',body:''};
+  const raw={...item,id:'foreign',name:314,tags:'draft'};
+  const ordinary={...item,id:'ordinary',name:'Ordinary'};
+  await write(root,raw);
+  await write(root,ordinary);
+  await click('Ordinary');
+  await click('Edit');
+  await input('Tags').fill('uncommitted');
+  await expect(button('Save')).toBeEnabled();
+  await input('Tags').press('Escape');
+  await click('foreign');
+  await click('Edit');
+  await input('Article source').fill('Only the article changes.');
+  await click('Save');
+  await expect(button('Edit')).toBeVisible();
+  const file=pathFor(raw);
+  expect(parseDoc(file,await readFile(join(root,file)))).toEqual({...raw,body:'Only the article changes.'});
+  await click('Ordinary');
+  await expect(input('Tags')).toHaveValue('uncommitted');
+  await write(root,{...ordinary,body:'On disk'});
+  await expect(page.getByText('External changes')).toBeVisible();
+  await expect(input('Tags')).toHaveValue('uncommitted');
+  await expect(button('Save')).toBeDisabled();
+});
+
+test('repairing zero and resetting overrides updates draft cells before save',async({fixture:{root,page}})=>{
+  const {click,input}=controls(page);
+  await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:'',
+    attributes:[{key:'amount',name:'Amount',type:'integer',min:1,default:5},{key:'note',name:'Note',type:'text'}]});
+  await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:'',attributes:{amount:0,note:'hello'}});
+  await click('Table');
+  const cell=(name:string)=>page.getByRole('gridcell',{name:'Apple · '+name});
+  await expect(cell('Amount')).toHaveText('Needs review');
+  await cell('Amount').press('Enter');
+  await expect(page.getByText('Amount · Needs review')).toBeVisible();
+  await expect(cell('Amount')).toHaveText('Needs review');
+  await click('Set value');
+  await expect(input('Amount')).toBeVisible();
+  await expect(cell('Amount')).toHaveText('Needs review');
+  await input('Amount').fill('9');
+  await expect(cell('Amount')).toHaveText('9');
+  await click('Use default');
+  await expect(cell('Amount')).toHaveText('5');
+  await click('Unset');
+  await expect(cell('Note')).toHaveText('—');
+  await click('Undo');
+  await expect(cell('Note')).toHaveText('hello');
+  await click('Undo');
+  await expect(cell('Amount')).toHaveText('9');
+  await click('Save');
+  await expect(page.getByRole('button',{name:'Edit',exact:true})).toBeVisible();
+  await expect(cell('Amount')).toHaveText('9');
+});
+
+test('a full edge page batches lookups and repairs a stable edge without changing sibling overrides',async({fixture:{root,page,host}})=>{
+  const {click,input,button}=controls(page);
+  const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
+  await write(root,{kind:'category',lore:2,id:'items',name:'Items',body:''});
+  await write(root,{kind:'relation',id:'owns',lore:2,name:'Owns',body:'',
+    attributes:[{key:'size',name:'Size',type:'integer',min:1,default:7}]});
+  const entity={kind:'entity',lore:2,category:'items',body:''};
+  const relations=Array.from({length:50},(_,i)=>({type:'owns',id:'edge-'+i,weight:3,target:{project,id:'other'},
+    attributes:{size:i<3?0:i}}));
+  await write(root,{...entity,id:'other',name:'Other'});
+  const source={...entity,id:'source',name:'Source record',relations};
+  await write(root,source);
+  await click('Source record');
+  await expect(button('Edit')).toBeVisible();
+  let calls=0;
+  page.on('request',request=>{if(request.url().endsWith('/query'))calls++});
+  await click('Edit');
+  const edges=page.locator('.le-relation');
+  await expect(edges).toHaveCount(50);
+  await expect(input('Size')).toHaveCount(47);
+  await expect(page.getByText('Size · Needs review')).toHaveCount(3);
+  await expect(edges.last()).toContainText('Other');
+  await expect(edges.last()).toContainText('Owns');
+  if(host==='browser'){
+    expect(calls).toBeGreaterThan(0);
+    expect(calls).toBeLessThan(25);
+  }
+  await edges.first().getByRole('button',{name:'Set value'}).click();
+  await edges.first().getByLabel('Size',{exact:true}).fill('4');
+  await edges.nth(1).getByRole('button',{name:'Use default'}).click();
+  await click('Save');
+  await expect(button('Edit')).toBeVisible();
+  const file=pathFor(source);
+  const saved=parseDoc(file,await readFile(join(root,file))).relations;
+  expect(saved[0]).toEqual({...relations[0],attributes:{size:4}});
+  expect(saved[1].attributes?.size).toBeUndefined();
+  expect(saved.slice(2)).toEqual(relations.slice(2));
+});
+
+test('node, list and canvas menus target the caller and list scope clamps paging',async({fixture:{root,page}})=>{
+  const {click,input,button}=controls(page);
+  for(const id of ['items','more'])await write(root,{kind:'category',lore:2,id,name:id,body:''});
+  const entity={kind:'entity',lore:2,category:'items',body:''};
+  await write(root,{...entity,id:'a',name:'Anchor',order:0});
+  await Promise.all(Array.from({length:51},(_,i)=>write(root,{...entity,id:'child-'+i,name:'Child '+i,
+    parent:'a',category:i===0?'more':'items',order:i+1})));
+  await expect(button('Child 0')).toBeVisible();
+  const canvas=page.locator('.la-canvas');
+  await canvas.click({button:'right',position:{x:100,y:20}});
+  await page.getByRole('menuitem',{name:'Create entity'}).click();
+  await expect(input('Entity name')).toHaveValue('');
+  await click('Cancel');await click('Discard');
+  await button('Child 0').press('Shift+F10');
+  await page.getByRole('menuitem',{name:'Add relation'}).click();
+  await expect(input('Entity name')).toHaveValue('Child 0');
+  await expect(input('Relation type')).toBeVisible();
+  await click('Cancel');await click('Discard');
+  await click('Entity list');
+  await page.locator('.la-node-list').getByRole('button',{name:'Anchor'}).click({button:'right'});
+  await page.getByRole('menuitem',{name:'Add relation'}).click();
+  await expect(input('Entity name')).toHaveValue('Anchor');
+  await expect(input('Relation type')).toBeVisible();
+  await click('Cancel');await click('Discard');
+  await page.locator('.la-node-list').getByRole('button',{name:'Next',exact:true}).click();
+  await click('Graph scope');
+  await page.getByRole('combobox',{name:'Categories'}).click();
+  await page.getByRole('option',{name:'more'}).click();
+  await expect(page.locator('.la-node-list').getByRole('button',{name:'Child 0'})).toBeVisible();
+});

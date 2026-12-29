@@ -123,11 +123,11 @@ export function ProjectShell({client}:{client:SessionClient}){
   const name=manifest?.title??'Project';
   const editable=!!manifest?.complete && !manifest.stale && manifest.editable===true && !error;
   const trigger=useRef<HTMLButtonElement>(null);
-  const authorized=useRef(false);
+  const [readerVersion,invalidateReader]=useState(0);
   const board=useEditing(client,manifest,editable,setNotice);
   const {view,selection}=board;
   const openSearch=(text:string)=>{setSearch(text);setResultCursor(null);setMatches(undefined);showResults(!!text)};
-  const workspace={...board,client,records:records?.items??[],search:openSearch,notice:setNotice};
+  const workspace={...board,client,readerVersion,records:records?.items??[],search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -137,12 +137,14 @@ export function ProjectShell({client}:{client:SessionClient}){
       try {
         const next=await client.query({type:'manifest',retry},controller.signal,'manifest');
         if(current!==generation)return;
-        if(authorized.current&&next.complete&&!next.editable&&!next.stale){
+        // Reader grants can narrow even at the same project revision. Each
+        // confirmed read-only manifest invalidates the previous projection.
+        if(next.complete&&!next.editable&&!next.stale){
+          invalidateReader(n=>n+1);
           setRecords(undefined);
           setMatches(undefined);
           setNotice('');
         }
-        if(next.complete&&!next.stale)authorized.current=next.editable;
         setManifest(next);
         setError('');
       } catch(error) {

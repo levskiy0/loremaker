@@ -190,9 +190,10 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
   </div>;
 }
 
-type TagsProps = { value:string[], onChange:(value:string[])=>void, label?:string, id?:string, item?:'tag'|'option', onDraft?:(text:string)=>void };
-export function TagInput({ id, value, onChange, label='Tags', item='tag', onDraft }:TagsProps) {
-  const [draft,setText] = useState('');
+type TagsProps = { value:string[], onChange:(value:string[])=>void, label?:string, id?:string, item?:'tag'|'option', pending?:string, onDraft?:(text:string)=>void };
+export function TagInput({ id, value, onChange, label='Tags', item='tag', pending, onDraft }:TagsProps) {
+  const [local,setText] = useState('');
+  const draft=pending??local;
   function setDraft(text:string){setText(text);onDraft?.(text)}
   const input = useRef<HTMLInputElement>(null);
   function commit(text:string) {

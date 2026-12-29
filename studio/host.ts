@@ -17,7 +17,7 @@ export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,pare
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
-  ({type:'editFields',owner:string,ids?:string[],compact?:boolean,seek?:string} & Cursor) |
+  ({type:'editFields',owner:string,source?:string,ids?:string[],compact?:boolean,seek?:string} & Cursor) |
   {type:'faces',ids:string[],targets?:string[]} |
   ({type:'definitionFields',parent?:string,bundles?:string[]} & Cursor) |
   ({type:'definitions',kind:DefinitionKind,text?:string,ids?:string[],limit?:number} & Cursor) |

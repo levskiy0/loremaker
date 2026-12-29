@@ -62,7 +62,8 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
         <Reference label="Parent" exclude={ref.id} value={doc.parent?{project,id:doc.parent}:undefined}
           onChange={next=>change({parent:next?.id})}/>
         <TextField type="number" step="any" label="Order" value={doc.order} onChange={v=>change({order:v===''?undefined:Number(v)})}/>
-        <Field label="Tags"><TagInput value={doc.tags??[]} onChange={tags=>change({tags})}/></Field>
+        <Field label="Tags"><TagInput value={doc.tags??[]} pending={draft.tagDraft??''}
+          onDraft={text=>drafts.setTagDraft(ref,text)} onChange={tags=>change({tags})}/></Field>
       </div>
       {!!schema.data?.items.length&&<section className="li-section"><div className="le-heading"><h3>Properties</h3></div>
         <Fields schema={schema.data} id={ref.id} values={doc.attributes} original={original?.attributes} focus={focus}
@@ -70,7 +71,8 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
         <More {...schema} label="properties"/>
       </section>}
       {schema.error&&<p role="alert">Properties unavailable. Check your project revision.</p>}
-      <Relations edges={doc.relations??[]} onChange={relations=>change({relations})}/>
+      <Relations key={focus?.startsWith('relation:')?focus:undefined} source={original?.id}
+        original={original?.relations} focus={focus} edges={doc.relations??[]} onChange={relations=>change({relations})}/>
       <section className="la-source">
         <div className="le-heading"><Pencil size={15}/><h3>Article source</h3>
           <Button aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?'Edit source':'Preview'}</Button></div>

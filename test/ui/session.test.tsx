@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom/vitest';
-import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {ProjectShell} from '../../studio/ProjectShell';
 import {afterEach,expect,it,vi} from 'vitest';
 import {connectHost} from '../../studio/host';
@@ -193,4 +193,90 @@ it('a pending manifest without a revision pauses a rename without unmounting its
   expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
   await setAccess(false);
   expect(screen.queryByLabelText('Project name')).toBeNull();
+});
+
+it.each(['Wiki','Table'])('same-revision reader narrowing drops the old %s content',async view=>{
+  let restricted=false;
+  let publish:(event:unknown)=>void=()=>{};
+  const ref={project:'a',id:'one'};
+  const item={name:'Public',ref,kind:'entity'};
+  const privateItem={name:'Secret',ref:{project:'a',id:'other'},kind:'entity'};
+  vi.stubGlobal('loreDesktop',{
+    load:async()=>manifest,onCommand:()=>()=>{},v2:{
+      subscribe(fn:typeof publish){publish=fn;return ()=>{}},
+      cancel:async()=>({cancelled:true}),
+      query:async({type,requestId}:Record<string,string>)=>{
+        const page={requestId,revision,stale:false,complete:true,next:null,items:[]};
+        if(type==='manifest')return {...manifest,editable:false,requestId};
+        if(type==='page')return {...page,items:restricted?[item]:[item,privateItem]};
+        if(type==='get')return {...page,item};
+        if(type==='section'&&restricted)throw Error('NOT_FOUND');
+        if(type==='section')return {...page,items:['Private details']};
+        if(type==='neighbors')return {...page,nodes:[item],edges:[]};
+        return page;
+      }
+    }
+  });
+  const client=await connectHost();
+  render(<ProjectShell client={client}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Public'}));
+  fireEvent.click(screen.getByRole('button',{name:view}));
+  expect(await screen.findByText('Private details')).toBeVisible();
+  expect(screen.getAllByText('Secret').length).toBeGreaterThan(0);
+  await act(async()=>{restricted=true;publish(manifest)});
+  expect(await screen.findByRole('heading',{name:'Public'})).toBeVisible();
+  expect(screen.queryByText('Private details')).toBeNull();
+  expect(screen.queryByText('Secret')).toBeNull();
+});
+
+it('mixed relations share target reads, bound type queries and allow retry without losing a pending tag',async()=>{
+  const dirty=vi.fn();
+  const ref={project:'a',id:'one'},target={project:'a',id:'other'};
+  const item={name:'Apple',ref,category:'items',kind:'entity'};
+  const relations=Array.from({length:17},(_,i)=>({id:'edge-'+i,target,type:'rel-'+(i%12),weight:3,attributes:i===11?null:{}}));
+  let active=0,peak=0,labels=0,calls=0,fail=true;
+  vi.stubGlobal('loreDesktop',{
+    load:async()=>manifest,onCommand:()=>()=>{},dirty,v2:{
+      subscribe:()=>()=>{},cancel:async()=>({cancelled:true}),
+      query:async({type,requestId,source,ids,owner}:{type:string,requestId:string,source?:string,ids?:string[],owner?:string})=>{
+        const page={requestId,revision,stale:false,complete:true,next:null,items:[]};
+        if(type==='manifest')return {...manifest,editable:true,requestId};
+        if(type==='page'&&ids?.includes('other')){
+          labels++;
+          return {...page,items:[{ref:target,name:'Orange'}]};
+        }
+        if(type==='page')return {...page,items:[item]};
+        if(type==='get')return {...page,item,header:{lore:2,kind:'entity',id:'one',category:'items',name:'Apple',relations}};
+        if(type==='section')return page;
+        if(type==='neighbors')return {...page,nodes:[item],edges:[]};
+        if(type==='editFields'&&source){
+          calls++;
+          peak=Math.max(peak,++active);
+          await new Promise(resolve=>setTimeout(resolve,1));
+          active--;
+          if(fail&&owner==='rel-11'){fail=false;throw Error('BUSY')}
+          const field={key:'quantity',name:'Quantity',type:'integer'};
+          const items=owner==='rel-11'?[{ref:{project:'a',id:owner},field,origin:owner,file:'',values:{}}]:[];
+          return {...page,items,name:'Type '+owner,types:{}};
+        }
+        return {...page,name:'Items',types:{}};
+      }
+    }
+  });
+  const client=await connectHost();
+  render(<ProjectShell client={client}/>);
+  fireEvent.click(await screen.findByRole('button',{name:'Apple'}));
+  fireEvent.click(await screen.findByRole('button',{name:'Edit'}));
+  const tags=await screen.findByLabelText('Tags');
+  fireEvent.change(tags,{target:{value:'partial'}});
+  expect(dirty).toHaveBeenLastCalledWith(true);
+  const retry=await screen.findByText('Retry properties');
+  expect(labels).toBe(1);
+  expect(calls).toBe(12);
+  expect(peak).toBeLessThanOrEqual(8);
+  fireEvent.click(retry);
+  await waitFor(()=>expect(screen.getByText('Type rel-11')).toBeVisible());
+  expect(screen.getByLabelText('Quantity')).toHaveValue(null);
+  expect(calls).toBe(13);
+  expect(tags).toHaveValue('partial');
 });

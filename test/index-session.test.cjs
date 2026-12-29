@@ -1133,3 +1133,42 @@ test('reference lookup includes a category and its descendants without leaking u
   const restricted=await f.open({...f.profile,allowedFields:['name']});
   await assert.rejects(restricted.query(q),{code:'ACCESS_DENIED'});
 });
+
+test('edge fields use stable IDs on their source, preserving raw review data and editor grants',async t=>{
+  const edges=[{id:'b',type:'owns',weight:2,target:ref('other'),attributes:{size:0}},
+    {id:'a',type:'owns',weight:3,target:ref('other')}];
+  const fields=[{key:'size',name:'Size',type:'integer',min:1,default:7}];
+  const f=fixture(t,[doc('category','items'),entity('item',{relations:edges}),entity('other'),
+    doc('relation','owns',{attributes:fields}),doc('relation','likes',{attributes:fields})]);
+  const session=await f.open();
+  await session.ready();
+  const query={type:'editFields',owner:'owns',source:'item',ids:['a','b']};
+  const result=await session.query(query);
+  assert.deepEqual(result.items[0].values.b,{state:'needs_review',explicit:true,raw:0,origin:'owns'});
+  assert.deepEqual(result.items[0].values.a,{state:'valid',explicit:false,value:7,origin:'owns'});
+  for(const change of [{owner:'likes'},{source:'other'},{ids:['missing']},{owner:'items',ids:['other']}]){
+    await assert.rejects(session.query({...query,...change}),{code:'NOT_FOUND'});
+  }
+  const reader=await f.open({...f.profile,allowedFields:['relations']});
+  await assert.rejects(reader.query(query),{code:'ACCESS_DENIED'});
+  await assert.rejects(session.query({...query,ids:Array(51).fill('a')}),{code:'INVALID_QUERY'});
+});
+
+test('same-revision reader grant changes drop article and list access without enabling editing',async t=>{
+  const f=fixture(t,[doc('category','items'),entity('one',{body:'Hidden body'}),entity('two')]);
+  const profile={...f.profile,operations:['read'],allowedFields:['name','body']};
+  const session=await f.open(profile);
+  await session.ready();
+  const manifest=await session.query({type:'manifest'});
+  assert.equal(manifest.editable,false);
+  assert.deepEqual((await session.query({type:'section',ref:ref('one')})).items,['Hidden body']);
+  assert.equal((await session.query({type:'page'})).items.length,2);
+  profile.allowedFields=['name'];
+  profile.allowedDocuments={shop:['one']};
+  profile.epoch++;
+  const fresh=await session.query({type:'manifest'});
+  assert.equal(fresh.revision,manifest.revision);
+  assert.equal(fresh.editable,false);
+  await assert.rejects(session.query({type:'section',ref:ref('one')}),{code:'NOT_FOUND'});
+  assert.deepEqual((await session.query({type:'page'})).items,[{ref:ref('one'),name:'one'}]);
+});

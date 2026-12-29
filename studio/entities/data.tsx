@@ -6,40 +6,84 @@ import type {Drafts} from './Drafts';
 
 export type View='Graph'|'Table'|'Wiki';
 export type Workspace={
-  client:SessionClient,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
-  onSelect:(id?:string,view?:View)=>void,edit:(id:string,field?:string)=>void,create:(parent?:string)=>void,
+  client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
+  onSelect:(id?:string,view?:View)=>void,edit:(id:string,field?:string)=>void,create:(parent?:string)=>void,addRelation:(id:string)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
   focus?:string
 };
 export const WorkspaceContext=createContext<Workspace>(null!);
 export const useWorkspace=()=>useContext(WorkspaceContext);
 
+// Group identical in-flight requests (including all edges sharing a shape).
+// Keep headroom for the host's 32-request limit when a page has many types.
+// Results have no cache beyond the mounting consumers.
+class Reads {
+  private pending=new Map<string,{controller:AbortController,promise:Promise<unknown>,users:number}>();
+  private active=0;
+  private waiting:(()=>void)[]=[];
+  private async run<T>(load:()=>Promise<T>){
+    if(this.active>=8)await new Promise<void>(resolve=>this.waiting.push(resolve));
+    else this.active++;
+    try{return await load()}
+    finally{
+      const next=this.waiting.shift();
+      if(next)next();else this.active--;
+    }
+  }
+  read<T>(key:string,load:(signal:AbortSignal)=>Promise<T>){
+    let request=this.pending.get(key);
+    if(!request){
+      const controller=new AbortController();
+      const promise=this.run(()=>load(controller.signal)).finally(()=>{
+        if(this.pending.get(key)?.controller===controller)this.pending.delete(key);
+      });
+      request={controller,promise,users:0};
+      this.pending.set(key,request);
+    }
+    const entry=request;
+    entry.users++;
+    return {promise:entry.promise as Promise<T>,release:()=>{
+      if(--entry.users===0&&this.pending.get(key)===entry){
+        this.pending.delete(key);
+        entry.controller.abort();
+      }
+    }};
+  }
+}
+const pools=new WeakMap<SessionClient,Reads>();
+
 // Never show a previous selection's reply while waiting on a new ref, page,
 // revision or permission. Distinct lists have independent cancellation scopes.
-export function useRequest<Q extends Query>(query:Q|undefined) {
+export function useRequest<Q extends Query>(query:Q|undefined,attempt=0) {
   const {client,base,editable}=useSchema();
   const [result,setResult]=useState<{key:string,data?:ResponseFor<Q>,error?:string}>();
-  const key=JSON.stringify([query,base,editable]);
+  const {readerVersion}=useWorkspace();
+  const key=JSON.stringify([query,base,editable,readerVersion,attempt]);
   useEffect(()=>{
     if(!query||!client)return;
-    const controller=new AbortController();
-    client.query(query,controller.signal).then(data=>{
-      if(!controller.signal.aborted&&data.revision===base)setResult({key,data});
+    const pool=pools.get(client)??new Reads();
+    pools.set(client,pool);
+    const {promise,release}=pool.read(key,signal=>client.query(query,signal));
+    let current=true;
+    promise.then(data=>{
+      if(current&&data.revision===base)setResult({key,data});
     },e=>{
-      if(!controller.signal.aborted)setResult({key,error:String(e)});
+      if(current)setResult({key,error:String(e)});
     });
-    return ()=>controller.abort();
+    return ()=>{current=false;release()};
   },[key,client]);
   return result?.key===key?result:undefined;
 }
 export function useWindow<Q extends Query & {cursor?:string|null}>(query:Q|undefined) {
   const {base}=useSchema();
-  const key=JSON.stringify([query,base]);
+  const {readerVersion}=useWorkspace();
+  const key=JSON.stringify([query,base,readerVersion]);
   const [state,set]=useState<{key:string,trail:string[]}>();
   const trail=state?.key===key?state.trail:[];
-  const result=useRequest(query&&{...query,cursor:trail.at(-1)});
+  const [attempt,retry]=useState(0);
+  const result=useRequest(query&&{...query,cursor:trail.at(-1)},attempt);
   const next=result?.data&&'next' in result.data?result.data.next:null;
-  return {data:result?.data,error:result?.error,
+  return {data:result?.data,error:result?.error,retry:()=>retry(n=>n+1),
     previous:trail.length?()=>set({key,trail:trail.slice(0,-1)}):undefined,
     next:next?()=>set({key,trail:[...trail,next]}):undefined};
 }
@@ -49,11 +93,11 @@ export function More({previous,next,label}:{previous?:()=>void,next?:()=>void,la
     <Button disabled={!next} aria-label={'Next '+label} onClick={next}>Next</Button>
   </div>:null;
 }
-export function useFields(owner?:string,ids?:string[],compact=false,seek?:string) {
+export function useFields(owner?:string,ids?:string[],compact=false,seek?:string,source?:string) {
   const {editable}=useSchema();
   const [ignored,setIgnored]=useState<string>();
   const anchor=seek===ignored?undefined:seek;
-  const page=useWindow(editable&&owner?{type:'editFields',owner,ids,compact,seek:anchor} as const:undefined);
+  const page=useWindow(editable&&owner?{type:'editFields',owner,ids,compact,seek:anchor,source} as const:undefined);
   return {...page,previous:page.previous??(page.data?.start&&anchor?()=>setIgnored(anchor):undefined)};
 }
 export function useFaces(ids:string[]){

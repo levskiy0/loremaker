@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
-import {Drafts,entity,modified,type Entity} from './Drafts';
+import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Drafts';
 import type {View} from './data';
 
 type Position={selection?:string,view:View,focus?:string};
@@ -67,8 +67,11 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(!last||running.current)return;
     active.current?.abort();
     if(current&&!modified(current)&&last.position.selection!==selection)drafts.drop(current.ref);
+    const previous=document.activeElement;
     setHistory(history.slice(0,-1));move(last.position);setError('');
     requestAnimationFrame(()=>{
+      // A faster follow-up action may already have opened a new menu.
+      if(document.activeElement!==document.body&&document.activeElement!==previous)return;
       if(last.trigger instanceof HTMLElement&&last.trigger.isConnected)last.trigger.focus();
       else document.querySelector<HTMLElement>('.la-editor [data-initial-focus],.ls-modes [aria-pressed=true]')?.focus();
     });
@@ -81,7 +84,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       navigate({view,selection:id});
     }catch(e){notice((e as Error).message)}
   }
-  async function edit(id:string,focus?:string){
+  async function edit(id:string,focus?:string,appendRelation=false){
     if(!editable||!base||busy)return;
     const existing=drafts.read(ref(id));
     active.current?.abort();
@@ -92,6 +95,12 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         const doc=await readDocument(client,ref(id),base,controller.signal);
         if(controller.signal.aborted||!writable.current||doc.kind!=='entity')return;
         drafts.put(ref(id),base,{},doc as Entity);
+      }
+      if(appendRelation){
+        const draft=drafts.read(ref(id))!;
+        const edge=newEdge();
+        drafts.put(draft.ref,draft.base,{relations:[...(entity(draft).relations??[]),edge]});
+        focus='relation:'+edge.id;
       }
       navigate({selection:id,view,focus});
     }catch(e){if(!controller.signal.aborted)notice(String(e).includes('Eight pending')?(e as Error).message:'Cannot open this entity. Check the latest revision.')}
@@ -112,10 +121,10 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       const ops:Operation[]=[];
       if(remove)ops.push({op:'remove',id:selection});
       else if(change){
-        const doc=entity(change);
+        const doc=documentForSave(change);
         const invalid=document.querySelector<HTMLElement>('.la-editor [aria-invalid=true],.la-editor :invalid');
         if(invalid){invalid.focus();throw Error('invalid')}
-        if(!doc.name?.trim()||!doc.category)throw Error('invalid');
+        if(!entity(change).name?.trim()||!doc.category)throw Error('invalid');
         if(change.patch.categoryShape!==undefined){
           const category=await readDocument(client,ref(doc.category),change.base);
           ops.push({op:'put',doc:{...category,shape:change.patch.categoryShape||undefined}});
@@ -143,6 +152,6 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(active instanceof HTMLInputElement&&active.closest('.lk-add-tag'))active.blur();
     void publish();
   }
-  return {...position,canBack:!!history.length,back,onSelect:select,create,edit,discard,save,remove:()=>publish(true),
+  return {...position,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string)=>edit(id,undefined,true),discard,save,remove:()=>publish(true),
     drafts,busy,error,guarded,current};
 }

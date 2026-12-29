@@ -8,7 +8,7 @@ export type Entity=Header & {
   relations?:Edge[],art?:number|string,symbol?:string
 };
 type Patch=Partial<Entity> & {categoryShape?:ShapeChoice};
-export type Draft={ref:Ref,base:string,original?:Entity,patch:Patch,undo:Patch[],redo:Patch[]};
+export type Draft={ref:Ref,base:string,original?:Entity,patch:Patch,tagDraft?:string,undo:Patch[],redo:Patch[]};
 const key=(ref:Ref)=>ref.project+'/'+ref.id;
 
 // A draft owns the original bytes' revision, including during navigation.
@@ -35,7 +35,13 @@ export class Drafts {
       used+=size;
       if(used>2*1024*1024){undo.splice(0,i);break}
     }
-    this.records.set(key(ref),{ref,base,original:old?.original??original,patch:{...old?.patch,...patch},undo,redo:[]});
+    this.records.set(key(ref),{ref,base,tagDraft:old?.tagDraft,original:old?.original??original,patch:{...old?.patch,...patch},undo,redo:[]});
+    this.changed();
+  }
+  setTagDraft(ref:Ref,text:string){
+    const draft=this.read(ref);
+    if(!draft||(draft.tagDraft??'')===text)return;
+    this.records.set(key(ref),{...draft,tagDraft:text});
     this.changed();
   }
   private step(ref:Ref,from:'undo'|'redo',to:'undo'|'redo') {
@@ -61,8 +67,27 @@ export class Drafts {
   }
   drop(ref:Ref){if(this.records.delete(key(ref)))this.changed()}
 }
-export const modified=(draft:Draft)=>!draft.original||!!Object.keys(draft.patch).length;
-export function entity(draft:Draft) {
+export const modified=(draft:Draft)=>!draft.original||!!draft.tagDraft||!!Object.keys(draft.patch).length;
+function rawEntity(draft:Draft){
   const {categoryShape,...patch}=draft.patch;
   return {...draft.original,...patch} as Entity;
 }
+
+// Imported optional metadata need not follow the current UI's conventions.
+// Controls get safe display values. The writer keeps untouched source data.
+export function entity(draft:Draft):Entity {
+  const doc=rawEntity(draft);
+  return {...doc,name:typeof doc.name==='string'?doc.name:doc.id,
+    tags:Array.isArray(doc.tags)?doc.tags.filter(tag=>typeof tag==='string'):[],
+    order:typeof doc.order==='number'&&Number.isFinite(doc.order)?doc.order:undefined,
+    parent:typeof doc.parent==='string'?doc.parent:undefined,
+    relations:Array.isArray(doc.relations)?doc.relations.filter(edge=>!!edge&&typeof edge.id==='string'&&typeof edge.type==='string'):[],
+    attributes:doc.attributes&&typeof doc.attributes==='object'&&!Array.isArray(doc.attributes)?doc.attributes:{}};
+}
+export function documentForSave(draft:Draft){
+  const doc=rawEntity(draft);
+  const tag=draft.tagDraft?.trim().replace(/^#+/,'');
+  if(tag)doc.tags=[...new Set([...(entity(draft).tags??[]),tag])];
+  return doc;
+}
+export function newEdge():Edge{return {id:'edge-'+crypto.randomUUID(),type:'',weight:3}}

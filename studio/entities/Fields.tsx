@@ -5,7 +5,7 @@ import {DefinitionPicker,Select,TextField,useSchema} from '../schema/controls';
 import {asList,descriptor,isPrimitive,optionKey,optionName,type Descriptor,type Definition} from '../schema/model';
 import type {Ref,ResponseFor} from '../host';
 import {More,useFields,useRequest,useWindow} from './data';
-import type {Attributes,Edge} from './Drafts';
+import {newEdge,type Attributes,type Edge} from './Drafts';
 
 const Structured=lazy(()=>import('./Structured'));
 type Schema=ResponseFor<{type:'editFields',owner:string}>;
@@ -26,17 +26,18 @@ function initial(field:Descriptor):unknown{
   }
 }
 
-export function Reference({label,value,onChange,exclude,target}:{
-  label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[]
+export function Reference({label,value,onChange,exclude,target,names}:{
+  label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[],names?:Map<string,string>
 }){
   const {project}=useSchema();
+  if(value&&(typeof value.project!=='string'||typeof value.id!=='string'))value=undefined;
   const [open,toggle]=useState(false);
   const [text,search]=useState('');
   const targets=asList(target);
   const allowProject=targets.includes('project');
   const onlyProject=allowProject&&targets.length===1;
   const list=useWindow(!open||onlyProject?undefined:text?{type:'search',text,limit:49}:{type:'page',limit:49});
-  const current=useRequest(value?.project===project&&!onlyProject?{type:'page',ids:[value.id]}:undefined);
+  const current=useRequest(!names&&value?.project===project&&!onlyProject?{type:'page',ids:[value.id]}:undefined);
   const restrict=target!==undefined&&!targets.includes('entity');
   const matches=useRequest(restrict&&list.data?.items.length?
     {type:'faces',ids:list.data.items.map(item=>item.ref.id),targets}:undefined);
@@ -45,7 +46,7 @@ export function Reference({label,value,onChange,exclude,target}:{
     .map(({ref,name})=>({id:ref.id,name:name??ref.id,detail:ref.id}));
   if(allowProject&&!list.previous&&'this project'.includes(text.toLowerCase()))options.unshift({id:project,name:'This project',detail:project});
   const id=useId();
-  const display=value?.project===project?(value.id===project?'This project':current?.data?.items[0]?.name??value.id):
+  const display=value?.project===project?(value.id===project?'This project':names?.get(value.id)??current?.data?.items[0]?.name??value.id):
     value?value.project+'/'+value.id:undefined;
   return <Field label={label} htmlFor={id}>
     <div className="la-line">
@@ -164,18 +165,25 @@ function Editor(props:EditorProps) {
 export function Fields({schema,values={},onChange,id,original={},focus}:{
   schema:Schema,values?:Attributes,onChange:(values:Attributes)=>void,id?:string,original?:Attributes,focus?:string
 }){
+  const [repairing,setRepairing]=useState<string[]>([]);
+  if(!map(values))values={};
   return schema.items.map(({field,origin,file,values:resolved})=>{
     const {key,name}=field;
     const explicit=Object.hasOwn(values,key);
     const status=id?resolved[id]:undefined;
     const value=explicit?values[key]:field.default;
     const review=status?.state==='needs_review'&&explicit&&JSON.stringify(values[key])===JSON.stringify(status.raw);
-    const change=(next:unknown)=>onChange(changed(values,key,next));
+    const change=(next:unknown)=>{
+      if(repairing.includes(key))setRepairing(repairing.filter(k=>k!==key));
+      onChange(changed(values,key,next));
+    };
     return <div className="la-attribute" key={key} data-active-field={focus===key||undefined}>
-      {review?<div className="la-review"><strong>{name} · Needs review</strong>
+      {review&&<div className="la-review"><strong>{name} · Needs review</strong>
         <code>{JSON.stringify(status.raw)}</code>
-        <Button variant="secondary" onClick={()=>change(initial(resolveType(field,schema.types)))}>Set value</Button>
-      </div>:<Editor label={name} field={field} value={value} types={schema.types} change={change} original={original[key]}/>}
+        {!repairing.includes(key)&&<Button variant="secondary" onClick={()=>setRepairing([...repairing,key])}>Set value</Button>}
+      </div>}
+      {(!review||repairing.includes(key))&&<Editor label={name} field={field} value={review?undefined:value}
+        types={schema.types} change={change} original={original?.[key]}/>}
       <div className="la-hint">
         <span title={file+' · '+key}>{origin} · {explicit?'Override':field.default!==undefined?'Default':field.required?'Required':'Optional'}
           {field.unit&&' · '+field.unit}</span>
@@ -186,30 +194,53 @@ export function Fields({schema,values={},onChange,id,original={},focus}:{
   });
 }
 
-function LinkEditor({edge,update,remove}:{edge:Edge,update:(edge:Edge)=>void,remove:()=>void}) {
-  const schema=useFields(edge.type);
-
-  return <div className="le-relation">
-    <DefinitionPicker label="Relation type" kind="relation" value={edge.type}
+type LinkProps={
+  edge:Edge,source?:string,ids:string[],names:Map<string,string>,original?:Edge,focused:boolean,
+  update:(edge:Edge)=>void,remove:()=>void
+};
+function LinkEditor({edge,source,ids,names,original,focused,update,remove}:LinkProps) {
+  const schema=useFields(edge.type,ids,false,undefined,ids.length?source:undefined);
+  const choices=edge.type?[{id:edge.type,name:schema.data?.name??edge.type}]:[];
+  return <div className="le-relation" data-active-field={focused||undefined}>
+    <DefinitionPicker label="Relation type" kind="relation" value={edge.type} options={choices} exclude={edge.type}
       onChange={id=>{if(id!==edge.type)update({...edge,type:id})}}/>
-    <Reference label="Target" value={edge.target} target={schema.data?.target} onChange={target=>update({...edge,target})}/>
+    <Reference label="Target" value={edge.target} names={names} target={schema.data?.target} onChange={target=>update({...edge,target})}/>
     <Field label="Weight"><Weight value={String(edge.weight)} onChange={n=>update({...edge,weight:+n})}/></Field>
-    {schema.data&&<Fields schema={schema.data} values={edge.attributes} onChange={attributes=>update({...edge,attributes})}/>}
+    {schema.error&&<div role="alert">Relation properties unavailable. <Button onClick={schema.retry}>Retry properties</Button></div>}
+    {schema.data&&<Fields schema={schema.data} id={edge.id} values={edge.attributes} original={original?.attributes}
+      onChange={attributes=>update({...edge,attributes})}/>}
     <More {...schema} label="edge fields"/>
     <Button onClick={remove}><Trash2 size={14}/>Remove relation</Button>
   </div>;
 }
-export function Relations({edges,onChange}:{edges:Edge[],onChange:(edges:Edge[])=>void}){
-  const [start,setPage]=useState(0);
+export function Relations({edges,onChange,source,original,focus}:{
+  edges:Edge[],onChange:(edges:Edge[])=>void,source?:string,original?:Edge[],focus?:string
+}){
+  const {project}=useSchema();
+  const [start,setPage]=useState(()=>pageStart(edges.findIndex(edge=>focus==='relation:'+edge.id)));
   const offset=Math.min(start,pageStart(edges.length-1));
+  const visible=edges.slice(offset,offset+pageSize);
+  const targets=[...new Set(visible.flatMap(({target})=>target?.project===project?[target.id]:[]))];
+  const names=useWindow(targets.length?{type:'page',ids:targets}:undefined);
+  const labels=new Map(names.data?.items.map(item=>[item.ref.id,item.name??item.ref.id]));
+  const existing=new Map((Array.isArray(original)?original:[]).filter(Boolean).map(edge=>[edge.id,edge]));
+  const byType=new Map<string,string[]>();
+  for(const edge of visible){
+    if(existing.get(edge.id)?.type!==edge.type)continue;
+    const ids=byType.get(edge.type)??[];
+    ids.push(edge.id);
+    byType.set(edge.type,ids);
+  }
   return <section className="le-relations">
     <div className="le-heading"><ArrowUpRight size={16}/><h3>Outgoing relations</h3>
       <Button className="le-add" onClick={()=>{
         setPage(pageStart(edges.length));
-        onChange([...edges,{type:'',id:'edge-'+crypto.randomUUID(),weight:3}]);
+        onChange([...edges,newEdge()]);
       }}><Plus size={15}/>Add relation</Button></div>
+    {names.error&&<div role="alert">Target names unavailable. <Button onClick={names.retry}>Retry names</Button></div>}
     <Pager offset={offset} total={edges.length} onChange={setPage}/>
-    {edges.slice(offset,offset+pageSize).map(edge=><LinkEditor key={edge.id} edge={edge}
+    {visible.map(edge=><LinkEditor key={edge.id} edge={edge} names={labels} original={existing.get(edge.id)}
+      source={source} ids={byType.get(edge.type)??[]} focused={focus==='relation:'+edge.id}
       update={next=>onChange(edges.map(old=>old===edge?next:old))} remove={()=>onChange(edges.filter(old=>old!==edge))}/>)}
   </section>;
 }

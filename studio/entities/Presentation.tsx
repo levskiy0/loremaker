@@ -83,7 +83,7 @@ function RelationList({graph,id,incoming,doc,full}:{graph:Graph,id:string,incomi
     <Pager offset={offset} total={edges.length} label={title} onChange={set}/>
     {entries.map(edge=>{
       const other=incoming?edge.source:edge.target;
-      const values=!incoming&&doc?.relations?.find(link=>link.id===edge.id)?.attributes;
+      const values=!incoming&&Array.isArray(doc?.relations)&&doc.relations.find(link=>link?.id===edge.id)?.attributes;
       return <div key={edge.source.id+'/'+edge.id}>
         <Button className="li-row" disabled={other.id===project} onClick={()=>onSelect(other.id)}>
           <Glyph face={faces.get(other.id)}/><span className="li-target">{nodes.get(other.id)?.name??other.id}

@@ -63,10 +63,11 @@ export function Table(){
           const cols=[{label:'Name',text:name,key:''},{label:'Category',text:categories.get(item.category??'')??item.category??'—',key:''},
             ...active.map(({field,values})=>{
               const result=values[ref.id];
-              const changed=doc?.attributes&&Object.hasOwn(doc.attributes,field.key);
-              return {label:field.name,key:field.key,text:item.category!==owner?'—':changed?
-                formatValue(doc.attributes![field.key],field):result?.state==='needs_review'?'Needs review':
-                  formatValue(result?.value,field,fields.data?.types)};
+              const patch=draft?.patch.attributes;
+              const changed=patch&&JSON.stringify(patch[field.key])!==JSON.stringify(draft.original?.attributes?.[field.key]);
+              const value=changed?(Object.hasOwn(patch,field.key)?patch[field.key]:field.default):result?.value;
+              return {label:field.name,key:field.key,text:item.category!==owner?'—':
+                !changed&&result?.state==='needs_review'?'Needs review':formatValue(value,field,fields.data?.types)};
             })];
           return <tr key={ref.id} aria-selected={selection===ref.id}>{cols.map(({label,key:field,text},c)=>
             <td key={c} role="gridcell" aria-label={name+' · '+label}
