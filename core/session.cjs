@@ -13,6 +13,9 @@ const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { acquire } = require('./session-pool.cjs');
+const domains = [
+  require('./templates/apply.cjs')
+];
 
 const id = z.string().refine(isId);
 const ref = z.strictObject({ project: id, id });
@@ -54,7 +57,8 @@ const querySchema = z.discriminatedUnion('type', [
     ref, depth: z.int().min(1).max(3).optional(), direction: z.enum(['in', 'out', 'both']).optional(),
     minWeight: z.int().min(1).max(5).optional(), includeContainment: z.boolean().optional(),
     includeNavigation: z.boolean().optional(), cursor
-  })
+  }),
+  ...domains.flatMap(d => Object.entries(d.queries).map(([type, fields]) => variant(type, fields)))
 ]);
 const bodies = {
   preview: z.strictObject({ ops: z.array(z.unknown()).min(1).max(100), base: digest,
@@ -65,7 +69,8 @@ const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoc
   'allowedFields', 'allowedCategories', 'operations', 'audiences'];
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
   'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'FILTER_LIMIT', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
-  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT']);
+  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT',
+  ...domains.flatMap(d => d.codes)]);
 function checked(schema, value) {
   if (value && forbidden.some(key => Object.hasOwn(value, key))) fail('ACCESS_DENIED');
   const parsed = schema.safeParse(value);

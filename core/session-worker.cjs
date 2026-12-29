@@ -18,6 +18,9 @@ const { context } = require('./search/evidence.cjs');
 const { neighbors, impact, links } = require('./query/graph.cjs');
 const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
+const domains = [
+  require('./templates/apply.cjs')
+];
 
 const { root, cacheDir, project, editor } = workerData;
 const index = openIndex(cacheDir, root, editor ? sessionCache.editor : sessionCache.reader);
@@ -142,7 +145,11 @@ function read({ type, relay, ...params }) {
     case 'warm':
       compileScope(scope, index, params.stage);
       return;
-    default: fail('INVALID_QUERY');
+    default: {
+      const domain = domains.find(d => Object.hasOwn(d.queries, type));
+      if (!domain) fail('INVALID_QUERY');
+      return domain.read(index, scope, type, params);
+    }
   }
 }
 
