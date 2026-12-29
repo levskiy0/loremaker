@@ -1,0 +1,52 @@
+# LORE milestone reviews
+
+This record separates the reviewer’s decisions from tests run by the development team. The review client was local Claude Code. Its response metadata identified `claude-opus-5-6`. The reviewer had no command execution or repository access. Code inspection covers only supplied material. A plan agreement grants no implementation verdict.
+
+## Order and decisions
+
+| Stage | Scope | External decision |
+| --- | --- | --- |
+| R0 | Review sequence and acceptance rules | REVISE, then AGREE on revision 2 |
+| R1 | Home covers, isolated from Markdown and the index | PASS WITH OPEN ISSUES at `65dd190`. Recheck pending |
+| R1b | 01, 02, 04, 05.1, 05.2, 05.3 in order | REVISE, then AGREE on criteria. Six separate decisions pending |
+| R2a | 05.4 table integrity and authorization | Pending R1b |
+| R2b | 05.4 geometry, keyboard and windowing | Pending R1b and R2a |
+| R3 | 00, 10, 11, earlier UI and 03 search and citations | Pending separate reviews |
+| R4 | 05.5 through 05.8, then combined editor | Pending |
+| R4b | Host boundaries, rendering and grants | Pending before agent access |
+| R5 | 06 MCP planning and human approval | Pending |
+| R6 | 07 examples, contracts, scenarios and progression | Pending |
+| R7 | 08 simulated operations, dashboard and approvals | Pending |
+| R8a–c | 09 recovery and compatibility, packaged clients, then performance and concurrency | Pending three decisions |
+
+The first review moved dependencies ahead of the table reviews and split the release checks. A data loss, scope breach or false success blocks acceptance. Record the snapshot, commands, results, failures, deliberate mutations and omissions for each boundary. Rerun relevant gates on changes. Mark skipped checks unmet. A later boundary breach reopens affected decisions. Preserve the original performance targets and record any proposed recalibration for human review.
+
+## R1 · Home covers
+
+The reviewer inspected the original change from `20caf04` through `65dd190`. The reviewer found an isolation test gap, missing snapshots from the two hosts, focus loss on returning to the default cover, an ambiguous encoding error and incomplete documentation of local metadata loss.
+
+Follow-up `dea3166` was tested at `23cf7ec`. The only intervening changes were unrelated Markdown tests. The following checks were run by the development team on macOS arm64 with Node 26.14, Chrome 159 and Electron 45.8.2 in development mode.
+
+- `npm run test:home` verified separate images on same-template projects through reset and reload. It also exercised keyboard focus, file drop, dragging, a failed write followed by retry, focus refresh without a broadcast, and crop samples within 12 channel values of the preview.
+- `npm run test:mutations` detected all 13 changes, including replacing deletion by ID with clearing the whole cover store.
+- `npm run test:visual` matched 48 existing baselines. These baselines are separate from the six new grid, list and dialog snapshots of isolated test fixtures.
+- An isolated host probe compared the original `65dd190` and the candidate. Image and project manifest hashes were unchanged by the cover operation. Renderer network checks do not cover OS traffic.
+
+Each profile stores a cropped 768 × 384 WebP independently of project content. The original image stays with its owner. The cover is local to the library and does not travel with an exported project. Clearing all site data can also remove browser drafts.
+
+## R1b · Accepted criteria
+
+| Boundary | Observable requirements | External verdict |
+| --- | --- | --- |
+| 01 | Validate paths, sizes, identities, inheritance and preview bases. Interrupt each publication transition. A second recovery must be a no-op, either with complete old or new bytes, or with recoverable human and project versions in a reported conflict. Preserve v1 input bytes and identify conversion losses. | Pending |
+| 02 | Compare the rebuild with Markdown. Exercise missing, corrupt and stale indexes. Check host grants at publication and delivery, hidden data in counts and errors, pending work and revocation. Verify explicit limits on both hosts. | Pending |
+| 04 | A dirty session is volatile before a durable receipt. Exercise crash and reload on both sides, save failures, conflicts, host refusal and navigation. Check keyboard, focus, labels, contrast and errors against applicable WCAG 2.2 AA criteria. | Pending |
+| 05.1 | Verify cross-project references and removal or revocation without metadata disclosure. | Pending |
+| 05.2 | Compare cohort membership and counts against an independent oracle with hidden data excluded. | Pending |
+| 05.3 | Reverse input order and check deterministic output. Swap endpoints and check direction while retaining identities. Bound the visible graph and test empty and error states. | Pending |
+
+For 02, verify 50 records by default and 100 maximum, 200 nodes, 400 edges, 4,000 visits, 32 waiting reads per queue and two open roots per pool. The SQLite page cache target is 32 MiB. Measure total memory separately. A completed write after revocation requires evidence that it had already crossed an irreversible boundary.
+
+## R2 · Accepted criteria
+
+R2a covers stable foreign keys, atomic typed paste, undo, stale drafts, grant revocation and counts after rebuilding the index. Record any unmet redo or draft durability recommendation separately. R2b checks both rendered endpoints within 3 CSS pixels through scrolling, folding, ordering, zoom and resize. Verify one-based positions 4,999 and 5,000, bounded requests, keyboard navigation, unsaved input and IME composition.
