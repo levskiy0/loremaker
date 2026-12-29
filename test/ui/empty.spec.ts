@@ -1,6 +1,6 @@
 import {test,expect,studio} from './session';
 import {join} from 'node:path';
-import {mkdir,readFile,readdir,unlink,writeFile} from 'node:fs/promises';
+import {cp,mkdir,readFile,readdir,unlink,writeFile} from 'node:fs/promises';
 const {formatDoc,parseDoc}=require('../../core/v2/document.cjs');
 
 test('manifest only',async({fixture})=>{
@@ -168,5 +168,41 @@ test('only a fresh desktop binding can read a second root, preview respects read
     await expect(page.getByRole('button',{name:'Create category'})).toBeVisible();
     await expect.poll(()=>page.evaluate(()=>(window as any).loreDesktop.v2.query({type:'manifest'}).then((m:any)=>m.project,()=>null))).toBe(id);
     expect(await readFile(join(other,'project.md'))).toEqual(file);
+
+    // Keep the old v2 document alive between the native picker and render.
+    // Even a valid legacy payload must never reach the newly selected root.
+    const legacy=join(root,'..','legacy');
+    await cp('examples/approval',legacy,{recursive:true});
+    const {readProject}=require('../../core/project.cjs');
+    const {pack}=require('../../prototype/lore.js');
+    const {model,revision}=await readProject(legacy);
+    model.title='Rejected';
+    const payload={revision,files:[...pack(model)]};
+    await fixture.pick(legacy);
+    const attempts=await page.evaluate(async payload=>{
+      const desktop=(window as any).loreDesktop;
+      const selected=await desktop.open();
+      if(selected.version!==1||selected.files)throw Error('Expected a legacy handoff');
+      const result:Record<string,boolean>={};
+      for(const op of ['browser','save','saveAs','mcp','load','list','open','home']){
+        try {await desktop[op](payload);result[op]=true}
+        catch {result[op]=false}
+      }
+      return result;
+    },payload);
+    expect(attempts).toEqual({browser:false,save:false,saveAs:false,mcp:false,load:false,list:false,open:false,home:false});
+    expect((await readProject(legacy)).revision).toBe(revision);
+    await page.evaluate(()=>(window as any).loreDesktop.render());
+    await expect(page.locator('#projectName')).toHaveText('Согласование закупки');
+    expect(await page.evaluate(()=>(window as any).loreDesktop.load().then((project:any)=>project.name))).toBe('legacy');
+    await fixture.pick(root);
+    const retired=await page.evaluate(async()=>{
+      const desktop=(window as any).loreDesktop;
+      await desktop.open();
+      return desktop.v2.query({type:'manifest'}).then(()=>false,()=>true);
+    });
+    expect(retired).toBe(true);
+    await page.evaluate(()=>(window as any).loreDesktop.render());
+    await expect(page.getByRole('button',{name:'Create category'})).toBeVisible();
   }
 });

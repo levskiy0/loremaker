@@ -1,17 +1,22 @@
 const {contextBridge, ipcRenderer} = require('electron');
-const invoke = name => (...args) => ipcRenderer.invoke('project:'+name,...args);
-// Pin this document to its first v2 selection, even if a queued invocation
-// survives a switch to another folder with the same project ID.
+// Legacy navigation keeps one document. A v2 switch always loads a fresh
+// document, so the outgoing page must never adopt the target's binding.
 let binding;
+const invoke = name => (...args) => ipcRenderer.invoke('project:'+name,binding,...args);
 const select = name => async (...args) => {
-  const result = await invoke(name)(...(name==='load'?[binding]:args));
-  if (binding && result && name!=='load') return {version:result.version??1};
-  if (result?.version!==2) return result;
-  const {binding:issued,...manifest}=result;
-  binding??=issued;
-  return manifest;
+  const started=binding;
+  const result=await invoke(name)(...args);
+  if(!result){
+    if(name==='load'&&binding===undefined)binding=null;
+    return result;
+  }
+  if(started!==binding)return null;
+  if(!result.binding)return result;
+  const {binding:issued,...data}=result;
+  binding=issued;
+  return data;
 };
-const operation = name => payload => invoke('v2:'+name)(binding,payload);
+const operation = name => invoke('v2:'+name);
 contextBridge.exposeInMainWorld('loreDesktop', {
   v2: {
     query:operation('query'), preview:operation('preview'),
@@ -23,11 +28,16 @@ contextBridge.exposeInMainWorld('loreDesktop', {
     }
   },
   render:invoke('render'), list:invoke('list'), star:invoke('star'), openRecent:select('openRecent'),
-  create:select('create'), home:invoke('home'),
-  load:select('load'), open:select('open'), save:invoke('save'), saveAs:invoke('saveAs'),
+  create:select('create'),
+  async home(){
+    if(!await invoke('home')())return false;
+    binding=null;
+    return true;
+  },
+  load:select('load'), open:select('open'), save:select('save'), saveAs:select('saveAs'),
   browser:invoke('browser'), mcp:invoke('mcp'),
-  dirty:flag=>ipcRenderer.send('project:dirty',Boolean(flag)),
-  onChange:callback=>ipcRenderer.on('project:changed',()=>callback()),
+  dirty:flag=>ipcRenderer.send('project:dirty',binding,Boolean(flag)),
+  onChange:callback=>ipcRenderer.on('project:changed',(_,issued)=>{if(issued===binding)callback()}),
   onCommand(callback) {
     const listener=(_,command)=>callback(command);
     ipcRenderer.on('project:command',listener);

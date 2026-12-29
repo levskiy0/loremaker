@@ -1,3 +1,6 @@
+import '@testing-library/jest-dom/vitest';
+import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
+import {ProjectShell} from '../../studio/ProjectShell';
 import {afterEach,expect,it,vi} from 'vitest';
 import {connectHost} from '../../studio/host';
 
@@ -17,7 +20,7 @@ function setup() {
     emit:(state=manifest.state)=>publish({...manifest,state})
   };
 }
-afterEach(()=>vi.unstubAllGlobals());
+afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
 it('discards a superseded reply even if the host has already completed the operation',async()=>{
   const host=setup();
@@ -87,4 +90,56 @@ it.each(['offline','forbidden'])('ignores a late writable manifest after the hos
   await expect(pending).rejects.toThrow('ABORTED');
   off();
   client.close();
+});
+
+async function renderWorkspace(){
+  let editable=true;
+  let publish:(delta:unknown)=>void=()=>{};
+  vi.stubGlobal('loreDesktop',{
+    load:async()=>manifest,
+    onCommand:()=>()=>{},
+    browser:async()=>{},
+    v2:{
+      subscribe(fn:typeof publish){publish=fn;return ()=>{}},
+      cancel:async()=>({cancelled:true}),
+      query:async({type,requestId}:Record<string,string>)=>type==='manifest'?{...manifest,editable,requestId}:
+        {requestId,revision,stale:false,complete:type!=='search',truncated:type==='search',next:null,
+          items:[{ref:{project:'a',id:'item'},name:'Apple'}]}
+    }
+  });
+  const client=await connectHost();
+  render(<ProjectShell client={client}/>);
+  await screen.findByRole('button',{name:'Apple'});
+  return async(next:boolean)=>act(async()=>{editable=next;publish(manifest);});
+}
+
+it('removing the selected command cannot dispatch another action on Enter',async()=>{
+  Object.assign(HTMLDialogElement.prototype,{
+    showModal(this:HTMLDialogElement){this.open=true},
+    close(this:HTMLDialogElement){this.open=false}
+  });
+  const setAccess=await renderWorkspace();
+  fireEvent.click(screen.getByRole('button',{name:'Commands'}));
+  const input=screen.getByRole('searchbox',{name:'Find commands'});
+  const key=(key:string)=>fireEvent.keyDown(input,{key});
+  key('ArrowDown');
+  expect(screen.getByRole('option',{selected:true})).toHaveTextContent('Rename project');
+  await setAccess(false);
+  expect(screen.queryByRole('option',{name:'Rename project'})).toBeNull();
+  key('Enter');
+  expect(screen.getByRole('dialog',{name:'Commands'})).toBeVisible();
+  expect(screen.queryByRole('option',{selected:true})).toBeNull();
+  key('ArrowDown');
+  expect(screen.getByRole('option',{selected:true})).toHaveTextContent('Open project');
+  await setAccess(true);
+  expect(screen.getByRole('option',{selected:true})).toHaveTextContent('Open project');
+});
+
+it('marks the end of a bounded search as incomplete',async()=>{
+  await renderWorkspace();
+  const input=screen.getByRole('searchbox',{name:'Search entities'});
+  fireEvent.change(input,{target:{value:'a'}});
+  expect(await screen.findByRole('status')).toHaveTextContent(/narrow your search/i);
+  fireEvent.change(input,{target:{value:''}});
+  expect(screen.queryByRole('status')).toBeNull();
 });

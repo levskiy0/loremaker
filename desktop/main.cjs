@@ -16,7 +16,7 @@ const history = recents(app.getPath('userData'),read);
 const args = process.argv.slice(app.isPackaged?1:2);
 const index = args.indexOf('--project');
 let initial = index===-1 ? null : args[index+1];
-let win, current, v2, binding, unwatch, studio, dirty=false, busy=false;
+let win, current, v2, binding=null, unwatch, studio, dirty=false, busy=false;
 let latestRead=0, selection=0;
 function select(){
   initial=null;
@@ -28,12 +28,24 @@ function trusted(event){
     event.senderFrame === win.webContents.mainFrame && [page,studioPage].some(file=>event.senderFrame.url === pathToFileURL(file).href);
 }
 function route(name, fn, exclusive=false){
-  ipcMain.handle('project:'+name, async (event,...args)=>{
+  ipcMain.handle('project:'+name, async (event,expected,...args)=>{
     if(!trusted(event)) throw Error('Untrusted project request.');
+    // A new preload can only bootstrap its current selection. After a
+    // handoff the old document may request navigation, never project data.
+    const bootstrap=expected===undefined && (name==='load'||binding===null);
+    const retired=event.senderFrame.url===pathToFileURL(studioPage).href&&!v2;
+    if(name!=='render'&&(retired||!bootstrap&&expected!==binding))throw Error('CLOSED');
     if(exclusive&&busy)throw Error('Another project operation is in progress.');
     if(exclusive)busy=true;
-    try{return await fn(...args)}
-    catch(error){
+    const wasStudio=!!v2;
+    try{
+      const result=await fn(...args);
+      // A switch involving the studio replaces the renderer. Deliver only
+      // a routing hint to the outgoing document, never the new grant or files.
+      if(expected && binding && expected!==binding && (wasStudio||v2) && ['open','openRecent','create'].includes(name))
+        return {version:v2?2:1};
+      return result;
+    }catch(error){
       if(name.startsWith('v2:'))throw Error(error.code || 'SESSION_FAILED');
       // Filesystem errors can include absolute paths. Keep those inside the host.
       if(error.code||error.path||(current&&error.message.includes(current)))
@@ -82,9 +94,12 @@ async function bind(project,starter,requested=selection){
     await unbind();
     if(requested!==selection)return null;
     current=project.root;
-    unwatch=watchProject(current,()=>{if(win&&!win.isDestroyed())win.webContents.send('project:changed')});
+    const issued=binding=randomUUID();
+    unwatch=watchProject(current,()=>{
+      if(win&&!win.isDestroyed()&&issued===binding)win.webContents.send('project:changed',issued);
+    });
   }
-  return snapshot(project);
+  return {...snapshot(project),binding};
 }
 function activeRoot(){
   if(!current)throw Error('Open a project first.');
@@ -124,21 +139,20 @@ route('render',()=>{
     if(win&&!win.isDestroyed()&&requested===selection)win.loadFile(v2?studioPage:page);
   });
 });
-route('load',async expected=>{
-  if(expected!==undefined && expected!==binding)throw Error('Reopen the project.');
+route('load',async()=>{
   if(v2){
     const bound=v2;
     const manifest=await bound.query({type:'manifest'});
     return bound===v2?{...manifest,binding}:null;
   }
   if(current){
-    const request=++latestRead;
+    const request=++latestRead,issued=binding;
     const project=await read(current);
     if(project.version===2)throw Error('Reopen the folder to switch project formats.');
     // A slow read must not overwrite a more recent refresh or save.
     if(request===latestRead&&project.root===current)
       await history.refresh(project).catch(()=>console.error('Could not update recent projects.'));
-    return snapshot(project);
+    return binding===issued?{...snapshot(project),binding}:null;
   }
   if(!initial)return null;
   const root=path.resolve(initial),requested=select();
@@ -187,10 +201,10 @@ route('create',async(name,starter,chooseFolder=false)=>{
   return saveCopy({files:[...Lore.pack(Starters.create(name,starter))]},starter);
 },true);
 for(const operation of ['query','preview','commit','cancel']){
-  route('v2:'+operation,async (...args)=>{
+  route('v2:'+operation,async payload=>{
     const bound=v2;
-    if(!bound||args.length!==2||args[0]!==binding)throw Object.assign(Error('CLOSED'),{code:'CLOSED'});
-    const result=await require('../core/session.cjs').dispatch(bound,operation,args[1]);
+    if(!bound)throw Object.assign(Error('CLOSED'),{code:'CLOSED'});
+    const result=await require('../core/session.cjs').dispatch(bound,operation,payload);
     if(bound!==v2)throw Object.assign(Error('CLOSED'),{code:'CLOSED'});
     return result;
   });
@@ -228,8 +242,8 @@ route('mcp',()=>{
     env:{ELECTRON_RUN_AS_NODE:'1'}
   }}};
 });
-ipcMain.on('project:dirty',(event,value)=>{
-  if(trusted(event)){dirty=Boolean(value);win.setDocumentEdited(dirty)}
+ipcMain.on('project:dirty',(event,expected,value)=>{
+  if(trusted(event)&&binding&&expected===binding){dirty=Boolean(value);win.setDocumentEdited(dirty)}
 });
 function createWindow(){
   win=new BrowserWindow({

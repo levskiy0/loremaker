@@ -8,26 +8,32 @@ import {Catalog} from './kit/Catalog';
 import {readDocument,type SessionClient,type Manifest,type Page,type Summary} from './host';
 
 type Editor={kind:'project'|'category',base:string,project:string,name:string};
-type Action={name:string,run:()=>void};
+type Action={id:string,name:string,run:()=>void};
 function Commands({actions,close}:{actions:Action[],close:()=>void}) {
   const [query,setQuery]=useState('');
-  const [index,setIndex]=useState(0);
-  const matches=actions.filter(item=>item.name.toLowerCase().includes(query.toLowerCase().trim()));
-  function choose(action:Action){close();action.run();}
+  const [selected,setSelected]=useState<string|undefined>(actions[0]?.id);
+  const filter=(text:string)=>actions.filter(item=>item.name.toLowerCase().includes(text.toLowerCase().trim()));
+  const matches=filter(query);
+  const index=matches.findIndex(item=>item.id===selected);
+  const active=matches[index];
+  // Losing a grant can remove the highlighted action while Enter is down.
+  // Require an intentional new selection before dispatching a different one.
+  useEffect(()=>{if(!active)setSelected(undefined)},[active]);
+  function choose(action:Action|undefined){if(action){close();action.run();}}
   return <Dialog open title="Commands" onOpenChange={close}>
     <input data-initial-focus className="lk-input" type="search" aria-label="Find commands" placeholder="Find commands"
-      value={query} onChange={event=>{setQuery(event.target.value);setIndex(0)}}
-      aria-controls="commands" aria-activedescendant={matches[index]?'command-'+index:undefined}
+      value={query} onChange={event=>{setQuery(event.target.value);setSelected(filter(event.target.value)[0]?.id)}}
+      aria-controls="commands" aria-activedescendant={active?'command-'+active.id:undefined}
       onKeyDown={event=>{
         if (!matches.length||event.nativeEvent.isComposing) return;
-        if (event.key==='Enter') choose(matches[index]);
-        else if (event.key==='ArrowDown') setIndex((index+1)%matches.length);
-        else if (event.key==='ArrowUp') setIndex((index+matches.length-1)%matches.length);
+        if (event.key==='Enter') choose(active);
+        else if (event.key==='ArrowDown') setSelected(matches[(index+1)%matches.length].id);
+        else if (event.key==='ArrowUp') setSelected(matches[index<=0?matches.length-1:index-1].id);
         else return;
         event.preventDefault();
       }}/>
     <div id="commands" role="listbox" aria-label="Commands" className="ls-commands">
-      {matches.map((item,i)=><Button key={item.name} id={'command-'+i} role="option" aria-selected={index===i}
+      {matches.map(item=><Button key={item.id} id={'command-'+item.id} role="option" aria-selected={selected===item.id}
         onClick={()=>choose(item)}>{item.name}</Button>)}
     </div>
     {!matches.length&&<p role="status">No matching commands</p>}
@@ -103,7 +109,7 @@ function Inspector({item,close}:{item:Summary,close:()=>void}) {
 
 export function ProjectShell({client}:{client:SessionClient}){
   const [manifest,setManifest]=useState<Manifest>();
-  const [records,setRecords]=useState<Page>();
+  const [records,setRecords]=useState<Page & {truncated?:boolean}>();
   const [view,setView]=useState('Graph');
   const [selected,setSelected]=useState<string>();
   const [search,setSearch]=useState('');
@@ -176,10 +182,10 @@ export function ProjectShell({client}:{client:SessionClient}){
     catch{setNotice('Could not open the project. Choose a valid LORE folder containing project.md.')}
   }
   const actions:Action[]=[
-    ...(editable?[{name:'Create category',run:()=>edit('category')},{name:'Rename project',run:()=>edit('project')}]:[]),
-    ...(desktop?[{name:'Open project',run:()=>launch(desktop.open)},{name:'Open in browser',run:()=>launch(desktop.browser)},
-      {name:'Home',run:()=>launch(desktop.home)}]:[]),
-    {name:'UI kit',run:()=>setCatalog(true)}
+    ...(editable?[{id:'category',name:'Create category',run:()=>edit('category')},{id:'rename',name:'Rename project',run:()=>edit('project')}]:[]),
+    ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
+      {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
+    {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
   ];
   useEffect(()=>{
     function key(event:KeyboardEvent){
@@ -225,6 +231,8 @@ export function ProjectShell({client}:{client:SessionClient}){
           onClick={()=>setCommands(true)}><Command size={17}/></Button>
       </div>
     </header>
+    {search&&records&&!records.next&&(records.truncated||!records.complete)&&
+      <div className="lk-status" role="status">Partial results. Narrow your search to see more matches.</div>}
     {manifest?.stale&&<Feedback state="Stale">Checking for changes. Editing is paused.</Feedback>}
     {failed?<div className="ls-empty">
       <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
