@@ -1,6 +1,16 @@
 const { readScope, continuation, fail } = require('./access.cjs');
 const { fold } = require('../search/terms.cjs');
 
+// What a category means to scenarios and progression, its own or inherited.
+function categoryRole(index, id) {
+  for (const seen = new Set(); id && !seen.has(id);) {
+    seen.add(id);
+    const category = index.header(id);
+    if (typeof category?.role === 'string') return category.role;
+    id = category?.parent;
+  }
+}
+
 // Keep definition visibility identical to the full-header editor gate.
 function canReadDefinitions(grant, scope) {
   return !grant.restricted && grant.allFields && scope.operations.includes('preview');
@@ -13,19 +23,22 @@ function definitions(index, scope, { cursor, ...query }) {
     const { grant, project, db, revision } = context;
     if (!canReadDefinitions(grant, scope)) fail('ACCESS_DENIED');
     const resume = continuation(context, ['definitions', query], cursor);
-    const { ids, kind, text = '', limit = 50 } = query;
+    const { ids, kind, text = '', limit = 50, role } = query;
     const needle = fold(text.trim());
-    const rows = db.prepare(`SELECT id,name,header->>'parent' AS parent FROM documents INDEXED BY kinds
+    const rows = db.prepare(`SELECT id,name,header->>'parent' AS parent,header->>'role' AS role FROM documents INDEXED BY kinds
         WHERE project=? AND kind=? AND id>? ${ids ? 'AND id IN (SELECT value FROM json_each(?))' : ''}
         ORDER BY id LIMIT 1001`)
       .iterate(project, kind, resume.state?.after ?? '', ...ids ? [JSON.stringify(ids)] : []);
     const items = [];
     let visited = 0, bytes = 0, after, next = null;
-    for (const { id, name, parent } of rows) {
+    for (const { id, name, parent, role: own } of rows) {
       if (++visited > 1000) { next = resume.next({ after }); break; }
+      const found = own ?? (kind === 'category' && parent ? categoryRole(index, parent) : undefined);
+      if (role && found !== role) { after = id; continue; }
       if (!needle || fold(name).includes(needle) || id.includes(needle)) {
         const item = { ref: { project, id }, name };
         if (kind === 'category' && typeof parent === 'string') item.parent = parent;
+        if (typeof found === 'string') item.role = found;
         bytes += Buffer.byteLength(JSON.stringify(item));
         if (items.length === limit || (items.length && bytes > 1024 * 1024)) {
           next = resume.next({ after });
@@ -79,4 +92,4 @@ function definitionFields(index, scope, { cursor, ...query }) {
   });
 }
 
-module.exports = { definitions, definitionFields, canReadDefinitions };
+module.exports = { categoryRole, definitions, definitionFields, canReadDefinitions };

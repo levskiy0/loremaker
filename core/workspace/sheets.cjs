@@ -153,6 +153,7 @@ function sheetPage(index, scope, { cursor: handle, mode, ref: target, limit = 50
       if (mode === 'directory') {
         const item = named(header, row.id);
         if (grant.field('order') && header.order !== undefined) item.order = header.order;
+        if (grant.field('view') && typeof header.view?.mode === 'string') item.mode = header.view.mode;
         return item;
       }
       if (mode === 'containing') {

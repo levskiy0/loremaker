@@ -30,6 +30,16 @@ const server = (id, attributes = {}, team = 'a', extra = {}) => ({
   relations: [{ id: 'edge', type: 'owner', target: ref(team), weight: 3 }], ...extra
 });
 
+test('contains ignores case in any alphabet and stays inside the grant', async t => {
+  const { index, scope } = await fixture(t, server('roan', { size: 4 }, 'a', { name: 'Адмирал Роан' }), server('other', { region: 'US' }));
+  const find = (field, value) => ids(members(index, scope, { filter: { op: 'contains', field, value } }));
+  assert.deepEqual(find('name', 'РОАН'), ['roan']);
+  assert.deepEqual(find('attributes.region', 'e%'), []);
+  assert.deepEqual(find('attributes.region', 'eu'), ['roan']);
+  assert.deepEqual(find('attributes.size', '4'), []);
+  assert.throws(() => find('name', ''), /INVALID_QUERY/);
+});
+
 async function fixture(t, ...rows) {
   const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-cohort-'));
   const root = path.join(base, 'root'), cacheDir = path.join(base, 'cache');

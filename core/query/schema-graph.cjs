@@ -52,7 +52,18 @@ function describe(doc, schema, docs, ref) {
   const node = { ref: ref(doc.id), kind: doc.kind, name: typeof doc.name === 'string' ? doc.name : doc.id };
   const owner = doc.kind === 'category' ? schema.categories.get(doc.id)
     : doc.kind === 'relation' ? schema.relations.get(doc.id) : null;
-  if (!owner) return node;
+  if (!owner) {
+    // A composite type or a bundle lists the members it declares itself.
+    const own = (Array.isArray(doc.attributes) ? doc.attributes : []).filter(def => isMap(def) && typeof def.key === 'string');
+    if (own.length) {
+      node.fieldCount = own.length;
+      node.fields = own.slice(0, maxFields).map(def => ({
+        key: def.key, name: def.name ?? def.key, type: def.type ?? 'text', definitionRef: ref(doc.id),
+        ...(docs.get(def.type)?.kind === 'type' && { typeRef: ref(def.type) }), inherited: false
+      }));
+    }
+    return node;
+  }
   node.fieldCount = owner.fields.size;
   node.fields = Array.from(owner.fields).slice(0, maxFields).map(([key, field]) => ({
     key, name: field.def.name, type: field.type, definitionRef: ref(field.origin),

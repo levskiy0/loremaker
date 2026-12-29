@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
-import {ChevronDown,ChevronRight,ChevronsDownUp,Ellipsis,Eye,EyeOff,Folder,FolderOpen,FolderPlus,PanelLeftClose,Plus,Search,Table2} from 'lucide-react';
+import {ChevronDown,ChevronRight,ChevronsDownUp,Ellipsis,Eye,EyeOff,Folder,FolderOpen,FolderPlus,PanelLeftClose,Plus,Search} from 'lucide-react';
 import {Button} from './kit/Controls';
 import {Menu} from './kit/Patterns';
 import {Confirmation} from './kit/Overlays';
@@ -12,7 +12,10 @@ import {flipped,setHidden,useHidden} from './views/visibility';
 import {inside} from './schema/tree';
 import {useOutline,type Entry} from './views/outline';
 import type {Summary} from './host';
+import {SidebarPages} from './pages/SidebarPages';
+import {dragType} from './views/Neighborhood';
 import './sidebar.css';
+import './pages/pages.css';
 
 function Face({id,peers}:{id:string,peers:Summary[]}){
   return <Glyph face={useFaces(peers.map(item=>item.ref.id)).faces.get(id)}/>;
@@ -114,7 +117,7 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
       }}
       draggable={editable&&!!item&&naming!==id||undefined} data-over={target===entry.key||undefined}
       onDoubleClick={event=>{if(item&&editable&&!(event.target as Element).closest('button,[data-flip]'))rename(id)}}
-      onDragStart={event=>{if(!id)return;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',name);setDrag({id,name})}}
+      onDragStart={event=>{if(!id)return;event.dataTransfer.effectAllowed='copyMove';event.dataTransfer.setData('text/plain',name);event.dataTransfer.setData(dragType,id);setDrag({id,name})}}
       onDragEnd={()=>{setDrag(undefined);aim(undefined)}}
       onDragOver={event=>{if(drag&&drag.id!==id){event.preventDefault();if(target!==entry.key)aim(entry.key)}}}
       onDrop={event=>{event.preventDefault();drop(entry)}}>
@@ -144,8 +147,8 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
   return <nav className="lk-kit lb-side" aria-label="Project structure" ref={frame} style={size.style}>
     <Resizer target={frame} {...size}/>
     <header>{title}<Button variant="icon" aria-label="Hide structure" title="Hide structure (⌘ \ / Ctrl \)" onClick={hide}><PanelLeftClose size={17}/></Button></header>
+    <SidebarPages onVisit={onVisit}/>
     <div className="lb-head"><h2>Records</h2>
-      <Button variant="icon" aria-label="All records as a table" title="All records as a table" aria-pressed={view==='Table'&&!page} onClick={()=>{openFolder();onVisit()}}><Table2 size={14}/></Button>
       <Button variant="icon" aria-label="Collapse folders" title="Collapse folders" disabled={!outline.anyOpen} onClick={outline.collapse}><ChevronsDownUp size={14}/></Button>
       {editable&&<Button variant="icon" aria-label="New category" title="New category" onClick={createCategory}><FolderPlus size={15}/></Button>}</div>
     <label className="lb-find"><Search size={14}/><input type="search" aria-label="Filter records" placeholder="Filter" value={text}

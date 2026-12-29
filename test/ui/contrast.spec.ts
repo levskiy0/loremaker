@@ -79,9 +79,10 @@ test('mode, field and primary contrast leave control geometry unchanged',async({
   }
   await button('Graph').click();
   await create(page);
-  const order=page.getByLabel('Order',{exact:true});
+  await button('Create').click();
+  const order=page.locator('.la-editor').getByLabel('Order',{exact:true});
   await expect(order).toBeVisible();
-  const field=page.locator('.lk-number').filter({has:order});
+  const field=page.locator('.la-editor .lk-number').filter({has:page.getByLabel('Order',{exact:true})});
   const bounds=await field.boundingBox();
   expect((await contrasts(order)).text).toBeGreaterThanOrEqual(4.5);
   await order.hover();

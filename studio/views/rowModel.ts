@@ -4,7 +4,8 @@ import {optionKey,optionName,type Attribute} from '../schema/model';
 import type {Column} from './registry';
 
 export type TableView={id:string,name:string,category:string,source:'children'|'related'|'category',relation?:string,columns:Column[]};
-export type Binding=Column & {definition?:Attribute};
+// A shared column (any) reads the same key from every category that has it.
+export type Binding=Column & {definition?:Attribute,any?:boolean};
 export type Change={ops:Operation[],undo:Operation[]};
 export type Cell={id:string,column:Binding,raw:string,base:string,error?:string,creating?:Entity,value?:Ref};
 export type Paste={base:string,text:string,category:string,header?:boolean,mapping?:{layout:string,keys:string[]}};

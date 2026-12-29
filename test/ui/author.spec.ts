@@ -157,6 +157,7 @@ test('graph actions, inherited shape, local art, pending drafts, and deletion',a
   await expect(input('Entity name')).toBeFocused();
   await page.keyboard.press('Escape');
   await click('Change image');
+  await click('Art');
   await click('Compass');
   await click('Square');
   await expect(node).toHaveAttribute('data-shape','square');
@@ -311,6 +312,7 @@ test('empty Create opens categories first and a late property is editable from t
   await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:''});
   await click('Apple');
   await openRecords(page);
+  await click('Items, 1 record');
   await click('Next columns');
   const cell=page.getByRole('gridcell',{name:'Apple · Property 50'});
   await expect(cell).toContainText('50');
@@ -352,14 +354,15 @@ test('finding a row by name reaches beyond the first table window',async({fixtur
   const item={kind:'entity',category:'items',lore:2,body:''};
   await Promise.all(Array.from({length:54},(_,i)=>write(root,{...item,id:'e-'+i,name:'Item '+i,order:i})));
   await openRecords(page);
-  await click('List');
+  await click('Items, 54 records');
   const table=page.getByRole('grid',{name:'Entities'});
   await expect(table.getByRole('gridcell',{name:'Item 53 · Name'})).toHaveCount(0);
   await page.getByLabel('Find row by name').fill('Item 53');
-  await page.getByLabel('Find row by name').press('Enter');
   await expect(table.getByRole('gridcell',{name:'Item 53 · Name'})).toBeVisible();
-  await click('First rows');
+  await page.getByLabel('Find row by name').press('Escape');
   await expect(page.getByRole('gridcell',{name:'Item 0 · Name'})).toBeVisible();
+  await click('Next rows');
+  await expect(table.getByRole('gridcell',{name:'Item 53 · Name'})).toBeVisible();
 });
 
 test('a collapsed composite does not mount every nested member, paging preserves both edits',async({fixture:{root,page}})=>{
@@ -446,14 +449,18 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   await write(root,{...entity,id:'other',name:'Other'});
   const source={...entity,id:'source',name:'Source record',relations};
   await write(root,source);
-  let calls=0;
-  page.on('request',request=>{if(request.url().endsWith('/query'))calls++});
+  await expect(page.getByRole('button',{name:'Source record',exact:true}).first()).toBeVisible();
+  // Count only what opening the record costs, not the files that just arrived.
+  let calls=0,last=0;
+  page.on('request',request=>{if(request.url().endsWith('/query')){calls++;last=Date.now()}});
+  await expect.poll(()=>Date.now()-last).toBeGreaterThan(900);
+  calls=0;
   await click('Source record');
   const edges=page.locator('.ld-relation');
   await expect(edges).toHaveCount(50);
   await expect(edges.last()).toContainText('Other');
   await expect(edges.last()).toContainText('Owns');
-  if(host==='browser')expect(calls).toBeLessThan(40);
+  if(host==='browser')expect(calls).toBeLessThan(26);
   const editor=page.locator('.ld-value');
   await edges.first().getByRole('button',{name:/^Edit relation/}).click();
   await expect(input('Note')).toHaveValue(note);

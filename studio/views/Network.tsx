@@ -107,7 +107,9 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
     });
     const off=layout.subscribe(wake);
     const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(()=>{
-      camera.resize(surface.current!.clientWidth,surface.current!.clientHeight);
+      // A last size can arrive after the scene has left the page.
+      if(!surface.current)return;
+      camera.resize(surface.current.clientWidth,surface.current.clientHeight);
       wake();
     });
     observer?.observe(surface.current!);

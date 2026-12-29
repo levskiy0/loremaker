@@ -113,7 +113,7 @@ async function renderWorkspace(writes?:{preview:()=>Promise<unknown>,commit:()=>
         if(type==='manifest')return {...state(),editable,requestId};
         if(type==='get')return {requestId,revision,stale:false,item:{kind:'project',ref:{project:'a',id:'a'}},
           header:{lore:2,kind:'project',id:'a',name:'Project'}};
-        if(type==='section'||type==='folders')return {requestId,revision,stale:false,complete:true,next:null,items:[]};
+        if(['section','folders','sheetPage','plans'].includes(type))return {requestId,revision,stale:false,complete:true,next:null,items:[]};
         return {requestId,revision,stale:false,complete:type!=='search',truncated:type==='search',next:null,
           items:[{ref:{project:'a',id:'item'},name:'Apple'}]};
       }

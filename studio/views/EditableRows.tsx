@@ -1,6 +1,7 @@
-import {useEffect,useLayoutEffect,useRef,useState,type KeyboardEvent} from 'react';
-import {ArrowUpRight,ChevronDown,ChevronRight,ChevronsDownUp,ClipboardPaste,Folder,FolderOpen,FolderTree,List,ListTree,Ellipsis,KeyRound,Link2,Plus,Trash2,Undo2} from 'lucide-react';
-import {Button,Combobox,MultiSelect} from '../kit/Controls';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
+import {ArrowUpRight,ChevronDown,ChevronRight,ClipboardPaste,Folder,FolderOpen,Ellipsis,Search,KeyRound,Link2,Plus,Trash2,Undo2} from 'lucide-react';
+import {Button,Combobox} from '../kit/Controls';
+import {Menu} from '../kit/Patterns';
 import {Confirmation} from '../kit/Overlays';
 import {Checkbox} from '../kit/Inputs';
 import {SqlTypeCell,sqlIcon} from '../kit/SqlTypeCell';
@@ -8,26 +9,30 @@ import '../kit/grid.css';
 import {DefinitionPicker,useNames,useSchema} from '../schema/controls';
 import {optionKey,optionName} from '../schema/model';
 import {readDocument,type Ref,type Summary,type ResponseFor} from '../host';
-import {More,useRequest,useFaces,useWindow,useWorkspace,useLabels} from '../entities/data';
+import {More,useKept,useRequest,useFaces,useWindow,useWorkspace,useLabels} from '../entities/data';
 import {entity,type Entity} from '../entities/Drafts';
 import {formatValue} from '../entities/Presentation';
 import {Reference,resolveType} from '../entities/Fields';
 import {Glyph} from '../entities/Picture';
-import {keepArrange,readArrange,useOutline,type Entry} from './outline';
+import {keepArrange,readArrange,useOutline,type Arrange,type Entry} from './outline';
+import {ColumnPicker,ContextMenu,Filters,Grip,actionsWidth,useSheetDrag,type MenuItem} from './TableTools';
+import {filterOf,naturalWidth,sharedColumns,useTableConfig,type Rule} from './tableConfig';
 import {RowNavigation,useRowPage} from './Rows';
 import {binding,builtin,categoryColumn,isReference,rowKey,editors,editRow,keyOf,nameColumn,newRow,orderColumn,
   type Binding,type Cell,type Paste,type TableView,type Change} from './rowModel';
 import type {Column} from './registry';
 import {PasteRows} from './TableViews';
 
-type Props={folder?:string,parent?:string,view?:TableView,columns?:Column[],compact?:boolean,noun?:string};
+export type Kind={id:string,name:string};
+const none:Kind[]=[];
+type Props={folder?:string,title?:string,tabs?:ReactNode,kinds?:Kind[],parent?:string,view?:TableView,columns?:Column[],compact?:boolean,noun?:string};
 const errorMessage=(error:unknown)=>/STALE_BASE|CONFLICT|INDEX_PENDING|UNREVIEWED_PATCH/.test(String(error))?
   'The project changed. Your edit has been kept.':(error as Error).message;
 const idOf=(item:Summary)=>item.ref.id;
 const text=(value:unknown)=>value===undefined?'':String(value);
 
 function Values({item,rows,columns,fields,render}:{
-  item:Summary,rows:Summary[],columns:Binding[],fields?:FieldPage,render:(data?:FieldPage)=>React.ReactNode
+  item:Summary,rows:Summary[],columns:Binding[],fields?:FieldPage,render:(data:FieldPage|undefined,labelOf:LabelOf)=>ReactNode
 }){
   const owner=item.category;
   const {editable}=useSchema();
@@ -35,8 +40,19 @@ function Values({item,rows,columns,fields,render}:{
   const keys=columns.filter(c=>!builtin(c)&&c.type!=='relation').map(c=>c.key);
   const alternate=useRequest(owner&&editable&&!fields&&(keys.length||link)?
     {type:'editFields',owner,keys,link,ids:rows.filter(r=>r.category===owner).map(idOf),compact:true}:undefined);
-  return render(fields??alternate?.data);
+  const data=fields??alternate?.data;
+  return render(data,useLabels(data?.items.flatMap(({values})=>Object.values(values).map(value=>value.value))??[]));
 }
+type LabelOf=ReturnType<typeof useLabels>;
+// Reports which properties a category has, before any of its rows is read.
+function Properties({category,found}:{category:string,found:(category:string,columns:Binding[])=>void}){
+  const {project}=useSchema();
+  const read=useRequest({type:'editFields',owner:category,ids:[],compact:true});
+  const kept=useKept(read?.data,project+'/'+category,read?.error);
+  useEffect(()=>{if(kept)found(category,kept.items.map(binding))},[kept]);
+  return null;
+}
+const groupings:Record<Arrange,string>={folders:'Category',tree:'Parent record',list:'None'};
 // The picture request is shared by the whole page of rows.
 function Face({id,peers}:{id:string,peers:Summary[]}){
   return <Glyph face={useFaces(peers.map(idOf)).faces.get(id)}/>;
@@ -50,7 +66,7 @@ const over=(input:HTMLInputElement|null)=>{
   const text=input?.previousElementSibling as HTMLElement|null|undefined;
   if(input&&text)input.style.left=text.offsetLeft+'px';
 };
-export function EditableRows({folder,parent,view,columns:configured,compact=false,noun='row'}:Props){
+export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:configured,compact=false,noun='row'}:Props){
   const {base,project,editable}=useSchema();
   const {selection,records,drafts,onSelect,edit,focus,busy,rowDrafts,stageRows,writeRows,canUndoRows,client,openWorkspace}=useWorkspace();
   const standalone=!parent;
@@ -58,12 +74,22 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
   const {cell,paste,focus:pending,category:restored}=(editable?rowDrafts.get(identity):undefined)??{};
   const stage=(patch:Parameters<typeof stageRows>[1],expected?:Cell|Paste)=>
     stageRows(identity,{owner:parent,viewId:view?.id,category:filter,...patch},expected);
-  const [filter,choose]=useState(restored??folder??(standalone&&readArrange()==='list'?records.find(item=>item.ref.id===selection)?.category:undefined));
+  const [filter,choose]=useState(folder??(standalone?undefined:restored));
   const related=view?.source==='related'?parent:undefined;
   const container=!view||view.source==='children'?parent:undefined;
   const [arrange,setArrange]=useState(readArrange);
-  const outline=useOutline(standalone&&!filter?arrange:'list',client);
-  const list=useRowPage({parent:container,category:view?.category||filter||undefined,related,off:outline.enabled},client);
+  const {config,show:showColumn,resize}=useTableConfig(project);
+  const [typed,setTyped]=useState(''),[rules,setRules]=useState<Rule[]>([]);
+  const wanted=standalone?typed.trim():'';
+  const predicate=standalone?filterOf(rules,filter,wanted):undefined;
+  // Matches are one flat list. The groups come back when nothing is searched.
+  const flat=!!wanted||!!predicate;
+  const hits=useWindow(!flat?undefined:predicate?{type:'members',cohort:{filter:predicate},limit:50} as const:
+    {type:'search',text:wanted,category:filter,limit:50} as const);
+  const matches=useKept(flat?hits.data:undefined,project+flat,hits.error);
+  const outline=useOutline(standalone&&!filter&&!flat?arrange:'list',client);
+  const grouped=outline.byFolder,mixed=standalone&&!filter&&!grouped;
+  const list=useRowPage({parent:container,category:view?.category||filter||undefined,related,off:outline.enabled||flat},client);
   const page=outline.enabled?{find,jump:(id?:string)=>{if(id)void outline.reveal(id)},seek:outline.sought,loading:outline.loading,
     error:outline.failed?'Some rows are unavailable. Open their folder again.':undefined}:list;
   async function find(text:string){
@@ -75,9 +101,14 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
     warn(item?'':'No row matches “'+wanted+'”.');
   }
   const branches=outline.entries.flatMap(entry=>entry.kind==='row'?[entry]:[]);
-  const rows=outline.enabled?branches.map(entry=>entry.item):list.rows;
+  const rows:Summary[]=outline.enabled?branches.map(entry=>entry.item):flat?matches?.items??[]:list.rows;
   const [fieldKey,keep]=useState(cell?.column.definition?.key);
-  const [hidden,hide]=useState<string[]>([]);
+  const [known,setKnown]=useState(new Map<string,Binding[]>());
+  const learn=(category:string,columns:Binding[])=>setKnown(old=>JSON.stringify(old.get(category))===JSON.stringify(columns)?old:new Map(old).set(category,columns));
+  const [picking,pick]=useState<Movement>();
+  const [menu,setMenu]=useState<{at:{x:number,y:number},label:string,items:MenuItem[]}>();
+  const table=useRef<HTMLTableElement>(null),sheet=useRef<HTMLDivElement>(null);
+  const [tight,setTight]=useState(false);
   const [error,warn]=useState('');
   const [removing,remove]=useState<Summary>();
   const [expanded,expand]=useState<string>();
@@ -87,17 +118,16 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
   const [narrow,size]=useState(compact);
   useLayoutEffect(()=>{
     if(compact||typeof ResizeObserver==='undefined')return;
-    const observer=new ResizeObserver(([entry])=>size(!standalone&&entry.contentRect.width<540));
+    const observer=new ResizeObserver(([entry])=>{size(!standalone&&entry.contentRect.width<540);setTight(entry.contentRect.width<620)});
     observer.observe(ref.current!);
     return ()=>observer.disconnect();
   },[compact,standalone]);
   useEffect(()=>{
-    if(!standalone||page.loading||seen.current===selection)return;
+    if(!standalone||flat||page.loading||seen.current===selection)return;
     seen.current=selection;
     if(!selection)return;
     requestAnimationFrame(()=>ref.current?.querySelector('tr[aria-selected=true]')?.scrollIntoView?.({block:'nearest'}));
     if(!rows.some(row=>row.ref.id===selection)&&!drafts.all.some(d=>d.ref.id===selection&&!d.original)){
-      if(!folder)choose(undefined);
       page.jump(selection);
     }
   },[selection,page.loading]);
@@ -107,14 +137,27 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
   const categories=useNames('category',[...new Set(rows.flatMap(item=>item.category?[item.category]:[]))]);
   const link=bindings?.find(c=>c.type==='relation')?.key;
   const keys=bindings?.filter(c=>!builtin(c)&&c.type!=='relation').map(c=>c.key);
-  const fields=useWindow(editable&&owner?{type:'editFields',owner,ids:sample.map(idOf),
+  const fields=useWindow(editable&&owner&&(!standalone||filter||paste)?{type:'editFields',owner,ids:sample.map(idOf),
     keys,link,compact:true,seek:fieldKey??(standalone?focus:undefined)} as const:undefined);
   const options=fields.data?.items.map(binding)??[];
-  const cols:Binding[]=bindings??[nameColumn,...(standalone&&!folder&&!outline.byFolder?[categoryColumn]:[]),...options,...(!standalone?[orderColumn]:[])];
-  const columns=cols.filter(c=>!hidden.includes(keyOf(c)));
-  const labelOf=useLabels(fields.data?.items.flatMap(({values})=>Object.values(values).map(value=>value.value))??[]);
+  // One category shows its own properties. A mixed list starts with those that
+  // several of its categories share. The person can add or hide any of them.
+  const scope=filter??'*';
+  const shared=useMemo(()=>sharedColumns(kinds.flatMap(kind=>known.get(kind.id)??[])[0]?kinds.map(kind=>known.get(kind.id)??[]):[]),[kinds,known]);
+  const visibleIn=(scope:string,c:Binding,fallback=true)=>config.shown[scope]?.[keyOf(c)]??fallback;
+  const cols:Binding[]=bindings??(!standalone?[nameColumn,...options,orderColumn]:
+    mixed?[nameColumn,categoryColumn,...shared.filter(({column,count})=>visibleIn('*',column,count>1)).map(({column})=>column).slice(0,24)]:
+    [nameColumn,...options.filter(c=>visibleIn(scope,c))]);
+  const columns=cols;
+  const columnsOf=(category?:string)=>grouped?[nameColumn,...(known.get(category??'')??[]).filter(c=>visibleIn(category!,c)).slice(0,24)]:columns;
+  const slots=grouped?Math.max(1,...outline.entries.map(entry=>entry.kind==='row'?columnsOf(entry.item.category).length:entry.kind==='folder'&&entry.open?columnsOf(entry.folder.id).length:1)):columns.length;
+  const widthKey=(i:number)=>!i?'name':grouped?'#'+i:scope+'/'+keyOf(columns[i]);
+  const widthAt=(i:number)=>config.widths[widthKey(i)]??(!i?tight?190:300:grouped?180:naturalWidth(columns[i]));
   const main=narrow?columns.slice(0,2):columns;
   const details=narrow?columns.slice(2):[];
+  const groups=grouped?kinds.map(kind=>({scope:kind.id,name:kind.name,columns:known.get(kind.id)??[],shown:(c:Binding)=>visibleIn(kind.id,c)})).filter(group=>group.columns.length):
+    mixed?[{scope:'*',columns:shared.map(item=>item.column),shown:(c:Binding)=>visibleIn('*',c,shared.find(item=>item.column===c)!.count>1)}]:
+    [{scope,columns:options,shown:(c:Binding)=>visibleIn(scope,c)}];
   const dirty=!!(cell||paste);
   const locked=busy||dirty;
   const fresh:Summary|undefined=cell?.creating&&{ref:{project,id:cell.id},category:cell.creating.category,name:''};
@@ -190,16 +233,41 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
     const creating=newRow(category,parent);
     stage({cell:{id:creating.id,base,raw:'',creating,column:nameColumn}});
   }
-  function movement(id:string,key:string,by:number):Movement|undefined{
-    const index=columns.findIndex(c=>keyOf(c)===key)+by;
-    const target=index<0?columns.at(-1):columns[index%columns.length];
-    const row=visible[visible.findIndex(r=>idOf(r)===id)+Math.floor(index/columns.length)];
-    if(target&&row)return {id:idOf(row),key:keyOf(target)};
+  // Groups can have different columns, so a step down keeps the place in line.
+  function movement(id:string,key:string,by:number,down=0):Movement|undefined{
+    const at=visible.findIndex(r=>idOf(r)===id);
+    let row=visible[at+down];
+    if(at<0||!row)return;
+    const from=columnsOf(visible[at].category);
+    let line=down?columnsOf(row.category):from,index=from.findIndex(c=>keyOf(c)===key)+by;
+    if(down)index=Math.min(index,line.length-1);
+    else if(index<0||index>=line.length){
+      row=visible[at+(index<0?-1:1)];
+      if(!row)return;
+      line=columnsOf(row.category);index=index<0?line.length-1:0;
+    }
+    return {id:idOf(row),key:keyOf(line[index])};
   }
-  const cursor=active&&visible.some(r=>r.ref.id===active.id)&&columns.some(c=>keyOf(c)===active.key)?
+  const cursor=active&&visible.some(r=>r.ref.id===active.id&&columnsOf(r.category).some(c=>keyOf(c)===active.key))?
     active:{id:visible[0]?.ref.id,key:main[0]&&keyOf(main[0])};
-  function showRow(item:Summary,data?:FieldPage,entry?:Entry&{kind:'row'}){
+  function rowMenu(id:string,name:string,cell?:HTMLElement):MenuItem[]{
+    const item=visible.find(row=>idOf(row)===id)!,entry=branches.find(entry=>entry.item===item);
+    return [{label:'Open in Wiki',run:()=>onSelect(id,'Wiki')},{label:'Show on the graph',run:()=>onSelect(id,'Graph')},
+      ...editable&&!locked?[...cell?[{label:'Edit this cell',run:()=>requestAnimationFrame(()=>{
+        cell.focus();cell.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+      })}]:[],...entry?[{label:'Add inside '+name,run:()=>{outline.toggle(entry.key,true);add(item.category,id)}}]:[],
+        {label:'Delete',run:()=>remove(item)}]:[]];
+  }
+  useSheetDrag(sheet,(target,at)=>{
+    const row=standalone?target.closest<HTMLElement>('tr[data-row-id]'):null,id=row?.dataset.rowId;
+    const item=visible.find(item=>idOf(item)===id);
+    if(!item)return;
+    const label=item.name??'Untitled';
+    setMenu({at,label:'Actions for '+label,items:rowMenu(id!,label,target.closest<HTMLElement>('[data-col]')??undefined)});
+  });
+  function showRow(item:Summary,data:FieldPage|undefined,labelOf:LabelOf,entry?:Entry&{kind:'row'}){
     const {id}=item.ref;
+    const columns=columnsOf(item.category),line=grouped?columns:main;
     const branch=!!entry&&!!item.children;
     const draft=editable?drafts.read(item.ref):undefined;
     const doc=draft&&entity(draft);
@@ -212,9 +280,10 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
         if(!entry||link!==c.key)return;
         return {column:c,value:entry.target,multiple:entry.locked};
       }
-      const field=data?.items.find(f=>f.field.key===c.key&&(!c.origin||c.origin===f.ref.id));
+      const field=data?.items.find(f=>f.field.key===c.key&&(c.any||!c.origin||c.origin===f.ref.id));
       if(!field)return;
       const definition=resolveType(field.field,data!.types??{});
+      if(c.any&&field.field.type!==c.type)return;
       const supported=editors(definition.type).includes(c.type)||field.field.type===c.type;
       if(!supported)return;
       const result=field.values[id],patch=draft?.patch.attributes;
@@ -252,6 +321,7 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
         if(!editable||c.type==='category'){onSelect(id);return}
         if(!resolved)return;
         if(complex||draft||resolved.multiple){edit(id,field?.key);return}
+        if(standalone&&(isReference(c)||options)){pick({id,key});return}
         stage({cell:start()});
       }
       function keyDown(e:KeyboardEvent){
@@ -284,23 +354,32 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
           if(input){input.focus();input.click()}else begin();
           return;
         }
-        const amount={ArrowLeft:-1,ArrowRight:1,ArrowUp:-columns.length,ArrowDown:columns.length,
-          Home:-columns.indexOf(c),End:columns.length-1-columns.indexOf(c)}[e.key];
+        const amount={ArrowLeft:-1,ArrowRight:1,ArrowUp:0,ArrowDown:0,Home:-columns.indexOf(c),End:columns.length-1-columns.indexOf(c)}[e.key];
         if(amount===undefined)return;
         e.preventDefault();
-        const target=movement(id,key,amount);
+        const target=movement(id,key,amount,e.key==='ArrowUp'?-1:e.key==='ArrowDown'?1:0);
         if(target)stage({focus:target});
       }
       const Icon=sqlIcon(text(value));
       const options=field?.options?.map(o=>({id:optionKey(o),name:optionName(o)}));
       const active=cursor.id===id&&cursor.key===key;
+      // In the full table lists open on a double click. Until then it is text.
+      const choosing=picking?.id===id&&picking.key===key;
+      const pickable=!standalone||choosing;
+      const closePicker=()=>{if(standalone){pick(undefined);stage({focus:{id,key}})}};
       const Tag=detail?'div':'td';
       const display=resolved?.multiple?'Edit multiple links':resolved?.review?'Needs review':!resolved&&data&&!builtin(c)?'':labelOf(value)??formatValue(value,resolved?.original??field,data?.types);
       return <Tag key={key} role="gridcell" aria-label={label} tabIndex={active?0:-1} data-col={key} data-id={id} data-editing={!!current||undefined}
         onKeyDown={keyDown} onFocus={()=>activate({id,key})}
         onClick={e=>{
           // A portalled option already submitted its own edit.
-          if(e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('input,button,select,label'))begin();
+          if(!e.currentTarget.contains(e.target as Node)||(e.target as Element).closest('input,button,select,label'))return;
+          if(!standalone){begin();return}
+          if(current)return;
+          if(cell&&!busy&&!paste)void commit(cell,{id,key});
+          onSelect(id);
+        }} onDoubleClick={e=>{
+          if(standalone&&e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('input,button,select,label'))begin();
         }}>
         {detail&&<small>{column.label}</small>}
         {key==='name'&&entry&&<span className="lr-lead" style={{paddingLeft:20*entry.depth}}>
@@ -312,28 +391,33 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
           <><span className="lr-value lr-under" aria-hidden="true">{display||'\u00a0'}</span><input type={column.type==='date'?'date':'text'} className="lr-type" ref={over} aria-label={column.label}
             value={current.raw} readOnly={busy} autoFocus onFocus={e=>{if(e.target.value===text(value))e.target.select()}} aria-invalid={!!current.error}
             onChange={e=>{if(!busy)stage({cell:{...current,raw:e.target.value,error:undefined}})}}/></>:
-        direct&&!complex&&c.type==='sql'?<div className="lk-typed" data-type={display.toLowerCase()}>
+        direct&&!complex&&!standalone&&c.type==='sql'?<div className="lk-typed" data-type={display.toLowerCase()}>
           <Icon size={14}/><SqlTypeCell column={name} value={text(value)} commit={raw=>{if(locked)return 'Finish the active edit.';void commit(start(raw))}}/>
         </div>:
         direct&&!complex&&(c.type==='boolean'||c.type==='key')?<Checkbox hideLabel label={label} disabled={locked}
           checked={value===true} mixed={value===undefined} onChange={next=>void commit(start(String(next)))}/>:
-        direct&&!complex&&isReference(c)?<Reference label={label} value={value as Ref|undefined} target={c.type==='relation'?data?.links?.target:field?.target}
-          onChange={next=>{if(!locked)void commit({...start(''),value:next})}}/>:
-        direct&&!complex&&options?<Combobox label={label} value={text(value)} options={options}
-          onChange={next=>{if(!locked)void commit(start(next))}}/>:
+        direct&&!complex&&pickable&&isReference(c)?<Reference initialOpen={choosing} onClose={closePicker} label={label} value={value as Ref|undefined} target={c.type==='relation'?data?.links?.target:field?.target}
+          onChange={next=>{pick(undefined);if(!locked)void commit({...start(''),value:next})}}/>:
+        direct&&!complex&&options&&pickable?<Combobox label={label} value={text(value)} options={options}
+          open={choosing||undefined} onOpenChange={open=>{if(!open&&choosing)closePicker()}}
+          onChange={next=>{pick(undefined);if(!locked)void commit(start(next))}}/>:
         <span className="lr-value" title={display} data-entity={key==='name'?id:undefined}>{display}{draft&&key==='name'?' •':''}{key==='name'&&branch&&<small>{item.children}</small>}</span>}
         {current?.error&&<div role="alert" className="lk-error">{current.error}</div>}
       </Tag>;
     }
     return <>
       <tr data-row-id={id} aria-selected={selection===id} aria-level={entry&&entry.depth+1} aria-expanded={branch?entry.open:undefined}>
-        {main.map(c=>render(c))}
+        {line.map(c=>render(c))}{slots>line.length&&!narrow&&<td role="presentation" colSpan={slots-line.length}/>}
         <td className="lr-actions">
           {entry&&editable&&<Button variant="icon" className="lr-hint" aria-label={'Add inside '+name} title={'Add inside '+name} disabled={locked}
             onClick={()=>{if(!entry.open)outline.toggle(entry.key,true);add(item.category,id)}}><Plus size={14}/></Button>}
+          {standalone?<Button variant="icon" aria-label={'Actions for '+name} title="Actions" aria-haspopup="menu" onClick={event=>{
+            const box=event.currentTarget.getBoundingClientRect();
+            setMenu({at:{x:box.left,y:box.bottom},label:'Actions for '+name,items:rowMenu(id,name)});
+          }}><Ellipsis size={16}/></Button>:<>
           <Button variant="icon" aria-label={'Open '+name} title={'Open '+name} onClick={()=>onSelect(id)}><ArrowUpRight size={14}/></Button>
           <Button variant="icon" aria-label={'Details for '+name} aria-expanded={open} title="Row details"
-            onClick={()=>expand(open?undefined:id)}><Ellipsis size={16}/></Button>
+            onClick={()=>expand(open?undefined:id)}><Ellipsis size={16}/></Button></>}
         </td>
       </tr>
       {open&&<tr><td role="presentation" colSpan={main.length+1}><div className="lr-detail">
@@ -345,52 +429,61 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
   function showEntry(entry:Entry){
     if(entry.kind==='row'){
       const {item,peers}=entry;
-      return <Values key={entry.key} item={item} columns={columns} rows={peers}
-        fields={sample.includes(item)?fields.data:undefined} render={data=>showRow(item,data,entry)}/>;
+      return <Values key={entry.key} item={item} columns={columnsOf(item.category)} rows={peers} render={(data,labels)=>showRow(item,data,labels,entry)}/>;
     }
-    const wide=main.length+1,style={paddingLeft:20*entry.depth};
+    const wide=slots+1,style={paddingLeft:20*entry.depth};
     if(entry.kind!=='folder')return <tr key={entry.key}><td role="presentation" colSpan={wide}><div className="lr-lead" style={style}>
       <Button onClick={()=>entry.kind==='more'?outline.extend(entry.branch):outline.restart(entry.branch)}>
         {entry.kind==='more'?'Show more rows':'Show earlier rows'}</Button></div></td></tr>;
     const {folder,open,total}=entry;
     return <tr key={entry.key} className="lr-folder" aria-level={entry.depth+1} aria-expanded={open}>
-      <td role="gridcell" colSpan={wide}><div style={style}>
+      <td role="gridcell"><div style={style}>
         <Button aria-expanded={open} aria-label={folder.name+', '+total+(total===1?' row':' rows')} onClick={()=>outline.toggle(entry.key)}>
           {open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
           {open?<FolderOpen size={16}/>:<Folder size={16}/>}<span>{folder.name}</span><small>{total}</small></Button>
         {editable&&<Button variant="icon" className="lr-hint" aria-label={'Add row to '+folder.name} title={'Add row to '+folder.name} disabled={locked}
           onClick={()=>{outline.toggle(entry.key,true);add(folder.id)}}><Plus size={14}/></Button>}
-      </div></td></tr>;
+      </div><Grip table={table} index={0} label={'Name in '+folder.name} width={widthAt(0)} focusable={false} keep={value=>resize('name',value)}/></td>
+      {open?columnsOf(folder.id).slice(1).map((c,i)=><td role="columnheader" key={keyOf(c)}><span className="lr-label" title={c.label}>{c.label}</span>
+        <Grip table={table} index={i+1} label={c.label} width={widthAt(i+1)} keep={value=>resize('#'+(i+1),value)}/></td>):null}
+      <td role="presentation" colSpan={wide-(open?columnsOf(folder.id).length:1)}/></tr>;
   }
+  const verbs=!paste&&<div className="lr-verbs" data-editing={!!cell||undefined}>
+    <div inert={!!cell}>
+      <Button disabled={!owner||busy} onClick={()=>add()}><Plus size={15}/>Add {noun||'row'}</Button>
+      {!standalone&&<><Button disabled={!owner||busy} onClick={()=>owner&&stage({paste:{base,text:'',category:owner}})}><ClipboardPaste size={15}/>Paste rows</Button>
+      <Button aria-label="Undo row change" title="Undo row change" disabled={busy||!canUndoRows(identity)}
+        onClick={()=>writeRows(identity,base).catch(e=>warn(errorMessage(e)))}><Undo2 size={15}/>Undo</Button></>}
+    </div>
+    {/* Takes the same place, so the table below never moves. */}
+    {cell&&<div><Button disabled={busy} onClick={cancel}>Cancel edit</Button>
+      <Button disabled={busy||!!conflict} onClick={()=>commit(cell)} variant="primary">Save</Button></div>}
+  </div>;
+  const more=[...outline.enabled&&outline.anyOpen?[{name:'Collapse all',run:outline.collapse}]:[],
+    ...editable&&owner&&!locked?[{name:'Paste rows',run:()=>stage({paste:{base,text:'',category:owner}})}]:[]];
   return <div className={'lk-grid lr-grid'+(standalone?' la-table':'')} ref={ref} data-narrow={narrow} onPaste={event=>{
     const text=event.clipboardData.getData('text/plain');
     if(editable&&!locked&&owner&&/[\n\t]/.test(text)){event.preventDefault();stage({paste:{text,base,category:owner}})}
   }}>
-    {editable&&<div className="lr-actions-bar">
-      {standalone&&!filter&&<div className="lr-arrange" role="group" aria-label="Arrange rows">
-        {([['folders','Folders',FolderTree],['tree','Tree',ListTree],['list','List',List]] as const).map(([id,name,Icon])=>
-          <Button key={id} aria-pressed={arrange===id} disabled={dirty} onClick={()=>{setArrange(id);keepArrange(id);keep(undefined)}}><Icon size={14}/>{name}</Button>)}
-        {outline.enabled&&<Button variant="icon" aria-label="Collapse all" title="Collapse all" disabled={!outline.anyOpen||dirty} onClick={outline.collapse}><ChevronsDownUp size={14}/></Button>}
-      </div>}
-      {outline.enabled&&<RowNavigation page={{find,jump:page.jump,error:page.error}}/>}
-      {standalone&&!folder&&<DefinitionPicker label="Category" kind="category" value={filter??''} options={[{id:'',name:'All categories'}]}
-        onChange={id=>{if(!locked){choose(id||undefined);keep(undefined);list.reset();hide([])}}}/>}
-      {standalone&&!!options.length&&<MultiSelect label="Visible columns" options={options.map(c=>({id:keyOf(c),name:c.label}))}
-        value={options.map(keyOf).filter(key=>!hidden.includes(key))} onChange={keys=>hide(options.map(keyOf).filter(key=>!keys.includes(key)))}/>}
+    {standalone&&editable&&!filter&&kinds.map(kind=><Properties key={kind.id} category={kind.id} found={learn}/>)}
+    {standalone?<><header className="lr-top">
+      <h1>{title}</h1>
+      <label className="lr-search"><Search size={15}/><input type="search" aria-label="Find row by name" placeholder="Search" value={typed}
+        onChange={event=>setTyped(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&typed){event.stopPropagation();setTyped('')}}}/></label>
+      {flat&&matches&&<small role="status">{matches.next?'50+':matches.items.length} {matches.items.length===1?'match':'matches'}</small>}
+      <div className="lr-tools">
+        {!filter&&!flat&&<Menu label={'Group: '+groupings[arrange]} disabled={dirty} commands={(Object.keys(groupings) as Arrange[]).map(id=>({name:groupings[id],
+          run:()=>{setArrange(id);keepArrange(id);keep(undefined)}}))}/>}
+        {editable&&<Filters fields={filter?options:shared.map(item=>item.column)} rules={rules} change={setRules}/>}
+        {editable&&<ColumnPicker groups={groups} show={showColumn}/>}
+        {editable&&verbs}
+        {!!more.length&&<Menu label="More table actions" icon={<Ellipsis size={16}/>} commands={more}/>}
+      </div>
+    </header>{tabs}</>:editable&&<div className="lr-actions-bar">
       {!owner&&parent&&<DefinitionPicker kind="category" label="Row category" value="" onChange={choose}/>}
-      {!paste&&<div className="lr-verbs" data-editing={!!cell||undefined}>
-        <div inert={!!cell}>
-          <Button disabled={!owner||busy} onClick={()=>add()}><Plus size={15}/>Add {noun||'row'}</Button>
-          <Button disabled={!owner||busy} onClick={()=>owner&&stage({paste:{base,text:'',category:owner}})}><ClipboardPaste size={15}/>Paste rows</Button>
-          <Button aria-label="Undo row change" title="Undo row change" disabled={busy||!canUndoRows(identity)}
-            onClick={()=>writeRows(identity,base).catch(e=>warn(errorMessage(e)))}><Undo2 size={15}/>Undo</Button>
-        </div>
-        {/* Takes the same place, so the table below never moves. */}
-        {cell&&<div><Button disabled={busy} onClick={cancel}>Cancel edit</Button>
-          <Button disabled={busy||!!conflict} onClick={()=>commit(cell)} variant="primary">Save</Button></div>}
-      </div>}
+      {verbs}
     </div>}
-    {paste&&editable&&<PasteRows draft={paste} parent={container} columns={columns} fields={options} ready={!!fields.data}
+    {paste&&editable&&<PasteRows draft={paste} parent={container} columns={standalone&&!filter?[nameColumn,...options.filter(c=>visibleIn(owner!,c))]:columns} fields={options} ready={!!fields.data}
       update={next=>stage({paste:next},paste)} commit={async build=>{
         await writeRows(identity,paste.base,async()=>{
           const change=await build();
@@ -404,14 +497,20 @@ export function EditableRows({folder,parent,view,columns:configured,compact=fals
       {absent&&<Button onClick={()=>page.jump(cell.id)}>Show row</Button>}
     </div>}
     {(error||fields.error)&&<div role="alert">{error||'Properties unavailable.'}</div>}
-    {!outline.enabled&&(standalone||rows.length>12||list.seek||list.next||list.previous||list.error)&&<RowNavigation page={page}/>}
-    <div className="lk-grid-scroll">
-      <table role={outline.enabled?'treegrid':'grid'} aria-label={view?.name??(standalone?'Entities':'Child rows')}><thead>
-        <tr>{main.map(c=><th key={keyOf(c)} data-type={c.type}>{c.label}</th>)}<th className="lr-actions"/></tr></thead>
+    {!outline.enabled&&!standalone&&(rows.length>12||list.seek||list.next||list.previous||list.error)&&<RowNavigation page={page}/>}
+    <div className="lk-grid-scroll" ref={sheet}>
+      <table ref={table} style={standalone?{minWidth:Array.from({length:slots},(_,i)=>widthAt(i)).reduce((a,b)=>a+b,actionsWidth)}:undefined}
+        role={outline.enabled?'treegrid':'grid'} aria-label={view?.name??(standalone?'Entities':'Child rows')}>
+        {standalone&&<colgroup>{Array.from({length:slots},(_,i)=><col key={i} style={{width:widthAt(i)}}/>)}<col/></colgroup>}
+        {!grouped&&<thead><tr>{main.map((c,i)=><th key={keyOf(c)} data-type={c.type}><span className="lr-label" title={c.label}>{c.label}</span>
+          {standalone&&<Grip table={table} index={i} label={c.label} width={widthAt(i)} keep={value=>resize(widthKey(i),value)}/>}</th>)}<th className="lr-actions"/></tr></thead>}
         <tbody>{outline.enabled?entries.map(showEntry):visible.map(item=><Values key={item.ref.id} item={item} columns={columns} rows={rows}
-          fields={item.category===owner?fields.data:undefined} render={data=>showRow(item,data)}/>)}</tbody>
+          fields={!mixed&&item.category===owner?fields.data:undefined} render={(data,labels)=>showRow(item,data,labels)}/>)}</tbody>
       </table>
+      {flat&&matches&&!matches.items.length&&<p className="lr-none">Nothing matches. Change the search or the filters.</p>}
     </div>
+    {standalone&&!outline.enabled&&<More {...flat?hits:list} label="rows"/>}
+    {menu&&<ContextMenu {...menu} close={()=>setMenu(undefined)}/>}
     <More {...fields} previous={fields.previous??(fields.data?.start&&fieldKey?()=>keep(undefined):undefined)} label="columns"/>
     {removing&&<Confirmation title="Delete this row?" action="Delete row" onCancel={()=>remove(undefined)}
       onConfirm={()=>erase(removing)}><p>Delete {removing.name} and its outgoing relations?</p></Confirmation>}

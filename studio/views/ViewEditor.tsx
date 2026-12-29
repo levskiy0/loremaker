@@ -56,7 +56,7 @@ export function NodeContent({appearance,name,face,count,scale=1,list=false}:{
 }){
   const {renderer,children}=appearance;
   const {compact,round}=nodeSize(appearance,scale);
-  const picture=<span className="la-frame"><span><Picture art={face?.art} symbol={face?.symbol}/></span></span>;
+  const picture=<span className="la-frame"><span><Picture art={face?.art} symbol={face?.symbol} asset={face?.asset} size={128}/></span></span>;
   if(round||list)return <>{picture}<span className="la-caption" title={name}>{name}</span></>;
   const label=renderers[renderer.name];
   const detail=children.name==='rows'?'rows':'children';
@@ -226,14 +226,17 @@ export function GraphProvider({client,active,checking,disconnected,children}:{
   client:SessionClient,active:boolean,checking:boolean,disconnected:boolean,children:ReactNode
 }){
   const {base,editable,project}=useSchema();
-  const {notice,place,positions,drafts,busy}=useWorkspace();
-  const [editor,setEditor]=useState<Target & {graph:GraphSettings,base:string}>();
+  const {notice,place,positions,drafts,busy,view,page}=useWorkspace();
+  const board=view==='Page'&&page?.kind==='board'?page.id:undefined,owner=board??project;
+  const [editor,setEditor]=useState<Target & {graph:GraphSettings,base:string,owner:string}>();
   const enabled=active&&!disconnected&&editable;
-  const header=useRequest(enabled?{type:'get',ref:{project,id:project}}:undefined)?.data?.header;
-  const graph=useMemo(()=>header?.kind==='project'?settings(header.graph):undefined,[header]);
+  const header=useRequest(enabled?{type:'get',ref:{project,id:owner}}:undefined)?.data?.header;
+  const graph=useMemo(()=>header?.kind==='project'?settings(header.graph):
+    header?.kind==='sheet'?settings({view:header.view??graphView,placements:header.placements??[]}):undefined,[header]);
+  const patched=<T extends {kind:string}>(doc:T,next:GraphSettings)=>doc.kind==='sheet'?{...doc,...next}:{...doc,graph:next};
   const writable=useRef(false);
   const sameProject=editor?.item.ref.project===project;
-  const current=enabled&&sameProject&&editor?.base===base;
+  const current=enabled&&sameProject&&editor?.owner===owner&&editor?.base===base;
   useLayoutEffect(()=>{
     writable.current=current;
     return ()=>{writable.current=false};
@@ -244,13 +247,13 @@ export function GraphProvider({client,active,checking,disconnected,children}:{
   useEffect(()=>{if(!retain)setEditor(undefined)},[retain]);
   async function save(next:GraphSettings){
     if(!editor||!writable.current)throw Error('STALE_BASE');
-    const doc=await readDocument(client,{project,id:project},editor.base);
-    if(doc.kind!=='project'||!writable.current)throw Error('STALE_BASE');
-    const review=await client.preview([{op:'put',doc:{...doc,graph:next}}],editor.base);
+    const doc=await readDocument(client,{project,id:editor.owner},editor.base);
+    if(doc.kind!=='project'&&doc.kind!=='sheet'||!writable.current)throw Error('STALE_BASE');
+    const review=await client.preview([{op:'put',doc:patched(doc,next)}],editor.base);
     if(!writable.current||review.counts.blocking||review.counts.review)throw Error('STALE_BASE');
     await client.commit(review.reviewId);
     const update=next.placements.find(p=>p.id===editor.placement.id);
-    if(update?.x!==editor.placement.x||update?.y!==editor.placement.y)place(placementKey(project,editor.placement.id));
+    if(update?.x!==editor.placement.x||update?.y!==editor.placement.y)place(placementKey(editor.owner,editor.placement.id));
     notice('Graph appearance saved');
   }
   // A pinned position belongs to this board, never to the entity.
@@ -271,20 +274,22 @@ export function GraphProvider({client,active,checking,disconnected,children}:{
       return true;
     }catch{notice('The position was not saved. Check the latest version and try again.');return false}
   }
-  return <GraphContext.Provider value={{pin,graph:graph??empty,open:graph?target=>setEditor({...target,graph,base}):undefined}}>
+  return <GraphContext.Provider value={{pin,graph:graph??empty,open:graph?target=>setEditor({...target,graph,base,owner}):undefined}}>
     {children}
-    {retain&&editor&&<ViewEditor {...editor} client={client} point={positions.get(placementKey(project,editor.placement.id))}
+    {retain&&editor&&<ViewEditor {...editor} client={client} point={positions.get(placementKey(editor.owner,editor.placement.id))}
       hidden={!active||disconnected||!sameProject} disabled={!current} onSave={save} onClose={()=>setEditor(undefined)}/>}
   </GraphContext.Provider>;
 }
 
 export function GraphAppearance({item,face,count}:{item:Summary,face?:Face,count?:number}){
   const {graph,open}=useContext(GraphContext);
-  const {view,placementKey:active}=useWorkspace();
+  const {view,placementKey:active,page}=useWorkspace();
   const {editable}=useSchema();
-  if(view!=='Graph'||!editable)return null;
+  const board=view==='Page'&&page?.kind==='board';
+  if(view!=='Graph'&&!board||!editable)return null;
   const candidates=graph.placements.filter(p=>p.ref.id===item.ref.id&&p.ref.project===item.ref.project);
-  const placement=candidates.find(p=>placementKey(item.ref.project,p.id)===active)??candidates[0]??
+  if(board&&!candidates.length)return null;
+  const placement=candidates.find(p=>placementKey(board?page.id!:item.ref.project,p.id)===active)??candidates[0]??
     derivedPlacement(item.ref,new Set(graph.placements.map(p=>p.id)));
   const {renderer,children,zoomDetail}=resolveAppearance(placement,graph.view,categoryOf(item,face));
   // Only what differs from the defaults is worth a line.

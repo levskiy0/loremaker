@@ -30,12 +30,15 @@ function initial(field:Descriptor):unknown{
   }
 }
 
-export function Reference({label,hint,value,onChange,exclude,target,names,resolved}:{
+export function Reference({label,hint,value,onChange,exclude,target,names,resolved,initialOpen,onClose,placeholder}:{
+  placeholder?:string,
+  initialOpen?:boolean,onClose?:()=>void,
   label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[],names?:Map<string,string>,resolved?:Resolved,hint?:string
 }){
   const {project}=useSchema();
   if(value&&(typeof value.project!=='string'||typeof value.id!=='string'))value=undefined;
-  const [open,toggle]=useState(false);
+  const [open,setOpen]=useState(!!initialOpen);
+  const toggle=(next:boolean)=>{setOpen(next);if(!next)onClose?.()};
   const [text,search]=useState('');
   const targets=asList(target);
   const allowProject=targets.includes('project');
@@ -78,7 +81,7 @@ export function Reference({label,hint,value,onChange,exclude,target,names,resolv
   const cancel=()=>{setBrowse(undefined);toggle(false);search('')};
   const picker=<Field label={label} hint={hint} htmlFor={id}>
     <div className="la-line lk-joined" title={value&&!switching?address(value):undefined}>
-      <Combobox id={id} label={label} initialFocus={switching} value={value?.project===selected?value.id:''}
+      <Combobox id={id} label={label} placeholder={placeholder} initialFocus={switching} value={value?.project===selected?value.id:''}
         options={options} open={open} onOpenChange={toggle}
         onChange={id=>{onChange({project:selected,id});setBrowse(undefined)}} remote={{search,
           display:switching?undefined:display,next:list.next,previous:list.previous,

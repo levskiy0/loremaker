@@ -6,6 +6,7 @@ import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Placement} from '../views/registry';
 import {Camera,Layout,type View as CameraView} from '../views/layout';
 import type {Point,View} from './data';
+import type {Page} from '../pages/types';
 
 // What stops a save, in words a person can act on.
 const reasons:Record<string,string>={
@@ -18,7 +19,7 @@ const reasons:Record<string,string>={
 };
 export const explainIssue=({code,path}:{code:string,path?:string})=>reasons[code]??
   (path?path.replace(/^\/?attributes[/.]/,'').replaceAll('/',' · ')+': ':'')+code.toLowerCase().replaceAll('_',' ')+'.';
-type Position={folder?:string,selection?:string,view:View,focus?:string,ask?:number,placementKey?:string};
+type Position={page?:Page,folder?:string,selection?:string,view:View,focus?:string,ask?:number,placementKey?:string};
 type Step={position:Position,trigger:Element|null,camera:CameraView};
 export function useEditing(client:SessionClient,manifest:Manifest|undefined,editable:boolean,notice:(text:string)=>void,pageRevision?:string){
   const [drafts]=useState(()=>new Drafts());
@@ -96,7 +97,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(locked.current)return;
     active.current?.abort();
     if(current&&!modified(current)&&selection!==next.selection)drafts.drop(current.ref);
-    if(position.view!==next.view||position.folder!==next.folder||position.selection!==next.selection||position.placementKey!==next.placementKey){
+    if(position.view!==next.view||position.folder!==next.folder||position.page!==next.page||position.selection!==next.selection||position.placementKey!==next.placementKey){
       const step={position,trigger:document.activeElement,camera:camera.view};
       setHistory([...history.slice(-49),step]);
     }
@@ -104,7 +105,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     move(next);
   }
   function select(id?:string,next=view,key=id&&id===selection?position.placementKey:undefined){
-    navigate({selection:id,view:next,folder:next==='Table'&&view==='Table'?position.folder:undefined,placementKey:key});
+    navigate({selection:id,view:next,folder:next==='Table'&&view==='Table'?position.folder:undefined,
+      page:next==='Page'?position.page:undefined,placementKey:key});
     if(!id&&selection)requestAnimationFrame(()=>{
       const nodes=document.querySelectorAll<HTMLElement>('.la-main [data-entity="'+selection+'"]');
       const active=[...nodes].find(node=>node.dataset.placementKey===position.placementKey);
@@ -113,6 +115,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   }
   // A folder opens as one table of its records.
   function openFolder(folder?:string){navigate({view:'Table',folder})}
+  function openPage(page:Page,selection?:string){navigate({view:'Page',page,selection})}
   function back(){
     const last=history.at(-1);
     if(!last||locked.current)return;
@@ -145,7 +148,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     try{
       drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category,body:'',parent});
       if(point)place(derivedKey(id),point);
-      navigate({view,folder:position.folder,selection:id});
+      navigate({view,folder:position.folder,page:position.page,selection:id});
     }catch(e){notice((e as Error).message)}
   }
   useEffect(()=>{
@@ -156,7 +159,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   // the cursor in one of its fields.
   function edit(id:string,focus='name',key=id===selection?position.placementKey:undefined){
     if(!editable)return;
-    navigate({selection:id,view,folder:position.folder,focus,ask:(position.ask??0)+1,placementKey:key});
+    navigate({selection:id,view,folder:position.folder,page:position.page,focus,ask:(position.ask??0)+1,placementKey:key});
   }
   function hold(token:object,typing:boolean){
     setHeld(old=>{
@@ -226,7 +229,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         explainIssue(issue)).filter((text,i,all)=>all.indexOf(text)===i).join(' '));
       if(!writable.current||!single&&drafts.all.some(modified))throw Error('STALE_BASE');
       const deleted=ops.find(op=>op.op==='remove'&&op.id===selection);
-      if(deleted&&selection){removing=locked.current=true;setRemoval({id:selection,base:revision});move({view,folder:position.folder})}
+      if(deleted&&selection){removing=locked.current=true;setRemoval({id:selection,base:revision});move({view,folder:position.folder,page:position.page})}
       const receipt=await client.commit(review.reviewId);
       if(single)drafts.carry(ref(''),review.base,receipt.revision);
       if(removedKeys.length)setPositions(old=>{
@@ -284,6 +287,17 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     await turn(base).catch(()=>{});
     return revision;
   });
+  // Any other change of project files: several documents, one undo step.
+  const write=(key:string,build:(base:string)=>Promise<Change>|Change,done?:string)=>enqueue(async()=>{
+    const {base,writeRows}=await turn();
+    const revision=await writeRows(key,base,async()=>{
+      const change=await build(base);
+      return {ops:JSON.parse(JSON.stringify(change.ops)),undo:change.undo};
+    },true);
+    if(done)notice(done);
+    await turn(base).catch(()=>{});
+    return revision;
+  });
   const erase=(id:string)=>enqueue(async()=>{
     const {base,writeRows}=await turn();
     const doc=await readDocument(client,ref(id),base);
@@ -331,7 +345,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       if(!writable.current)throw Error('paused');
       // A revision notification may arrive before the commit receipt. Avoid
       // reloading a deleted selection or using it as the page's graph anchor.
-      if(remove){setRemoval({id:selection,base});move({view})}
+      if(remove){setRemoval({id:selection,base});move({view,folder:position.folder,page:position.page})}
       const receipt=await client.commit(review.reviewId);
       if(ops.length===1&&!remove)drafts.committed(ref(selection),review.base,receipt.revision);
       else drafts.drop(ref(selection));
@@ -355,5 +369,5 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     void publish();
   }
   return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,'relation:new'+(target?':'+target:''),key),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,hold,undo,undone,canUndo,erase,openFolder};
+    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,hold,undo,undone,canUndo,erase,openFolder,openPage,write};
 }

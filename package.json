@@ -12,7 +12,7 @@
     "studio:build": "npm run home:build && tsc -p tsconfig.json && vite build studio --config vite.config.ts",
     "kit:build": "cross-env XDG_CONFIG_HOME=\"$npm_config_local_prefix/dist/.config\" storybook build --disable-telemetry -o dist/storybook",
     "test:kit:browser": "npm run kit:build && node test/ui/kit-browser.cjs",
-    "test:ui": "vitest run test/ui/*.test.tsx",
+    "test:ui": "vitest run test/ui/*.test.ts test/ui/*.test.tsx",
     "test:browser": "npm run studio:build && playwright test",
     "test:host-parity": "npm run studio:build && node test/quality/host-parity.cjs",
     "home:build": "tsc -p studio/home && node studio/home/build.mjs",

@@ -10,6 +10,7 @@ const field = z.string().min(1).max(1024).refine(key => key !== 'attributes.');
 const leaf = z.discriminatedUnion('op', [
   z.strictObject({ op: z.literal('eq'), field, value: scalar }),
   z.strictObject({ op: z.literal('in'), field, values: z.array(scalar).min(1).max(100) }),
+  z.strictObject({ op: z.literal('contains'), field, value: z.string().min(1).max(256) }),
   z.strictObject({ op: z.literal('range'), field, min: z.number().optional(), max: z.number().optional() })
     .refine(q => q.min !== undefined || q.max !== undefined)
     .refine(q => q.min === undefined || q.max === undefined || q.min <= q.max),
@@ -19,6 +20,15 @@ const leaf = z.discriminatedUnion('op', [
 ]);
 const group = z.strictObject({ op: z.enum(['all', 'any', 'none']), clauses: z.array(z.unknown()).min(1) });
 const scanLimit = 1000;
+
+// SQLite folds only Latin letters. Names here use any alphabet.
+const fold = text => text.normalize('NFC').toLowerCase();
+const folding = new WeakSet();
+function addFold(db) {
+  if (folding.has(db)) return;
+  db.function('lore_fold', { deterministic: true }, value => typeof value === 'string' ? fold(value) : null);
+  folding.add(db);
+}
 
 // Check depth and width before descending. An invalid branch must fail the
 // whole request, even inside a disjunction or a denied part of the tree.
@@ -65,6 +75,7 @@ function resolveCohort(index, context, input) {
 // inherited defaults, never unresolved, invalid or absent values.
 function projection(context) {
   const { grant, project, db, graph } = context;
+  addFold(db);
   const args = [];
   let candidateIds;
   function bind(value) {
@@ -119,6 +130,7 @@ function projection(context) {
         AND e.${from}=n.id AND e.type=${bind(q.type)}${q.target ? ' AND e.' + to + '=' + bind(q.target.id) : ''})`;
     }
     return value(q.field, (column, boolean) => {
+      if (q.op === 'contains') return `coalesce(instr(lore_fold(${column}),${bind(fold(q.value))}),0)>0`;
       if (q.op === 'range') {
         const bounds = [`NOT (${boolean})`, `typeof(${column}) IN ('integer','real')`];
         if (q.min !== undefined) bounds.push(column + '>=' + bind(q.min));

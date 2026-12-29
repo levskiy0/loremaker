@@ -83,7 +83,6 @@
 .la-table td{cursor:pointer}
 .la-table th{position:sticky;top:0}
 .la-table td:focus{outline:2px solid var(--lk-focus);outline-offset:-2px}
-.la-table tr[aria-selected=true]{background:#5368d621}
 .la-table tr:hover{background:var(--lk-hover)}
 .la-table>small{padding:10px}
 @media(max-width:700px){
@@ -100,11 +99,11 @@
 .lp-props :is(th,td):last-child{width:34px;padding:0}
 .lp-props tbody th>svg{margin-right:9px;vertical-align:-2px;color:var(--lk-muted)}
 .lp-props td:nth-child(2){padding:2px 0}
-.lp-props td:nth-child(2)>:not(.lp-cell,.lk-input,.lk-combo){margin-left:8px}
+.lp-props td:nth-child(2)>:not(.lp-cell,.lk-input,.lk-combo,.lk-field,.lk-tags){margin-left:8px}
 .lk-kit .lp-props :is(.lp-cell,.lk-input,.lk-combo){width:100%;min-height:30px;padding:4px 8px;text-align:left;font-size:13px}
 .lk-kit .lp-props .lk-combo:not(:hover,:focus,[aria-expanded=true]){box-shadow:none;background:none}
 .lk-kit .lp-props :is(.lk-input,.lk-combo):is(:focus,:hover,[aria-expanded=true]){box-shadow:none;outline:none;background:none}
-.lk-kit .lp-props .lk-input{height:30px;min-height:30px;border:0;border-radius:0;background:none;line-height:1.5}
+.lk-kit .lp-props .lk-input{height:30px;min-height:30px;border:0;border-radius:0;box-shadow:none;background:none;line-height:1.5}
 .lp-props td:nth-child(2){position:relative}
 .lp-props td:has(>:is(.lk-input,.lk-field,.lk-combo):focus,>.lk-combo[aria-expanded=true]){background:var(--lk-cell)}
 .lp-props .lp-cell:hover{background:var(--lk-hover)}
@@ -114,6 +113,20 @@
 .lp-props td:last-child .lk-button{opacity:0;width:28px;min-height:28px}
 .lp-props tr:is(:hover,:focus-within) td:last-child .lk-button{opacity:1}
 @media(hover:none){.lp-props td:last-child .lk-button{opacity:1}}
+/* Details use the property table: pickers and tags sit flat in their cells. */
+.lk-kit .li-section .lp-props td .lk-field{display:block;padding:0;margin:0;min-height:0}
+.lk-kit .lp-props td .lk-field>.lk-label{display:none}
+.lp-props td :is(.la-line,.lk-control){gap:0;min-height:0;padding:0}
+.lk-kit .lp-props .lk-combo>svg:last-child{opacity:0}
+.lk-kit .lp-props .lk-combo:is(:hover,:focus,[aria-expanded=true])>svg:last-child{opacity:1}
+.lk-kit .lp-props .lk-joined>.lk-icon{opacity:0;top:1px}
+.lk-kit .lp-props .lk-joined:is(:hover,:focus-within)>.lk-icon{opacity:1}
+.lp-props td:has(.lk-combo:is(:focus,[aria-expanded=true]),.lk-tags:focus-within){background:var(--lk-cell)}
+.lk-kit .lp-props td>.lk-tags,.lk-kit .lp-props td>.lk-tags:is(:hover,:focus-within){margin-left:0;min-height:30px;padding:2px 8px;box-shadow:none;background:none;border-radius:0}
+.lk-kit .lp-props .lk-tags input{font-size:13px;line-height:24px}
+.lp-props input[type=number]{appearance:textfield}
+.lp-props input[type=number]::-webkit-inner-spin-button{appearance:none}
+@media(hover:none){.lk-kit .lp-props .lk-joined>.lk-icon{opacity:1}}
 /* Direct editing. Text looks like text until the pointer is over it. */
 .lk-kit .ld-text{display:block;width:calc(100% + 16px);margin-inline:-8px;padding:3px 8px;border-radius:var(--lk-radius);text-align:left;font:inherit;letter-spacing:inherit;color:inherit;cursor:text;white-space:normal;overflow-wrap:anywhere}
 .lk-kit .ld-text:hover{background:var(--lk-hover)}

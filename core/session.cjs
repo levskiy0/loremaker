@@ -60,7 +60,8 @@ const querySchema = z.discriminatedUnion('type', [
   ...Object.entries(sheetFields).map(([type, fields]) => variant(type, fields)),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
-    ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
+    ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor,
+    role: z.enum(['scenario', 'step', 'tree', 'rank', 'start', 'transition', 'prerequisite', 'requires-completion']).optional()
   }),
   variant('editFields', { owner: id, link: id.optional(), keys: z.array(z.string()).max(50).optional(), source: id.optional(), ids: z.array(id).max(50).optional(), compact: z.boolean().optional(), seek: z.string().max(128 * 1024).optional(), cursor }),
   variant('faces', { ids: z.array(id).max(100), targets: z.array(id).max(100).optional() }),

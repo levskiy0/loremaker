@@ -10,7 +10,7 @@ import {readDocument,type Cohort,type GroupView,type Header,type Predicate,type 
 type Props={client:SessionClient,onSelect:(id?:string)=>void};
 type Draft={doc:Header & {body:string},base:string};
 const options=(labels:Record<string,string>)=>Object.entries(labels).map(([id,name])=>({id,name}));
-const operators=options({eq:'Equals',in:'One of',range:'Range',tag:'Tag','descendant-of':'Descendant of',
+const operators=options({eq:'Equals',in:'One of',contains:'Contains',range:'Range',tag:'Tag','descendant-of':'Descendant of',
   relation:'Relation',all:'All',any:'Any',none:'None'});
 function initial(op='eq'):Predicate {
   switch(op){
@@ -20,6 +20,7 @@ function initial(op='eq'):Predicate {
     case 'relation':return {op,type:''};
     case 'range':return {op,field:''};
     case 'in':return {op,field:'',values:['']};
+    case 'contains':return {op,field:'',value:''};
     default:return {op:'eq',field:'',value:''};
   }
 }
@@ -51,6 +52,7 @@ function filterHint(p:Predicate):string|undefined {
     return;
   }
   if('field' in p&&(!p.field.trim()||p.field==='attributes.'))return 'Enter a field to preview its members.';
+  if(p.op==='contains'&&!p.value)return 'Enter the text to look for.';
   if(p.op==='tag'&&!p.value)return 'Enter a tag.';
   if(p.op==='relation'&&!p.type)return 'Choose a relation type.';
   if(p.op==='descendant-of'&&!p.category||p.op==='eq'&&p.field==='category'&&!p.value)return 'Choose a category.';
@@ -77,7 +79,7 @@ function Rule({rule,change,depth=1}:{rule:Predicate,change:(p:Predicate)=>void,d
   const {project}=useSchema();
   const group='clauses' in rule;
   return <>
-    <Select label={group?'Match':'Condition'} value={rule.op} options={depth===8?operators.slice(0,6):operators}
+    <Select label={group?'Match':'Condition'} value={rule.op} options={depth===8?operators.slice(0,7):operators}
       onChange={op=>change(group&&(op==='all'||op==='any'||op==='none')?{op,clauses:rule.clauses}:initial(op))}/>
     {group&&<>
       {rule.clauses.map((child,i)=><div className="ls-inner" key={i}>
@@ -105,6 +107,7 @@ function Rule({rule,change,depth=1}:{rule:Predicate,change:(p:Predicate)=>void,d
     </>}
     {rule.op==='range'&&(['min','max'] as const).map(key=><Numeric key={key} optional label={key==='min'?'Minimum':'Maximum'}
       value={rule[key]} change={v=>change({...rule,[key]:v})}/>)}
+    {rule.op==='contains'&&<TextField label="Text" value={rule.value} onChange={value=>change({...rule,value})}/>}
     {rule.op==='tag'&&<TextField label="Tag" value={rule.value} onChange={value=>change({...rule,value})}/>}
     {rule.op==='descendant-of'&&<DefinitionPicker label="Category" kind="category" value={rule.category}
       onChange={category=>change({...rule,category})}/>}

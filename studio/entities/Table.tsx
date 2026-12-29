@@ -1,35 +1,32 @@
-import {ChevronRight,Folder} from 'lucide-react';
-import {Button} from '../kit/Controls';
-import {Breadcrumb} from '../kit/Patterns';
+import {useMemo} from 'react';
 import {EditableRows} from '../views/EditableRows';
 import {useKept,useRequest,useWorkspace} from './data';
 import {useSchema} from '../schema/controls';
-import {folderTree,type Folder as Branch} from '../schema/tree';
+import {folderTree,inside,totalOf,type Folder} from '../schema/tree';
 
-function pathTo(folders:Branch[],id:string):Branch[]|undefined{
-  for(const folder of folders){
-    if(folder.id===id)return [folder];
-    const below=pathTo(folder.children,id);
-    if(below)return [folder,...below];
-  }
-}
-// One category as a page: where it sits, what is below it, and its records
-// as rows that edit in place. Without a category it lists every record.
+const flatten=(list:Folder[]):Folder[]=>list.flatMap(folder=>[folder,...flatten(folder.children)]);
+// Every record of the project as a database. A tab is one category with its
+// own columns, and the first tab holds all of them in groups.
 export function Table(){
   const {folder,openFolder}=useWorkspace();
   const {project}=useSchema();
-  const counts=useRequest(folder?{type:'folders'}:undefined);
-  const names=useRequest(folder?{type:'definitions',kind:'category',limit:100}:undefined);
+  const counts=useRequest({type:'folders'});
+  const names=useRequest({type:'definitions',kind:'category',limit:100});
   const found=useKept(counts?.data,project,counts?.error);
   const known=useKept(names?.data,project,names?.error);
-  const path=folder&&found&&known?pathTo(folderTree(known.items,new Map(found.items.map(item=>[item.category,item.total]))),folder):undefined;
-  const here=path?.at(-1);
-  const name=here?.name??known?.items.find(item=>item.ref.id===folder)?.name??(folder?'…':'All records');
+  const roots=useMemo(()=>found?folderTree(known?.items??[],new Map(found.items.map(item=>[item.category,item.total]))):[],[found,known]);
+  const all=useMemo(()=>flatten(roots),[roots]);
+  const kinds=useMemo(()=>all.filter(item=>item.total).slice(0,40),[all]);
+  const total=roots.reduce((sum,item)=>sum+totalOf(item),0);
+  // Subcategories follow their open parent, so the line stays short.
+  const shown=roots.flatMap(root=>folder&&inside(root).includes(folder)?flatten([root]):[root]);
+  const tab=(id:string|undefined,name:string,count:number,child?:boolean)=><button type="button" key={id??''} data-child={child||undefined}
+    aria-current={folder===id?'page':undefined} aria-label={name+', '+count+(count===1?' record':' records')}
+    onClick={()=>openFolder(id)}>{name}<small>{count}</small></button>;
   return <section className="lr-main lr-page" aria-label="Table">
-    <header>{path&&path.length>1&&<Breadcrumb path={path} onChange={id=>openFolder(id)}/>}
-      <h1>{name}</h1>
-      {!!here?.children.length&&<nav aria-label="Folders inside">{here.children.map(child=><Button key={child.id} variant="secondary" onClick={()=>openFolder(child.id)}>
-        <Folder size={15}/>{child.name}<ChevronRight size={14}/></Button>)}</nav>}</header>
-    <EditableRows key={folder??''} folder={folder}/>
+    <EditableRows key={folder??''} folder={folder} title="Knowledge base" kinds={kinds}
+      tabs={roots.length?<nav className="lr-tabs" aria-label="Categories">{tab(undefined,'All',total)}
+        {folder&&!all.some(item=>item.id===folder)&&tab(folder,known?.items.find(item=>item.ref.id===folder)?.name??'…',0)}
+        {shown.map(item=>tab(item.id,item.name,item.id===folder||!roots.includes(item)?item.total:totalOf(item),!roots.includes(item)))}</nav>:undefined}/>
   </section>;
 }

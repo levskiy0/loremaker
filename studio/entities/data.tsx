@@ -1,22 +1,24 @@
 import {createContext,useContext,useEffect,useRef,useState} from 'react';
-import type {Face,Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
+import type {DefinitionKind,Face,Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema,useNames} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Drafts,Entity} from './Drafts';
 import type {Camera,Layout} from '../views/layout';
+import type {Page} from '../pages/types';
 
 export type Point={x:number,y:number};
-export type View='Graph'|'Table'|'Wiki';
+export type View='Graph'|'Table'|'Wiki'|'Page';
 export type Workspace={
   openWorkspace:(ref?:Ref)=>void,refreshWorkspace:()=>void,client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
   placementKey?:string,onSelect:(id?:string,view?:View,placementKey?:string)=>void,
   edit:(id:string,field?:string,placementKey?:string)=>void,addRelation:(id:string,placementKey?:string,target?:string)=>void,
-  create:(parent?:string,point?:Point,category?:string)=>void,createCategory:()=>void,
+  create:(parent?:string,point?:Point,category?:string)=>void,createCategory:()=>void,editSchema:(kind:DefinitionKind,id?:string)=>void,
   layout:Layout,camera:Camera,trail:string[],
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
-  focus?:string,ask?:number,hold:(token:object,typing:boolean)=>void,undo:()=>void,undone:number,canUndo:boolean,erase:(id:string)=>Promise<void>,folder?:string,openFolder:(id?:string)=>void,
+  focus?:string,ask?:number,hold:(token:object,typing:boolean)=>void,undo:()=>void,undone:number,canUndo:boolean,erase:(id:string)=>Promise<void>,folder?:string,openFolder:(id?:string)=>void,page?:Page,openPage:(page:Page,selection?:string)=>void,
+  write:(key:string,build:(base:string)=>Promise<Change>|Change,done?:string)=>Promise<string>,
   update:(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>Promise<unknown>,
   tableViews:Map<string,string>,chooseView:(owner:string,id:string)=>void,
   rowDrafts:Map<string,RowDraft>,stageRows:(key:string,patch:Partial<RowDraft>,expected?:Cell|Paste)=>void,

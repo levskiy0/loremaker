@@ -10,6 +10,6 @@
     "skipLibCheck": true,
     "types": ["node", "vite/client"]
   },
-  "include": ["studio", "test/ui/*.test.tsx", "vite.config.ts", ".storybook/main.ts"],
+  "include": ["studio", "test/ui/*.test.ts", "test/ui/*.test.tsx", "vite.config.ts", ".storybook/main.ts"],
   "exclude": ["studio/home"]
 }

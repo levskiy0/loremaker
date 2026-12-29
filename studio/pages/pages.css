@@ -1,0 +1,74 @@
+/* Pages of the project in the structure panel. */
+.lb-pages{flex:none;display:flex;flex-direction:column;max-height:42%;min-height:0;padding-bottom:8px;margin-bottom:6px;border-bottom:1px solid var(--lk-divider)}
+.lb-pages ul{list-style:none;margin:0;padding:0 8px;overflow:auto;overscroll-behavior:contain}
+.lb-pages .lb-row{padding-left:12px}
+.lk-kit .lb-pages .lb-name{border-radius:0;font-size:13px}
+.lb-pages .lb-name svg{color:var(--lk-muted)}
+.lb-pages .lb-row[aria-current]{background:#323c66;color:white}
+.lb-pages .lb-row[aria-current] .lb-name svg{color:var(--lk-accent)}
+.lb-pages .lb-row:has(.lb-name:focus-visible){outline:2px solid var(--lk-focus);outline-offset:-2px}
+.lk-kit .lb-pages .lb-name:focus-visible{outline:none}
+.lk-kit .lb-pages .lb-head .lk-button{width:26px;min-height:26px;padding:0}
+
+/* A page heading: over a canvas it floats, in a document it leads the text. */
+.lp-head{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
+.lp-head h1{margin:0;min-width:0;font-size:24px;line-height:1.3;font-weight:620;letter-spacing:-.4px}
+.lk-kit .lp-name{max-width:100%;padding:2px 6px;margin-left:-6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;text-align:left}
+.lk-kit button.lp-name:hover{background:var(--lk-hover)}
+.lk-kit input.lp-name{flex:0 1 420px;font-size:24px;line-height:1.3;font-weight:620;letter-spacing:-.4px;outline:none;background:var(--lk-cell)}
+.lp-head>.lk-icon{width:28px;min-height:28px;opacity:0}
+.lp-head:is(:hover,:focus-within)>.lk-icon{opacity:1}
+.lp-icon{display:grid;place-items:center;color:var(--lk-accent)}
+.lp-tools{display:flex;align-items:center;gap:6px;margin-left:auto;flex-wrap:wrap}
+.lp-head[data-floating]{
+  position:absolute;z-index:2;left:16px;top:76px;max-width:calc(100% - 32px);min-height:40px;padding:3px 5px 3px 12px;gap:4px;
+  background:#242730;border:1px solid #383c46;border-radius:11px;box-shadow:0 3px 12px #0003,0 1px 3px #0002;
+}
+.lp-head[data-floating] h1,.lk-kit [data-floating] input.lp-name{font-size:14px;font-weight:580;letter-spacing:-.1px}
+.lp-head[data-floating] .lp-name{margin-left:2px;max-width:min(300px,40cqw)}
+.lp-head[data-floating]>.lk-icon{width:24px;opacity:1}
+.lp-head[data-floating] .lp-tools{margin-left:4px;padding-left:5px;border-left:1px solid #41454f;gap:3px}
+.lp-page{flex:1;min-height:0;overflow:auto;padding:26px max(24px,3cqw) 72px}
+.lp-page>.lp-head{margin-bottom:18px}
+.lp-empty{display:grid;justify-items:center;gap:10px;margin:9vh auto 0;max-width:420px;text-align:center;color:var(--lk-secondary)}
+.lp-empty h2{margin:0;font-size:18px;color:var(--lk-text);font-weight:600}
+.lp-empty p{margin:0 0 8px}
+.lp-note{position:absolute;z-index:1;left:50%;top:50%;transform:translate(-50%,-50%);display:grid;justify-items:center;gap:10px;max-width:min(400px,86%);text-align:center;color:var(--lk-secondary)}
+.lp-note h2{margin:0;font-size:18px;color:var(--lk-text);font-weight:600}
+.lp-note p{margin:0 0 6px}
+@container main (max-width:640px){
+  .lp-head[data-floating]{left:8px;top:66px;max-width:calc(100% - 16px)}
+  .lp-page{padding:16px 14px calc(96px + env(safe-area-inset-bottom))}
+  .lp-head h1,.lk-kit input.lp-name{font-size:20px}
+  .lp-head:not([data-floating])>.lk-icon{opacity:1}
+}
+.lp-canvas{position:absolute;inset:0;display:flex}
+.lp-links{position:absolute;z-index:1;left:16px;bottom:58px;display:flex;flex-wrap:wrap;gap:6px;max-width:min(620px,calc(100% - 280px))}
+.lp-links>span{display:flex;align-items:center;padding:3px;border-radius:10px;background:#242730;border:1px solid #383c46;box-shadow:0 3px 12px #0003}
+.lp-links .lk-button{min-height:30px}
+.lp-links .lk-icon{width:26px;color:var(--lk-muted)}
+.lp-links em{display:flex;align-items:center;gap:7px;padding:0 8px;font-style:normal;font-size:13px;color:var(--lk-muted)}
+.lp-pickfoot{display:flex;justify-content:flex-end;gap:8px;padding:10px 16px;border-top:1px solid var(--lk-divider)}
+.lk-kit .lp-picks [aria-selected=true]{background:#323c66}
+.lk-kit .lp-picks [role=option]:hover:not(:disabled,[aria-selected=true]){background:var(--lk-hover)}
+.lk-kit .lp-picks [role=option]:disabled{opacity:.5;cursor:default}
+@container main (max-width:640px){.lp-links{left:8px;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 104px);max-width:calc(100% - 16px)}}
+.lp-head[data-floating] .lk-toggle{min-height:32px;padding:0 8px;gap:7px;font-size:13px}
+/* What is known about the thing selected on a page. */
+.lp-side{position:absolute;z-index:2;right:16px;top:76px;bottom:76px;width:min(330px,calc(100% - 24px));overflow:auto;padding:14px 16px 20px;
+  background:#20232c;border:1px solid #383c46;border-radius:13px;box-shadow:0 8px 26px #0005;font-size:13px}
+.lp-side>header{display:flex;align-items:center;gap:8px;color:var(--lk-muted)}
+.lp-side>header small{flex:1;font-size:13px}
+.lp-side h2{margin:8px 0 12px;font-size:19px;line-height:1.3;font-weight:620;letter-spacing:-.3px;overflow-wrap:anywhere}
+.lp-side h3{margin:20px 0 6px;font-size:13px;font-weight:600}
+.lp-side p{margin:12px 0 0;color:var(--lk-secondary)}
+.lp-side .ls-actions{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:7px;margin:0}
+.lp-side :is(ul,dl){list-style:none;margin:0;padding:0}
+.lp-side :is(li,dl>div){display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--lk-divider)}
+.lp-side dd{margin:0;text-align:right;color:var(--lk-secondary)}
+.lp-side :is(li,dd) small{display:block;color:var(--lk-muted);font-size:12px}
+.lk-kit .lp-side :is(li,dd)>button{color:var(--lk-accent);text-align:left;border-radius:4px}
+.lk-kit .lp-side :is(li,dd)>button:hover{text-decoration:underline;text-underline-offset:3px}
+@container main (max-width:640px){
+  .lp-side{left:8px;right:8px;width:auto;top:auto;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 62px);max-height:46%}
+}

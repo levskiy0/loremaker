@@ -147,12 +147,14 @@ test('an unavailable paste binding requires an explicit remap',async({fixture})=
   const {button}=await prepare(fixture);
   await openRecords(page);
   const table=page.getByRole('region',{name:'Table',exact:true});
-  await table.getByRole('button',{name:'Paste rows'}).click();
+  await table.getByRole('button',{name:/^Parts/}).first().click();
+  await table.getByRole('button',{name:'More table actions'}).click();
+  await page.getByRole('menuitem',{name:'Paste rows'}).click();
   await table.getByLabel('Pasted rows').fill('New part\tFLOAT');
   const mapped=table.getByRole('combobox',{name:'Map column 2'});
   await expect(mapped).toHaveText('Format');
-  await table.getByRole('combobox',{name:'Visible columns'}).click();
-  await page.getByRole('option',{name:'Format',exact:true}).click();
+  await table.getByRole('button',{name:'Columns',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Format',exact:true}).click();
   await page.keyboard.press('Escape');
   await expect(table.getByRole('alert')).toContainText('Remap');
   const submit=table.getByRole('button',{name:'Import 1 row'});

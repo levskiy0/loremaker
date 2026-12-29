@@ -1,0 +1,101 @@
+import {createElement} from 'react';
+import {Boxes,CalendarRange,GitPullRequestArrow,LayoutDashboard,ListChecks,Network,SquareKanban,TrendingUp,Workflow,type LucideIcon} from 'lucide-react';
+import {readDocument,type Header,type Operation,type Ref} from '../host';
+import {useKept,useRequest,useWorkspace,type Workspace} from '../entities/data';
+import {useSchema} from '../schema/controls';
+import type {Page,PageKind,SheetSummary} from './types';
+
+export type Entry={ref:Ref,name:string,page:Page,mode:string,order?:number};
+export const modes:Record<string,{name:string,icon:LucideIcon,kind:PageKind}>={
+  graph:{name:'Board',icon:Network,kind:'board'},
+  dashboard:{name:'Dashboard',icon:LayoutDashboard,kind:'dashboard'},
+  board:{name:'Kanban',icon:SquareKanban,kind:'schedule'},
+  timeline:{name:'Timeline',icon:CalendarRange,kind:'schedule'},
+  plan:{name:'Plan',icon:ListChecks,kind:'plan'}
+};
+const other:Partial<Record<PageKind,LucideIcon>>={schema:Boxes,proposals:GitPullRequestArrow,flow:Workflow,tree:TrendingUp};
+export const modeOf=(mode?:string)=>mode&&Object.hasOwn(modes,mode)?mode:'graph';
+export function PageIcon({mode,kind,size=15}:{mode?:string,kind?:PageKind,size?:number}){
+  return createElement(kind&&other[kind]||modes[modeOf(mode)].icon,{size});
+}
+// A canvas fills the window. Every other page scrolls like a document.
+export const canvases=new Set<PageKind>(['board','schema','flow','tree']);
+
+export function entryOf(item:SheetSummary):Entry{
+  const mode=modeOf(item.mode);
+  return {ref:item.ref,name:item.name||'Untitled',page:{kind:modes[mode].kind,id:item.ref.id},mode,order:item.order};
+}
+export function usePages(){
+  const {project}=useSchema();
+  const sheets=useRequest({type:'sheetPage',mode:'directory',limit:100});
+  const plans=useRequest({type:'plans',limit:100});
+  const found=useKept(sheets?.data,project,sheets?.error),planned=useKept(plans?.data,project,plans?.error);
+  return {ready:!!found,items:[...found?.items.map(entryOf)??[],
+    ...planned?.items.map(({ref,name}):Entry=>({ref,name,mode:'plan',page:{kind:'plan',id:ref.id}}))??[]]};
+}
+
+type Host=Pick<Workspace,'write'|'openPage'|'notice'|'client'|'page'|'onSelect'>;
+export const newId=(prefix:string)=>prefix+'-'+crypto.randomUUID();
+export function usePageActions(){
+  const workspace=useWorkspace() as Host,{project}=useSchema();
+  const {write,openPage,notice,client,page}=workspace;
+  const fail=(text:string)=>(error:Error)=>notice(text+' '+error.message);
+  async function create(mode:string,extra:Record<string,unknown>={},name='New '+modes[mode].name.toLowerCase()){
+    const id=newId(mode==='plan'?'plan':'sheet');
+    const doc={lore:2 as const,kind:mode==='plan'?'plan':'sheet',id,name,body:'',
+      ...mode==='plan'?{tasks:[]}:{order:Date.now(),view:{mode,layout:mode==='graph'?'manual':'force',...mode==='dashboard'?{widgets:[]}:{}},placements:[],links:[]},...extra} as Header & {body:string};
+    try{
+      await write('page/'+id,()=>({ops:[{op:'put',doc}],undo:[{op:'remove',id}]}));
+      openPage({kind:modes[mode].kind,id});
+      return id;
+    }catch(error){fail('The page was not created.')(error as Error)}
+  }
+  const rename=(id:string,name:string)=>write('page/'+id,async base=>{
+    const doc=await readDocument(client,{project,id},base);
+    return {ops:[{op:'put',doc:{...doc,name}}],undo:[{op:'put',doc}]};
+  }).catch(fail('Not renamed.'));
+  async function duplicate(entry:Entry){
+    try{
+      const copy=entry.mode==='plan'?undefined:(await client.query({type:'sheetDuplicate',ref:entry.ref,name:entry.name+' copy'})).doc;
+      let id=copy?.id;
+      await write('page/copy',async base=>{
+        const doc=copy??{...await readDocument(client,entry.ref,base),id:newId('plan'),name:entry.name+' copy'};
+        id=doc.id;
+        return {ops:[{op:'put',doc}],undo:[{op:'remove',id:doc.id}]};
+      });
+      openPage({...entry.page,id});
+    }catch(error){fail('Not duplicated.')(error as Error)}
+  }
+  async function remove(entry:Entry){
+    try{
+      await write('page/'+entry.ref.id,async base=>{
+        const doc=await readDocument(client,entry.ref,base);
+        // Links on other pages keep their label and say that the page is gone.
+        return {ops:[{op:'remove',id:entry.ref.id,acknowledgeBrokenShortcuts:true}],undo:[{op:'put',doc}]};
+      },'Page deleted');
+      if(page?.id===entry.ref.id)workspace.onSelect(undefined,'Graph');
+    }catch(error){fail('Not deleted.')(error as Error)}
+  }
+  // The order is written only for the pages whose place really changed.
+  const reorder=(entries:Entry[])=>write('page/order',async base=>{
+    const ops:Operation[]=[],undo:Operation[]=[];
+    for(const [order,entry] of entries.entries()){
+      if(entry.order===order)continue;
+      const doc=await readDocument(client,entry.ref,base);
+      ops.push({op:'put',doc:{...doc,order}});undo.push({op:'put',doc});
+    }
+    return {ops,undo};
+  }).catch(fail('Not moved.'));
+  return {create,rename,duplicate,remove,reorder};
+}
+
+type Doc=Header & {body:string};
+// One change of a page document, always made on its latest text.
+export function usePageEdit(id:string){
+  const {write,client,notice}=useWorkspace(),{project}=useSchema();
+  return (change:(doc:Doc)=>Doc,done?:string)=>write('page/'+id,async base=>{
+    const doc=await readDocument(client,{project,id},base) as Doc;
+    const next=change(doc);
+    return next===doc?{ops:[],undo:[]}:{ops:[{op:'put',doc:next}],undo:[{op:'put',doc}]};
+  },done).then(()=>true,(error:Error)=>{notice('Not saved. '+error.message);return false});
+}

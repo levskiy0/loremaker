@@ -104,7 +104,7 @@ test('round trip over linked sheets', async t => {
   const count = async project => (await session.query({ type: 'sheetPage', mode: 'directory', ...project && { project } })).total;
   assert.equal(await count() + await count('depot'), 3);
   const directory = await session.query({ type: 'sheetPage', mode: 'directory', limit: 1 });
-  assert.deepEqual(directory.items, [{ ref: ref('shop', 'architecture'), name: 'Architecture', order: 1 }]);
+  assert.deepEqual(directory.items, [{ ref: ref('shop', 'architecture'), name: 'Architecture', order: 1, mode: 'graph' }]);
   const rest = await session.query({ type: 'sheetPage', mode: 'directory', limit: 1, cursor: directory.next });
   assert.deepEqual(rest.items.map(i => i.ref.id), [copy.id]);
   assert.equal(rest.next, null);

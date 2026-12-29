@@ -14,14 +14,16 @@ import {GraphProvider} from './views/ViewEditor';
 import {Neighborhood} from './views/Neighborhood';
 import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
+import {PageView} from './pages/PageView';
+import {canvases} from './pages/data';
 import {Sidebar} from './Sidebar';
 import {QuickOpen,type Action} from './QuickOpen';
 import {Schema} from './schema/Schema';
 import {Catalog} from './kit/Catalog';
 import {Workspace} from './Workspace';
-import {readDocument,type Ref,type SessionClient,type Manifest,type Page} from './host';
+import {readDocument,type DefinitionKind,type Ref,type SessionClient,type Manifest,type Page} from './host';
 
-type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean};
+type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean,open?:{kind:DefinitionKind,id?:string}};
 const narrow=()=>typeof matchMedia!=='undefined'&&matchMedia('(max-width: 900px)').matches;
 const readSide=()=>{
   if(narrow())return false;
@@ -98,7 +100,9 @@ export function ProjectShell({client}:{client:SessionClient}){
   const [version,reload]=useState(0);
   const [editor,setEditor]=useState<Editor>();
   const [side,setSide]=useState(readSide);
-  const showSide=(open:boolean)=>{setSide(open);if(!narrow())try{localStorage.setItem('lore.side',open?'open':'closed')}catch{/* Storage can be refused. */}};
+  // The table has its own tabs, so it starts without the structure panel.
+  const [wide,setWide]=useState(false);
+  const showSide=(open:boolean)=>{setWide(false);setSide(open);if(!narrow())try{localStorage.setItem('lore.side',open?'open':'closed')}catch{/* Storage can be refused. */}};
   // On a narrow window the structure lies over the page, so it never stays open by itself.
   useEffect(()=>{
     if(typeof matchMedia==='undefined')return;
@@ -123,7 +127,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),records:visible,search:openSearch,notice:setNotice};
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),editSchema:(kind:DefinitionKind,id?:string)=>edit('schema',{kind,id}),records:visible,search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -199,8 +203,8 @@ export function ProjectShell({client}:{client:SessionClient}){
     const timeout=setTimeout(()=>setNotice(''),4500);
     return ()=>clearTimeout(timeout);
   },[notice]);
-  function edit(kind:Editor['kind']){
-    if(editable&&manifest.revision)setEditor({kind,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
+  function edit(kind:Editor['kind'],open?:Editor['open']){
+    if(editable&&manifest.revision)setEditor({kind,open,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
   }
   async function createEntity(){
     if(!editable||!manifest?.revision)return;
@@ -226,15 +230,18 @@ export function ProjectShell({client}:{client:SessionClient}){
         if(draft.owner)board.onSelect(draft.owner,'Wiki');else board.openFolder(draft.category);
       }}))
   ];
+  const openTable=()=>{if(view!=='Table')setWide(true);board.openFolder()};
+  const panel=side&&!(view==='Table'&&wide)&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
   const actions:Action[]=[
     ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>]] as const).filter(([id])=>id!==view)
       .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>board.onSelect(selection,id)})),
     ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
+    {id:'diagram',name:'Data model diagram',icon:<Boxes size={15}/>,run:()=>board.openPage({kind:'schema'})},
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
     ...(editable?[{id:'entity',name:'Create entity',icon:<Plus size={15}/>,run:createEntity},{id:'cohort',name:'Cohorts',icon:<Layers size={15}/>,run:()=>edit('cohort')}]:[]),
-    {id:'records',name:'All records as a table',icon:<Table2 size={15}/>,run:()=>board.openFolder()},
-    {id:'side',name:side?'Hide structure':'Show structure',icon:<PanelLeft size={15}/>,run:()=>showSide(!side)},
+    {id:'records',name:'Knowledge base as a table',icon:<Table2 size={15}/>,run:openTable},
+    {id:'side',name:panel?'Hide structure':'Show structure',icon:<PanelLeft size={15}/>,run:()=>showSide(!panel)},
     {id:'workspace',name:'Workspace',icon:<FolderSymlink size={15}/>,run:()=>showWorkspace({})},
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
   ];
@@ -243,7 +250,7 @@ export function ProjectShell({client}:{client:SessionClient}){
       if(event.defaultPrevented||editor||catalog||commands||document.querySelector('dialog[open]:not(.lj-large)'))return;
       if(document.querySelector('.lj-large[open]')&&event.code!=='KeyS')return;
       const typing=(event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable=true]');
-      if((event.ctrlKey||event.metaKey)&&event.code==='Backslash'){event.preventDefault();showSide(!side);return}
+      if((event.ctrlKey||event.metaKey)&&event.code==='Backslash'){event.preventDefault();showSide(!panel);return}
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyK'||event.key==='/'&&!typing) {
         event.preventDefault();
         trigger.current?.focus();
@@ -270,7 +277,6 @@ export function ProjectShell({client}:{client:SessionClient}){
   });
   const create=editable&&<Button variant="primary" onClick={()=>edit('category')}><FolderPlus size={17}/>Create category</Button>;
   const open=desktop&&<Button variant="secondary" onClick={()=>launch(desktop.open)}><FolderOpen size={17}/>Open project</Button>;
-  const panel=side&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
   const rename=<Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
     <span>{name}</span>{editable&&<Pencil size={13}/>}</Button>;
   const home=desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><House size={17}/></Button>;
@@ -285,9 +291,9 @@ export function ProjectShell({client}:{client:SessionClient}){
     <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>
     <WorkspaceContext.Provider value={workspace}>
-      <GraphProvider client={board.guarded} active={!catalog&&view==='Graph'} disconnected={disconnected}
+      <GraphProvider client={board.guarded} active={!catalog&&(view==='Graph'||view==='Page'&&board.page?.kind==='board')} disconnected={disconnected}
         checking={!!manifest&&(manifest.stale||!manifest.complete)}>
-      {!catalog&&<main className="lk-kit ls-shell" data-view={view} data-inspect={!!selection&&view!=='Wiki'}>
+      {!catalog&&<main className="lk-kit ls-shell" data-view={view==='Page'&&canvases.has(board.page!.kind)?'Graph':view} data-inspect={!!selection&&view!=='Wiki'}>
         {panel&&<><Sidebar title={<>{home}{rename}</>} tools={tools} hide={()=>showSide(false)}
           onVisit={()=>{if(narrow())setSide(false)}} createIn={editable?(category,parent)=>board.create(parent,undefined,category):undefined}/>
           <div className="lb-shade" onClick={()=>setSide(false)}/></>}
@@ -301,7 +307,8 @@ export function ProjectShell({client}:{client:SessionClient}){
               {!panel&&<><img src={logo} alt="LORE"/>{rename}</>}
               <div className="ls-modes" role="group" aria-label="Project view">
                 <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>
-                <Button aria-pressed={view!=='Graph'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
+                <Button aria-pressed={view==='Wiki'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
+                <Button aria-pressed={view==='Table'} onClick={openTable}><Table2 size={15}/>Table</Button>
               </div>
             </div>
             <div className="ls-tools">
@@ -316,7 +323,7 @@ export function ProjectShell({client}:{client:SessionClient}){
             <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
             <Button variant="secondary" onClick={()=>reload(n=>n+1)}>Retry</Button>
           </div>:!records?<div className="ls-empty"><Feedback state="Loading">Opening project…</Feedback></div>:
-          !records.items.length && !records.next&&!selection?<div className="ls-empty">
+          !records.items.length && !records.next&&!selection&&view!=='Page'?<div className="ls-empty">
             <div className="ls-symbol">{search?<Search size={32}/>:<Network size={35}/>}</div>
             <h1>No entities yet</h1>
             <p>{editable?'Group related entities in a category.':'There are no visible entities in this project.'}</p>
@@ -328,7 +335,7 @@ export function ProjectShell({client}:{client:SessionClient}){
                 {cursor&&<Button onClick={()=>setCursor(null)}>First page</Button>}
                 {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
               </div>}
-            </>:view==='Table'?<Table/>:<Wiki/>}
+            </>:view==='Table'?<Table/>:view==='Page'&&board.page?<PageView page={board.page}/>:<Wiki/>}
           </>}
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
@@ -341,7 +348,8 @@ export function ProjectShell({client}:{client:SessionClient}){
             setEditor(undefined);
             if(id)board.onSelect(id);
           }}/>:
-          <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'}
+          <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'} open={editor.open}
+            diagram={()=>{setEditor(undefined);board.openPage({kind:'schema'})}}
             editable={editable} close={()=>setEditor(undefined)}
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}
         {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}

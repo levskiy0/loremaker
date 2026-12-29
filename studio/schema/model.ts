@@ -10,6 +10,7 @@ export type Attribute = Descriptor & {name:string,key:string};
 export type Definition = Header & Partial<Descriptor> & {
   kind:DefinitionKind, name:string, body:string, key?:string, parent?:string, bundles?:string[],
   allowedChildren?:string|string[], renderer?:string, editor?:string, display?:string,
+  symbol?:string, asset?:{collection:string,id:string},
   source?:string|string[], inverse?:string, weight?:number, acyclic?:boolean
 };
 export const names={category:'Category',type:'Type',relation:'Relation',field:'Bundle'};

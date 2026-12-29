@@ -1,5 +1,6 @@
 import type {Attribute,Definition} from './schema/model';
 import type {Shape} from './editor/Appearance';
+import type * as P from './pages/types';
 
 // The renderer can address records only within its host-issued session. It never
 // selects filesystem paths, sends credentials to another origin or acquires grants.
@@ -13,6 +14,7 @@ export type Predicate =
   {op:'all'|'any'|'none',clauses:Predicate[]} |
   {op:'eq',field:string,value:Scalar} |
   {op:'in',field:string,values:Scalar[]} |
+  {op:'contains',field:string,value:string} |
   {op:'range',field:string,min?:number,max?:number} |
   {op:'tag',value:string} |
   {op:'descendant-of',category:string} |
@@ -27,7 +29,7 @@ export type DefinitionKind = 'category'|'type'|'relation'|'field';
 export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review'|'unresolved',explicit:boolean,shared?:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
 export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,resolvedDefault?:unknown,values:Record<string,Value>};
 export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,parentShape?:Shape,ownShape?:Shape,
-  color?:string,art?:number,symbol?:string,presentation?:Record<string,unknown>,renderer?:string,children?:string,zoomDetail?:string};
+  color?:string,art?:number,symbol?:string,asset?:P.Asset,presentation?:Record<string,unknown>,renderer?:string,children?:string,zoomDetail?:string};
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
@@ -51,11 +53,32 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'get',ref:Ref} |
   ({type:'section'|'impact',ref:Ref} & Cursor) |
   ({type:'neighbors',ref:Ref,depth?:1|2|3,direction?:'in'|'out'|'both',minWeight?:number,
-    includeContainment?:boolean,includeNavigation?:boolean} & Cursor)
+    includeContainment?:boolean,includeNavigation?:boolean} & Cursor) |
+  {type:'sheet',ref:Ref} | {type:'sheetFollow',sheet:Ref,link:string} | {type:'sheetDuplicate',ref:Ref,name?:string} |
+  ({type:'sheetPage',mode:'directory'|'incoming'|'outgoing'|'containing',ref?:Ref,project?:string,limit?:number} & Cursor) |
+  ({type:'schemaWindow',id?:string,depth?:number} & Cursor) |
+  ({type:'plans',limit?:number} & Cursor) | ({type:'planReady',planId:string,state?:P.TaskState,limit?:number} & Cursor) |
+  ({type:'proposals',limit?:number} & Cursor) |
+  {type:'scenarioValidate',flow:Ref} |
+  {type:'scenarioStart',flow:Ref,subject?:Ref,inputs?:Record<string,unknown>,mode?:'simulation'|'interactive'} |
+  {type:'scenarioStep',run:string,eventId:string,step:string,inputs:Record<string,unknown>} |
+  {type:'scenarioChoose',run:string,eventId:string,step:string,choice:string} |
+  {type:'scenarioRestart'|'scenarioReset',run:string} |
+  {type:'progression',tree:Ref,subject:Ref,trial?:P.Progress} |
+  {type:'progressionUpgrade',tree:Ref,subject:Ref,trial?:P.Progress,node:string,commandId:string} |
+  {type:'progressionUndo',tree:Ref,subject:Ref,trial?:P.Progress,node?:string} |
+  {type:'progressionAward',tree:Ref,subject:Ref,trial?:P.Progress,milestone:string,amount:number} |
+  ({type:'widget',widget:P.Widget,limit?:number} & Cursor) |
+  ({type:'actions',states?:P.ActionRecord['state'][]} & Cursor) | {type:'connectors'} |
+  {type:'templates'} | {type:'templatePlan',template:string,samples?:boolean,parameters?:Record<string,Scalar>} |
+  {type:'features',set?:Record<string,boolean>} |
+  ({type:'assets',collection?:string,text?:string,tag?:string,limit?:number} & Cursor) |
+  {type:'assetUsages',asset:P.Asset} | {type:'images',ids:string[],sheet?:string} |
+  {type:'thumbnail',asset:P.Asset,size:32|64|128|256}
 );
 export type Status = {revision:string|null,stale:boolean,state:string,complete:boolean,docs?:number,title?:string,error?:string};
 export type Manifest = Status & {version:2,project:string,editable:boolean};
-export type Delta = Status & {workspaceChanged?:boolean,changedIds?:string[],removedIds?:string[],invalidatedIds?:string[],truncated?:boolean};
+export type Delta = Status & {workspaceChanged?:boolean,opsChanged?:boolean,changedIds?:string[],removedIds?:string[],invalidatedIds?:string[],truncated?:boolean};
 type Result = {revision:string,stale:boolean};
 export type Page<T=Summary> = Result & {items:T[],next:string|null,complete:boolean,total:number|null};
 export type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number,note?:string}[],
@@ -75,8 +98,25 @@ type Responses = {
   manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
   get:Result & {item:Summary & {kind:string},header?:Header,file?:string}, section:Omit<Page<string>,'total'>,
-  neighbors:Graph,impact:Graph
+  neighbors:Graph,impact:Graph,
+  sheet:Result & {state:string,sheet:P.SheetDoc}, sheetFollow:Result & P.SheetTarget, sheetDuplicate:Result & {doc:Header & {body:string}},
+  sheetPage:List<P.SheetSummary & {placements?:string[],link?:P.SheetLink,target?:{state:string,name?:string}}>,
+  schemaWindow:List<never> & {nodes:P.SchemaNode[],edges:P.SchemaEdge[]},
+  plans:List<{ref:Ref,name:string,tasks:number}>, planReady:List<P.Task> & {plan:{ref:Ref,name:string}},
+  proposals:List<P.Proposal>,
+  scenarioValidate:Result & {root:string,flows:Record<string,P.Flow>,issues:P.FlowIssue[],valid:boolean},
+  scenarioStart:RunReply,scenarioStep:RunReply,scenarioChoose:RunReply,scenarioRestart:RunReply,scenarioReset:Result & {reset:boolean},
+  progression:Result & P.Progression,progressionUpgrade:Result & P.Progression,progressionUndo:Result & P.Progression,progressionAward:Result & P.Progression,
+  widget:Result & P.WidgetData, actions:List<P.ActionRecord>, connectors:List<{id:string,type:string,connected:boolean,error?:string|null}>,
+  templates:List<P.Template>, templatePlan:Result & P.TemplatePlan, features:Result & {modules:string[],ops:Operation[]},
+  assets:List<P.AssetItem> & {collections:{id:string,name?:string,count:number}[]}, assetUsages:List<{ref:Ref,kind:string,name:string,placement?:string}>,
+  images:Result & {items:{ref:Ref,asset?:P.Asset,source:string}[],placements?:{placement:string,ref:Ref,asset?:P.Asset,source:string}[]},
+  thumbnail:Result & {state:'ready'|'missing'|'invalid',type?:string,data?:string}
 };
+type List<T> = Result & {items:T[],next:string|null,complete:boolean,total?:number|null};
+type RunReply = Result & {run:P.Run,pendingAction?:unknown};
+export type AssetChange = {action:'import',collection:string,collectionName?:string,name:string,data:string,tags?:string[],assetId?:string} |
+  {action:'delete',collection:string,id:string};
 export type ResponseFor<Q extends Query> = Responses[Q['type']] & {requestId:string};
 export type Issue = {code:string,ref?:Ref,file?:string,path?:string,raw?:unknown};
 export type Review = {reviewId:string,base:string,touchedPaths:string[],counts:Record<string,number>,
@@ -92,11 +132,18 @@ export interface SessionClient {
   query<Q extends Query>(query:Q,signal?:AbortSignal,slot?:string):Promise<ResponseFor<Q>>;
   preview(ops:Operation[],base:string,page?:{offset?:number,limit?:number}):Promise<Review>;
   commit(reviewId:string):Promise<Receipt>;
+  review(proposalId:string):Promise<P.ProposalReview>;
+  decide(proposalId:string,digest:string,decision:'approve'|'reject'):Promise<P.Decision>;
+  revert(proposalId:string):Promise<{id:string}>;
+  asset(change:AssetChange):Promise<{asset?:P.Asset,deduplicated?:boolean,deleted?:boolean,blocking?:Issue[]}>;
+  action(step:Record<string,unknown>):Promise<P.ActionRecord>;
   cancel(requestId:string):Promise<boolean>;
   subscribe(fn:(event:Delta)=>void):()=>void;
   close():void;
 }
-type OperationName = 'query'|'preview'|'commit'|'cancel';
+type OperationName = 'query'|'preview'|'commit'|'cancel'|'review'|'decide'|'revert'|'asset'|'action';
+// Answers of the optional modules. Each carries its own shape.
+const own=/^(?:sheet|schemaWindow|plan|proposals|scenario|progression|widget|actions|connectors|template|features|assets|assetUsages|images|thumbnail)/;
 type Transport = Record<OperationName,(payload:unknown)=>Promise<unknown>> & {
   subscribe(fn:(data:unknown)=>void):()=>void
 };
@@ -127,6 +174,11 @@ function validate(query:Query,id:string,value:unknown) {
   check(record(value) && value.requestId===id && typeof value.stale==='boolean');
   if (query.type==='manifest') {
     check(value.version===2 && typeof value.project==='string' && typeof value.editable==='boolean' && status(value));
+    return;
+  }
+  if(own.test(query.type)){
+    check(value.revision===null||digest(value.revision));
+    for(const list of ['items','nodes','edges'])check(value[list]===undefined||Array.isArray(value[list]));
     return;
   }
   check(digest(value.revision));
@@ -177,8 +229,9 @@ function loopback(lifetime:AbortSignal):Transport {
   const post=(op:OperationName)=>async(payload:unknown)=>{
     const response=await fetch('/api/v2/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
       body:JSON.stringify(payload),signal:lifetime,redirect:'error',credentials:'omit'});
-    if(response.status===401||response.status===403)throw Error('ACCESS_DENIED');
-    const value=await response.json();
+    if(response.status===401)throw Error('ACCESS_DENIED');
+    const value=await response.json().catch(()=>({}));
+    if(response.status===403)throw Error(value.error||'ACCESS_DENIED');
     if (!response.ok) throw Error(value.error||'SESSION_FAILED');
     return value;
   };
@@ -204,6 +257,7 @@ function loopback(lifetime:AbortSignal):Transport {
     }
   }
   return {query:post('query'),preview:post('preview'),commit:post('commit'),cancel:post('cancel'),
+    review:post('review'),decide:post('decide'),revert:post('revert'),asset:post('asset'),action:post('action'),
     subscribe(fn) {
       const stop=new AbortController();
       void events(fn,AbortSignal.any([lifetime,stop.signal]));
@@ -299,6 +353,31 @@ export async function connectHost():Promise<SessionClient> {
       const value=await call('commit',{reviewId});
       check(record(value) && digest(value.revision));
       return value as Receipt;
+    },
+    async review(proposalId){
+      const value=await call('review',{proposalId});
+      check(record(value)&&value.id===proposalId&&digest(value.digest)&&Array.isArray(value.compare));
+      return value as P.ProposalReview;
+    },
+    async decide(proposalId,expected,decision){
+      const value=await call('decide',{proposalId,digest:expected,decision});
+      check(record(value)&&value.id===proposalId&&typeof value.state==='string');
+      return value as P.Decision;
+    },
+    async revert(proposalId){
+      const value=await call('revert',{proposalId});
+      check(record(value)&&typeof value.id==='string');
+      return value as {id:string};
+    },
+    async asset(change){
+      const value=await call('asset',change);
+      check(record(value));
+      return value;
+    },
+    async action(step){
+      const value=await call('action',step);
+      check(record(value)&&typeof value.id==='string'&&typeof value.state==='string');
+      return value as P.ActionRecord;
     },
     async cancel(requestId) {
       active();

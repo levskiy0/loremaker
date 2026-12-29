@@ -14,11 +14,11 @@ import {CategoryFilter} from './CategoryFilter';
 import {RadioGroup} from '../kit/Inputs';
 import {Rows,rowHeight,type Port} from './Rows';
 import {layoutOf} from '../presentations/model';
-import {ruleFor} from './registry';
+import {ruleFor,type Placement,type View} from './registry';
 import {sameRef,type RowWindow} from './anchors';
 import {hasPicture,tint} from '../entities/Picture';
 import {useFaces,useRequest,useWindow,useWorkspace,type Point} from '../entities/data';
-import type {Camera,Input} from './layout';
+import type {Camera,Input,Layout} from './layout';
 import {Network,type Menu} from './Network';
 import type {Model,SceneEdge,SceneNode} from './Scene';
 import './graph.css';
@@ -40,9 +40,16 @@ function location(index:number,count:number,width:number,height:number):Point{
 const media=typeof matchMedia==='undefined'?undefined:matchMedia('(prefers-reduced-motion: reduce)');
 const watchMotion=(notify:()=>void)=>{media?.addEventListener('change',notify);return ()=>media?.removeEventListener('change',notify)};
 
-export function Neighborhood(){
-  const {selection,placementKey,client,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place,
-    layout,camera,trail,readerVersion}=useWorkspace();
+// A saved board shows only what was placed on it, where it was placed.
+export type SheetScene={id:string,view:View,placements:Placement[],layout:Layout,camera:Camera,
+  onMove:(placement:string,point:Point)=>void,onAdd:(ids?:string[],at?:Point)=>void,
+  actions:(placement:string)=>{label:string,run:()=>void}[]};
+export const dragType='application/x-lore-record';
+
+export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
+  const {selection,placementKey,client,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place,openWorkspace,
+    trail,readerVersion,...main}=useWorkspace();
+  const {layout,camera}=page??main,here=page?'Page':'Graph';
   const {editable,project,base}=useSchema();
   const board=useRef<HTMLElement>(null);
   const [bounds,setBounds]=useState({width:900,height:750});
@@ -57,17 +64,22 @@ export function Neighborhood(){
   const [depth,setDepth]=useState<1|2|3>(2);
   const look=usePreferences(),showWeak=look.weak;
   const [connecting,setConnecting]=useState(false);
-  const hidden=useHidden(project),change=(ids:string[])=>setHidden(project,ids);
+  const filtered=useHidden(project),hidden=page?[]:filtered,change=(ids:string[])=>setHidden(project,ids);
   const [menu,setMenu]=useState<Menu>();
   const [peek,setPeek]=useState<string>();
   const draft=selection?drafts.read({project,id:selection}):undefined;
   const anchor=draft&&!draft.original?undefined:selection;
   const ref={project,id:anchor??records[0]?.ref.id};
-  const graph=useWindow(ref.id?{type:'neighbors',ref,depth,includeContainment:true}:undefined);
-  const {graph:settings,pin}=useGraph();
+  const graph=useWindow(ref.id&&!page?{type:'neighbors',ref,depth,includeContainment:true}:undefined);
+  const {graph:saved,pin}=useGraph(),settings=page??saved;
   const [windows,changeFrame]=useState(new Map<string,RowWindow>());
-  const placed=[...new Set([...settings.placements.filter(p=>p.ref.project===project).map(p=>p.ref.id),...trail])].slice(0,50);
-  const extra=useRequest(placed.length?{type:'page',ids:placed}:undefined);
+  const placed=[...new Set([...settings.placements.filter(p=>p.ref.project===project).map(p=>p.ref.id),...page?[]:trail])].slice(0,page?200:50);
+  const extra=useRequest(placed.length?{type:'page',ids:placed.slice(0,100),limit:100}:undefined);
+  const rest=useRequest(placed.length>100?{type:'page',ids:placed.slice(100),limit:100}:undefined);
+  const placedItems=[...extra?.data?.items??[],...rest?.data?.items??[]];
+  // Records of a linked project show their name. Their content stays there.
+  const foreign=page?settings.placements.filter(p=>p.ref.project!==project).map(p=>p.ref).slice(0,50):[];
+  const labelsOf=useRequest(foreign.length?{type:'workspaceLabels',refs:foreign}:undefined)?.data?.items;
   const near=graph.data?.nodes??[];
   // On a large board, focusing a node shows its surroundings and the path
   // that led here. The overview returns when nothing is selected.
@@ -75,8 +87,8 @@ export function Neighborhood(){
   const all=new Map<string,Summary>();
   // Reserve room for saved occurrences without reordering entities
   // already in this neighborhood. Auto-layout depends on that order.
-  const reserved=new Set(extra?.data?.items.map(item=>item.ref.id));
-  for(const item of [...near,...local?records.filter(item=>item.ref.id===anchor):records,...extra?.data?.items??[]]){
+  const reserved=new Set(placedItems.map(item=>item.ref.id));
+  for(const item of [...near,...page?[]:local?records.filter(item=>item.ref.id===anchor):records,...placedItems]){
     const id=item.ref.id;
     if(all.has(id)||id===project)continue;
     if(reserved.delete(id)||all.size+reserved.size<200)all.set(id,item);
@@ -86,8 +98,8 @@ export function Neighborhood(){
   const joined=useRequest(ids.length>1?{type:'links',ids}:undefined);
   // Follow-up requests depend on the new IDs. Keep the last whole picture for
   // the same reader until they arrive, so the board never blinks or restarts.
-  const pending=!!ref.id&&!graph.data&&!graph.error||placed.length>0&&!extra||loading||ids.length>1&&!joined;
-  const stamp=project+'/'+editable+'/'+readerVersion;
+  const pending=!page&&!!ref.id&&!graph.data&&!graph.error||placed.length>0&&!extra||placed.length>100&&!rest||loading||ids.length>1&&!joined;
+  const stamp=project+'/'+(page?.id??'')+'/'+editable+'/'+readerVersion;
   const held=useRef<{stamp:string,base:string,all:Map<string,Summary>,faces:typeof fresh,edges?:Graph['edges']}>(undefined);
   const keep=pending&&held.current?.stamp===stamp&&(held.current.base===base||records.length>0);
   if(!keep)held.current={stamp,base,all,faces:fresh,edges:joined?.data?.edges};
@@ -96,10 +108,11 @@ export function Neighborhood(){
   for(const item of shown.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??(editable?'…':'Category'));
   const passes=(item:Summary)=>!hidden.includes(item.category??'')||item.ref.id===selection;
   const items=[...shown.values()].filter(passes).map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
-  const window=graph.data;
+  const outside:Summary[]=foreign.map((ref,i)=>{const found=labelsOf?.[i];return {ref,name:found?.state==='ready'?found.name:'Linked record'}});
+  const window=page?undefined:graph.data;
   const joints=[...links??[],...window?.edges??[]];
-  const sheet={...settings,id:project};
-  const initial=projectScene({nodes:items,edges:joints,derive:true},sheet);
+  const sheet={view:settings.view,placements:settings.placements,id:page?.id??project},derive=!page;
+  const initial=projectScene({nodes:[...items,...outside],edges:joints,derive},sheet);
   const tables=initial.placements.filter(p=>['rows','collapsed'].includes(p.appearance.children.name)).slice(0,50);
   const parents=[...new Set(tables.map(p=>p.ref.id))];
   const rowLinks=useRequest(editable&&parents.length>0?{type:'rowLinks',parents}:undefined)?.data;
@@ -109,8 +122,8 @@ export function Neighborhood(){
     if(!passes(item))continue;
     merged.set(item.ref.id,{...merged.get(item.ref.id),...item});
   }
-  const scene=tables.length?projectScene({nodes:[...merged.values()],edges:[...rowLinks?.edges??[],...joints],
-    derive:true,rows:frames},sheet):initial;
+  const scene=tables.length?projectScene({nodes:[...merged.values(),...outside],edges:[...rowLinks?.edges??[],...joints],
+    derive,rows:frames},sheet):initial;
   const visible=scene.placements;
   const children=new Map<string,number>();
   for(const node of items)if(node.parent)children.set(node.parent,(children.get(node.parent)??0)+1);
@@ -118,7 +131,7 @@ export function Neighborhood(){
   // Each relation is drawn once. Prefer its selected occurrence when the
   // same entity is shown in multiple positions, otherwise use the first.
   const endpoints=new Map<string,ScenePlacement>();
-  for(const node of visible)if(!endpoints.has(node.ref.id)||node.key===placementKey)endpoints.set(node.ref.id,node);
+  for(const node of visible)if(node.ref.project===project&&(!endpoints.has(node.ref.id)||node.key===placementKey))endpoints.set(node.ref.id,node);
   const byId=new Map(visible.map(node=>[node.id,node]));
   const ports=new Map<string,Anchor>();
   for(const port of [...scene.endpoints,...scene.proxies]){
@@ -153,7 +166,7 @@ export function Neighborhood(){
     }
   }
   let hub:string|undefined;
-  if(!selected&&visible.length>6)for(const [id,n] of relations)if(n>1&&n>(hub?relations.get(hub)!:0))hub=id;
+  if(!page&&!selected&&visible.length>6)for(const [id,n] of relations)if(n>1&&n>(hub?relations.get(hub)!:0))hub=id;
   const focus=selected??hub;
   const levels=new Map<string,number>(focus?[[focus,0]]:[]);
   for(const [id,level] of levels)for(const next of around.get(id)??[])if(!levels.has(next))levels.set(next,level+1);
@@ -163,7 +176,9 @@ export function Neighborhood(){
   const small=visible.length<=14;
   const past=new Set(trail);
   const nodes:SceneNode[]=visible.map(node=>{
-    const {item,appearance}=node,id=item.ref.id,face=faces.get(id);
+    const {item,appearance}=node,id=item.ref.id,known=faces.get(id);
+    // A page can show the same record with a picture of its own.
+    const face=node.asset&&known?{...known,asset:node.asset}:known;
     const size=nodeSize(appearance,far?.4:1);
     const n=degree.get(node.key)??0,level=levels.get(node.key)??9;
     const plain=appearance.renderer.name==='circle';
@@ -238,7 +253,7 @@ export function Neighborhood(){
   function openMenu(next:Menu){if(next.node||editable)setMenu(next)}
   function reset(){place();layout.reset();camera.set({touched:false})}
   function locate(id:string,at?:string){
-    onSelect(id,'Graph',at);
+    onSelect(id,here,at);
     const point=at&&layout.points.get(at),{scale}=camera.view;
     camera.set(point?{x:-point.x*scale,y:-point.y*scale,touched:true}:{touched:false});
   }
@@ -247,14 +262,16 @@ export function Neighborhood(){
     if(!spot)return;
     if(await pin(spot,point&&{x:Math.round(point.x),y:Math.round(point.y)}))place(spot.key);
   };
-  const actions=target?[
+  const remote=spot&&spot.ref.project!==project;
+  const actions=target?remote?[{label:'Open',run:()=>openWorkspace(spot.ref)},...page!.actions(spot.id)]:[
     ...editable?[{label:'Rename',run:()=>edit(target.id,'name',target.key)},{label:'Add child',run:()=>create(target.id)},
       {label:'Add relation',run:()=>addRelation(target.id,target.key)}]:[],
     {label:'Open in Wiki',run:()=>onSelect(target.id,'Wiki',target.key)},
-    {label:'Locate in graph',run:()=>locate(target.id,target.key)},
-    ...editable?[target.fixed?{label:'Unpin position',run:()=>movePin()}:
+    ...page?[{label:'Show on the graph',run:()=>onSelect(target.id,'Graph')}]:[{label:'Locate in graph',run:()=>locate(target.id,target.key)}],
+    ...page&&spot?page.actions(spot.id):[],
+    ...editable&&!page?[target.fixed?{label:'Unpin position',run:()=>movePin()}:
       {label:'Pin position',run:()=>movePin(layout.points.get(target.key))}]:[]
-  ]:[{label:'Create entity',run:()=>create(undefined,menu?.point)},{label:'Create category',run:createCategory}];
+  ]:page?[{label:'Add records',run:()=>page.onAdd(undefined,menu?.point)}]:[{label:'Create entity',run:()=>create(undefined,menu?.point)},{label:'Create category',run:createCategory}];
   const zoom=(by:number)=>camera.zoom(camera.view.scale+by);
   const open=(node:SceneNode)=>onSelect(node.id,'Wiki',node.key);
   useEffect(()=>{
@@ -273,13 +290,21 @@ export function Neighborhood(){
     return ()=>{document.removeEventListener('keydown',shortcut);document.removeEventListener('keydown',escape,true)};
   },[editable,connecting]);
   const chosen=[...categories.keys()].filter(id=>!hidden.includes(id)).length;
-  return <section ref={board} className="la-board" aria-label="Neighborhood" data-nodes={visible.length} data-edges={edges.length}>
+  const drop=page&&editable?{
+    onDragOver:(event:React.DragEvent)=>{if(event.dataTransfer.types.includes(dragType)){event.preventDefault();event.dataTransfer.dropEffect='copy'}},
+    onDrop:(event:React.DragEvent)=>{
+      const id=event.dataTransfer.getData(dragType),box=board.current!.getBoundingClientRect(),{x,y,scale}=camera.view;
+      if(!id)return;
+      event.preventDefault();
+      page.onAdd([id],{x:(event.clientX-box.left-box.width/2-x)/scale,y:(event.clientY-box.top-box.height/2-y)/scale});
+    }}:{};
+  return <section ref={board} {...drop} className="la-board" aria-label={page?'Board':'Neighborhood'} data-nodes={visible.length} data-edges={edges.length}>
     <div className="la-rail" role="toolbar" aria-label="Board tools">
       <TooltipButton label="Pointer" aria-pressed={!connecting} onClick={()=>{setConnecting(false)}}><MousePointer2 size={18}/></TooltipButton>
       {editable&&<TooltipButton label="Connect" aria-pressed={connecting} onClick={()=>{setConnecting(!connecting)}}><Spline size={18}/></TooltipButton>}
-      {editable&&<TooltipButton label="Create entity" onClick={()=>create()}><Plus size={19}/></TooltipButton>}
+      {editable&&<TooltipButton label={page?'Add records':'Create entity'} onClick={()=>page?page.onAdd():create()}><Plus size={19}/></TooltipButton>}
       <i/>
-      <Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{chosen<categories.size&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
+      {!page&&<><Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{chosen<categories.size&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
           <CategoryFilter items={[...shown.values()]} names={categories} hidden={hidden} change={change} onSelect={onSelect}
             colorOf={id=>nodes.find(node=>node.item===id)?.color??tint(id)}/>
@@ -291,15 +316,16 @@ export function Neighborhood(){
           {([1,2,3] as const).map(n=><Button key={n} aria-pressed={depth===n} onClick={()=>setDepth(n)}>{n} {n===1?'step':'steps'}</Button>)}
         </Popover.Content></Popover.Portal>
       </Popover.Root>
+      </>}
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph settings" aria-label="Graph settings"><Settings2 size={18}/></Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly la-look">
           <strong>Graph view</strong>
-          <small>Group nodes by</small>
+          {!page&&<><small>Group nodes by</small>
           <RadioGroup segmented label="Group nodes by" value={look.group} onChange={group=>setPreferences({group:group as typeof look.group})}
             options={[{id:'category',name:'Category'},{id:'parent',name:'Parent'},{id:'none',name:'None'}]}/>
           <small>Spacing</small>
           <RadioGroup segmented label="Spacing" value={look.spacing} onChange={spacing=>setPreferences({spacing:spacing as typeof look.spacing})}
-            options={[{id:'compact',name:'Compact'},{id:'normal',name:'Normal'},{id:'wide',name:'Wide'}]}/>
+            options={[{id:'compact',name:'Compact'},{id:'normal',name:'Normal'},{id:'wide',name:'Wide'}]}/></>}
           <Switch label="Show every name" checked={look.names==='all'} onChange={all=>setPreferences({names:all?'all':'auto'})}/>
           <Switch label="Show relation names" checked={look.links} onChange={links=>setPreferences({links})}/>
           <Switch label="Show weak links" checked={look.weak} onChange={weak=>setPreferences({weak})}/>
@@ -308,13 +334,18 @@ export function Neighborhood(){
       </Popover.Root>
     </div>
     <Network model={model} layout={layout} camera={camera} connecting={connecting} still={still} manual={manual}
-      onPeek={setPeek} onOpen={open} onMenu={openMenu} onMove={place}
+      onPeek={setPeek} onOpen={open} onMenu={openMenu} onMove={(key,point)=>{
+        const moved=page&&visible.find(node=>node.key===key);
+        if(page&&moved)page.onMove(moved.id,point);else place(key,point);
+      }}
       onSelect={node=>{
-        if(node)onSelect(node.id,'Graph',node.key);
+        const away=node&&visible.find(item=>item.key===node.key&&item.ref.project!==project);
+        if(away)openWorkspace(away.ref);
+        else if(node)onSelect(node.id,here,node.key);
         else if(selection&&!draft)onSelect();
       }}
       onConnect={(from,to)=>{setConnecting(false);addRelation(from.id,from.key,to?.id)}}/>
-    {!visible.length&&<Button className="la-clear" variant="secondary" onClick={()=>change([])}>Clear category filters</Button>}
+    {!visible.length&&!page&&<Button className="la-clear" variant="secondary" onClick={()=>change([])}>Clear category filters</Button>}
     <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
       {rowLinks&&!rowLinks.complete&&<small>Partial row links</small>}
       {graph.next&&<Button onClick={graph.next}>More neighbors</Button>}

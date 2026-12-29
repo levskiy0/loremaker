@@ -1,0 +1,11 @@
+.ls-table{display:flex;flex-direction:column;width:100%;height:100%;font-size:13px;font-weight:400}
+.ls-table strong{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;flex:none;font-size:13px;font-weight:600;background:color-mix(in srgb,var(--tint) 13%,transparent)}
+.ls-table strong svg{color:var(--tint);flex:none}
+.ls-table strong span,.ls-table>span>span,.ls-table em{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ls-table>span{display:flex;align-items:center;gap:10px;height:25px;padding:0 12px;flex:none}
+.ls-table strong+span{margin-top:4px}
+.ls-table>span>span{flex:1;min-width:0}
+.ls-table em{flex:0 1 auto;max-width:50%;font-style:normal;color:var(--lk-muted);font-size:12px}
+.ls-table [data-inherited]{color:var(--lk-secondary)}
+.ls-table small{height:25px;padding:3px 12px;color:var(--lk-muted);font-size:12px}
+.lk-kit .ls-partial{margin:0;padding:9px 13px;border-radius:10px;background:#242730;border:1px solid #383c46;font-size:13px;color:var(--lk-secondary)}

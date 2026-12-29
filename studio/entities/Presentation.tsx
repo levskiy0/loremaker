@@ -22,7 +22,7 @@ import {PropertyTable,kindOf,kinds} from './Properties';
 import {resolveType} from './Fields';
 import {Glyph,PicturePicker,tint} from './Picture';
 import {newEdge,type Edge,type Entity} from './Drafts';
-import {ArticleEdit,Details,NameEdit,RelationEdit} from './Direct';
+import {ArticleEdit,DetailRow,Details,DetailsTable,NameEdit,RelationEdit} from './Direct';
 import {useAhead,type Save} from './inline';
 import type {ShapeChoice} from '../editor/Appearance';
 import '../editor/editor.css';
@@ -353,14 +353,14 @@ export function Presentation({refId,full=false,editRef}:{
       {full&&body!==undefined&&(live||!!body)&&<><ArticleEdit refId={refId} save={attributes.record} whole={section.next||section.previous?undefined:body} rows={14}>{edit=><Markdown source={body} edit={live?edit:undefined}/>}</ArticleEdit>
         <More {...section} label="article section"/></>}
       {layout.kind!=='article'&&layout.kind!=='table'&&<LayoutPage refId={refId} category={item.category} layout={layout} full={full}/>}
-      {live?<Group id="details" title="Details"><Details doc={doc} save={attributes.record}/></Group>:<div className="le-properties">
-        {parent&&!full&&<Field label="Parent" icon={CornerLeftUp}><button className="li-ref" onClick={()=>visit(parent)}>{parent.name??'Untitled'}<ArrowUpRight size={14}/></button></Field>}
-        {!!tags.length&&<Field label="Tags" icon={Tags}>
+      {(live||!!parent&&!full||!!tags.length)&&<Group id="details" title="Details">{live?<Details doc={doc} save={attributes.record}/>:<DetailsTable>
+        {parent&&!full&&<DetailRow name="Parent" icon={CornerLeftUp}><button className="li-ref" onClick={()=>visit(parent)}>{parent.name??'Untitled'}<ArrowUpRight size={14}/></button></DetailRow>}
+        {!!tags.length&&<DetailRow name="Tags" icon={Tags}>
           <div className="li-tags">{tags.slice(tagPage,tagPage+pageSize).map(tag=>
             <button className="lk-tag" key={tag} onClick={()=>search(tag)}>#{tag}</button>)}</div>
           <Pager offset={tagPage} total={tags.length} onChange={setTagPage}/>
-        </Field>}
-      </div>}
+        </DetailRow>}
+      </DetailsTable>}</Group>}
       {(!!properties.length||schema.error||schema.next||schema.previous)&&<Group id="properties" title="Properties" count={properties.length||undefined}>
         {!!properties.length&&<PropertyTable items={properties} refId={refId} types={schema.data!.types} attributes={attributes} wide={full}
           focus={focus} ask={ask} show={(item,value)=><PropertyValue {...item} types={schema.data!.types} value={value}/>}/>}

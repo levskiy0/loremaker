@@ -10,6 +10,7 @@ export function useAhead<T>(value:T){
   const [ahead,set]=useState<{value:T,over?:string}>();
   const latest=useRef(value);
   const pending=useRef(0);
+  const batch=useRef({from:'',size:0});
   useLayoutEffect(()=>{latest.current=value});
   const now=text(value);
   const {undone}=useWorkspace();
@@ -18,11 +19,15 @@ export function useAhead<T>(value:T){
   useEffect(()=>{if(!pending.current)set(undefined)},[undone]);
   const shown=ahead&&(ahead.over===undefined||ahead.over===now)?ahead.value:value;
   async function run(next:T,save:()=>Promise<unknown>){
-    pending.current++;
+    if(!pending.current++)batch.current={from:text(latest.current),size:0};
+    batch.current.size++;
     set({value:next});
     let failure:unknown;
     try{await save()}catch(e){failure=e}
-    if(!--pending.current)set(failure||text(latest.current)===text(next)?undefined:{value:next,over:text(latest.current)});
+    // One edit whose answer is already here is over, even if the project merged
+    // it into something else. After several, the answer may belong to an older one.
+    const answered=batch.current.size===1&&text(latest.current)!==batch.current.from;
+    if(!--pending.current)set(failure||answered||text(latest.current)===text(next)?undefined:{value:next,over:text(latest.current)});
     if(failure)throw failure;
   }
   return [shown,run] as const;

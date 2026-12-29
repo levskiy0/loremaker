@@ -16,6 +16,7 @@
 .ls-schema .ls-end .lk-button{color:var(--lk-accent)}
 .ls-schema .ls-inner{padding-left:12px;border-left:1px solid var(--lk-border);margin-block:8px}
 .ls-schema .ls-section{margin-top:16px;padding-top:6px;border-top:1px solid var(--lk-divider)}
+.ls-picture{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;overflow:hidden;background:var(--lk-surface);color:var(--lk-accent)}
 .ls-schema .ls-definition{gap:2px;flex-wrap:nowrap;margin:0}
 .ls-schema .lk-button.ls-expand{width:100%;justify-content:space-between;text-align:left;padding:9px 5px;color:var(--lk-text)}
 .ls-schema .ls-definition .ls-expand{flex:1}

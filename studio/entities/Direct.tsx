@@ -1,6 +1,7 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode,type Ref as ReactRef} from 'react';
-import {Button,Field,TagInput} from '../kit/Controls';
-import {DefinitionPicker,TextField,useSchema} from '../schema/controls';
+import {ArrowDownUp,CornerLeftUp,Folder,Tags,type LucideIcon} from 'lucide-react';
+import {Button,TagInput} from '../kit/Controls';
+import {DefinitionPicker,useSchema} from '../schema/controls';
 import {readDocument} from '../host';
 import type {Attribute,Definition} from '../schema/model';
 import type {Edge,Entity} from './Drafts';
@@ -90,12 +91,12 @@ export function Details({doc,save}:{doc:Entity,save:Save}){
     if(next==='')delete out.order;
     return out;
   }),next=>Number.isFinite(Number(next)));
-  return <div className="le-inline">
-    <DefinitionPicker label="Category" kind="category" value={category}
-      onChange={next=>{if(next!==category)setCategory(next,()=>pick('category',doc.category)(next)).catch(failed)}}/>
-    <Reference label="Parent" exclude={doc.id} value={parent?{project,id:parent}:undefined}
-      onChange={next=>{setParent(next?.id,()=>pick('parent',doc.parent)(next?.id)).catch(failed)}}/>
-    <Field label="Tags"><TagInput value={tags} onChange={next=>{
+  return <DetailsTable>
+    <DetailRow name="Category" icon={Folder}><DefinitionPicker label="Category" kind="category" value={category}
+      onChange={next=>{if(next!==category)setCategory(next,()=>pick('category',doc.category)(next)).catch(failed)}}/></DetailRow>
+    <DetailRow name="Parent" icon={CornerLeftUp}><Reference label="Parent" placeholder="—" exclude={doc.id} value={parent?{project,id:parent}:undefined}
+      onChange={next=>{setParent(next?.id,()=>pick('parent',doc.parent)(next?.id)).catch(failed)}}/></DetailRow>
+    <DetailRow name="Tags" icon={Tags}><TagInput value={tags} onChange={next=>{
       // Tags added elsewhere stay. Only the difference is applied.
       setTags(next,()=>save(doc=>{
         const current=Array.isArray(doc.tags)?doc.tags:[];
@@ -104,11 +105,20 @@ export function Details({doc,save}:{doc:Entity,save:Save}){
         if(!list.length)delete (out as Partial<Entity>).tags;
         return out;
       })).catch(failed);
-    }}/></Field>
-    <div onBlur={()=>void order.flush()}><TextField type="number" step="any" stepper label="Order" value={order.value} error={order.error||undefined} onChange={order.change}/></div>
-    {error&&<p role="alert" className="lk-error">{error}</p>}
-  </div>;
+    }}/></DetailRow>
+    <DetailRow name="Order" icon={ArrowDownUp}><input className="lk-input" type="number" step="any" aria-label="Order" placeholder="—" aria-invalid={!!order.error} value={order.value}
+      onChange={e=>order.change(e.target.value)} onFocus={e=>e.target.select()} onBlur={()=>void order.flush()} onKeyDown={e=>{
+        if(e.key==='Enter')e.currentTarget.blur();
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();order.cancel()}}}/>
+      {order.error&&<div role="alert" className="lk-error">{order.error}</div>}</DetailRow>
+    {error&&<tr><td colSpan={3}><p role="alert" className="lk-error">{error}</p></td></tr>}
+  </DetailsTable>;
 }
+// The same table as Properties, so both columns line up down the whole card.
+export const DetailsTable=({children}:{children:ReactNode})=><table className="lp-props" aria-label="Details">
+  <thead><tr><th>Name</th><th>Value</th><th/></tr></thead><tbody>{children}</tbody></table>;
+export const DetailRow=({name,icon:Icon,children}:{name:string,icon:LucideIcon,children:ReactNode})=><tr>
+  <th scope="row"><Icon size={14}/><span>{name}</span></th><td colSpan={2}>{children}</td></tr>;
 
 // Lists, objects and references open right under their row.
 export function ValueEdit({field,value,types,save,close}:{

@@ -119,8 +119,8 @@ export async function find(page:Page,name:string){
 // Every record in one table, opened from the structure panel.
 export async function openRecords(page:Page){
   await page.getByRole('button',{name:'Search and commands'}).click();
-  await page.getByRole('combobox',{name:'Search records and commands'}).fill('All records as a table');
-  await page.getByRole('option',{name:'All records as a table'}).click();
+  await page.getByRole('combobox',{name:'Search records and commands'}).fill('Knowledge base as a table');
+  await page.getByRole('option',{name:'Knowledge base as a table'}).click();
 }
 // The name is edited where it is shown.
 export async function rename(page:Page,name:string){

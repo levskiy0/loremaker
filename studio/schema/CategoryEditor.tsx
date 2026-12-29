@@ -4,6 +4,7 @@ import {Button} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import type {FieldSummary,Page,SessionClient} from '../host';
 import {CategoryAppearance} from '../views/ViewEditor';
+import {Picture,PictureTabs,hasPicture} from '../entities/Picture';
 import {ReadingLayout} from './ReadingLayout';
 import {DefinitionPicker,Navigation,Sheet,TextField,message,useSchema} from './controls';
 import {Fields,type EditorProps} from './TypeBuilder';
@@ -88,6 +89,12 @@ export function CategoryEditor({category,onSave,onCancel=()=>{},isNew,busy,error
       <DefinitionPicker kind="field" multiple label="Bundles" exclude={doc.id} value={doc.bundles??[]}
         placeholder="Attach a bundle" onChange={bundles=>patch({bundles:bundles.length?bundles:undefined})}/>
     </section>
+    {!bundle&&!simple&&<section className="ls-section" aria-label="Picture">
+      <div className="ls-heading"><h3>Picture</h3>{hasPicture(doc)&&<><span className="ls-picture"><Picture symbol={doc.symbol} asset={doc.asset}/></span>
+        <Button onClick={()=>patch({symbol:undefined,asset:undefined})}>Remove picture</Button></>}</div>
+      <p>Records of this category show it until they get their own.</p>
+      <PictureTabs value={doc} change={({symbol,asset})=>patch({symbol,asset})}/>
+    </section>}
     {!bundle&&<ReadingLayout doc={doc} patch={patch}/>}
     {!bundle&&<section className="ls-section">
       <h3>Child entities</h3>

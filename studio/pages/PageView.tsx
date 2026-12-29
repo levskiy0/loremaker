@@ -1,0 +1,14 @@
+import {Board} from './Board';
+import {Missing} from './Board';
+import {SchemaGraph} from '../schema/SchemaGraph';
+import {Plan} from '../planning/Plan';
+import {Proposals} from '../planning/Review';
+import type {Page} from './types';
+
+export function PageView({page}:{page:Page}){
+  if(page.kind==='board'&&page.id)return <Board key={page.id} id={page.id}/>;
+  if(page.kind==='schema')return <SchemaGraph key={page.id??''} id={page.id}/>;
+  if(page.kind==='plan'&&page.id)return <Plan key={page.id} id={page.id}/>;
+  if(page.kind==='proposals')return <Proposals id={page.id}/>;
+  return <Missing/>;
+}

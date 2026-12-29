@@ -69,7 +69,7 @@ test('one dialog finds records, browses a category and runs commands from the ke
   await expect(page.getByRole('option',{name:/Booking API/})).toBeVisible();
   await expect(page.getByRole('option',{name:/Checkout/})).toHaveCount(0);
   await input.press('Backspace');
-  await input.fill('all records');
+  await input.fill('knowledge base');
   await input.press('Enter');
   await expect(page.getByRole('treegrid',{name:'Entities'})).toBeVisible();
 });
@@ -90,7 +90,8 @@ test('the table is a tree of folders with cells that edit in place',async({examp
   await expect(row).toBeVisible();
   await table.getByRole('button',{name:/^Databases/}).click();
   await expect(row).toHaveCount(0);
-  await page.getByRole('group',{name:'Arrange rows'}).getByRole('button',{name:'List'}).click();
+  await page.getByRole('button',{name:'Group: Category'}).click();
+  await page.getByRole('menuitem',{name:'None'}).click();
   await expect(page.getByRole('grid',{name:'Entities'})).toBeVisible();
   await expect(page.getByRole('grid',{name:'Entities'}).getByRole('gridcell',{name:'seats · Name'})).toBeVisible();
 });
@@ -104,6 +105,7 @@ test('a new row starts inside the folder or the record it was added to',async({e
   await page.keyboard.press('Enter');
   await expect(table.getByRole('gridcell',{name:'Refunds · Name'})).toBeVisible();
   await expect(table.getByRole('button',{name:'Screens, 3 rows'})).toBeVisible();
+  await page.getByRole('button',{name:'Show structure'}).click();
   await expect(node(page,'Refunds')).toBeVisible();
 });
 
@@ -158,15 +160,12 @@ test('both panels resize by dragging or keyboard and keep their width',async({ex
 const edgesOf=(body:Locator)=>body.evaluate(root=>[...root.querySelectorAll('.lk-field>.lk-control')]
   .filter(control=>!control.closest('.le-relation,.lj-editor,.ld-value')&&control.getBoundingClientRect().width)
   .map(control=>{const inner=(control.querySelector('.lk-number,.lk-tags,.lk-combo,.lk-input')??control).getBoundingClientRect();return [Math.round(inner.left),Math.round(inner.right)]}));
-test('every control shares its left and right edge in the card and in the form of a new record',async({example})=>{
+test('every control shares its left and right edge in the form of a new record',async({example})=>{
   const {page}=await example('sea-of-glass');
   for(const view of ['Graph','Wiki'] as const){
     await visit(page,'Адмирал Роан',view);
     const card=page.locator('.li-inspector');
     await expect(card.getByLabel('Order',{exact:true})).toBeVisible();
-    const details=await edgesOf(card);
-    expect(details.length).toBeGreaterThanOrEqual(4);
-    expect(new Set(details.map(String)).size).toBe(1);
     await page.getByRole('button',{name:'Create',exact:true}).click();
     const form=page.locator('.la-editor');
     await form.getByRole('combobox',{name:'Category',exact:true}).click();
@@ -178,6 +177,34 @@ test('every control shares its left and right edge in the card and in the form o
     expect(new Set(edges.map(String)).size).toBe(1);
     await form.getByRole('button',{name:'Cancel'}).click();
     await page.getByRole('button',{name:'Discard',exact:true}).click();
+  }
+});
+
+test('details are a table on the same two columns as properties, and editing moves nothing',async({example})=>{
+  const {page}=await example('sea-of-glass');
+  for(const view of ['Graph','Wiki'] as const){
+    await visit(page,'Адмирал Роан',view);
+    const details=page.getByRole('table',{name:'Details'}),properties=page.getByRole('table',{name:'Properties'});
+    await expect(details.getByRole('rowheader')).toHaveText(['Category','Parent','Tags','Order']);
+    await expect(properties).toBeVisible();
+    // Text of every value starts on one vertical line, whatever holds it.
+    const starts=await page.locator('.lp-props:is([aria-label=Details],[aria-label=Properties]) tbody td:nth-child(2) :is(.lk-current,.li-value,input:not([type=checkbox]))').evaluateAll(nodes=>
+      nodes.filter(node=>!node.closest('.lk-tags')).map(node=>Math.round(node.getBoundingClientRect().left+parseFloat(getComputedStyle(node).paddingLeft))));
+    expect(starts.length).toBeGreaterThan(5);
+    expect(new Set(starts).size,view+' '+starts).toBe(1);
+    const rows=await page.locator('.lp-props:is([aria-label=Details],[aria-label=Properties]) tbody tr').evaluateAll(list=>list.map(row=>Math.round(row.getBoundingClientRect().height)));
+    expect(Math.max(...rows)-Math.min(...rows),view+' rows '+rows).toBeLessThanOrEqual(1);
+    expect(await page.getByLabel('Order',{exact:true}).evaluate(node=>getComputedStyle(node).boxShadow+getComputedStyle(node).borderTopWidth)).toBe('none0px');
+    const order=page.getByLabel('Order',{exact:true}),place=()=>properties.evaluate(node=>node.getBoundingClientRect().top);
+    const before=[await box(order),await place()];
+    await order.fill('12');
+    expect([await box(order),await place()]).toEqual(before);
+    await order.press('Enter');
+    await expect(page.getByRole('button',{name:'Undo last change'})).toBeEnabled();
+    await page.getByLabel('Tags',{exact:true}).fill('флот');
+    await page.getByLabel('Tags',{exact:true}).press('Enter');
+    await expect(page.getByRole('button',{name:'Remove tag флот'})).toBeVisible();
+    await page.getByRole('button',{name:'Remove tag флот'}).click();
   }
 });
 
@@ -238,7 +265,7 @@ test('the header keeps the view on the left and search on the right at every wid
     const left=await box(modes),right=await box(search),create=await box(page.getByRole('button',{name:'Create',exact:true}));
     expect(left.x+left.width).toBeLessThanOrEqual(width===390?create.x:right.x);
     expect(right.x+right.width).toBeLessThanOrEqual(width);
-    await expect(modes.getByRole('button')).toHaveText(['Graph','Wiki']);
+    await expect(modes.getByRole('button')).toHaveText(['Graph','Wiki','Table']);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
 });
@@ -297,14 +324,15 @@ test('a record is renamed, moved and deleted from the structure panel, and each 
   await expect(node(page,'Checkout')).toBeVisible();
 });
 
-test('a folder opens as a page with its records in a table, and the graph only unfolds it',async({example})=>{
+test('a folder opens its own tab of the table beside the structure, and the graph only unfolds it',async({example})=>{
   const {page}=await example('ferry');
   await views(page,'Wiki');
   await node(page,'Services').locator('.lb-name').click();
-  await expect(page.getByRole('heading',{name:'Services',level:1})).toBeVisible();
+  await expect(page.getByRole('navigation',{name:'Categories'}).getByRole('button',{name:/^Services/})).toHaveAttribute('aria-current','page');
+  await expect(node(page,'Services')).toBeVisible();
   await expect(page.getByRole('gridcell',{name:'Booking API · Name'})).toBeVisible();
   await expect(page.getByRole('gridcell',{name:'Checkout · Name'})).toHaveCount(0);
-  await expect(page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Wiki'})).toHaveAttribute('aria-pressed','true');
+  await expect(page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Table'})).toHaveAttribute('aria-pressed','true');
   await views(page,'Graph');
   const open=await node(page,'Services').getAttribute('aria-expanded');
   await node(page,'Services').locator('.lb-name').click();

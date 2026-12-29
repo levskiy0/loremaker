@@ -89,12 +89,13 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       await expect(port).toHaveAttribute('data-target-slot','row');
       const endpoint=panel.locator('[data-row-id="'+targetId+'"]');
       await expect(endpoint).toBeInViewport();
-      const center=await endpoint.evaluate(row=>{const box=row.getBoundingClientRect();return box.y+box.height/2});
-      const y=await port.locator('line').evaluate(line=>{
+      // The line follows the row on the frame after a scroll.
+      const middle=()=>endpoint.evaluate(row=>{const box=row.getBoundingClientRect();return box.y+box.height/2});
+      const tip=()=>port.locator('line').evaluate(line=>{
         const matrix=line.getScreenCTM()!;
         return new DOMPoint(line.x2.baseVal.value,line.y2.baseVal.value).matrixTransform(matrix).y;
       });
-      expect(Math.abs(y-center)).toBeLessThan(2);
+      await expect.poll(async()=>Math.abs(await tip()-await middle()),{timeout:1000}).toBeLessThan(2);
       await page.locator('.la-node[data-entity="'+parent+'"]').press('Enter');
       const grid=page.getByRole('region',{name:'Children'});
       await grid.getByLabel('Find row by name').fill(targetId);
