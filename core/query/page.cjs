@@ -5,7 +5,8 @@ const { payloads } = require('./cache.cjs');
 
 const scanLimit = 1000;
 const id = z.string().max(255).refine(isId);
-const reference = z.strictObject({ project: id, id });
+const documentId = z.string().refine(isId);
+const reference = z.strictObject({ project: documentId, id: documentId });
 const query = z.strictObject({
   category: id.optional(), parent: id.nullable().optional(), seek: id.optional(),
   ids: z.array(id).max(scanLimit).refine(ids => new Set(ids).size === ids.length).optional(),
@@ -26,9 +27,10 @@ function projectSummary(context) {
     const [name, iconHint] = header.get(project, id);
     if (grant.field('name')) item.name = name;
     if (grant.field('category')) item.category = row.category;
-    if (grant.field('parent')) item.parent = row.parent && context.entity(row.parent) ? row.parent : null;
+    if (grant.field('parent')) item.parent = row.parent;
     if (tags) item.tags = tags.all(project, id).map(row => row.tag);
     if (grant.field('icon')) {
+      // The single string hint may be a legacy art ID. It grants no asset access.
       const icon = JSON.parse(iconHint);
       item.icon = typeof icon === 'string' ? icon : null;
     }
@@ -61,7 +63,7 @@ function* candidates(context, q, after, anchor) {
     }
     return;
   }
-  if (grant.documents !== '*' && grant.documents.length <= scanLimit) {
+  if (grant.direct) {
     const rows = [...new Set(grant.documents)].map(context.entity).filter(row => matches(row, q));
     rows.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
     const start = after ? rows.findIndex(r => r.id === after.id) + 1
@@ -69,27 +71,28 @@ function* candidates(context, q, after, anchor) {
     if (start >= 0) yield* rows.slice(start);
     return;
   }
-  const where = ['project=?'];
-  const args = [project];
+  const where = context.scoped ? [] : ['project=?'];
+  const args = context.scoped ? [] : [project];
   let index = 'ordered';
   if (q.parent !== undefined) {
     index = 'children';
     where.push('parent IS ?');
     args.push(q.parent);
-  } else if (q.category !== undefined || (!grant.allCategories && grant.categories.length === 1)) {
-    index = 'membership';
+  }
+  if (q.category !== undefined && (context.scoped || q.parent === undefined)) {
+    index = q.parent === undefined ? 'membership' : 'child_category';
     where.push('category=?');
-    args.push(q.category ?? grant.categories[0]);
+    args.push(q.category);
   }
   const key = after ?? anchor;
   if (key) {
     where.push(after ? '(position,id) > (?,?)' : '(position,id) >= (?,?)');
     args.push(key.position, key.id);
   }
-  // Bound the ordered index walk itself, including denied rows. A second
-  // filter on a parent+category request cannot force an unbounded scan.
-  const sql = `SELECT id,category,parent,position FROM entities INDEXED BY ${index}
-    WHERE ${where.join(' AND ')} ORDER BY position,id LIMIT ?`;
+  // Only eligible records can affect the scan limit or the continuation.
+  const source = context.scoped ? 'temp.permitted INDEXED BY scoped_' : 'entities INDEXED BY ';
+  const sql = `SELECT id,category,parent,position FROM ${source}${index}
+    ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY position,id LIMIT ?`;
   const scan = db.prepare(sql);
   scan.setReturnArrays(true);
   for (const [id, category, parent, position] of scan.iterate(...args, scanLimit + 1)) {
@@ -118,8 +121,7 @@ function page(index, scope, input = {}) {
     let last, more = false, truncated = false;
     for (const row of candidates(context, q, resume.state?.after, anchor)) {
       if (++visited > scanLimit) { truncated = true; break; }
-      const allowed = context.permitted(row) && matches(row, q);
-      if (allowed) {
+      if (matches(row, q)) {
         found++;
         if (items.length === limit) more = true;
         if (!more) {
@@ -137,7 +139,7 @@ function page(index, scope, input = {}) {
     const total = resume.state ? resume.state.total : truncated ? null : found;
     const next = more || truncated ? resume.next({ after: last, total }) : null;
     return { items, next, revision, complete: next === null, total };
-  }, cursor);
+  }, cursor, !q.ids);
 }
 
 // 0 opens an article. Subsequent offsets are opaque continuation handles,

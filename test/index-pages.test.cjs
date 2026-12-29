@@ -6,7 +6,7 @@ const path = require('node:path');
 const { pathFor, formatDoc } = require('../core/v2/document.cjs');
 const { openIndex } = require('../core/index/store.cjs');
 const { buildIndex } = require('../core/index/worker.cjs');
-const { authorize, readScope } = require('../core/query/access.cjs');
+const { authorize, readScope, compileScope } = require('../core/query/access.cjs');
 const { cache, payloads } = require('../core/query/cache.cjs');
 const { page, section, summaries } = require('../core/query/page.cjs');
 
@@ -175,6 +175,14 @@ test('denied parents, documents and audiences cannot leak through totals, backli
   assert.equal(allowed.total, 1);
   assert.deepEqual(ids(allowed), ['child']);
   assert.equal(allowed.items[0].parent, null);
+  for (const profile of [narrow, whitelist]) {
+    for (const q of [{ ids: ['child'] }, { seek: 'child', limit: 1 }, { category: 'items', ids: ['child'] }]) {
+      const root = page(index, profile, { ...q, parent: null });
+      assert.deepEqual(ids(root), ['child']);
+      assert.equal(root.total, q.seek && profile === narrow ? 2 : 1);
+    }
+    assert.deepEqual(ids(page(index, profile, { parent: null })), ids(page(index, profile, {})));
+  }
   readScope(index, whitelist, context => {
     const summary = summaries(context);
     assert.deepEqual(summary('child'), allowed.items[0]);
@@ -252,7 +260,7 @@ test('LRU accounts for owned key and UTF-8 payload bytes and releases evicted va
   assert.equal(store.bytes, 0);
 });
 
-test('small grants seek past denied categories, broad scans resume with an opaque key', async t => {
+test('small grants seek past denied categories and a traversal retains only continuations', async t => {
   const denied = Array.from({ length: 1001 }, (_, i) => entity('hidden-' + i, {
     category: 'private', audience: 'internal'
   }));
@@ -264,14 +272,14 @@ test('small grants seek past denied categories, broad scans resume with an opaqu
   const none = page(index, { ...scope, allowedCategories: [] }, {});
   assert.deepEqual([none.items, none.total, none.next], [[], 0, null]);
   const publicScope = { ...scope, audiences: ['public'] };
-  const start = page(index, publicScope, {});
-  assert.deepEqual([start.items, start.total, start.complete], [[], null, false]);
+  const start = page(index, publicScope, { limit: 1 });
+  assert.deepEqual([ids(start), start.total, start.complete], [['visible-a'], 2, false]);
   assert.ok(start.next);
   assert.doesNotMatch(JSON.stringify(start), /hidden|private|internal/);
-  const end = page(index, publicScope, { cursor: start.next });
-  assert.deepEqual([ids(end), end.complete, end.next], [['visible-a', 'visible-b'], true, null]);
+  const end = page(index, publicScope, { limit: 1, cursor: start.next });
+  assert.deepEqual([ids(end), end.complete, end.next], [['visible-b'], true, null]);
   payloads.invalidate();
-  assert.throws(() => page(index, publicScope, { cursor: start.next }), /CURSOR_EXPIRED/);
+  assert.throws(() => page(index, publicScope, { limit: 1, cursor: start.next }), /CURSOR_EXPIRED/);
   // Walking 1% of the L workload should leave space for articles and cursors.
   let cursor, seen = 0;
   do {
@@ -297,4 +305,73 @@ test('an article grant returns only authored body bytes without header fields or
   assert.deepEqual(section(index, scope, ref('map'), 0).items, ['A map']);
   assert.throws(() => section(index, scope, { ...ref('map'), scope }, 0), /INVALID_QUERY/);
   assert.throws(() => authorize(scope, { ...ref('visible'), root: '/' }, 'read'), /ACCESS_DENIED/);
+});
+
+test('zero, 1,000 or 1,001 denied rows leave the same visible totals and cursors', async t => {
+  const { index, scope, publish } = await fixture(t, [
+    { kind: 'category', id: 'private' }, entity('visible-a'), entity('visible-b')
+  ]);
+  const profile = { ...scope, audiences: ['public'] };
+  function check() {
+    const empty = page(index, profile, { category: 'private' });
+    assert.deepEqual([empty.items, empty.total, empty.next, empty.complete], [[], 0, null, true]);
+    const both = page(index, profile, {});
+    assert.deepEqual([ids(both), both.total, both.next, both.complete], [['visible-a', 'visible-b'], 2, null, true]);
+    const one = page(index, profile, { limit: 1 });
+    assert.deepEqual([ids(one), one.total, one.complete], [['visible-a'], 2, false]);
+    assert.ok(one.next);
+    const two = page(index, profile, { limit: 1, cursor: one.next });
+    assert.deepEqual([ids(two), two.total, two.next, two.complete], [['visible-b'], 2, null, true]);
+  }
+  const hidden = i => entity('hidden-' + i, { category: 'private', audience: 'internal' });
+  check();
+  await publish(...Array.from({ length: 1000 }, (_, i) => hidden(i)));
+  check();
+  await publish(hidden(1000));
+  check();
+  await publish(entity('hidden-1', { category: 'private', audience: 'public' }));
+  assert.deepEqual(ids(page(index, profile, { category: 'private' })), ['hidden-1']);
+  profile.audiences[0] = 'staff';
+  check();
+});
+
+test('host issuance isolates a large document allowlist and refreshes it on grant changes', async t => {
+  const { index, scope } = await fixture(t, [
+    entity('a', { body: 'Article' }), entity('b'), entity('owner'), entity('child', { parent: 'owner' })
+  ]);
+  const documents = Array.from({ length: 99997 }, (_, i) => 'other-' + i);
+  documents.push('a', 'b', 'child');
+  const draft = { ...scope, allowedDocuments: { shop: documents }, allowedFields: ['name', 'parent', 'body'] };
+  const issued = compileScope(draft, index);
+  const query = { parent: null, limit: 1 };
+  const start = page(index, issued, query);
+  assert.deepEqual([ids(start), start.total], [['a'], 3]);
+  assert.deepEqual(ids(page(index, issued, { ...query, cursor: start.next })), ['b']);
+  assert.deepEqual(ids(page(index, issued, { parent: null, seek: 'child' })), ['child']);
+  assert.deepEqual(section(index, issued, ref('a'), 0).items, ['Article']);
+  documents.splice(-3, 3, 'owner');
+  draft.allowedFields.length = 0;
+  assert.deepEqual(ids(page(index, issued, {})), ['a', 'b', 'child']);
+  assert.throws(() => issued.allowedDocuments.shop.push('owner'), TypeError);
+  const changed = compileScope(draft, index);
+  assert.throws(() => page(index, changed, { ...query, cursor: start.next }), /CURSOR_EXPIRED/);
+  assert.deepEqual(page(index, changed, {}).items, [{ ref: ref('owner') }]);
+  assert.throws(() => section(index, changed, ref('a'), 0), /NOT_FOUND/);
+  const mutable = { ...scope, allowedDocuments: { shop: ['a'] } };
+  assert.deepEqual(ids(page(index, mutable, {})), ['a']);
+  mutable.allowedDocuments.shop[0] = 'b';
+  assert.deepEqual(ids(page(index, mutable, {})), ['b']);
+});
+
+test('long manifest IDs round-trip and a legacy icon hint conveys no asset access', async t => {
+  const project = 'p'.repeat(300);
+  const { index, scope } = await fixture(t, [
+    entity('article', { art: 'portrait', body: 'Hello' }),
+    entity('portrait', { body: 'private' })
+  ], project);
+  const profile = { ...scope, allowedDocuments: { [project]: ['article'] }, allowedFields: ['icon', 'body'] };
+  const [item] = page(index, profile, {}).items;
+  assert.deepEqual(item, { ref: ref('article', project), icon: 'portrait' });
+  assert.deepEqual(section(index, profile, item.ref, 0).items, ['Hello']);
+  assert.throws(() => section(index, profile, ref('portrait', project), 0), /NOT_FOUND/);
 });
