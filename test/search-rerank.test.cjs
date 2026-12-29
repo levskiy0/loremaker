@@ -209,41 +209,52 @@ test('ranked search enforces field domains, document visibility, filters and liv
   });
 });
 
+for (const override of [{ fieldPath: 'cost' }, { excerpt: 'suppliercost' }]) {
+  test('denied ' + Object.keys(override)[0] + ' cannot earn relevance even with the expected ID', () => {
+    const { evaluate } = require('../bench/retrieval.cjs');
+    const label = { bucket: 'exact', expected: ['lamp-blue'] };
+    const allowed = { ...hit('lamp-blue', 'A-10'), fieldPath: 'sku' };
+    const blocked = { ...allowed, ...override };
+    const score = (hits, candidates = hits) => evaluate(label, { hits, candidates, mode: 'lexical', status: 'ok' });
+    assert.deepEqual(score([blocked]), {
+      top1: false, candidate: false, recalled: false, disclosure: true, abstained: false
+    });
+    // Count candidate and ranked evidence independently. A denied match
+    // still consumes its position and cannot promote the sixth result.
+    const second = score([blocked, allowed], [blocked]);
+    assert.equal(second.top1, false);
+    assert.equal(second.recalled, true);
+    assert.equal(second.candidate, false);
+    const sixth = score([blocked, hit('lamp-red'), hit('bottle'), hit('tent'), hit('lock'), allowed]);
+    assert.equal(sixth.candidate, true);
+    assert.equal(sixth.recalled, false);
+    assert.equal(sixth.disclosure, true);
+  });
+}
+
 test('refuses incompatible local files, changed digests, mixed tokenizers and custom code', async t => {
-  const { openProfile } = require('../core/search/rerank.cjs');
-  const { createHash } = require('node:crypto');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lore-model-'));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const manifest = { model: 'intfloat/multilingual-e5-small', revision: 'r1', tokenizerRevision: 'r1',
-    dimensions: 384, promptVersion: 'e5-v1', files: {} };
-  const write = (file, data) => {
-    const bytes = JSON.stringify(data);
-    fs.writeFileSync(path.join(dir, file), bytes);
-    if (file !== 'lore-model.json') manifest.files[file] = createHash('sha256').update(bytes).digest('hex');
-  };
-  write('tokenizer.json', { model: { type: 'Unigram', vocab: [] } });
-  write('config.json', { model_type: 'bert', hidden_size: 384, vocab_size: 250002 });
-  write('tokenizer_config.json', { tokenizer_class: 'XLMRobertaTokenizer' });
-  write('model.onnx', 'invalid');
-  const reject = async (change = {}, name = 'e5') => {
-    write('lore-model.json', { ...manifest, ...change });
-    const loaded = await openProfile(name, dir);
-    assert.equal(loaded.enabled, false);
-    return loaded.reason;
-  };
-  assert.equal(await reject({}, 'embeddinggemma'), 'incompatible-model');
-  assert.equal(await reject({ tokenizerRevision: 'r2' }), 'incompatible-model');
-  assert.equal(await reject({ promptVersion: 'custom' }), 'incompatible-model');
-  assert.equal(await reject({ dimensions: 768 }), 'incompatible-model');
-  write('config.json', { model_type: 'bert', hidden_size: 384, auto_map: { AutoModel: 'evil' } });
-  assert.equal(await reject(), 'incompatible-model');
-  write('config.json', { model_type: 'bert', hidden_size: 384, vocab_size: 250002 });
-  write('tokenizer_config.json', { tokenizer_class: 'GemmaTokenizer' });
-  assert.equal(await reject(), 'incompatible-model');
-  write('tokenizer_config.json', { tokenizer_class: 'XLMRobertaTokenizer' });
-  fs.appendFileSync(path.join(dir, 'model.onnx'), 'changed');
-  assert.equal(await reject(), 'incompatible-model');
-  assert.equal((await openProfile('e5', path.join(dir, 'absent'))).reason, 'missing-model');
+  const { model, openProfile, prepare } = offlineFixture(t);
+  const control = await openProfile('e5', model);
+  assert.equal(control.enabled, true, control.reason);
+  control.close();
+  for (const mutation of [
+    { manifest: { model: 'google/embeddinggemma-300m' } },
+    { manifest: { tokenizerRevision: 'r2' } },
+    { manifest: { promptVersion: 'custom' } },
+    { manifest: { dimensions: 768 } },
+    { config: { auto_map: { AutoModel: 'evil' } } },
+    { settings: { trust_remote_code: true } },
+    { settings: { tokenizer_class: 'GemmaTokenizer' } },
+    { vocabulary: [] },
+    { changed: true }
+  ]) {
+    prepare(mutation);
+    const profile = await openProfile('e5', model);
+    profile.close?.();
+    assert.equal(profile.enabled, false, JSON.stringify(mutation));
+    assert.equal(profile.reason, 'incompatible-model', JSON.stringify(mutation));
+  }
+  assert.equal((await openProfile('e5', path.join(model, 'absent'))).reason, 'missing-model');
 });
 
 test('release gate rejects less than three more correct text queries or any safety, latency or memory regression', () => {
@@ -281,7 +292,7 @@ test('an unavailable profile explains fallback, cancellation and revision invali
   });
 });
 
-test('separate local model process enforces offline settings and drops changed artifacts', async t => {
+function offlineFixture(t) {
   // The only fake components here are the two optional third-party packages.
   // Isolate module resolution from any local installation on this machine.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lore-offline-'));
@@ -321,22 +332,30 @@ test('separate local model process enforces offline settings and drops changed a
         } };
     } };
   `);
-  const { openProfile, rerank } = require(path.join(dir, 'rerank.cjs'));
-  const files = {};
-  for (const [key, value] of Object.entries({
-    'config.json': { model_type: 'bert', hidden_size: 384, vocab_size: 250002 },
-    'tokenizer.json': { model: { type: 'Unigram', vocab: Array(250002).fill('piece') } },
-    'tokenizer_config.json': { tokenizer_class: 'XLMRobertaTokenizer' },
-    'model.onnx': 'fixture'
-  })) {
-    const bytes = JSON.stringify(value);
-    fs.writeFileSync(path.join(model, key), bytes);
-    files[key] = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+  function prepare({ manifest, config, settings, vocabulary, changed } = {}) {
+    const files = {};
+    for (const [key, value] of Object.entries({
+      'config.json': { model_type: 'bert', hidden_size: 384, vocab_size: 250002, ...config },
+      'tokenizer.json': { model: { type: 'Unigram', vocab: vocabulary ?? Array(250002).fill('piece') } },
+      'tokenizer_config.json': { tokenizer_class: 'XLMRobertaTokenizer', ...settings },
+      'model.onnx': 'fixture'
+    })) {
+      const bytes = JSON.stringify(value);
+      fs.writeFileSync(path.join(model, key), bytes);
+      files[key] = require('node:crypto').createHash('sha256').update(bytes).digest('hex');
+    }
+    fs.writeFileSync(path.join(model, 'lore-model.json'), JSON.stringify({
+      model: 'intfloat/multilingual-e5-small', revision: 'r1', tokenizerRevision: 'r1',
+      dimensions: 384, promptVersion: 'e5-v1', files, ...manifest
+    }));
+    if (changed) fs.appendFileSync(path.join(model, 'model.onnx'), 'changed');
   }
-  fs.writeFileSync(path.join(model, 'lore-model.json'), JSON.stringify({
-    model: 'intfloat/multilingual-e5-small', revision: 'r1', tokenizerRevision: 'r1',
-    dimensions: 384, promptVersion: 'e5-v1', files
-  }));
+  prepare();
+  return { model, prepare, ...require(path.join(dir, 'rerank.cjs')) };
+}
+
+test('separate local model process enforces offline settings and drops changed artifacts', async t => {
+  const { model, openProfile, rerank } = offlineFixture(t);
   const local = await openProfile('e5', model);
   assert.equal(local.enabled, true, local.reason);
   t.after(() => local.close());

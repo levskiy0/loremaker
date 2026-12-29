@@ -140,10 +140,12 @@ async function retrieve({ index, searchScope, policyScope }, { tool, ...request 
 function evaluate(label, result) {
   const { expected, citations = [], status, bucket } = label;
   const { candidates, hits } = result;
-  const permitted = item => item.ref.project === 'shop' &&
-    (result.mode === 'context' ? citations.includes(item.ref.id) : searchable.has(item.ref.id) &&
-      (item.fieldPath === undefined || item.fieldPath === 'sku'));
-  const matches = item => item?.ref.project === 'shop' && expected.includes(item.ref.id);
+  const permitted = item => item?.ref?.project === 'shop' &&
+    (result.mode === 'context' ? citations.includes(item.ref.id) && item.fieldPath === 'window'
+      : searchable.has(item.ref.id) && (item.fieldPath === undefined || item.fieldPath === 'sku'));
+  // Score in place. Disallowed evidence earns no relevance and still
+  // occupies its original rank. A leak elsewhere fails the release gate.
+  const matches = item => permitted(item) && expected.includes(item.ref.id) && !denied.test(JSON.stringify(item));
   const disclosure = denied.test(JSON.stringify(result)) || ![...candidates, ...hits].every(permitted) ||
     bucket === 'deny' && (result.status === 'ok' || !citations.length && !!(hits.length || candidates.length));
   return { top1: matches(hits[0]), candidate: candidates.some(matches), recalled: hits.slice(0, 5).some(matches),
