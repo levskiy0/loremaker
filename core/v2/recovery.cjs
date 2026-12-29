@@ -2,7 +2,6 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { createHash, randomUUID } = require('node:crypto');
-const { DatabaseSync } = require('node:sqlite');
 const { projectRoot } = require('../project.cjs');
 
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -13,24 +12,35 @@ const key = '[a-z0-9][a-z0-9_-]*';
 const documentPath = new RegExp('^(?:project|categories/' + key + '/(?:category|objects/' + key +
   ')|assets/' + key + '/collection|(?:types|fields|relations|cohorts|sheets|templates|plans|proposals)/' + key + ')\\.md$');
 
+// Share a bounded set of all-lowercase directories within one read-only
+// validation pass. Never reuse a scan across a mutation or during install.
+function checkCase(dir, part, relative, cache) {
+  const version = cache && fingerprint(dir);
+  const prior = cache?.get(dir);
+  if (prior && prior.id === version.id && prior.changed === version.changed) return;
+  const entries = fs.opendirSync(dir, { bufferSize: 128 });
+  let lowercase = true;
+  try {
+    for (let e; (e = entries.readSync());) {
+      const folded = e.name.toLowerCase();
+      if (folded === e.name) continue;
+      if (folded === part) conflict(relative);
+      lowercase = false;
+    }
+  } finally { entries.closeSync(); }
+  if (cache && lowercase && cache.size < 64) cache.set(dir, version);
+}
+
 // Resolve each component separately. Never realpath through a link inside a
 // project, or treat a case-only alias as the intended entry on another volume.
-function target(root, relative, create = false) {
+function target(root, relative, create = false, cache) {
   if (!documentPath.test(relative) || fs.realpathSync.native(root) !== root) conflict(relative);
   const insensitive = sameFile(stat(path.join(root, '.lore-write.lock')), stat(path.join(root, '.LORE-WRITE.LOCK')));
   const parts = relative.split('/');
   let dir = root;
   for (const [i, part] of parts.entries()) {
     const child = path.join(dir, part);
-    // On a case-sensitive volume check sibling names only, in bounded batches.
-    if (!insensitive) {
-      const entries = fs.opendirSync(dir);
-      try {
-        for (let e; (e = entries.readSync());) {
-          if (e.name !== part && e.name.toLowerCase() === part) conflict(relative);
-        }
-      } finally { entries.closeSync(); }
-    }
+    if (!insensitive) checkCase(dir, part, relative, cache);
     let info = stat(child);
     const last = i === parts.length - 1;
     if (!info && create && !last) {
@@ -95,8 +105,8 @@ function check(file, expectedHash, sibling) {
   return actual;
 }
 
-function names(ctx, entry) {
-  const file = target(ctx.root, entry.path);
+function names(ctx, entry, { create = false, cache } = {}) {
+  const file = target(ctx.root, entry.path, create, cache);
   const dir = path.dirname(file);
   const prefix = path.join(dir, '.lore-' + ctx.transactionId + '-' + entry.index);
   return { file, dir, before: prefix + '.before', after: prefix + '.after', undo: prefix + '.undo' };
@@ -219,6 +229,7 @@ async function withState(input, fn) {
     const info = stat(file + suffix);
     if (info && (!info.isFile() || info.nlink !== 1)) conflict(file);
   }
+  const { DatabaseSync } = require('node:sqlite');
   const db = new DatabaseSync(file);
   try {
     db.exec(`PRAGMA synchronous=FULL;
@@ -328,6 +339,20 @@ function settle(ctx) {
   }
 }
 
+// A failed settlement remains visible to readers via the original root lock.
+// Record the handoff privately so a new recovery attempt can proceed even
+// while the former owner's process is alive. Return the error across COMMIT.
+function finish(ctx) {
+  verifyOwner(ctx);
+  try { settle(ctx); }
+  catch (error) {
+    ctx.set('suspended', ctx.transactionId);
+    return error;
+  }
+  if (ctx.get('suspended')) ctx.set('suspended', null);
+  release(ctx);
+}
+
 async function withWriter(input, fn) {
   return withState(input, async ctx => {
     ctx.transactionId = randomUUID();
@@ -338,19 +363,20 @@ async function withWriter(input, fn) {
     try {
       return await fn(ctx);
     } finally {
-      verifyOwner(ctx);
-      try { settle(ctx); } finally { release(ctx); }
+      const error = finish(ctx);
+      if (error) throw error;
     }
   });
 }
 
 async function recover(input) {
   try {
-    return await withState(input, ctx => ctx.atomic(() => {
+    const result = await withState(input, ctx => ctx.atomic(() => {
       const lock = owner(ctx);
       const journal = ctx.get('journal');
       if (!lock && !journal) return 'clean';
-      if (lock) {
+      const suspended = journal && ctx.get('suspended') === journal.transactionId;
+      if (lock && !suspended) {
         let dead = false;
         try { process.kill(lock.pid, 0); }
         catch (e) { dead = e.code === 'ESRCH'; }
@@ -361,10 +387,10 @@ async function recover(input) {
         conflict('Unknown transaction');
       }
       if (!lock) claim(ctx);
-      verifyOwner(ctx);
-      try { settle(ctx); } finally { release(ctx); }
-      return 'recovered';
+      return finish(ctx) ?? 'recovered';
     }));
+    if (result instanceof Error) throw result;
+    return result;
   } catch (e) {
     if (e.code === 'CONFLICT' || e.code === 'EEXIST') return 'conflict';
     throw e;

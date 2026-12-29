@@ -311,8 +311,17 @@ of its own.
 
 Keep the write API in the authorized host. Call `await recover(root)` from
 `core/v2/recovery.cjs` before opening a folder. Wait for the writer lock to
-clear before reading a generation. A live writer or an unfamiliar lock
-returns `'conflict'`. Leave the lock alone. Retry when the owner exits.
+clear before reading a generation. Readers and indexers must treat any
+`.lore-write.lock` at the project root as a barrier, including after a
+failed save. Check again before exposing a generation and discard the
+read if a write intervened. A live writer or an unfamiliar lock returns
+`'conflict'`. Leave the lock alone.
+
+### Runtime compatibility
+
+The writer loads the built-in `node:sqlite` module on first access to
+private state. Node.js 22.18 emits an experimental SQLite warning on
+standard error at that point. This warning is expected on that runtime.
 
 ### Connecting the catalog
 
@@ -380,7 +389,10 @@ files only while a write or its recovery is pending.
    receipt. Successful recovery returns `'recovered'`. A further call
    returns `'clean'`.
 5. On unfamiliar bytes, recovery returns `'conflict'` and preserves the
-   journal. Inspect the guide at `await recoveryPath(root)` from
+   journal and root lock. The private database records that this transaction
+   has suspended writing. After repair, recovery can resume even while the
+   original application remains open. Only successful settlement removes
+   the lock. Inspect the guide at `await recoveryPath(root)` from
    `recovery.cjs`. It lists the affected files and private quarantine
    copies when safe to read. Back up the folder and private state, preserve
    manual changes separately, and restore recognized versions before retrying

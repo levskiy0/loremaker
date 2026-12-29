@@ -119,6 +119,7 @@ test('a manual replacement survives rollback and has an external recovery guide'
   fs.writeFileSync(path.join(dir, 'replacement'), 'keep me');
   fs.renameSync(path.join(dir, 'replacement'), file(root, a));
   assert.equal(await recover(root), 'conflict');
+  assert.ok(fs.existsSync(path.join(root, '.lore-write.lock')));
   assert.equal(await recover(root), 'conflict');
   assert.equal(read(root, a).toString(), 'keep me');
   const guide = await recoveryPath(root);
@@ -129,6 +130,9 @@ test('a manual replacement survives rollback and has an external recovery guide'
   const copy = copies.find(name => name.includes(sha('keep me')));
   assert.ok(copy && text.includes(copy));
   assert.equal(fs.readFileSync(path.join(path.dirname(guide), copy), 'utf8'), 'keep me');
+  fs.writeFileSync(file(root, a), formatDoc(a));
+  assert.equal(await recover(root), 'recovered');
+  assert.equal(fs.existsSync(path.join(root, '.lore-write.lock')), false);
 });
 
 test('crash in the middle of replacement restores an evacuated original', async t => {
@@ -212,6 +216,18 @@ test('an intervening edit between verification and installation cannot be overwr
   });
   await assert.rejects(commitPatch(root, await preview(index)), /CONFLICT/);
   assert.equal(read(root, b).toString(), 'keep me');
+  assert.deepEqual(read(root, a), formatDoc(updated(a)));
+  const lock = path.join(root, '.lore-write.lock');
+  assert.ok(fs.existsSync(lock), 'readers must not see a mixed generation');
+  await assert.rejects(reconcile(root, () => catalog(root, pair).revision), /CONFLICT/);
+  assert.equal(await recover(root), 'conflict');
+  assert.ok(fs.existsSync(lock));
+  fs.writeFileSync(file(root, b), formatDoc(b));
+  assert.equal(await recover(root), 'recovered', 'the failed writer process is still alive');
+  assert.deepEqual(read(root, a), formatDoc(a));
+  assert.deepEqual(read(root, b), formatDoc(b));
+  assert.equal(fs.existsSync(lock), false);
+  assert.equal(await recover(root), 'clean');
 });
 
 test('case aliases, hard links, symlink ancestors and an unknown lock are never followed', async t => {
@@ -360,4 +376,24 @@ test('a root replaced by a symlink is a conflict for both publish and recovery',
   assert.equal(await recover(root), 'conflict');
   assert.deepEqual(read(other, a), formatDoc(a));
   assert.deepEqual(fs.readdirSync(other).sort(), ['project.md', 'sheets']);
+});
+
+test('a case-only rename after preparation is checked again before installation', async t => {
+  const { root, index } = await fixture(t);
+  const alias = path.join(root, 'sheets', 'B.md');
+  const original = fs.linkSync;
+  const hook = t.mock.method(fs, 'linkSync', (source, dest) => {
+    const result = original(source, dest);
+    if (dest === file(root, a)) {
+      hook.mock.restore();
+      fs.renameSync(file(root, b), alias);
+    }
+    return result;
+  });
+  await assert.rejects(commitPatch(root, await preview(index)), /CONFLICT/);
+  assert.deepEqual(fs.readFileSync(alias), formatDoc(b));
+  assert.ok(fs.existsSync(path.join(root, '.lore-write.lock')));
+  fs.renameSync(alias, file(root, b));
+  assert.equal(await recover(root), 'recovered');
+  assert.deepEqual(read(root, a), formatDoc(a));
 });

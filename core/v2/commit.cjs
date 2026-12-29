@@ -62,8 +62,9 @@ function prepare(ctx, diff, projectId, changes) {
   }
   const modified = new Set(), deleted = new Set();
   let manifestHash = current.manifestHash;
+  const directories = new Map();
   const entries = changes.map(({ path, expectedHash, hash, bytes }, index) => {
-    const old = check(target(ctx.root, path), expectedHash);
+    const old = check(target(ctx.root, path, false, directories), expectedHash);
     const previous = old && parseDoc(path, old.bytes);
     if (old && !previous || (bytes && sha(bytes)) !== hash) conflict(path);
     const next = bytes && parseDoc(path, bytes);
@@ -115,8 +116,7 @@ async function commitPatch(input, diff) {
     ctx.set('journal', journal);
     for (const entry of entries) {
       if (entry.hash) {
-        target(ctx.root, entry.path, true);
-        const { after } = names(ctx, entry);
+        const { after } = names(ctx, entry, { create: true });
         writeNew(after, changes[entry.index].bytes, entry.mode);
         entry.staged = fingerprint(after);
       }
@@ -124,8 +124,9 @@ async function commitPatch(input, diff) {
     ctx.set('journal', journal);
     checkBase();
     for (const entry of entries) install(ctx, entry);
+    const directories = new Map();
     for (const entry of entries) {
-      const { file, before } = names(ctx, entry);
+      const { file, before } = names(ctx, entry, { cache: directories });
       check(file, entry.hash);
       if (entry.hash && fingerprint(file).id !== entry.staged.id) conflict(file);
       check(before, entry.expectedHash);
