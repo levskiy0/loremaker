@@ -7,7 +7,7 @@ This record separates the reviewer’s decisions from tests run by the developme
 | Stage | Scope | External decision |
 | --- | --- | --- |
 | R0 | Review sequence and acceptance rules | REVISE, then AGREE on revision 2 |
-| R1 | Home covers, isolated from Markdown and the index | PASS WITH OPEN ISSUES at `65dd190`. Recheck pending |
+| R1 | Home covers, isolated from Markdown and the index | PASS WITH OPEN ISSUES at `65dd190`, then PASS at `23cf7ec` |
 | R1b | 01, 02, 04, 05.1, 05.2, 05.3 in order | REVISE, then AGREE on criteria. Six separate decisions pending |
 | R2a | 05.4 table integrity and authorization | Pending R1b |
 | R2b | 05.4 geometry, keyboard and windowing | Pending R1b and R2a |
@@ -30,7 +30,9 @@ Follow-up `dea3166` was tested at `23cf7ec`. The only intervening changes were u
 - `npm run test:home` verified separate images on same-template projects through reset and reload. It also exercised keyboard focus, file drop, dragging, a failed write followed by retry, focus refresh without a broadcast, and crop samples within 12 channel values of the preview.
 - `npm run test:mutations` detected all 13 changes, including replacing deletion by ID with clearing the whole cover store.
 - `npm run test:visual` matched 48 existing baselines. These baselines are separate from the six new grid, list and dialog snapshots of isolated test fixtures.
-- An isolated host probe compared the original `65dd190` and the candidate. Image and project manifest hashes were unchanged by the cover operation. Renderer network checks do not cover OS traffic.
+- An isolated host probe compared the original `65dd190` and the candidate. Image and project manifest hashes were unchanged by the cover operation. The network check covered HTTP(S) renderer requests only. WebSockets and main-process requests were outside the check. The original run reused the newer v2 renderer bundle. The desktop restart check verified the card and image presence, without comparing pixels.
+
+On recheck, the reviewer inspected the six screenshots, diff, dialog, tests and relevant shortcut and desktop ID code, and closed all five findings. The reviewer did not run the suites. The controller separately confirmed that `git diff --name-only dea3166..23cf7ec` names only the v2 import and patch tests.
 
 Each profile stores a cropped 768 × 384 WebP independently of project content. The original image stays with its owner. The cover is local to the library and does not travel with an exported project. Clearing all site data can also remove browser drafts.
 
