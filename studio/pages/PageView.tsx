@@ -4,6 +4,7 @@ import {SchemaGraph} from '../schema/SchemaGraph';
 import {Plan} from '../planning/Plan';
 import {Proposals} from '../planning/Review';
 import {Flow} from '../flow/Flow';
+import {Tree} from '../progression/Tree';
 import type {Page} from './types';
 
 export function PageView({page}:{page:Page}){
@@ -12,5 +13,6 @@ export function PageView({page}:{page:Page}){
   if(page.kind==='plan'&&page.id)return <Plan key={page.id} id={page.id}/>;
   if(page.kind==='proposals')return <Proposals id={page.id}/>;
   if(page.kind==='flow'&&page.id)return <Flow key={page.id} id={page.id}/>;
+  if(page.kind==='tree'&&page.id)return <Tree key={page.id} id={page.id}/>;
   return <Missing/>;
 }

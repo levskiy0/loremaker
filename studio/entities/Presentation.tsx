@@ -23,7 +23,9 @@ import {resolveType} from './Fields';
 import {Glyph,PicturePicker,tint} from './Picture';
 import {PageIcon} from '../pages/data';
 import {newEdge,type Edge,type Entity} from './Drafts';
-import {ArticleEdit,DetailRow,Details,DetailsTable,NameEdit,RelationEdit} from './Direct';
+import {Article} from './Article';
+import {DetailRow,Details,DetailsTable,NameEdit} from './Direct';
+import {RelationEdit} from './LinkTable';
 import {useAhead,type Save} from './inline';
 import '../editor/editor.css';
 import '../editor/inspector.css';
@@ -59,7 +61,7 @@ export function Property({field,origin,file,value,types,resolvedDefault}:{
   return <Field label={field.name} icon={Icon} hint={origin+' · '+state+' · '+file+' · '+field.key}>
     <PropertyValue field={field} value={value} types={types} resolvedDefault={resolvedDefault}/></Field>;
 }
-function PropertyValue({field,value,types,resolvedDefault}:{field:Attribute,value?:Value,types:Record<string,Definition>,resolvedDefault?:unknown}){
+export function PropertyValue({field,value,types,resolvedDefault}:{field:Attribute,value?:Value,types:Record<string,Definition>,resolvedDefault?:unknown}){
   const {project}=useSchema();
   const raw=value?.shared?resolvedDefault??field.default:value?.value;
   if(value?.state==='needs_review')return <div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>;
@@ -67,7 +69,7 @@ function PropertyValue({field,value,types,resolvedDefault}:{field:Attribute,valu
   if(Array.isArray(raw)&&raw.length&&raw.every(isRef))return <span className="li-value">{raw.map((ref,i)=><Target key={i} target={ref}/>)}</span>;
   if(field.type==='reference'&&isRef(raw))return raw.id===project?<span className="li-value">This project</span>:<Target target={raw}/>;
   return <span className="li-value" data-empty={raw===undefined||undefined}>
-    {typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&field.unit&&' '+field.unit}</span>;
+    {typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&field.unit&&<> <small className="lk-unit">{field.unit}</small></>}</span>;
 }
 
 function Named({id}:{id:string}){return <>{useLabels([id])(id)??compactId(id)}</>}
@@ -97,7 +99,8 @@ function useLinks(save?:Save){
   });
   const remove=(edge:string)=>{close(edge);save!(doc=>({...doc,relations:(doc.relations??[]).filter(old=>old?.id!==edge)})).catch((e:Error)=>notice(e.message))};
   const button=(id:string,name:string)=><TooltipButton label={'Edit relation to '+name} aria-expanded={open===id} onClick={()=>toggle(open===id?undefined:id)}><SlidersHorizontal size={14}/></TooltipButton>;
-  return {open,toggle,put,remove,button,close};
+  const tools=(id:string,name:string)=><>{open===id&&<TooltipButton label="Remove relation" onClick={()=>remove(id)}><Trash2 size={14}/></TooltipButton>}{button(id,name)}</>;
+  return {open,toggle,put,button:tools,close};
 }
 function LinkedRelations({doc,save}:{doc:Entity,save?:Save}){
   const {openWorkspace}=useWorkspace();
@@ -128,7 +131,7 @@ function LinkedRelations({doc,save}:{doc:Entity,save?:Save}){
         </span><ArrowUpRight size={14}/>
       </Button>
       {save&&links.button(id,label)}
-      {save&&links.open===id&&<RelationEdit edge={edge} source={doc.id} save={links.put} remove={()=>links.remove(id)} close={()=>links.close(id)}/>}</div>;
+      {save&&links.open===id&&<RelationEdit edge={edge} source={doc.id} save={links.put} close={()=>links.close(id)}/>}</div>;
     })}
   </Related>;
 }
@@ -136,7 +139,7 @@ function RelationList({graph,id,incoming,doc,full,save}:{graph:Graph,id:string,i
   const {onSelect,focus,ask}=useWorkspace();
   const {project}=useSchema();
   const [offset,set]=useState(0);
-  const {open,toggle,put,remove,button,close}=useLinks(save);
+  const {open,toggle,put,button,close}=useLinks(save);
   const [fresh,start]=useState<Edge>();
   // Asking for a relation from the graph can already name its target.
   useEffect(()=>{
@@ -157,7 +160,7 @@ function RelationList({graph,id,incoming,doc,full,save}:{graph:Graph,id:string,i
   return <Related title={title} count={edges.length} incoming={incoming} action={save&&!incoming&&
     <Button className="le-add" onClick={()=>{fold('outgoing',false);start(newEdge())}}><Plus size={15}/>Add relation</Button>}>
     {fresh&&save&&<RelationEdit key={fresh.id} edge={fresh} source={id} fresh save={async edge=>{await put(edge);start(undefined);toggle(edge.id)}}
-      remove={()=>start(undefined)} close={()=>start(undefined)}/>}
+      close={()=>start(undefined)}/>}
     {incoming&&full&&<small>Backlinks</small>}
     <Pager offset={offset} total={edges.length} label={title} onChange={set}/>
     {entries.map(edge=>{
@@ -176,49 +179,10 @@ function RelationList({graph,id,incoming,doc,full,save}:{graph:Graph,id:string,i
           <ChevronRight size={14}/>
         </Button>
         {mine&&button(edge.id,nodes.get(other.id)?.name??'…')}
-        {mine&&open===edge.id&&<RelationEdit edge={mine} source={id} save={put} remove={()=>remove(edge.id)} close={()=>close(edge.id)}/>}
+        {mine&&open===edge.id&&<RelationEdit edge={mine} source={id} save={put} close={()=>close(edge.id)}/>}
       </div>;
     })}
   </Related>;
-}
-
-// React emits text nodes only. No HTML parser, executable links, embedded
-// images or project-provided handlers participate in article rendering.
-function inline(text:string){
-  return text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((s,i)=>i%2===0?s:s.startsWith('**')?
-    <strong key={i}>{s.slice(2,-2)}</strong>:<code key={i}>{s.slice(1,-1)}</code>);
-}
-export function Markdown({source,edit}:{source:string,edit?:()=>void}){
-  const [raw,toggle]=useState(false);
-  const headings:{text:string,id:string}[]=[];
-  const blocks:ReactNode[]=[];
-  let fence=false,lines:string[]=[];
-  function flush(){
-    const text=lines.join('\n');
-    if(lines.length)blocks.push(fence?<pre key={blocks.length}><code>{text}</code></pre>:<p key={blocks.length}>{inline(text)}</p>);
-    lines=[];
-  }
-  for(const line of source.split(/\r?\n/)){
-    const match=/^(#{1,6})\s+(.+)$/.exec(line);
-    if(line.startsWith('```')){flush();fence=!fence}
-    else if(fence)lines.push(line);
-    else if(match){
-      flush();
-      const id='section-'+headings.length;
-      headings.push({id,text:match[2]});
-      blocks.push(<h3 id={id} tabIndex={-1} key={id} aria-level={Math.min(6,match[1].length+1)}>{inline(match[2])}</h3>);
-    }else if(line.trim())lines.push(line);else flush();
-  }
-  flush();
-  return <Group id="article" title="Article" className="li-section la-prose" icon={<BookOpen size={15}/>}
-    action={<>{edit&&<Button aria-label="Edit article" onClick={edit}><Pencil size={14}/>Edit text</Button>}
-      {!!source&&<Button aria-pressed={raw} onClick={()=>toggle(!raw)}>{raw?'Preview':'Source'}</Button>}</>}>
-    {raw?<pre>{source}</pre>:<>
-      {headings.length>1&&<nav aria-label="Contents">{headings.map(({text,id})=>
-        <a key={id} href={'#'+id} onClick={event=>{event.preventDefault();document.getElementById(id)?.focus()}}>{text}</a>)}</nav>}
-      {blocks.length?<div className="ld-reading" onDoubleClick={edit}>{blocks}</div>:edit?<button type="button" className="ld-text ld-empty" onClick={edit}>Write an article…</button>:<p>No article yet.</p>}
-    </>}
-  </Group>;
 }
 
 export function Cap({category,face,children}:{category:string,face?:Face,children?:ReactNode}){
@@ -231,7 +195,6 @@ export function Identity({name,face,category,body,more,editable,doc,full,save,re
   name:string,face?:Face,category:string,body?:string,more?:boolean,editable:boolean,doc?:Entity,full?:boolean,
   showWiki:()=>void,locate:()=>void,copy:()=>void,file?:string,copySource?:()=>void
 }){
-  const excerpt=body&&<>{inline(body.slice(0,220).split(/\r?\n\s*\r?\n/)[0])}{body.length>220||more?'…':''}</>;
   return <div className="le-intro">
     {full&&<small>{category}</small>}
     <div className="li-identity">
@@ -241,9 +204,7 @@ export function Identity({name,face,category,body,more,editable,doc,full,save,re
       {editable?<NameEdit value={name} save={save} open={open} buttonRef={editRef}/>:<h2>{name}</h2>}
     </div>
     {editable&&picture&&doc&&<Appearance doc={doc}/>}
-    {!full&&(editable?<ArticleEdit refId={refId} save={save} whole={more?undefined:body} label="Description" rows={3}>{edit=>
-      <button type="button" className="ld-text ld-body" title="Click to edit" data-empty={!body||undefined} onClick={edit}>{excerpt||'Add a description…'}</button>}</ArticleEdit>:
-      excerpt&&<p>{excerpt}</p>)}
+    {!full&&body!==undefined&&(editable||!!body)&&<Article key={refId} refId={refId} text={body} partial={more} label="Description" placeholder="Add a description…" editable={editable} save={save}/>}
     <div className="li-actions">
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
       <OpenStructure id={refId} role={face?.role} parent={doc?.parent}/>
@@ -352,7 +313,7 @@ export function Presentation({refId,full=false,editRef}:{
         showWiki={()=>onSelect(refId,'Wiki')} locate={()=>onSelect(refId,'Graph')} copy={copy}
         file={kept?.file} copySource={copySource}/>
       {!full&&<GraphAppearance item={item} face={face} count={rows.data?.total??rows.data?.items.length}/>}
-      {full&&body!==undefined&&(live||!!body)&&<><ArticleEdit refId={refId} save={attributes.record} whole={section.next||section.previous?undefined:body} rows={14}>{edit=><Markdown source={body} edit={live?edit:undefined}/>}</ArticleEdit>
+      {full&&body!==undefined&&(live||!!body)&&<><Article key={refId} refId={refId} text={body} partial={!!(section.next||section.previous)} editable={live} full save={attributes.record}/>
         <More {...section} label="article section"/></>}
       {layout.kind!=='article'&&layout.kind!=='table'&&<LayoutPage refId={refId} category={item.category} layout={layout} full={full}/>}
       {(live||!!parent&&!full||!!tags.length)&&<Group id="details" title="Details">{live?<Details doc={doc} save={attributes.record}/>:<DetailsTable>

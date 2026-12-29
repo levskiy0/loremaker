@@ -34,7 +34,10 @@ async function launch(host:string,folder:string,scenario:string,trace:string) {
   let app:ElectronApplication|undefined,ctx:BrowserContext|undefined,server:ChildProcess|undefined;
   const errors:string[]=[];
   async function close(){
-    if(app && app.process().signalCode===null && app.process().exitCode===null){
+    // After a crash the driver may have let go of the process already.
+    let alive=false;
+    try{alive=!!app&&app.process().signalCode===null&&app.process().exitCode===null}catch{/* It is gone. */}
+    if(app&&alive){
       await app.evaluate(()=>{(globalThis as any).discard=true});
       await app.close();
     }

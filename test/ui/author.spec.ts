@@ -1,4 +1,4 @@
-import {test,expect,find,openRecords,rename,studio} from './session';
+import {test,expect,find,openRecords,rename,studio,stored} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -86,9 +86,10 @@ test('one key across three views',async({fixture:studio})=>{
   await expect(article.getByTitle('Defined in Weapons')).toBeVisible();
   await page.evaluate(()=>{(window as any).scriptExecutions=0});
   const source='# History\n<script>window.scriptExecutions++</script>\n<img src=x onerror="window.scriptExecutions++">';
-  await click('Edit article');
-  await input('Article').fill(source);
+  await click('Source');
+  await page.getByRole('textbox',{name:'Article'}).fill(source);
   await page.keyboard.press('ControlOrMeta+Enter');
+  await click('Source');
   await click('Edit Damage');
   await input('Damage').fill('120');
   await page.keyboard.press('Enter');
@@ -241,10 +242,8 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   await input('Amount').fill('1000000000000000000000.30');
   await choose('Currency','GBP');
   await click('Done');
-  await click('Edit Related');
-  await editor.getByRole('combobox',{name:'Related'}).click();
+  await panel.getByRole('combobox',{name:'Related'}).click();
   await page.getByRole('option',{name:'Berry'}).click();
-  await click('Done');
   await click('Edit Sizes');
   await click('Add item');
   await input('Item 1').fill('0');
@@ -262,15 +261,15 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   // Broken text stays in its field and never reaches the file.
   await click('Done');
   await expect(json).toHaveText('{bad');
-  const stored=async()=>parseDoc(pathFor(original),await readFile(join(root,pathFor(original)))).attributes;
-  await expect.poll(async()=>(await stored())?.visible).toBe(false);
-  expect((await stored()).blob).toBeUndefined();
+  const attributes=async()=>(await stored(root,original)).attributes;
+  await expect.poll(async()=>(await attributes())?.visible).toBe(false);
+  expect((await attributes()).blob).toBeUndefined();
   await click('Expand Request JSON');
   await json.fill('{"a":12345678901234567890123}');
   await page.getByRole('dialog').getByRole('button',{name:'Format JSON'}).click();
   await page.keyboard.press('Escape');
   await click('Done');
-  await expect.poll(async()=>(await stored()).blob).toContain('12345678901234567890123');
+  await expect.poll(async()=>(await attributes()).blob).toContain('12345678901234567890123');
   const file=pathFor(original);
   const doc=parseDoc(file,await readFile(join(root,file)));
   const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
@@ -401,7 +400,6 @@ test('imported metadata survives unrelated edits, leaving a record saves its tex
   await write(root,raw);
   await write(root,ordinary);
   await click('foreign');
-  await page.locator('.ld-body').click();
   await input('Description').fill('Only the article changes.');
   // Leaving for another record saves what was typed.
   await click('Ordinary');
@@ -468,19 +466,22 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   await expect(edges.last()).toContainText('Other');
   await expect(edges.last()).toContainText('Owns');
   if(host==='browser')expect(calls).toBeLessThan(26);
-  const editor=page.locator('.ld-value');
+  const editor=page.getByRole('group',{name:'Relation',exact:true});
   await edges.first().getByRole('button',{name:/^Edit relation/}).click();
-  await expect(input('Note')).toHaveValue(note);
-  await expect(editor.getByText('Size · Needs review')).toBeVisible();
-  await editor.locator('.la-review').getByRole('button',{name:'Set value'}).click();
+  await expect(editor.getByRole('row',{name:/Note/})).toContainText(note);
+  // A very long text takes a few lines of the table, not the whole card.
+  expect((await editor.getByRole('row',{name:/Note/}).boundingBox())!.height).toBeLessThan(110);
+  await expect(editor.locator('[data-row=size]')).toContainText('Needs review');
+  await editor.getByRole('button',{name:'Change Size'}).click();
   await editor.getByLabel('Size',{exact:true}).fill('4');
   await click('Done');
+  await expect(editor.locator('[data-row=size]')).toContainText('4');
+  await edges.first().getByRole('button',{name:/^Edit relation/}).click();
   await expect(editor).toHaveCount(0);
   await edges.nth(1).getByRole('button',{name:/^Edit relation/}).click();
-  await editor.getByRole('button',{name:'Use default'}).click();
-  await click('Done');
-  await expect(editor).toHaveCount(0);
+  await editor.getByRole('button',{name:'Reset Size'}).click();
   const file=pathFor(source);
+  await expect.poll(async()=>'size' in ((await stored(root,source)).relations[1].attributes??{})).toBe(false);
   const saved=parseDoc(file,await readFile(join(root,file))).relations;
   expect(saved[0]).toEqual({...relations[0],attributes:{size:4}});
   expect(saved[1].attributes?.size).toBeUndefined();
@@ -512,7 +513,7 @@ test('node and canvas menus target the caller',async({fixture:{root,page}})=>{
   await expect(page.locator('.li-inspector h2')).toHaveText('Child 0');
   await expect(input('Relation type')).toBeVisible();
   // A relation without a type and target is never written.
-  await click('Done');
+  await click('Cancel relation');
   await expect(input('Relation type')).toHaveCount(0);
   await find(page,'Anchor');
   await button('Anchor').press('Shift+F10');

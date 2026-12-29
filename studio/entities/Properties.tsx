@@ -1,7 +1,7 @@
 import {Fragment,useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
 import {CalendarDays,CheckSquare,CircleDot,Hash,Link2,List,Pencil,RotateCcw,Type} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
-import {Checkbox} from '../kit/Inputs';
+import {Checkbox,Stepper} from '../kit/Inputs';
 import type {EditField,Value} from '../host';
 import type {useAttributes} from '../presentations/data';
 import {Reference,resolveType} from './Fields';
@@ -40,8 +40,10 @@ export function readCell(raw:string,field:Pick<Attribute,'type'|'min'|'max'|'pre
 }
 
 type Item=EditField;
-export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}:{
-  items:Item[],refId:string,types:Record<string,Definition>,attributes:ReturnType<typeof useAttributes>,wide:boolean,
+export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,lead,label:title='Properties'}:{
+  // Rows that stand before the properties, in the same columns.
+  lead?:ReactNode,label?:string,
+  items:Item[],refId:string,types:Record<string,Definition>,attributes:Pick<ReturnType<typeof useAttributes>,'editable'|'set'>,wide:boolean,
   show:(item:Item,value?:Value)=>ReactNode,focus?:string,ask?:number
 }){
   const [kind,choose]=useState<Kind>();
@@ -123,7 +125,15 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
     }else edit(undefined);
     if(next)requestAnimationFrame(()=>cellOf(next)?.focus());
   }
+  // The same frame holds a number while it is read and while it is typed.
   function control(row:Row,index:number){
+    const {field}=row,inner=body(row,index);
+    if(kindOf(field.type)!=='number'||!direct(row)||!attributes.editable)return inner;
+    const limit=(value?:string|number)=>value===undefined?undefined:Number(value),typed=cell?.key===field.key;
+    return <><Stepper label={field.name} unit={field.unit} min={limit(field.min)} max={limit(field.max)} value={typed?cell.raw:plain(row)} onStep={raw=>edit({key:field.key,raw})}>{inner}</Stepper>
+      {typed&&cell.error&&<div role="alert" className="lk-error">{cell.error}</div>}</>;
+  }
+  function body(row:Row,index:number){
     const {item,field,value}=row;
     const {key,name}=field,raw=value?.shared?item.resolvedDefault??field.default:value?.value;
     const text=plain(row),typed=direct(row);
@@ -137,12 +147,12 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
       return <><input autoFocus className="lk-input" aria-label={name} aria-invalid={!!cell.error} value={cell.raw} type={field.type==='date'?'date':'text'}
         inputMode={kindOf(field.type)==='number'?'decimal':undefined} onFocus={e=>{if(e.target.type==='text')e.target.select()}}
         onChange={e=>edit({key,raw:e.target.value})} onBlur={()=>finish(field,text)} onKeyDown={move}/>
-        {cell.error&&<div role="alert" className="lk-error">{cell.error}</div>}</>;
+        {cell.error&&kindOf(field.type)!=='number'&&<div role="alert" className="lk-error">{cell.error}</div>}</>;
     }
     if(usable&&field.type==='boolean')return <Checkbox hideLabel label={name} checked={raw===true} mixed={raw===undefined} onChange={next=>void save(key,next)}/>;
     if(usable&&field.options)return <Combobox label={name} value={text} options={field.options.map(o=>({id:optionKey(o),name:optionName(o)}))}
       onChange={next=>void save(key,next)}/>;
-    if(usable&&linksOf(field))return chips(row,raw);
+    if(usable&&linksOf(field)&&opened!==key)return chips(row,raw);
     const shown=show(item,value);
     if(!usable)return shown;
     return <button type="button" className="lp-cell" data-prop={key} aria-label={'Edit '+name} onClick={()=>typed?edit({key,raw:text}):open(opened===key?undefined:key)} aria-expanded={typed?undefined:opened===key}
@@ -160,9 +170,9 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
         {kinds[id][0]}<small>{rows.filter(row=>row.kind===id).length}</small></Button>)}
       {!!own&&own<rows.length&&<Button aria-pressed={changed} title="Hide values that come from the category" onClick={()=>only(!changed)}>Set here<small>{own}</small></Button>}
     </div>}
-    <table className="lp-props" aria-label="Properties" ref={table}>
-      <thead><tr><th>Name</th><th>Value</th>{wide&&<><th>Type</th><th>Source</th></>}<th/></tr></thead>
-      <tbody>{visible.map((row,index)=>{
+    <div className="lp-frame" data-wide={wide||undefined}><table className="lp-props" aria-label={title} data-wide={wide||undefined} ref={table}>
+      {!lead&&<thead><tr><th>Name</th><th>Value</th>{wide&&<><th>Type</th><th>Source</th></>}<th/></tr></thead>}
+      <tbody>{lead}{visible.map((row,index)=>{
         const {field,item,value}=row,[label,Icon]=kinds[row.kind];
         const below=attributes.editable&&opened===field.key;
         return <Fragment key={field.key}><tr data-row={field.key} data-default={!value?.explicit||undefined}>
@@ -181,6 +191,6 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
             requestAnimationFrame(()=>{if(document.activeElement===document.body)cellOf(field.key)?.focus()})}}/></td></tr>}
         </Fragment>;
       })}</tbody>
-    </table>
+    </table></div>
   </>;
 }

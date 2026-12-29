@@ -43,11 +43,11 @@ export type Run={id:string,status:string,step:string,current?:{flow:string,step:
   choices?:{key:string,label?:string}[],waiting?:{inputs:Variable[],reasons:Reason[]},outcome?:string,output?:Record<string,unknown>,
   stop?:string,trace:{seq:number,flow:string,step:string,kind:string,result?:string}[]};
 
-export type RankNode={node:string,name?:string,rank:number,maxRank:number,cost:number,state:'ready'|'learned'|'locked'|'maximum',
+export type RankNode={node:string,name?:string,rank:number,maxRank:number,cost:number,state:'plain'|'ready'|'learned'|'locked'|'maximum',field?:string,requires?:unknown,
   reasons:{code:string,node?:string,need?:number,of?:{node:string,need:number}[]}[],prerequisites:{node:string,rank:number,group?:string}[]};
 export type Progress={subject:Ref,tree:Ref,points:number,ranks:Record<string,number>,milestones:string[],commands:string[],
   history:{command:string,node:string,cost:number}[]};
-export type Progression={tree:{id:string,name?:string,points:number,subjectCategory?:string},progress:Progress,nodes:RankNode[],ops:Operation[]};
+export type Progression={tree:{id:string,name?:string,points:number,subjectCategory?:string},progress?:Progress,nodes:RankNode[],ops:Operation[]};
 
 export type WidgetKind='count'|'sum'|'status'|'trend'|'list'|'graph'|'approvals';
 export type Widget={id:string,title?:string,kind:WidgetKind,binding:{category?:string,cohort?:string,outbox?:true,connector?:string},

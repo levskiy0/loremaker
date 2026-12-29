@@ -206,6 +206,7 @@ test('a condition is written without a single key or unit typed by hand',async({
 
 test('processes are reached from a record and can be switched off and on again',async({fixture:{page,root}})=>{
   await returns(root);
+  await expect(page.getByRole('treeitem',{name:'Print label'}).or(page.getByRole('treeitem',{name:'Return an order'})).first()).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox',{name:'Search records and commands'}).fill('Print label');
   await page.getByRole('option',{name:/Print label/}).first().click();

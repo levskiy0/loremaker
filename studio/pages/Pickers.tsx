@@ -5,19 +5,26 @@ import {Dialog} from '../kit/Overlays';
 import {Glyph} from '../entities/Picture';
 import {useFaces,useKept,useRequest} from '../entities/data';
 import {useSchema} from '../schema/controls';
+import type {Predicate} from '../host';
 import {PageIcon,usePages,type Entry} from './data';
 import '../quick.css';
 
 // Several records at once. Nothing is written before the last button.
-export function RecordPicker({title='Add records',present=[],single,onPick,close}:{title?:string,present?:string[],single?:boolean,
+export function RecordPicker({title='Add records',present=[],single,within,role,onPick,close}:{title?:string,within?:string,role?:string,present?:string[],single?:boolean,
   onPick:(ids:string[])=>void,close:()=>void}){
   const {project}=useSchema();
   const [text,setText]=useState(''),[limit,grow]=useState(30);
   const [chosen,choose]=useState<string[]>([]);
   const wanted=text.trim();
-  const found=useRequest(wanted?{type:'search',text:wanted,limit}:{type:'page',limit});
-  const kept=useKept(found?.data,project,found?.error);
-  const items=kept?.items??[];
+  // Only the records that make sense here, when the question names their kind.
+  const kinds=useRequest(role?{type:'definitions',kind:'category',role,limit:20}:undefined)?.data?.items.map(item=>item.ref.id);
+  const allowed=within?[within]:kinds,clauses=allowed?.map((category):Predicate=>({op:'descendant-of',category}));
+  const narrow=!!within||!!role;
+  const some=useRequest(clauses?.length?{type:'members',limit:100,cohort:{filter:clauses.length===1?clauses[0]:{op:'any',clauses}}}:undefined);
+  const free=useRequest(narrow?undefined:wanted?{type:'search',text:wanted,limit}:{type:'page',limit});
+  const found=narrow?kinds&&!kinds.length?{data:{items:[],next:null},error:undefined}:some:free;
+  const kept=useKept(found?.data,project+(narrow?JSON.stringify(allowed):''),found?.error);
+  const items=(kept?.items??[]).filter(item=>!narrow||(item.name??'').toLowerCase().includes(wanted.toLowerCase())).slice(0,narrow?limit:undefined);
   const {faces}=useFaces(items.map(item=>item.ref.id));
   function pick(id:string){
     if(single){onPick([id]);close();return}
@@ -39,7 +46,7 @@ export function RecordPicker({title='Add records',present=[],single,onPick,close
             <i><Glyph face={face}/></i><span><b>{item.name??'Untitled'}</b><small>{here?'Already here':face?.categoryName}</small></span>{chosen.includes(id)&&<Check size={15}/>}</button>;
         })}
         {!items.length&&!!found?.data&&<p role="status">{wanted?<>Nothing matches “{wanted}”.</>:'There are no records yet.'}</p>}
-        {!!kept?.next&&limit<100&&<Button onClick={()=>grow(limit+30)}>Show more</Button>}
+        {(!!kept?.next||narrow&&(kept?.items.length??0)>limit)&&limit<100&&<Button onClick={()=>grow(limit+30)}>Show more</Button>}
       </div>
       {!single&&<div className="lp-pickfoot"><Button onClick={close}>Cancel</Button>
         <Button variant="primary" disabled={!chosen.length} onClick={()=>{onPick(chosen);close()}}>Add{chosen.length?' '+chosen.length:''}</Button></div>}

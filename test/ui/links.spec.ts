@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {test,expect,stored} from './session';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
@@ -12,7 +12,7 @@ test('a link is a chip: chosen in its cell, opened by the arrow, removed by the 
     make('category','guilds',{name:'Guilds',attributes:[field('head','Head',{type:'reference',target:'people'}),field('crew','Crew',{type:'list',items:{type:'reference',target:'people'}}),field('motto','Motto',{type:'text'})]}),
     make('entity','salt',{name:'House of Salt',category:'guilds',attributes:{head:ref('mara'),crew:[ref('ivar')],motto:'Hold'}})];
   for(const doc of docs){const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc))}
-  const saved=async()=>parseDoc(pathFor(docs.at(-1)!),await readFile(join(root,pathFor(docs.at(-1)!)))).attributes;
+  const saved=async()=>(await stored(root,docs.at(-1) as {id:string})).attributes;
   await page.getByRole('treeitem',{name:'House of Salt'}).click();
   const row=(name:string)=>page.locator('.li-inspector').getByRole('row').filter({has:page.getByRole('rowheader',{name})});
   await expect(row('Head')).toContainText('Mara');

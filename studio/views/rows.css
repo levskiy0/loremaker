@@ -147,3 +147,6 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
   .lr-tools{width:100%;margin:0}
   .lr-tabs{padding-inline:8px}
 }
+.lr-grid td .lk-number{position:absolute;inset:0 2px 0 0;min-height:0;padding:0;box-shadow:none;background:none}
+.lk-kit .lk-grid.lr-grid .lk-number input.lr-type{position:static;flex:1;align-self:stretch;padding:0 0 0 8px}
+.lk-kit .lr-grid .lk-number>.lk-icon{width:22px;min-height:24px;background:none}

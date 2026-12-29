@@ -7,7 +7,7 @@ import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
 import {useKept,useRequest,useWorkspace} from '../entities/data';
 import {readDocument,type Operation} from '../host';
 import {TextField,useSchema} from '../schema/controls';
-import {ArticleEdit} from '../entities/Direct';
+import {Article} from '../entities/Article';
 import {FeatureOff} from '../Features';
 import {Missing} from '../pages/Board';
 import {PageHead} from '../pages/PageHead';
@@ -116,7 +116,7 @@ export function Flow({id}:{id:string}){
       <header><span className="lp-icon">{panel==='run'?<CirclePlay size={16}/>:panel==='settings'?<Settings2 size={16}/>:icons[step?.kind??'step']}</span><small>{panel==='run'?'Try it':panel==='settings'?'Values':step?kindNames[step.kind]:'Step'}</small>
         {panel==='step'&&step&&editable&&<Button variant="icon" aria-label="Delete step" title="Delete step" onClick={()=>void remove(step.id)}><Trash2 size={15}/></Button>}
         <Button variant="icon" aria-label="Close panel" title="Close panel" onClick={()=>{setPanel(undefined);if(panel==='step')pick(undefined)}}><X size={16}/></Button></header>
-      {panel==='run'&&<Runner id={id} flows={data.flows} names={names} ready={data.valid} onRun={setRun} onStep={pick}/>}
+      {panel==='run'&&<Runner within={subject} id={id} flows={data.flows} names={names} ready={data.valid} onRun={setRun} onStep={pick}/>}
       {panel==='settings'&&<Settings flow={flow} names={names} subject={subject} editable={editable} configure={configure} variables={variables}/>}
       {panel==='step'&&(step?<Step key={step.id} step={step} flow={flow} flows={data.flows} issues={of(step.id)} names={names} subject={subject} editable={editable} variables={variables}
         change={next=>change(step.id,next)} link={(to,outcome,label)=>void link(step.id,to,outcome,label)} openFlow={target=>openPage({kind:'flow',id:target})} configure={configure}/>:<p>Opening…</p>)}
@@ -156,7 +156,7 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
     {!!issues.length&&<div className="lw-todo" role="note"><CircleAlert size={15}/><ul>{issues.map((issue,i)=><li key={i}>{explainIssue(issue,flow)}</li>)}</ul></div>}
     <TextField label="Name" value={name} onChange={setName} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}} onBlur={()=>{const next=name.trim();if(next&&next!==step.name)change(doc=>({...doc,name:next}));else setName(step.name??'')}}/>
     {step.kind!=='start'&&<Field label="Kind"><Combobox label="Kind" value={step.kind} options={addable.map(kind=>({id:kind,name:kindNames[kind]}))} onChange={type=>set({type})}/></Field>}
-    <div className="lw-text">{body!==undefined&&<ArticleEdit refId={step.id} whole={body} label="Notes" rows={4} save={async next=>{change(doc=>next(doc) as StepDoc)}}>{edit=><button type="button" className="ld-text" data-empty={!body||undefined} onClick={edit}>{body||'Describe what happens here…'}</button>}</ArticleEdit>}</div>
+    <div className="lw-text">{body!==undefined&&<Article key={step.id} refId={step.id} text={body} label="Notes" placeholder="Describe what happens here…" editable={editable} save={async next=>{change(doc=>next(doc) as StepDoc)}}/>}</div>
     {step.kind==='input'&&<section aria-label="Ask for"><h3>Ask for</h3><MultiSelect label="Values to ask for" placeholder="Choose values" value={(step.inputs as string[]|undefined)??[]} options={variables.map(item=>({id:item.key,name:item.name??words(item.key)}))} onChange={inputs=>set({inputs})}/>
       {fresh===undefined?<Button onClick={()=>setFresh('')}><Plus size={14}/>New value</Button>:<input autoFocus className="lk-input" aria-label="Name of the new value" placeholder="For example, Order number" value={fresh} onChange={event=>setFresh(event.target.value)} onBlur={addValue} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();if(event.key==='Escape'){event.stopPropagation();setFresh(undefined)}}}/>}</section>}
     {step.kind==='condition'&&<section aria-label="Decides"><h3>Is it true that…</h3><ConditionEditor label="Decision" value={step.when} onChange={when=>set({when})} {...{variables,names,subject}}/></section>}
@@ -184,7 +184,7 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
         condition={<ConditionEditor empty="Offer only when…" label={'Answer '+(i+1)+' condition'} value={way.when} onChange={when=>edges(edge=>{if(edge.id!==way.id)return edge;const {when:_,...rest}=edge;return when?{...rest,when}:rest})} {...{variables,names,subject}}/>}/>)}
       {!!others.length&&<Button onClick={()=>link(others[0].id)}><ListPlus size={14}/>Add answer</Button>}</section>}
     {step.kind==='end'&&<p><CircleCheck size={14}/> The process is over here.</p>}
-    {choosing&&<RecordPicker single title="Choose a process" present={[flow.id]} close={()=>choose(false)} onPick={([id])=>set({call:{project,id},inputs:undefined,outputs:undefined})}/>}
+    {choosing&&<RecordPicker single role="scenario" title="Choose a process" present={[flow.id]} close={()=>choose(false)} onPick={([id])=>set({call:{project,id},inputs:undefined,outputs:undefined})}/>}
   </fieldset>;
 }
 function ActionName({value,save}:{value:string,save:(text:string)=>void}){

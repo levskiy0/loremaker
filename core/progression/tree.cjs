@@ -207,7 +207,8 @@ const trial = z.strictObject({
 }).optional();
 const target = { tree: reference, subject: reference, trial };
 const queries = {
-  progression: target,
+  // Without a subject it is the tree itself, as its author draws it.
+  progression: { ...target, subject: reference.optional() },
   progressionUpgrade: { ...target, node: id, commandId: z.string().min(1).max(128) },
   progressionUndo: { ...target, node: id.optional() },
   progressionAward: { ...target, milestone: id, amount: z.int().nonnegative() }
@@ -220,6 +221,13 @@ function read(index, scope, type, params) {
   return moduleRead(index, scope, 'progression', (catalog, access) => {
     const tree = compileTree(params.tree, catalog);
     const { subject } = params;
+    const drawn = node => ({ prerequisites: node.prerequisites, ...node.field !== undefined && { field: node.field },
+      ...node.requires !== undefined && { requires: node.requires } });
+    const { nodes: _, ...summary } = tree;
+    if (!subject) {
+      return { tree: summary, ops: [], nodes: Object.values(tree.nodes).map(node => ({ node: node.id, name: node.name, rank: 0,
+        maxRank: node.maxRank, cost: node.cost, state: 'plain', reasons: [], ...drawn(node) })) };
+    }
     const context = { catalog, subject };
     const saved = subject.project === catalog.projectId ? catalog.get(subject.id)?.progress?.[tree.id] : undefined;
     const before = newProgress(tree, subject, params.trial ?? saved);
@@ -236,10 +244,8 @@ function read(index, scope, type, params) {
     }
     // Recompute from the proposed records, as they will read after the save.
     const nodes = Object.values(tree.nodes).map(node => ({
-      ...availability(tree, progress, node.id, context), prerequisites: node.prerequisites,
-      ...node.field !== undefined && { field: node.field }
+      ...availability(tree, progress, node.id, context), ...drawn(node)
     }));
-    const { nodes: _, ...summary } = tree;
     return { tree: summary, progress, nodes, ops };
   });
 }

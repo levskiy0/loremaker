@@ -6,7 +6,8 @@ import {Group} from '../kit/Group';
 import {Confirmation} from '../kit/Overlays';
 import {DefinitionPicker,TextField,useSchema} from '../schema/controls';
 import type {SessionClient} from '../host';
-import {Cap,Markdown,Presentation} from './Presentation';
+import {Reading} from './Reading';
+import {Cap,Presentation} from './Presentation';
 import {Fields,Reference,Relations} from './Fields';
 import {Glyph,PicturePicker} from './Picture';
 import {entity,modified,hasPendingNumber,type Draft,type Entity} from './Drafts';
@@ -78,7 +79,7 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
       <section className="la-source">
         <div className="le-heading"><Pencil size={15}/><h3>Article source</h3>
           <Button aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?'Edit source':'Preview'}</Button></div>
-        {preview?<Markdown source={doc.body}/>:<textarea className="lk-input" aria-label="Article source"
+        {preview?<Reading source={doc.body} contents/>:<textarea className="lk-input" aria-label="Article source"
           value={doc.body} rows={full?14:6} onChange={event=>change({body:event.target.value})}/>}
       </section>
     </div>

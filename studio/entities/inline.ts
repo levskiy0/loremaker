@@ -89,3 +89,14 @@ export function replaced<K extends keyof Entity>(doc:Entity,key:K,before:Entity[
   if(next===undefined)delete out[key];
   return out;
 }
+
+// Each save starts from the text the one before it left. Two quick ones would
+// otherwise take each other for a change made somewhere else.
+export function ordered(before:{current:string},save:(before:string,next:string)=>Promise<unknown>){
+  let last:Promise<unknown>=Promise.resolve();
+  return (next:string)=>{
+    const turn=last.then(async()=>{await save(before.current,next);before.current=next});
+    last=turn.catch(()=>{});
+    return turn;
+  };
+}

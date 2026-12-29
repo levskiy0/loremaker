@@ -11,7 +11,7 @@ import {ValueInput} from './ConditionEditor';
 import type {Lookup} from './names';
 
 // A rehearsal. Values live in this run only, no record and no service is touched.
-export function Runner({id,flows,names,ready,onRun,onStep}:{id:string,flows:Record<string,Flow>,names:Lookup,ready:boolean,onRun:(run?:Run)=>void,onStep:(id:string)=>void}){
+export function Runner({within,id,flows,names,ready,onRun,onStep}:{within?:string,id:string,flows:Record<string,Flow>,names:Lookup,ready:boolean,onRun:(run?:Run)=>void,onStep:(id:string)=>void}){
   const {client,notice}=useWorkspace(),{project}=useSchema();
   const [run,setRun]=useState<Run>(),[subject,setSubject]=useState<string>(),[choosing,choose]=useState(false);
   const [values,setValues]=useState<Record<string,unknown>>({}),[busy,setBusy]=useState(false);
@@ -67,6 +67,6 @@ export function Runner({id,flows,names,ready,onRun,onStep}:{id:string,flows:Reco
       const answer=item.kind==='choice'?own?.transitions.find(way=>way.outcome===item.result)?.label:item.result&&item.kind==='condition'?outcomeName(item.kind,item.result):undefined;
       return <li key={item.seq}><button type="button" disabled={item.flow!==id} onClick={()=>onStep(item.step)}>{own?.name??kindNames[item.kind]}</button><small>{answer??(item.flow!==id?flows[item.flow]?.name:kindNames[item.kind])}</small></li>;
     })}</ol></>}
-    {choosing&&<RecordPicker single title="Run it for" close={()=>choose(false)} onPick={([next])=>{setSubject(next);reset()}}/>}
+    {choosing&&<RecordPicker single within={within} title="Run it for" close={()=>choose(false)} onPick={([next])=>{setSubject(next);reset()}}/>}
   </section>;
 }

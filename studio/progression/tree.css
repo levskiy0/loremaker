@@ -1,0 +1,21 @@
+.lx-box{display:grid;align-content:center;gap:7px;height:100%;padding:0 15px}
+.lx-box strong{display:flex;align-items:center;gap:7px;min-width:0;font-size:13.5px;font-weight:590}
+.lx-box strong>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lx-box strong svg{flex:none;color:var(--lk-muted)}
+.lx-box:is([data-state=ready],[data-state=maximum]) strong svg{color:#8fe0c7}
+.lx-line{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.lx-line small,.lx-line b{font-size:12px;font-weight:450;color:var(--lk-muted)}
+:is(.lx-line,.lx-learn strong) i{display:flex;gap:4px}
+:is(.lx-line,.lx-learn strong) u{width:8px;height:8px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #7b859c}
+:is(.lx-line,.lx-learn strong) u[data-on]{background:#7fdcbe;box-shadow:none}
+.lk-kit .lg-node:has([data-state=maximum]) .lg-box{background:#1f3b34;box-shadow:0 0 0 1px #58a68d}
+.lx-who .li-glyph{width:22px;height:22px;border-radius:6px}
+.lx-who .li-glyph .icon{width:13px;height:13px}
+.lk-kit .lx-who .lk-segmented{background:none;padding:0}
+.lx-learn{display:grid;gap:10px;margin-top:12px;padding:12px 14px;border-radius:12px;background:#ffffff0a}
+.lx-learn strong{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:590}
+.lp-side .lx-learn li{padding:1px 0;border:0;color:var(--lk-secondary)}
+.lx-learn>div{display:flex;gap:6px}
+.lx-learn>div:empty{display:none}
+.lx-need{display:grid;grid-template-columns:minmax(0,1fr) 112px 28px;align-items:center;gap:6px;min-height:34px}
+.lx-need span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

@@ -237,7 +237,7 @@ dialog.lk-sheet::backdrop{background:#0709106b;backdrop-filter:none}
 .lk-kit .lk-number .lk-input,.lk-kit .lk-affixed .lk-input{box-shadow:none;background:none;min-height:30px}
 .lk-number input::-webkit-inner-spin-button{appearance:none}
 .lk-number input[type=number]{appearance:textfield}
-.lk-unit{padding:0 8px 0 2px;color:var(--lk-muted);font-size:var(--lk-small);white-space:nowrap}
+.lk-unit{flex:none;display:inline-block;margin:0 4px;padding:0 6px;border-radius:5px;background:#ffffff0f;color:var(--lk-muted);font-size:11.5px;line-height:18px;white-space:nowrap}
 .lk-joined{position:relative}
 .lk-joined:has(>.lk-icon) .lk-combo{padding-right:36px}
 .lk-joined:has(>.lk-icon) .lk-combo>svg:last-child{display:none}

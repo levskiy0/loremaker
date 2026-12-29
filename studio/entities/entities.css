@@ -160,3 +160,28 @@
 .lk-kit .lp-props .lp-chip .lk-combo:is(:hover,:focus-visible,[aria-expanded=true]){background:#ffffff14}
 .lk-kit .lp-props .lp-chip[data-empty] .lk-combo{padding-inline:0 8px;color:var(--lk-muted)}
 .lk-kit .lp-props .lp-chip[data-empty] .lk-combo:hover{background:none;color:var(--lk-text)}
+.ld-reading[data-compact]{max-height:148px;overflow:hidden;margin-top:9px;line-height:1.6;color:var(--lk-secondary);cursor:text}
+/* Numbers in a cell: the value, a quiet unit and two steps that wait for the pointer. */
+.lk-kit .lp-props td>.lk-number{margin-left:0;min-height:30px;padding:0 2px 0 0;gap:0;box-shadow:none;background:none;border-radius:0}
+.lk-kit .lp-props .lk-number>:is(.lp-cell,.lk-input){flex:1;width:auto;min-width:0}
+.lp-props .lp-cell .lk-unit{display:none}
+.lk-kit .lp-props .lk-number>.lk-icon{width:22px;min-height:24px;background:none;opacity:0;transition:opacity .12s}
+.lk-kit .lp-props .lk-number:is(:hover,:focus-within)>.lk-icon{opacity:1}
+.lk-kit .lp-props .lk-number>.lk-icon:hover{background:var(--lk-hover)}
+.lp-props td:has(>.lk-number .lk-input:focus){background:var(--lk-cell)}
+@media(hover:none){.lk-kit .lp-props .lk-number>.lk-icon{opacity:1}}
+.lp-props[data-wide] :is(th,td):nth-child(n+3):not(:last-child){width:92px}
+.ld-link{margin-bottom:12px}
+.ld-link>header{display:flex;align-items:center;justify-content:space-between;height:28px;color:var(--lk-secondary);font-size:13px;font-weight:560}
+.ld-relation{grid-template-columns:minmax(0,1fr) auto auto}
+.ld-relation>.ld-link{grid-column:1/-1}
+.ld-relation>.li-row:nth-last-child(2):first-child{grid-column:span 2}
+.lk-kit .lp-props td>.lk-weight{display:inline-flex;margin-left:4px;padding:1px;background:none}
+.lp-props .lp-cell .li-value{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+/* Four columns keep their width on a phone. The table slides, the names stay. */
+@container form (max-width:619px){
+  .lp-frame[data-wide]{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+  .lp-frame[data-wide]>.lp-props{min-width:600px}
+  .lp-frame[data-wide] :is(th,td):first-child:not([colspan]){position:sticky;left:0;z-index:2;width:min(150px,42cqw);padding-right:10px;background:var(--lk-workspace)}
+  .lp-frame[data-wide] .lp-open .ld-value{position:sticky;left:0;width:100cqw}
+}

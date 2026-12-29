@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useState,useRef} from 'react';
 import {ArrowRight,Bot,Check,GitPullRequestArrow,Minus,Pencil,Plus,Quote,TriangleAlert,Undo2,X} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {Feedback} from '../kit/Collection';
@@ -35,13 +35,17 @@ function Detail({id}:{id:string}){
   const {editable,base}=useSchema();
   const [review,setReview]=useState<ProposalReview>(),[error,setError]=useState(''),[changed,setChanged]=useState(false);
   const [busy,setBusy]=useState(''),[attempt,again]=useState(0);
-  // A newer project needs a fresh look before anybody can say yes.
+  // A newer project needs a fresh look before anybody can say yes. Reading a
+  // suggestion makes the project check itself, which alone is nothing new.
+  const seen=useRef(base);
+  if(base)seen.current=base;
+  const revision=seen.current;
   useEffect(()=>{
     let live=true;
     client.review(id).then(next=>{if(live){setReview(old=>{if(old&&old.digest!==next.digest&&old.state==='pending'&&next.state==='pending')setChanged(true);return next});setError('')}},
       problem=>{if(!live)return;if(/INDEX_PENDING|BUSY|STALE/.test(String(problem)))setTimeout(()=>{if(live)again(n=>n+1)},400);else setError(/NOT_FOUND/.test(String(problem))?'This suggestion was deleted.':'The suggestion could not be read.')});
     return ()=>{live=false};
-  },[client,id,base,attempt]);
+  },[client,id,revision,attempt]);
   const title=useTitles([...review?.compare.map(item=>item.ref)??[],...review?.evidence.map(item=>item.ref)??[],...review?.blocking.flatMap(item=>item.ref??[])??[]],
     new Map(review?.compare.flatMap(({ref,proposed,current})=>{const name=(proposed??current)?.name;return typeof name==='string'?[[ref.id,name] as const]:[]})));
   if(error)return <article className="lt-review"><Feedback state="Error">{error}</Feedback></article>;

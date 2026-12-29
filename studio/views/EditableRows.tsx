@@ -3,7 +3,7 @@ import {ArrowUpRight,ChevronDown,ChevronRight,ClipboardPaste,Folder,FolderOpen,E
 import {Button,Combobox} from '../kit/Controls';
 import {Menu} from '../kit/Patterns';
 import {Confirmation} from '../kit/Overlays';
-import {Checkbox} from '../kit/Inputs';
+import {Checkbox,Stepper} from '../kit/Inputs';
 import {SqlTypeCell,sqlIcon} from '../kit/SqlTypeCell';
 import '../kit/grid.css';
 import {DefinitionPicker,useNames,useSchema} from '../schema/controls';
@@ -324,6 +324,10 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         if(standalone&&(isReference(c)||options)){pick({id,key});return}
         stage({cell:start()});
       }
+      // A number is stepped where it is typed.
+      const limit=(value?:string|number)=>value===undefined?undefined:Number(value);
+      const framed=(input:ReactNode)=>current&&(key==='order'||['integer','number','decimal'].includes(field?.type??''))?
+        <Stepper label={column.label} unit={field?.unit} min={limit(field?.min)} max={limit(field?.max)} value={current.raw} onStep={raw=>{if(!busy)stage({cell:{...current,raw,error:undefined}})}}>{input}</Stepper>:input;
       function keyDown(e:KeyboardEvent){
         if(e.defaultPrevented||e.nativeEvent.isComposing)return;
         if(current&&e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!busy)cancel();return}
@@ -388,9 +392,9 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
           <Face id={id} peers={entry.peers}/></span>}
         {key==='name'&&!!badges.length&&<span className="lr-badges">{badges}</span>}
         {current&&!isReference(column)?
-          <><span className="lr-value lr-under" aria-hidden="true">{display||'\u00a0'}</span><input type={column.type==='date'?'date':'text'} className="lr-type" ref={over} aria-label={column.label}
+          <><span className="lr-value lr-under" aria-hidden="true">{display||'\u00a0'}</span>{framed(<input type={column.type==='date'?'date':'text'} className="lr-type" ref={over} aria-label={column.label}
             value={current.raw} readOnly={busy} autoFocus onFocus={e=>{if(e.target.value===text(value))e.target.select()}} aria-invalid={!!current.error}
-            onChange={e=>{if(!busy)stage({cell:{...current,raw:e.target.value,error:undefined}})}}/></>:
+            onChange={e=>{if(!busy)stage({cell:{...current,raw:e.target.value,error:undefined}})}}/>)}</>:
         direct&&!complex&&!standalone&&c.type==='sql'?<div className="lk-typed" data-type={display.toLowerCase()}>
           <Icon size={14}/><SqlTypeCell column={name} value={text(value)} commit={raw=>{if(locked)return 'Finish the active edit.';void commit(start(raw))}}/>
         </div>:

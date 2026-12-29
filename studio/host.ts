@@ -64,7 +64,7 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'scenarioStep',run:string,eventId:string,step:string,inputs:Record<string,unknown>} |
   {type:'scenarioChoose',run:string,eventId:string,step:string,choice:string} |
   {type:'scenarioRestart'|'scenarioReset',run:string} |
-  {type:'progression',tree:Ref,subject:Ref,trial?:P.Progress} |
+  {type:'progression',tree:Ref,subject?:Ref,trial?:P.Progress} |
   {type:'progressionUpgrade',tree:Ref,subject:Ref,trial?:P.Progress,node:string,commandId:string} |
   {type:'progressionUndo',tree:Ref,subject:Ref,trial?:P.Progress,node?:string} |
   {type:'progressionAward',tree:Ref,subject:Ref,trial?:P.Progress,milestone:string,amount:number} |

@@ -1,12 +1,13 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode,type Ref as ReactRef} from 'react';
 import {ArrowDownUp,CornerLeftUp,Folder,Tags,type LucideIcon} from 'lucide-react';
 import {Button,TagInput} from '../kit/Controls';
+import {Stepper} from '../kit/Inputs';
 import {DefinitionPicker,useSchema} from '../schema/controls';
 import {readDocument} from '../host';
 import type {Attribute,Definition} from '../schema/model';
-import type {Edge,Entity} from './Drafts';
-import {Editor,LinkEditor,Reference} from './Fields';
-import {replaced,useAhead,useStaged,type Save} from './inline';
+import type {Entity} from './Drafts';
+import {Editor,Reference} from './Fields';
+import {ordered,replaced,useAhead,useStaged,type Save} from './inline';
 import {useWorkspace} from './data';
 
 // The name is its own input. There is no separate form to open.
@@ -44,29 +45,18 @@ export function NameEdit({value,save,open,buttonRef}:{value:string,save:Save,ope
     }}/>{error&&<p role="alert" className="lk-error">{error}</p>}</div>;
 }
 
-// The page holds only part of a long article, so editing loads all of it.
-export function ArticleEdit({refId,save,whole,children,label='Article',rows=6}:{refId:string,save:Save,whole?:string,children:(edit?:()=>void)=>ReactNode,label?:string,rows?:number}){
-  const {client,base,project}=useSchema();
-  const {notice}=useWorkspace();
-  const [body,open]=useState<string>();
-  async function begin(){
-    if(whole!==undefined){open(whole);return}
-    if(!client)return;
-    try{open(((await readDocument(client,{project,id:refId},base)) as Entity).body??'')}
-    catch{notice('The article is not available right now. Try again in a moment.')}
-  }
-  return body===undefined?<>{children(()=>void begin())}</>:<ArticleText key={refId} label={label} rows={rows} body={body} close={()=>open(undefined)}
-    save={(before,next)=>save(doc=>replaced(doc,'body',before,next))}/>;
-}
-function ArticleText({body,label,rows,close,save}:{body:string,label:string,rows:number,close:()=>void,save:(before:string,next:string)=>Promise<unknown>}){
-  const before=useRef(body);
-  const {value,change,flush,cancel,error,dirty}=useStaged(body,async next=>{await save(before.current,next);before.current=next},undefined,1500);
+// The Markdown itself, for those who want it and for text the editor cannot keep.
+export function SourceText({body,label,rows,close,save}:{body:string,label:string,rows:number,close?:()=>void,save:(before:string,next:string)=>Promise<unknown>}){
+  const before=useRef(body),saving=useRef(save);
+  saving.current=save;
+  const [ordering]=useState(()=>ordered(before,(from,next)=>saving.current(from,next)));
+  const {value,change,flush,cancel,error,dirty}=useStaged(body,ordering,undefined,1500);
   const hint=useId();
   return <div className="ld-article">
     <textarea autoFocus className="lk-input" onFocus={e=>{const end=e.target.value.length;e.target.setSelectionRange(end,end)}} aria-label={label} aria-describedby={hint} rows={rows} value={value} placeholder="Write in Markdown"
-      onChange={e=>change(e.target.value)} onBlur={async()=>{if(await flush())close()}}
+      onChange={e=>change(e.target.value)} onBlur={async()=>{if(await flush())close?.()}}
       onKeyDown={e=>{
-        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();close()}
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel();close?.()}
         if(e.key==='Enter'&&(e.metaKey||e.ctrlKey)){e.preventDefault();e.currentTarget.blur()}
       }}/>
     <small id={hint}>{dirty?'Saves by itself':'Markdown'} · Esc cancels typing</small>
@@ -106,10 +96,10 @@ export function Details({doc,save}:{doc:Entity,save:Save}){
         return out;
       })).catch(failed);
     }}/></DetailRow>
-    <DetailRow name="Order" icon={ArrowDownUp}><input className="lk-input" type="number" step="any" aria-label="Order" placeholder="—" aria-invalid={!!order.error} value={order.value}
+    <DetailRow name="Order" icon={ArrowDownUp}><Stepper label="Order" value={order.value} onStep={order.change}><input className="lk-input" type="number" step="any" aria-label="Order" placeholder="—" aria-invalid={!!order.error} value={order.value}
       onChange={e=>order.change(e.target.value)} onFocus={e=>e.target.select()} onBlur={()=>void order.flush()} onKeyDown={e=>{
         if(e.key==='Enter')e.currentTarget.blur();
-        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();order.cancel()}}}/>
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();order.cancel()}}}/></Stepper>
       {order.error&&<div role="alert" className="lk-error">{order.error}</div>}</DetailRow>
     {error&&<tr><td colSpan={3}><p role="alert" className="lk-error">{error}</p></td></tr>}
   </DetailsTable>;
@@ -140,20 +130,5 @@ export function ValueEdit({field,value,types,save,close}:{
     <Editor bare label={field.name} field={field} types={types} value={staged.value} original={value} change={staged.change}/>
     {staged.error&&<p role="alert" className="lk-error">{staged.error}</p>}
     <footer><Button onClick={async()=>{if(await staged.flush())close()}}>Done</Button></footer>
-  </div>;
-}
-
-export const complete=(edge:Edge)=>!!edge.type&&!!edge.target;
-export function RelationEdit({edge,source,save,remove,close,fresh}:{
-  edge:Edge,source:string,save:(edge:Edge)=>Promise<unknown>,remove:()=>void,close:()=>void,fresh?:boolean
-}){
-  const staged=useStaged(edge,save,complete);
-  const known=!fresh&&staged.value.type===edge.type;
-  return <div className="le-inline ld-value">
-    <LinkEditor edge={staged.value} source={source} ids={known?[edge.id]:[]} original={fresh?undefined:edge} focused={!!fresh}
-      update={staged.change} remove={()=>{staged.cancel();remove()}}/>
-    {staged.error&&<p role="alert" className="lk-error">{staged.error}</p>}
-    <footer>{fresh&&!complete(staged.value)&&<small>Choose a type and a target. It saves by itself.</small>}
-      <Button onClick={async()=>{if(await staged.flush()||fresh)close()}}>Done</Button></footer>
   </div>;
 }

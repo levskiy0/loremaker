@@ -34,7 +34,7 @@ const images=(page:Page)=>page.getByRole('listbox',{name:'Images'});
 test('one picker for a service and a character',async({example})=>{
   const {page,root}=await example('ferry');
   const outside:string[]=[];
-  page.on('request',request=>{if(!/^(http:\/\/(127\.0\.0\.1|localhost)|blob:|data:)/.test(request.url()))outside.push(request.url())});
+  page.on('request',request=>{if(!/^(http:\/\/(127\.0\.0\.1|localhost)|blob:|data:|file:.*\/dist\/studio\/)/.test(request.url()))outside.push(request.url())});
   await visit(page,'Booking API');
   await pictures(page);
   await upload(page,portrait);

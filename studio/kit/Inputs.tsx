@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import {useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode,type KeyboardEvent} from 'react';
 import { Check, Minus, Plus } from 'lucide-react';
 import { Button, type Option } from './Controls';
 
@@ -63,7 +63,7 @@ function add(value:string,step:string,direction:number) {
 
 // The next exact decimal, or nothing outside the limits or for exponents.
 export function stepped(value:string,direction:number,step='1',min?:number,max?:number) {
-  const text = value || '0';
+  const text = value.replace(',','.') || '0';
   if (!/^-?\d+(\.\d+)?$/.test(text)) return;
   const next = add(text,step,direction);
   if (min!==undefined && direction<0 && Number(next)<min || max!==undefined && direction>0 && Number(next)>max) return;
@@ -78,7 +78,19 @@ export function Stepper({label,value,onStep,step,min,max,unit,children}:{
   const held = useRef(false);
   const stop = ()=>clearTimeout(timer.current);
   useLayoutEffect(()=>stop,[]);
-  return <div className="lk-number">
+  // The arrow keys work like the two buttons. Shift makes ten steps at once.
+  function arrow(event:KeyboardEvent<HTMLElement>) {
+    const direction = event.key==='ArrowUp'?1:event.key==='ArrowDown'?-1:0;
+    if (!direction || event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.metaKey || event.ctrlKey || !(event.target instanceof HTMLInputElement)) return;
+    event.preventDefault();
+    let next:string|undefined;
+    for (let i=event.shiftKey?10:1,from:string|undefined=value;i>0 && from!==undefined;i--) {
+      from = stepped(from,direction,step,min,max);
+      next = from ?? next;
+    }
+    if (next!==undefined) onStep(next);
+  }
+  return <div className="lk-number" onKeyDown={arrow}>
     {children}
     {unit && <span className="lk-unit" aria-hidden="true">{unit}</span>}
     {[-1,1].map(direction=>{

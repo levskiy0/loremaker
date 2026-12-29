@@ -1,0 +1,89 @@
+import {test,expect,stored,type Page} from './session';
+import {mkdir,writeFile} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
+const {formatDoc,pathFor}=require('../../core/v2/document.cjs');
+
+type Doc=Record<string,any>;
+async function setup({page,root}:{page:Page,root:string},body:string){
+  const docs:Doc[]=[{lore:2,kind:'category',id:'places',name:'Places',body:''},{lore:2,kind:'entity',id:'port',name:'Port',category:'places',body},{lore:2,kind:'entity',id:'reef',name:'Reef',category:'places',body:'Glass.'}];
+  const put=async(doc:Doc)=>{const path=join(root,pathFor(doc));await mkdir(dirname(path),{recursive:true});await writeFile(path,formatDoc(doc))};
+  for(const doc of docs)await put(doc);
+  await page.getByRole('treeitem',{name:'Port'}).click();
+  return {put,port:docs[1],saved:async(id='port')=>(await stored(root,docs.find(doc=>doc.id===id) as {id:string})).body as string};
+}
+const description=(page:Page)=>page.getByRole('textbox',{name:'Description'});
+const article=(page:Page)=>page.getByRole('article').getByRole('textbox',{name:'Article'});
+
+test('the description is written where it is read and saved as Markdown',async({fixture})=>{
+  const {page}=fixture,{saved}=await setup(fixture,'* old\n* list\n\nLast line');
+  await expect(description(page).getByRole('listitem')).toHaveText(['old','list']);
+  const top=(await description(page).boundingBox())!;
+  await description(page).getByText('Last line').click();
+  // Nothing moves when the caret appears.
+  expect((await description(page).boundingBox())!).toEqual(top);
+  await page.keyboard.press('End');
+  await page.keyboard.type(' of the **strong** port, 5 < 6');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('## Tides');
+  await expect(description(page).getByRole('heading',{name:'Tides'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect.poll(()=>saved()).toBe('* old\n* list\n\nLast line of the **strong** port, 5 < 6\n\n## Tides');
+  await page.getByRole('button',{name:'Undo last change'}).click();
+  await expect(description(page)).not.toContainText('Tides');
+  await expect.poll(()=>saved()).toBe('* old\n* list\n\nLast line');
+});
+test('selected words get their format from the bar beside them',async({fixture})=>{
+  const {page}=fixture,{saved}=await setup(fixture,'Quiet port');
+  await description(page).getByText('Quiet port').dblclick({position:{x:10,y:10}});
+  const bar=page.getByRole('toolbar',{name:'Formatting'});
+  await expect(bar).toBeInViewport({ratio:1});
+  await bar.getByRole('button',{name:'Bold'}).click();
+  await expect(bar.getByRole('button',{name:'Bold'})).toHaveAttribute('aria-pressed','true');
+  await bar.getByRole('button',{name:'Link'}).click();
+  await page.getByRole('textbox',{name:'Link address'}).fill('example.com/port');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect.poll(()=>saved()).toBe('[**Quiet**](https://example.com/port) port');
+});
+test('the article has a contents list, tables and tools that keep the text in place',async({fixture})=>{
+  const {page}=fixture,{saved}=await setup(fixture,'# Port\n\nText\n\n## Tides\n\nHigh');
+  await page.getByRole('button',{name:'Open in Wiki'}).click();
+  await expect(page.getByRole('navigation',{name:'Contents'}).getByRole('link')).toHaveText(['Port','Tides']);
+  const top=(await article(page).boundingBox())!.y;
+  await article(page).getByText('High').click();
+  const bar=page.getByRole('toolbar',{name:'Formatting'});
+  await expect(bar).toBeVisible();
+  expect((await article(page).boundingBox())!.y).toBe(top);
+  await page.keyboard.press('End');await page.keyboard.press('Enter');
+  await bar.getByRole('button',{name:'Table'}).click();
+  await page.keyboard.type('Hour');await page.keyboard.press('Tab');await page.keyboard.type('Level');
+  await expect(bar.getByRole('button',{name:'+ Row'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(bar).toHaveCount(0);
+  await expect.poll(()=>saved()).toMatch(/^# Port\n\nText\n\n## Tides\n\nHigh\n\n\| Hour +\| Level +\|/);
+});
+test('an outside change shows up, and never replaces words being typed',async({fixture})=>{
+  const {page}=fixture,{put,port,saved}=await setup(fixture,'First');
+  await expect(description(page)).toHaveText('First');
+  await put({...port,body:'From the agent'});
+  await expect(description(page)).toHaveText('From the agent');
+  await description(page).click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(', mine');
+  await put({...port,body:'Agent again'});
+  await expect(page.getByRole('alert')).toContainText('changed somewhere else',{timeout:9000});
+  await expect(description(page)).toHaveText('From the agent, mine');
+  expect(await saved()).toBe('Agent again');
+  await page.getByRole('button',{name:'Keep mine'}).click();
+  await expect.poll(()=>saved()).toBe('From the agent, mine');
+});
+test('text the editor cannot keep opens as its source and is saved exactly',async({fixture})=>{
+  const {page}=fixture,body='![map](assets/map.png)\n\n<!-- agent: keep -->\n\nText',{saved}=await setup(fixture,body);
+  await page.locator('.ld-reading').click();
+  await expect(description(page)).toHaveValue(body);
+  await description(page).fill(body+' more');
+  await page.getByRole('treeitem',{name:'Reef'}).click();
+  await expect(description(page)).toHaveText('Glass.');
+  await expect.poll(()=>saved()).toBe(body+' more');
+  expect(await saved('reef')).toBe('Glass.');
+});

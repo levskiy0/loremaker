@@ -360,7 +360,11 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     {menu&&<Popover.Root open onOpenChange={open=>{if(!open)setMenu(undefined)}}>
       <Popover.Anchor style={{position:'fixed',left:menu.x,top:menu.y}}/>
       <Popover.Portal><Popover.Content role="menu" className="lk-kit lk-menu lk-commands" collisionPadding={10}
-        onCloseAutoFocus={e=>{e.preventDefault();menu.trigger.focus({preventScroll:true})}} onKeyDown={event=>{
+        onCloseAutoFocus={e=>{
+          e.preventDefault();
+          // An action may already have opened a field to type in.
+          if(!document.activeElement?.closest('input,textarea,[contenteditable=true]'))menu.trigger.focus({preventScroll:true});
+        }} onKeyDown={event=>{
           const buttons=[...event.currentTarget.querySelectorAll('button')];
           const i=buttons.indexOf(document.activeElement as HTMLButtonElement);
           if(['ArrowUp','ArrowDown'].includes(event.key)){

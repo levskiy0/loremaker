@@ -136,3 +136,9 @@ export async function visit(page:Page,name:string,view?:'Graph'|'Wiki'|'Table'){
   await expect(page.locator('.li-inspector').getByRole('heading',{name,exact:true,level:2})).toBeVisible();
 }
 export {expect};
+
+// A commit swaps files, so for a moment one can be missing.
+export async function stored(root:string,doc:{id:string}):Promise<Record<string,any>>{
+  const {parseDoc,pathFor}=require('../../core/v2/document.cjs'),file=pathFor(doc);
+  for(let left=20;;left--)try{return parseDoc(file,await readFile(join(root,file)))}catch(error){if(!left)throw error;await new Promise(done=>setTimeout(done,25))}
+}

@@ -1,0 +1,129 @@
+import {useEffect,useReducer,useRef,useState,type ReactNode} from 'react';
+import {createPortal} from 'react-dom';
+import {EditorContent,useEditor,useEditorState,type Editor} from '@tiptap/react';
+import {BubbleMenu} from '@tiptap/react/menus';
+import {Placeholder} from '@tiptap/extensions';
+import {Bold,Check,Code,Heading2,Heading3,Italic,Link2,List,ListChecks,ListOrdered,Quote,SquareCode,Strikethrough,Table2,Trash2,type LucideIcon} from 'lucide-react';
+import {Button} from '../kit/Controls';
+import {extensions,keeps,read,write} from './markdown';
+import {ordered,useStaged} from './inline';
+import './richtext.css';
+
+type Props={text:string,label:string,placeholder:string,editable:boolean,full?:boolean,start?:boolean,bar?:HTMLElement|null,
+  save:(before:string,next:string)=>Promise<unknown>,fallback:ReactNode,openSource:()=>void};
+// The text is edited where it is read. There is no second look for editing.
+export default function RichText(props:Props){
+  // Decided once per text from outside. What is typed here always fits.
+  const typed=useRef<string>(undefined),known=useRef<{text:string,keeps:boolean}>(undefined);
+  if(props.text!==typed.current&&known.current?.text!==props.text)known.current={text:props.text,keeps:keeps(props.text)};
+  const lost=known.current?.keeps===false;
+  // A click that came before the editor was ready still counts.
+  useEffect(()=>{if(lost&&props.start)props.openSource()},[lost]);
+  return lost?<>{props.fallback}</>:<Surface {...props} typed={typed}/>;
+}
+function Surface({text,label,placeholder,editable,full,start,bar,save,typed}:Props & {typed:{current?:string}}){
+  const before=useRef(text),origin=useRef(text),last=useRef(text),wait=useRef<ReturnType<typeof setTimeout>>(undefined);
+  const collect=useRef(()=>{});
+  // Runs before the staged text is flushed when the record is left.
+  useEffect(()=>()=>collect.current(),[]);
+  const [ordering]=useState(()=>ordered(before,(from,next)=>saving.current(from,next)));
+  const saving=useRef(save);saving.current=save;
+  const staged=useStaged(text,ordering,undefined,1200);
+  const [focused,focus]=useState(false);
+  const [initial]=useState(()=>({extensions:[...extensions,Placeholder.configure({placeholder})],content:read(text).toJSON()}));
+  const editor=useEditor({...initial,editable,autofocus:start?'end':false,injectCSS:false,shouldRerenderOnTransaction:false,
+    editorProps:{attributes:{role:'textbox','aria-multiline':'true','aria-label':label,'aria-readonly':String(!editable)},
+      handleKeyDown:(_,event)=>{
+        if(event.key==='Escape'||event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();event.stopPropagation();(event.target as HTMLElement).blur();return true}
+        return false;
+      }},
+    onUpdate:({editor})=>{
+      const put=()=>{
+        clearTimeout(wait.current);wait.current=undefined;collect.current=()=>{};
+        const next=write(editor.state.doc,origin.current);
+        if(next!==last.current){last.current=typed.current=next;staged.change(next)}
+      };
+      collect.current=put;
+      // A very long article is read out when typing pauses.
+      if(origin.current.length<20_000)put();else{clearTimeout(wait.current);wait.current=setTimeout(put,300)}
+    },
+    onFocus:()=>focus(true),onBlur:()=>{focus(false);collect.current();void flush.current()}});
+  const flush=useRef(staged.flush);
+  flush.current=staged.flush;
+  function show(next:string){
+    origin.current=last.current=before.current=next;
+    const at=editor?.state.selection.from??0;
+    editor?.chain().setMeta('addToHistory',false).setContent(read(next).toJSON(),{emitUpdate:false}).setTextSelection(Math.min(at,editor.state.doc.content.size)).run();
+  }
+  // Undo, an agent or another window changed the text.
+  useEffect(()=>{if(!staged.dirty&&staged.value!==last.current)show(staged.value)},[staged.value,staged.dirty]);
+  useEffect(()=>{if(editor&&editor.isEditable!==editable)editor.setEditable(editable,false)},[editor,editable]);
+  const box=useRef<HTMLDivElement>(null),[clipped,clip]=useState(false);
+  useEffect(()=>{
+    const node=box.current;
+    if(full||!node)return;
+    const watch=new ResizeObserver(()=>clip(node.scrollHeight>node.clientHeight+4));
+    watch.observe(node);if(node.firstElementChild)watch.observe(node.firstElementChild);
+    return ()=>watch.disconnect();
+  },[editor,full]);
+  if(!editor)return null;
+  return <>
+    {full&&<Contents editor={editor}/>}
+    <div ref={box} className="lrt-text" data-full={full||undefined} data-editable={editable||undefined} data-clipped={!focused&&clipped||undefined}><EditorContent editor={editor}/></div>
+    {editable&&(full?bar&&focused&&createPortal(<Tools editor={editor} full/>,bar):
+      <BubbleMenu editor={editor} appendTo={()=>document.body} className="lk-kit lrt-bubble" options={{placement:'top',shift:{padding:8},flip:true}}><Tools editor={editor}/></BubbleMenu>)}
+    {staged.error&&<div role="alert" className="lk-error lrt-error">{staged.error}
+      {/somewhere else/.test(staged.error)&&<span onMouseDown={event=>event.preventDefault()}><Button onClick={()=>{before.current=text;void staged.flush()}}>Keep mine</Button>
+        <Button onClick={()=>{staged.cancel();show(text)}}>Take the other text</Button></span>}</div>}
+  </>;
+}
+
+function Contents({editor}:{editor:Editor}){
+  const headings=useEditorState({editor,selector:({editor})=>{
+    const list:{text:string,at:number}[]=[];
+    editor.state.doc.forEach((node,at)=>{if(node.type.name==='heading'&&node.childCount)list.push({text:node.textContent,at})});
+    return list;
+  }});
+  return headings.length>1?<nav aria-label="Contents">{headings.map(({text,at})=><a key={at} href="#article" onClick={event=>{
+    event.preventDefault();
+    (editor.view.nodeDOM(at) as HTMLElement|null)?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+    if(editor.isEditable)editor.chain().setTextSelection(at+1).focus(undefined,{scrollIntoView:false}).run();
+  }}>{text}</a>)}</nav>:null;
+}
+
+function Tools({editor,full}:{editor:Editor,full?:boolean}){
+  const on=useEditorState({editor,selector:({editor})=>({bold:editor.isActive('bold'),italic:editor.isActive('italic'),strike:editor.isActive('strike'),code:editor.isActive('code'),
+    h2:editor.isActive('heading',{level:2}),h3:editor.isActive('heading',{level:3}),bullet:editor.isActive('bulletList'),ordered:editor.isActive('orderedList'),tasks:editor.isActive('taskList'),
+    quote:editor.isActive('blockquote'),block:editor.isActive('codeBlock'),table:editor.isActive('table'),link:editor.isActive('link')})});
+  const [address,setAddress]=useState<string>(),[,redraw]=useReducer((n:number)=>n+1,0);
+  const run=(go:(chain:ReturnType<Editor['chain']>)=>ReturnType<Editor['chain']>)=>()=>{go(editor.chain().focus()).run();redraw()};
+  const tool=(name:string,Icon:LucideIcon,active:boolean,go:Parameters<typeof run>[0])=><Button variant="icon" aria-label={name} title={name} aria-pressed={active} onClick={run(go)}><Icon size={15}/></Button>;
+  if(address!==undefined)return <form className="lrt-tools" onMouseDown={e=>e.stopPropagation()} onSubmit={event=>{
+      event.preventDefault();
+      const href=address.trim(),full=/^[a-z][a-z\d+.-]*:/i.test(href)?href:'https://'+href;
+      if(!href)run(chain=>chain.extendMarkRange('link').unsetLink())();
+      else if(editor.state.selection.empty&&!on.link)run(chain=>chain.insertContent({type:'text',text:href,marks:[{type:'link',attrs:{href:full}}]}))();
+      else run(chain=>chain.extendMarkRange('link').setLink({href:full}))();
+      setAddress(undefined);
+    }}><input autoFocus className="lk-input" aria-label="Link address" placeholder="Paste an address" value={address} onChange={event=>setAddress(event.target.value)}
+      onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setAddress(undefined);editor.commands.focus()}}} onBlur={()=>setAddress(undefined)}/>
+    <Button type="submit" variant="icon" aria-label="Set link" title="Set link" onMouseDown={event=>event.preventDefault()}><Check size={15}/></Button></form>;
+  // A press on a tool must not take the caret out of the text.
+  return <div className="lrt-tools" role="toolbar" aria-label="Formatting" onMouseDown={event=>event.preventDefault()}>
+    {tool('Heading',Heading2,on.h2,chain=>chain.toggleHeading({level:2}))}
+    {full&&tool('Subheading',Heading3,on.h3,chain=>chain.toggleHeading({level:3}))}
+    {tool('Bold',Bold,on.bold,chain=>chain.toggleBold())}
+    {tool('Italic',Italic,on.italic,chain=>chain.toggleItalic())}
+    {full&&tool('Strikethrough',Strikethrough,on.strike,chain=>chain.toggleStrike())}
+    {tool('Code',Code,on.code,chain=>chain.toggleCode())}
+    <Button variant="icon" aria-label="Link" title="Link" aria-pressed={on.link} onClick={()=>setAddress(String(editor.getAttributes('link').href??''))}><Link2 size={15}/></Button>
+    <i/>
+    {tool('Bulleted list',List,on.bullet,chain=>chain.toggleBulletList())}
+    {tool('Numbered list',ListOrdered,on.ordered,chain=>chain.toggleOrderedList())}
+    {tool('Checklist',ListChecks,on.tasks,chain=>chain.toggleTaskList())}
+    {full&&<>{tool('Quote',Quote,on.quote,chain=>chain.toggleBlockquote())}{tool('Code block',SquareCode,on.block,chain=>chain.toggleCodeBlock())}
+      {on.table?<><i/><Button onClick={run(chain=>chain.addRowAfter())}>+ Row</Button><Button onClick={run(chain=>chain.addColumnAfter())}>+ Column</Button>
+        <Button onClick={run(chain=>chain.deleteRow())}>− Row</Button><Button onClick={run(chain=>chain.deleteColumn())}>− Column</Button>
+        {tool('Delete table',Trash2,false,chain=>chain.deleteTable())}</>:tool('Table',Table2,false,chain=>chain.insertTable({rows:3,cols:3,withHeaderRow:true}))}</>}
+  </div>;
+}

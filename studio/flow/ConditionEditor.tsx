@@ -65,7 +65,7 @@ export function OperandPicker({label,value,onChange,variables,names,subject,fixe
 }
 function Asking({kind,project,names,close,pick}:{kind:'field'|'completed'|'rank',project:string,names:Lookup,close:()=>void,pick:(value:Operand)=>void}){
   const {client}=useSchema();
-  return <RecordPicker single title={kind==='field'?'Choose a record':kind==='completed'?'Choose a process':'Choose a skill'} close={close} onPick={async([id])=>{
+  return <RecordPicker single role={kind==='completed'?'scenario':kind==='rank'?'rank':undefined} title={kind==='field'?'Choose a record':kind==='completed'?'Choose a process':'Choose a skill'} close={close} onPick={async([id])=>{
     if(kind==='completed'){pick({completed:{project,id}});return}
     if(!client)return;
     const {item}=await client.query({type:'get',ref:{project,id}});
