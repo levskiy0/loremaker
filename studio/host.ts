@@ -29,7 +29,7 @@ export type DefinitionKind = 'category'|'type'|'relation'|'field';
 export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review'|'unresolved',explicit:boolean,shared?:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
 export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,resolvedDefault?:unknown,values:Record<string,Value>};
 export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,parentShape?:Shape,ownShape?:Shape,
-  role?:string,color?:string,art?:number,symbol?:string,asset?:P.Asset,presentation?:Record<string,unknown>,renderer?:string,children?:string,zoomDetail?:string};
+  role?:string,color?:string,art?:number,symbol?:string,mark?:string,asset?:P.Asset,presentation?:Record<string,unknown>,renderer?:string,children?:string,zoomDetail?:string};
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
@@ -72,8 +72,9 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   ({type:'actions',states?:P.ActionRecord['state'][]} & Cursor) | {type:'connectors'} |
   {type:'templates'} | {type:'templatePlan',template:string,samples?:boolean,parameters?:Record<string,Scalar>} |
   {type:'features',set?:Record<string,boolean>} |
-  ({type:'assets',collection?:string,text?:string,tag?:string,limit?:number} & Cursor) |
+  ({type:'assets',kind?:'image'|'file',collection?:string,text?:string,tag?:string,limit?:number} & Cursor) |
   {type:'assetUsages',asset:P.Asset} | {type:'images',ids:string[],sheet?:string} |
+  {type:'assetInfo',assets:P.Asset[]} | {type:'assetFile',asset:P.Asset} |
   {type:'thumbnail',asset:P.Asset,size:32|64|128|256}
 );
 export type Status = {revision:string|null,stale:boolean,state:string,complete:boolean,docs?:number,title?:string,error?:string};
@@ -111,14 +112,15 @@ type Responses = {
   templates:List<P.Template>, templatePlan:Result & P.TemplatePlan, features:Result & {modules:string[],ops:Operation[]},
   assets:List<P.AssetItem> & {collections:{id:string,name?:string,count:number}[]}, assetUsages:List<{ref:Ref,kind:string,name:string,placement?:string}>,
   images:Result & {items:{ref:Ref,asset?:P.Asset,source:string}[],placements?:{placement:string,ref:Ref,asset?:P.Asset,source:string}[]},
+  assetInfo:Result & {items:P.AssetItem[]}, assetFile:Result & {state:'ready'|'missing',name?:string,type?:string,data?:string},
   thumbnail:Result & {state:'ready'|'missing'|'invalid',type?:string,data?:string}
 };
 type List<T> = Result & {items:T[],next:string|null,complete:boolean,total?:number|null};
 type RunReply = Result & {run:P.Run,pendingAction?:unknown};
-export type AssetChange = {action:'import',collection:string,collectionName?:string,name:string,data:string,tags?:string[],assetId?:string} |
+export type AssetChange = {action:'import',collection:string,collectionName?:string,name:string,data:string,as?:'image'|'file',tags?:string[],assetId?:string} |
   {action:'delete',collection:string,id:string};
 export type ResponseFor<Q extends Query> = Responses[Q['type']] & {requestId:string};
-export type Issue = {code:string,ref?:Ref,file?:string,path?:string,raw?:unknown};
+export type Issue = {code:string,ref?:Ref,file?:string,path?:string,source?:string,raw?:unknown};
 export type Review = {reviewId:string,base:string,touchedPaths:string[],counts:Record<string,number>,
   blocking:Issue[],review:Issue[],preview:Ref[]};
 type Receipt = {revision:string};
@@ -143,7 +145,7 @@ export interface SessionClient {
 }
 type OperationName = 'query'|'preview'|'commit'|'cancel'|'review'|'decide'|'revert'|'asset'|'action';
 // Answers of the optional modules. Each carries its own shape.
-const own=/^(?:sheet|schemaWindow|plan|proposals|scenario|progression|widget|actions|connectors|template|features|assets|assetUsages|images|thumbnail)/;
+const own=/^(?:sheet|schemaWindow|plan|proposals|scenario|progression|widget|actions|connectors|template|features|assets|assetInfo|assetFile|assetUsages|images|thumbnail)/;
 type Transport = Record<OperationName,(payload:unknown)=>Promise<unknown>> & {
   subscribe(fn:(data:unknown)=>void):()=>void
 };

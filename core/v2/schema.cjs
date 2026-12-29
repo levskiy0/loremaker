@@ -2,7 +2,7 @@ const { isSafeKey } = require('./document.cjs');
 const { compareDecimal, isDecimal, isId, isMap, readBudget, resolve, validDefault, validateEntity } = require('./value.cjs');
 
 const primitives = new Set(['text', 'markdown', 'integer', 'number', 'decimal', 'boolean', 'url',
-  'date', 'datetime', 'enum', 'reference', 'list', 'map', 'composite']);
+  'date', 'datetime', 'image', 'file', 'enum', 'reference', 'list', 'map', 'composite']);
 
 function fail(code, path) {
   const error = new Error(`${code}: ${path}`);

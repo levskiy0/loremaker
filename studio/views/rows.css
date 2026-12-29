@@ -30,7 +30,8 @@
 .lr-grid table th{height:31px;position:sticky;top:0;z-index:1}
 .lr-grid [role=gridcell]{position:relative}
 .lr-grid [role=gridcell]:is(:focus,:focus-within){background:var(--lk-cell);outline:none}
-.lr-grid [role=gridcell]:focus-visible{outline:1.5px solid var(--lk-focus);outline-offset:-2px}
+.lr-grid [role=gridcell]:focus-visible{outline:none;background:#5368d666}
+@media(forced-colors:active){.lr-grid [role=gridcell]:focus-visible{outline:2px solid;outline-offset:-2px}}
 .lr-grid .lr-under{visibility:hidden}
 .lk-kit .lk-grid.lr-grid input.lr-type{position:absolute;inset:0 0 0 8px;width:auto;min-width:0;padding:0 8px 0 0;border:0;border-radius:0;background:none;box-shadow:none;outline:none;color:inherit;font:inherit;letter-spacing:inherit;min-height:0}
 .lr-grid td[role=gridcell]:has(>.lk-error){overflow:visible;z-index:2}
@@ -79,6 +80,7 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 .lr-verbs>div{display:flex;flex-wrap:wrap;align-items:center;gap:inherit}
 .lr-verbs[data-editing]>:first-child{visibility:hidden}
 .lr-verbs>div+div{position:absolute;inset:0 auto auto 0;gap:6px}
+.la-table .lr-verbs>div+div{inset:0 0 auto auto;flex-wrap:nowrap;z-index:1;background:var(--lk-workspace)}
 /* The full table: a page of its own, edge to edge. Columns keep the exact
    width they were given, so nothing moves when a panel opens beside it. */
 .lr-page{flex-direction:column;width:100%}
@@ -96,7 +98,9 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 .lr-tools .lk-secondary{border:0;background:none;box-shadow:none}
 .lr-tools .lk-secondary:hover{background:var(--lk-hover)}
 .lr-tools sub{line-height:1;font-size:11px;font-weight:600}
-.lr-tabs{display:flex;gap:2px;padding:0 14px;overflow-x:auto;scrollbar-width:none;flex:none}
+.lr-tabs{position:relative;display:flex;gap:2px;padding:0 14px;overflow:hidden;flex:none}
+.lr-tabs [data-away]{position:absolute;visibility:hidden}
+.lk-kit .lr-more .lk-button{width:40px;padding:0;justify-content:center;border-radius:8px}
 .lk-kit .lr-tabs button{flex:none;display:flex;align-items:center;gap:7px;height:34px;padding:0 11px;border-radius:8px 8px 0 0;color:var(--lk-secondary);font-size:13px;white-space:nowrap}
 .lk-kit .lr-tabs button:hover{background:var(--lk-hover);color:var(--lk-text)}
 .lk-kit .lr-tabs [aria-current]{background:var(--lk-surface);color:var(--lk-text);font-weight:560}
@@ -149,4 +153,15 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 }
 .lr-grid td .lk-number{position:absolute;inset:0 2px 0 0;min-height:0;padding:0;box-shadow:none;background:none}
 .lk-kit .lk-grid.lr-grid .lk-number input.lr-type{position:static;flex:1;align-self:stretch;padding:0 0 0 8px}
-.lk-kit .lr-grid .lk-number>.lk-icon{width:22px;min-height:24px;background:none}
+.lk-kit .lr-grid .lk-number input{font-variant-numeric:inherit}
+.lk-kit .lk-grid.la-table[data-narrow=false] .lk-number input.lr-type{padding-left:12px}
+.lk-kit .lr-grid .lk-number>.lk-icon{width:22px;min-height:24px;background:none;opacity:0}
+.lk-kit .lr-grid td:hover .lk-number>.lk-icon{opacity:1}
+@media(hover:none){.lk-kit .lr-grid .lk-number>.lk-icon{opacity:1}}
+.lk-kit .lr-grid input.lr-type::placeholder{color:inherit;opacity:.4}
+
+/* A link is followed from the right edge of its cell, beside the list arrow. */
+.lr-grid table td:has(>.lr-go){position:relative}
+.lr-grid .lk-button.lr-go{position:absolute;right:26px;top:50%;translate:0 -50%;width:24px;min-width:24px;height:24px;min-height:24px;padding:0;opacity:0;background:var(--lk-surface)}
+.lr-grid td:is(:hover,:focus-within)>.lk-button.lr-go,.lr-detail :hover>.lk-button.lr-go,.lr-go:focus-visible{opacity:1}
+@media(hover:none){.lr-grid .lk-button.lr-go{opacity:1}}

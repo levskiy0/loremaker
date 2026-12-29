@@ -79,7 +79,9 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
   const [offset,page]=useState(0);
   const [saving,setSaving]=useState(false);
   const grid=useRef<HTMLDivElement>(null);
-  const refocus=useRef(false);
+  // Where the focus goes once that cell is the active one. A render that
+  // still carries the previous cell must not take it there.
+  const refocus=useRef<Position>(undefined);
   const frame=useRef<HTMLDivElement>(null);
   const [narrow,fit]=useState(false);
   useEffect(()=>{
@@ -97,12 +99,13 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
   const visible=rows.slice(offset,offset+pageSize);
   const writable=editable&&!!onChange;
   useEffect(()=>{
-    if(!refocus.current)return;
-    refocus.current=false;
+    const to=refocus.current;
+    if(!to||to.row!==active.row||to.column!==active.column)return;
+    refocus.current=undefined;
     grid.current?.querySelector<HTMLElement>('[data-cell="'+active.row+':'+active.column+'"]')?.focus();
   });
   function focus(next:Position){
-    refocus.current=true;
+    refocus.current=next;
     page(Math.floor(next.row/pageSize)*pageSize);
     activate(next);
   }
@@ -119,7 +122,7 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
     const value=rows[row]?.[field.key];
     if(field.type==='boolean'){
       if(rows[row]===undefined||extra&&row===saved.length)return;
-      refocus.current=true;
+      refocus.current={row,column};
       void save(withCell(saved,row,field.key,value!==true));
       return;
     }
@@ -228,7 +231,7 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
             return <div role="gridcell" key={column.key} data-cell={index+':'+j} data-key={column.key} data-type={column.type} data-align={column.align}
               data-below={compact&&column.below||undefined} data-editing={!!current||undefined} data-empty={row[column.key]===undefined||undefined}
               aria-label={(String(row[columns[0].key]??'New '+noun))+' · '+column.label} tabIndex={current?-1:selected?0:-1}
-              onFocus={e=>{if(e.target===e.currentTarget)activate({row:index,column:j})}} onClick={()=>{if(!current)begin(index,j)}}
+              onFocus={e=>{if(e.target!==e.currentTarget)return;refocus.current=undefined;activate({row:index,column:j})}} onClick={()=>{if(!current)begin(index,j)}}
               onKeyDown={e=>keyDown(e,{row:index,column:j})}>
               {current?<><span className="lp-under" aria-hidden="true">{show(column,row)}{'\u200b'}</span>{control(current,column)}</>:show(column,row)}
               {current?.error&&<span role="alert" className="lk-error">{current.error}</span>}

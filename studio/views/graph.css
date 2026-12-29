@@ -92,7 +92,7 @@
 .lv-sources strong{font-size:13px;font-weight:550}
 .lv-preview .lv-warning,.lv-summary .lv-warning{color:#efbd83}
 .lv-coordinates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.lv-summary{padding-block:8px;border-bottom:1px solid var(--lk-divider)}
+.lv-summary{padding-block:8px}
 .lv-summary .lk-button{width:calc(100% + 16px);margin-inline:-8px;padding:0 8px;min-height:36px;justify-content:flex-start}
 .lv-summary .lk-button svg:last-child{margin-left:auto}
 .lv-summary small{display:block;line-height:1.5}
@@ -102,6 +102,7 @@
 .la-look{width:270px;padding:10px 12px 12px!important}
 .la-look small{display:block;margin:10px 0 5px;color:var(--lk-muted);font-size:12px}
 .la-look .lk-segmented{width:100%}
+.la-look p{margin:8px 0 0;color:var(--lk-muted);font-size:12px;line-height:1.4}
 .la-look .lk-segmented label{flex:1;justify-content:center;padding-inline:6px}
 .la-look .lk-switch{width:100%;flex-direction:row-reverse;justify-content:space-between;margin-top:6px}
 .lk-menu.la-fly:has(.lf-box){width:min(344px,calc(100vw - 16px));max-width:none}

@@ -8,6 +8,8 @@ import {Glyph} from '../entities/Picture';
 import {Article} from '../entities/Article';
 import {readDocument,type Operation} from '../host';
 import {TextField,useSchema} from '../schema/controls';
+import {SidePanel} from '../entities/SidePanel';
+import {Group} from '../kit/Group';
 import {FeatureOff} from '../Features';
 import {ConditionEditor,SubjectCategory} from '../flow/ConditionEditor';
 import {describe} from '../flow/model';
@@ -92,7 +94,7 @@ export function Tree({id}:{id:string}){
   const lines=nodes.flatMap(node=>node.prerequisites.map((need):DiagramEdge=>({id:node.node+'/'+need.node,from:need.node,to:node.node,dashed:!!need.group,label:need.rank>1?'rank '+need.rank:undefined,
     tone:subject&&(nodes.find(item=>item.node===need.node)?.rank??0)>=need.rank?'active':undefined})));
   return <div className="lp-canvas">
-    <Diagram label={'Skill tree '+tree.name} direction="down" nodes={boxes} edges={lines} selected={picked} aside={panel?366:0} onSelect={select}
+    <Diagram label={'Skill tree '+tree.name} direction="down" nodes={boxes} edges={lines} selected={picked} onSelect={select}
       onOpen={target=>onSelect(target,'Wiki')} onConnect={editable?(from,to)=>void connect(from,to):undefined}>
       {!nodes.length&&<div className="lp-note"><h2>No skills yet</h2><p>Add the first one. The next ones can wait for it.</p>{editable&&<Button variant="primary" onClick={()=>void add()}><Plus size={15}/>Add skill</Button>}</div>}
     </Diagram>
@@ -109,17 +111,17 @@ export function Tree({id}:{id:string}){
         <span><RadioGroup segmented label="Mode" options={[{id:'try',name:'Try out'},{id:'real',name:'Saved',disabled:!editable}]} value={real?'real':'try'} onChange={next=>setReal(next==='real')}/>
           {!real&&trial&&<Button onClick={()=>setTrial(undefined)}><RotateCcw size={14}/>Start over</Button>}</span></>}
     </div>
-    {panel&&<aside className="lp-side lw-side" aria-label={panel==='settings'?'Settings of the tree':'Skill '+(skill?.name??'')}>
-      <header><span className="lp-icon">{panel==='settings'?<Settings2 size={16}/>:<Sparkles size={16}/>}</span><small>{panel==='settings'?'Settings':'Skill'}</small>
-        {skill&&panel==='skill'&&editable&&<Button variant="icon" aria-label="Delete skill" title="Delete skill" onClick={()=>void remove(skill.node)}><Trash2 size={15}/></Button>}
-        <Button variant="icon" aria-label="Close panel" title="Close panel" onClick={()=>{setPanel(undefined);if(panel==='skill')pick(undefined)}}><X size={16}/></Button></header>
-      {panel==='settings'?<fieldset disabled={!editable}>
+    {panel&&<SidePanel key={panel==='skill'?picked:panel} label={panel==='settings'?'Settings of the tree':'Skill '+(skill?.name??'')} kind={panel==='settings'?'Settings':'Skill'} icon={panel==='settings'?<Settings2 size={18}/>:<Sparkles size={18}/>}
+      name={panel==='skill'?skill?.name??'':undefined} rename={skill&&editable?name=>change(skill.node,doc=>({...doc,name})):undefined}
+      actions={skill&&panel==='skill'&&editable&&<Button variant="icon" aria-label="Delete skill" title="Delete skill" onClick={()=>void remove(skill.node)}><Trash2 size={16}/></Button>}
+      close={()=>{setPanel(undefined);if(panel==='skill')pick(undefined)}}>
+      {panel==='settings'?<fieldset className="la-form" disabled={!editable}>
         <SubjectCategory value={tree.subjectCategory} onChange={subjectCategory=>{setWho(undefined);change(id,({progression,...doc})=>({...doc,progression:{...progression,subjectCategory}}) as SkillDoc)}}/>
         <Field label="Points to start with"><NumberInput label="Points to start with" mode="integer" min="0" value={String(tree.points)} onChange={value=>change(id,doc=>({...doc,progression:{...doc.progression,points:Number(value)||0}}))}/></Field>
         <p className="lw-hint">Everybody starts with these points. More can be given to one person at a time.</p></fieldset>:
       skill?<Skill key={skill.node} skill={skill} nodes={nodes} names={names} category={tree.subjectCategory} condition={condition} editable={editable} change={next=>change(skill.node,next)} connect={from=>void connect(from,skill.node)}
         learn={subject&&{busy:busy||real&&!editable,up:()=>void move('progressionUpgrade',{node:skill.node,commandId:'buy-'+crypto.randomUUID()}),down:()=>void move('progressionUndo',{node:skill.node}),bought:!!progress?.history.some(item=>item.node===skill.node)}}/>:<p>Opening…</p>}
-    </aside>}
+    </SidePanel>}
     {choosing&&<RecordPicker single within={tree.subjectCategory} title="Show progress for" close={()=>choose(false)} onPick={([next])=>{setWho(next);setReal(false)}}/>}
   </div>;
 }
@@ -130,7 +132,6 @@ function Pips({rank,max}:{rank:number,max:number}){
 function Skill({skill,nodes,names,category,condition,editable,change,connect,learn}:{skill:RankNode,nodes:RankNode[],names:Lookup,category?:string,condition:(value:unknown)=>string,editable:boolean,
   change:(next:(doc:SkillDoc)=>SkillDoc)=>void,connect:(from:string)=>void,learn?:{busy:boolean,up:()=>void,down:()=>void,bought:boolean}}){
   const {project}=useSchema();
-  const [name,setName]=useState(skill.name??'');
   const text=useRequest({type:'section',ref:{project,id:skill.node}}),body=useKept(text?.data,skill.node,text?.error)?.items.join('');
   const set=(patch:Record<string,unknown>)=>change(doc=>{
     const next:Record<string,unknown>={...doc.progression,...patch};
@@ -149,12 +150,11 @@ function Skill({skill,nodes,names,category,condition,editable,change,connect,lea
       {!!missing.length&&<ul>{missing.map(line=><li key={line}>{line}</li>)}</ul>}
       <div>{skill.state!=='maximum'&&<Button variant="primary" disabled={learn.busy||skill.state!=='ready'} onClick={learn.up}>{skill.rank?'Raise':'Learn'} · {points(skill.cost)}</Button>}
         {learn.bought&&<Button disabled={learn.busy} onClick={learn.down}><Undo2 size={14}/>Take back</Button>}</div></div>}
-    <fieldset disabled={!editable}>
-    <TextField label="Name" value={name} onChange={setName} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}} onBlur={()=>{const next=name.trim();if(next&&next!==skill.name)change(doc=>({...doc,name:next}));else setName(skill.name??'')}}/>
+    <fieldset className="la-form" disabled={!editable}>
     <Field label="Ranks"><NumberInput label="Ranks" mode="integer" min={String(least)} max="99" value={String(skill.maxRank)} onChange={value=>{const next=Number(value);if(next>=least)set({maxRank:next})}}/></Field>
     <Field label="Cost"><NumberInput label="Cost" mode="integer" min="0" max="9999" value={String(skill.cost)} onChange={value=>{if(value!=='')set({cost:Number(value)})}}/></Field>
     <div className="lw-text">{body!==undefined&&<Article key={skill.node} refId={skill.node} text={body} label="Notes" placeholder="Describe what it gives…" editable={editable} save={async next=>{change(doc=>next(doc) as SkillDoc)}}/>}</div>
-    <section aria-label="Learn first"><h3>Learn first</h3>
+    <Group id="skill/learn first" title="Learn first" label="Learn first">
       {skill.prerequisites.length>1&&<RadioGroup segmented label="How many of them" options={[{id:'all',name:'All of these'},{id:'any',name:'Any one'}]} value={any?'any':'all'} onChange={next=>change(doc=>{
         const type=(doc.relations as NeedEdge[]|undefined)?.find(edge=>skill.prerequisites.some(item=>item.node===edge.target?.id))?.type;
         return type?countNeeds(doc,type,next==='any'):doc;
@@ -162,8 +162,8 @@ function Skill({skill,nodes,names,category,condition,editable,change,connect,lea
       {skill.prerequisites.map(item=>{const other=nodes.find(node=>node.node===item.node);return <div className="lx-need" key={item.node}><span>{other?.name}</span>
         {(other?.maxRank??1)>1?<NumberInput label={'Rank of '+other?.name} mode="integer" min="1" max={String(other?.maxRank??1)} value={String(item.rank)} onChange={value=>{const rank=Number(value);if(rank>=1&&rank<=(other?.maxRank??1))need(item.node,edge=>({...edge,attributes:{...edge.attributes,rank}}))}}/>:<i/>}
         <Button variant="icon" aria-label={'Remove '+other?.name} title="Remove" onClick={()=>need(item.node,()=>undefined)}><X size={14}/></Button></div>})}
-      {!!free.length&&<Combobox label="Add what to learn first" placeholder={skill.prerequisites.length?'Add another skill':'Nothing. Choose a skill'} value="" options={free.map(node=>({id:node.node,name:node.name??'Skill'}))} onChange={connect}/>}</section>
-    <section aria-label="Only when"><h3>Only when</h3><ConditionEditor label="Only when" value={skill.requires} variables={[]} names={names} subject={category} empty="No other condition. Add one" onChange={requires=>set({requires})}/></section>
-    {!!numbers.length&&<section aria-label="Kept in"><h3>Keep the rank in a property</h3><Combobox label="Keep the rank in" placeholder="Only in this tree" value={skill.field??''} options={[{id:'',name:'Only in this tree'},...numbers.map(({field})=>({id:field.key,name:field.name}))]} onChange={field=>set({field:field||undefined})}/></section>}
+      {!!free.length&&<Combobox label="Add what to learn first" placeholder={skill.prerequisites.length?'Add another skill':'Nothing. Choose a skill'} value="" options={free.map(node=>({id:node.node,name:node.name??'Skill'}))} onChange={connect}/>}</Group>
+    <Group id="skill/only when" title="Only when" label="Only when"><ConditionEditor label="Only when" value={skill.requires} variables={[]} names={names} subject={category} empty="No other condition. Add one" onChange={requires=>set({requires})}/></Group>
+    {!!numbers.length&&<Group id="skill/kept in" title="Keep the rank in a property" label="Kept in"><Combobox label="Keep the rank in" placeholder="Only in this tree" value={skill.field??''} options={[{id:'',name:'Only in this tree'},...numbers.map(({field})=>({id:field.key,name:field.name}))]} onChange={field=>set({field:field||undefined})}/></Group>}
   </fieldset></>;
 }

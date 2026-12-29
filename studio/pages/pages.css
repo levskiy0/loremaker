@@ -13,7 +13,7 @@
 /* A page heading: over a canvas it floats, in a document it leads the text. */
 .lp-head{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
 .lp-head h1{margin:0;min-width:0;font-size:24px;line-height:1.3;font-weight:620;letter-spacing:-.4px}
-.lk-kit .lp-name{max-width:100%;padding:2px 6px;margin-left:-6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;text-align:left}
+.lk-kit .lp-name{max-width:calc(100% + 6px);padding:2px 6px;margin-left:-6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;text-align:left}
 .lk-kit button.lp-name:hover{background:var(--lk-hover)}
 .lk-kit input.lp-name{flex:0 1 420px;font-size:24px;line-height:1.3;font-weight:620;letter-spacing:-.4px;outline:none;background:var(--lk-cell)}
 .lp-head>.lk-icon{width:28px;min-height:28px;opacity:0}
@@ -54,21 +54,3 @@
 .lk-kit .lp-picks [role=option]:disabled{opacity:.5;cursor:default}
 @container main (max-width:460px){.lp-links{left:8px;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 104px);max-width:calc(100% - 16px)}}
 .lp-head[data-floating] .lk-toggle{min-height:32px;padding:0 8px;gap:7px;font-size:13px}
-/* What is known about the thing selected on a page. */
-.lp-side{position:absolute;z-index:2;right:16px;top:76px;bottom:76px;width:min(330px,calc(100% - 24px));overflow:auto;padding:14px 16px 20px;
-  background:#20232c;border:1px solid #383c46;border-radius:13px;box-shadow:0 8px 26px #0005;font-size:13px}
-.lp-side>header{display:flex;align-items:center;gap:8px;color:var(--lk-muted)}
-.lp-side>header small{flex:1;font-size:13px}
-.lp-side h2{margin:8px 0 12px;font-size:19px;line-height:1.3;font-weight:620;letter-spacing:-.3px;overflow-wrap:anywhere}
-.lp-side h3{margin:20px 0 6px;font-size:13px;font-weight:600}
-.lp-side p{margin:12px 0 0;color:var(--lk-secondary)}
-.lp-side .ls-actions{display:flex;justify-content:flex-start;flex-wrap:wrap;gap:7px;margin:0}
-.lp-side :is(ul,dl){list-style:none;margin:0;padding:0}
-.lp-side :is(li,dl>div){display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--lk-divider)}
-.lp-side dd{margin:0;text-align:right;color:var(--lk-secondary)}
-.lp-side :is(li,dd) small{display:block;color:var(--lk-muted);font-size:12px}
-.lk-kit .lp-side :is(li,dd)>button{color:var(--lk-accent);text-align:left;border-radius:4px}
-.lk-kit .lp-side :is(li,dd)>button:hover{text-decoration:underline;text-underline-offset:3px}
-@container main (max-width:640px){
-  .lp-side{left:8px;right:8px;width:auto;top:auto;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 62px);max-height:46%}
-}

@@ -5,6 +5,8 @@ import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart,type Option} from 
 import {RadioGroup} from '../kit/Inputs';
 import {Dialog,TooltipButton} from '../kit/Overlays';
 import {DefinitionPicker,Select,TextField,useSchema} from '../schema/controls';
+import {FileValue} from './FileValue';
+import type {Asset} from '../pages/types';
 import {asList,descriptor,isPrimitive,optionKey,optionName,type Descriptor,type Definition} from '../schema/model';
 import {address,compactId,projectLabels} from '../Workspace';
 import type {Ref,Resolved,ResponseFor} from '../host';
@@ -209,6 +211,7 @@ export function Editor(props:EditorProps) {
     {!value&&!props.bare&&<Button onClick={()=>change(initial(field))}>Set empty {type}</Button>}
   </Fold>;
   if(type==='reference')return <Reference label={label} hint={hint} target={field.target} value={map(value)?value as Ref:undefined} words={text||undefined} own={field.open?{use:change}:undefined} onChange={change}/>;
+  if(type==='image'||type==='file')return <Field label={label} hint={hint}><FileValue label={label} type={type} value={map(value)?value as Asset:undefined} change={change} required={field.required}/></Field>;
   if(type==='boolean')return <Field label={label} hint={hint}>
     <RadioGroup segmented label={label} value={value===undefined?'':String(value)}
       options={[{id:'true',name:'Yes'},{id:'false',name:'No'}]} onChange={v=>change(v==='true')}/>

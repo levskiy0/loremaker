@@ -21,6 +21,9 @@ import {recordColumns} from '../presentations/lists';
 import {PropertyTable,kindOf,kinds} from './Properties';
 import {resolveType} from './Fields';
 import {Glyph,PicturePicker,tint} from './Picture';
+import {FileValue} from './FileValue';
+import type {Asset} from '../pages/types';
+import {MarkPicker} from './Mark';
 import {PageIcon} from '../pages/data';
 import {newEdge,type Edge,type Entity} from './Drafts';
 import {Article} from './Article';
@@ -68,6 +71,7 @@ export function PropertyValue({field,value,types,resolvedDefault}:{field:Attribu
   if(value?.state==='missing_required')return <span className="lk-error">Required value missing</span>;
   if(Array.isArray(raw)&&raw.length&&raw.every(isRef))return <span className="li-value">{raw.map((ref,i)=><Target key={i} target={ref}/>)}</span>;
   if(field.type==='reference'&&isRef(raw))return raw.id===project?<span className="li-value">This project</span>:<Target target={raw}/>;
+  if((field.type==='image'||field.type==='file')&&raw&&typeof raw==='object')return <FileValue label={field.name} type={field.type} value={raw as Asset}/>;
   return <span className="li-value" data-empty={raw===undefined||undefined}>
     {typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&field.unit&&<> <small className="lk-unit">{field.unit}</small></>}</span>;
 }
@@ -209,6 +213,7 @@ export function Identity({name,face,category,body,more,editable,doc,full,save,re
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
       <OpenStructure id={refId} role={face?.role} parent={doc?.parent}/>
       <span>
+        {editable&&doc&&<MarkPicker doc={doc} save={save}/>}
         <TooltipButton label="Locate in graph" onClick={()=>locate()}><LocateFixed size={16}/></TooltipButton>
         <TooltipButton label="Copy link" onClick={copy}><Link2 size={16}/></TooltipButton>
         {file&&<Button variant="icon" aria-label="Copy source path" title={'Copy source path\n'+file} onClick={copySource}><FileText size={16}/></Button>}

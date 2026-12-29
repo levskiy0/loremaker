@@ -2,7 +2,7 @@ import {useState} from 'react';
 import {Ellipsis,Plus} from 'lucide-react';
 import {Menu} from '../kit/Patterns';
 import {Confirmation} from '../kit/Overlays';
-import {useKept,useRequest,useWorkspace} from '../entities/data';
+import {useKept,useRequest,useWorkspace,useSteady} from '../entities/data';
 import {useSchema} from '../schema/controls';
 import {useStructures} from '../flow/roles';
 import {modes,PageIcon,usePageActions,usePages,type Entry} from './data';
@@ -10,7 +10,8 @@ import {modes,PageIcon,usePageActions,usePages,type Entry} from './data';
 // Boards, dashboards and plans of the project, above its records.
 export function SidebarPages({onVisit}:{onVisit:()=>void}){
   const {view,page,openPage}=useWorkspace();
-  const {editable,project}=useSchema();
+  // A click right after a save is not lost while the project catches up.
+  const {editable:now,project}=useSchema(),editable=useSteady(now);
   const {items,ready}=usePages();
   const {create,rename,duplicate,remove,reorder}=usePageActions();
   const {createProcess,createTree}=useStructures();

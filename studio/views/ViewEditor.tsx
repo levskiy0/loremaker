@@ -1,3 +1,4 @@
+import {Mark} from '../entities/Mark';
 import {createContext,useContext,useEffect,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {ChevronRight,LayoutPanelTop,RotateCcw} from 'lucide-react';
 import {readDocument,type Face,type Operation,type SessionClient,type Summary} from '../host';
@@ -58,11 +59,11 @@ export function NodeContent({appearance,name,face,count,scale=1,list=false}:{
   const {renderer,children}=appearance;
   const {compact,round}=nodeSize(appearance,scale);
   const picture=<span className="la-frame"><span><Picture art={face?.art} symbol={face?.symbol} asset={face?.asset} size={128}/></span></span>;
-  if(round||list)return <>{picture}<span className="la-caption" title={name}>{name}</span></>;
+  if(round||list)return <>{picture}<Mark id={face?.mark}/><span className="la-caption" title={name}>{name}</span></>;
   const label=renderers[renderer.name];
   const detail=children.name==='rows'?'rows':'children';
   return <span className="lv-card" data-compact={compact}>
-    {picture}
+    {picture}<Mark id={face?.mark}/>
     <span>
       <strong title={name}>{name}</strong>
       {!compact&&<small>{label} · {count===undefined?childModes[children.name]:count?count+' '+detail:'Empty'}</small>}

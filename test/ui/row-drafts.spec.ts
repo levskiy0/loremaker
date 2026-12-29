@@ -93,9 +93,10 @@ test('an in-flight name save rejects typing and Escape until its receipt arrives
     await gate.wait();
     await expect(button('Save')).toBeDisabled();
     await page.keyboard.type(' extra');
-    await expect.soft(name).toHaveValue('Renamed Ω',{timeout:400});
+    const cell=grid.getByRole('gridcell').filter({hasText:'Renamed Ω'});
+    await expect.soft(cell).toHaveText('Renamed Ω',{timeout:400});
     await page.keyboard.press('Escape');
-    await expect(name).toHaveValue('Renamed Ω');
+    await expect(cell).toHaveText('Renamed Ω');
   }finally{await gate.release()}
   await expect(button('Undo row change')).toBeEnabled();
   expect((await read(root,'categories/parts/objects/part.md')).name).toBe('Renamed Ω');

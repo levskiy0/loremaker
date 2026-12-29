@@ -46,7 +46,7 @@ const docs = [money, product, doc('category', 'perishable', { parent: 'product' 
   ] }),
   doc('field', 'audit', { attributes: [field('note', 'text')] }),
   doc('relation', 'stores', { source: 'shelf', target: 'product', bundles: ['audit'] }),
-  doc('category', 'unrelated', {})];
+  doc('category', 'unrelated', { role: 'tree' })];
 
 test('Money reaches two attributes', async t => {
   const { session, contents } = await fixture(t, docs);
@@ -67,6 +67,7 @@ test('Money reaches two attributes', async t => {
 
   const whole = await session.query({ type: 'schemaWindow' });
   assert.equal(whole.nodes.length, 7);
+  assert.deepEqual(whole.nodes.filter(n => n.role).map(n => [n.ref.id, n.role]), [['unrelated', 'tree']]);
   const has = (family, source, target) => whole.edges.some(e => e.family === family &&
     e.source.id === source && e.target.id === target);
   assert.equal(has('inherits', 'perishable', 'product'), true);

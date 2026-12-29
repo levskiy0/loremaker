@@ -158,9 +158,9 @@ for(const scenario of ['unsaved','approval','held','dropped','received']){
               if(scenario==='held')await expect(page.locator('.li-inspector h2')).toHaveText(edited.name);
               else{
                 await expect(page.locator('.li-inspector').getByRole('alert')).toBeInViewport();
-                await expect(name).toHaveValue(edited.name);
+                await expect(name).toHaveText(edited.name);
               }
-            }else await expect(name).toHaveValue(edited.name);
+            }else await expect(name).toHaveText(edited.name);
           }
         }
         await first.expectDirty(scenario!=='received');

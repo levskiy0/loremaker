@@ -484,7 +484,8 @@ async function connect(info, profile, options = {}, local = false) {
         result = await workspace(q, controller.signal);
         if (status().revision !== result.revision) fail('INDEX_PENDING');
       } else if (ops.handles(q)) {
-        result = ops.query(q);
+        // Outside answers name the revision they stand beside, like any other.
+        result = { ...ops.query(q), revision: status().revision, stale: !!status().stale };
       } else if (Object.hasOwn(sheetFields, q.type)) {
         const current = status();
         const primary = query => work(query, controller.signal, true, current.revision, token);

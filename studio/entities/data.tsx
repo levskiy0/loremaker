@@ -70,6 +70,11 @@ const pools=new WeakMap<SessionClient,Reads>();
 // The project is between two revisions. Nobody lost access, so ask again
 // shortly and leave the last answer on screen.
 export const passing=(error:unknown)=>/INDEX_PENDING|BUSY|STALE_BASE/.test(String(error));
+// Work a person asked for waits out a save in progress instead of failing.
+export async function settled<T>(job:()=>Promise<T>):Promise<T>{
+  for(let left=40;;left--)try{return await job()}
+  catch(e){if(!left||!passing(e)&&!/CONFLICT/.test(String(e)))throw e;await new Promise(done=>setTimeout(done,100))}
+}
 export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?:SessionClient) {
   const {client:context,base,editable}=useSchema();
   const client=session??context;

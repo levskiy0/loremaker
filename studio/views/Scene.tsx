@@ -1,6 +1,7 @@
 import {memo,useEffect,useLayoutEffect,useRef,type CSSProperties,type KeyboardEvent,type ReactNode} from 'react';
 import type {Face} from '../host';
 import {NodeContent} from './ViewEditor';
+import {markColor} from '../entities/marks';
 import type {Appearance} from './registry';
 import type {Camera,Layout} from './layout';
 import type {Point} from '../entities/data';
@@ -211,6 +212,14 @@ function draw(canvas:HTMLCanvasElement,model:Model,layout:Layout,camera:Camera,l
     context.beginPath();context.moveTo(line.from.x,line.from.y);context.lineTo(line.to.x,line.to.y);context.stroke();
   }
   context.textAlign='center';context.textBaseline='middle';context.lineJoin='round';
+  function sign(mark:unknown,x:number,y:number,r:number){
+    if(typeof mark!=='string')return;
+    const picture=glyph(mark,'#171920',repaint);
+    if(!picture)return;
+    context!.beginPath();context!.arc(x,y,r,0,7);context!.fillStyle=markColor(mark);context!.fill();
+    context!.strokeStyle='#171920';context!.lineWidth=2;context!.stroke();
+    context!.drawImage(picture.image,x-r*.64,y-r*.64,r*1.28,r*1.28);
+  }
   for(const node of model.nodes){
     const p=layout.points.get(node.key);
     if(!p||mounted.has(node.key)||p.x<left||p.x>right||p.y<top||p.y>bottom)continue;
@@ -230,11 +239,13 @@ function draw(canvas:HTMLCanvasElement,model:Model,layout:Layout,camera:Camera,l
         }
       }
       if(!node.dot){context.strokeStyle=node.color;context.lineWidth=1.6;context.stroke()}
+      sign(node.face?.mark,p.x+r*.71,p.y-r*.71,Math.min(12,Math.max(6.5,r*.34)));
     }else{
       context.beginPath();context.roundRect(p.x-node.width/2,p.y-node.height/2,node.width,node.height,10);
       context.fillStyle='#1f222b';context.fill();context.strokeStyle=node.color;context.lineWidth=1;context.stroke();
       context.fillStyle='#f4f5f9';context.font=font(13,570);
       context.fillText(short(node.name,20),p.x,p.y);
+      sign(node.face?.mark,p.x+node.width/2-2,p.y-node.height/2+2,10);
     }
     const label=labels.names.get(node.key);
     if(!label?.shown)continue;

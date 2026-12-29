@@ -100,3 +100,10 @@ export function ordered(before:{current:string},save:(before:string,next:string)
     return turn;
   };
 }
+
+// The letter under the pointer, so an edit starts where the reader pointed.
+export function caretAt(box:Element,x:number,y:number):number|undefined{
+  const seen=document as Document & {caretPositionFromPoint?:(x:number,y:number)=>{offsetNode:Node,offset:number}|null};
+  const at=seen.caretPositionFromPoint?.(x,y);
+  return at&&at.offsetNode.nodeType===3&&box.contains(at.offsetNode)?at.offset:undefined;
+}

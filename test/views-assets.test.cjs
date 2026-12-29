@@ -254,3 +254,57 @@ test('the browser transport uploads and views one image', async t => {
   const { asset } = await post('asset', { action: 'import', collection: 'tech', name: 'large.png', data: data(large) });
   assert.equal((await post('query', { type: 'thumbnail', asset, size: 128 })).state, 'ready');
 });
+
+test('a character keeps art and a script in fields of their own', async t => {
+  const f = fixture(t, [doc('category', 'people', { attributes: [{ key: 'art', name: 'Art', type: 'image' },
+    { key: 'script', name: 'Script', type: 'file' }, { key: 'sketches', name: 'Sketches', type: 'list', items: 'image' }] }),
+    doc('entity', 'mara', { category: 'people' })]);
+  const s = await f.open();
+  const art = await s.asset({ action: 'import', collection: 'pictures', name: 'Mara.png', data: data(png(20, 30)) });
+  const script = await s.asset({ action: 'import', collection: 'papers', as: 'file', name: 'Scene one.MD', data: data('# Scene one') });
+  const base = (await s.query({ type: 'get', ref: { project: 'shop', id: 'mara' } })).revision;
+  const attributes = { art: art.asset, script: script.asset, sketches: [art.asset] };
+  const review = await s.preview([put(doc('entity', 'mara', { category: 'people', attributes }))], base);
+  assert.equal(review.counts.blocking, 0, JSON.stringify(review.blocking));
+  await s.commit(review.reviewId);
+
+  // The picker for pictures never offers papers, and the other way round.
+  const names = async query => (await s.query({ type: 'assets', ...query })).items.map(item => item.name);
+  assert.deepEqual(await names({}), ['Mara']);
+  assert.deepEqual(await names({ kind: 'file' }), ['Scene one']);
+  const { items } = await s.query({ type: 'assetInfo', assets: [art.asset, script.asset, { collection: 'papers', id: 'gone' }] });
+  assert.deepEqual(items.map(({ name, extension, width, bytes, missing }) => ({ name, extension, width, bytes, missing })), [
+    { name: 'Mara', extension: 'png', width: 20, bytes: png(20, 30).length, missing: undefined },
+    { name: 'Scene one', extension: 'markdown', width: undefined, bytes: 11, missing: undefined },
+    { name: undefined, extension: undefined, width: undefined, bytes: undefined, missing: true }]);
+  // The original comes back byte for byte and never as something a browser runs.
+  const file = await s.query({ type: 'assetFile', asset: script.asset });
+  assert.deepEqual([file.state, file.name, file.type, Buffer.from(file.data, 'base64').toString()],
+    ['ready', 'Scene one.markdown', 'application/octet-stream', '# Scene one']);
+
+  // What a field shows cannot be deleted from under it, also inside a list.
+  for (const target of [art.asset, script.asset]) {
+    const result = await s.asset({ action: 'delete', collection: target.collection, id: target.id });
+    assert.equal(result.deleted, false);
+    assert.equal(result.blocking[0].code, 'ASSET_REFERENCED');
+  }
+  assert.equal((await s.query({ type: 'assetUsages', asset: art.asset })).total, 2);
+});
+
+test('a file field takes only a named file, and a file name stays inside its folder', async t => {
+  const f = fixture(t, [doc('category', 'people', { attributes: [{ key: 'art', name: 'Art', type: 'image' }] })]);
+  const s = await f.open();
+  const { revision } = await s.query({ type: 'page' });
+  for (const art of ['mara.png', { collection: 'pictures' }, { collection: 'pictures', id: '../x' }, { collection: 'a', id: 'b', url: 'http://x' }, []]) {
+    const review = await s.preview([put(doc('entity', 'mara', { category: 'people', attributes: { art } }))], revision);
+    assert.equal(review.counts.blocking, 1, JSON.stringify(art));
+  }
+  const send = (name, body, as = 'file') => s.asset({ action: 'import', collection: 'papers', as, name, data: data(body) });
+  await assert.rejects(send('empty.txt', ''), /ASSET_INVALID/);
+  await assert.rejects(send('big.bin', Buffer.alloc(8 * 1024 * 1024 + 1)), /ASSET_TOO_LARGE|INVALID/);
+  await assert.rejects(send('page.html', '<html>', 'image'), /ASSET_/);
+  await send('../../evil.sh', 'echo');
+  await send('no ending', 'text');
+  assert.deepEqual(fs.readdirSync(path.join(f.root, 'assets/papers')).map(name => name.split('.').pop()).sort(), ['bin', 'md', 'sh']);
+  assert.equal(fs.existsSync(path.join(f.root, '../evil.sh')), false);
+});

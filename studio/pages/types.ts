@@ -11,7 +11,7 @@ export type SheetDoc={ref:Ref,name?:string,order?:number,cohort?:string,placemen
 export type SheetSummary={ref:Ref,name?:string,order?:number,mode?:string};
 export type SheetTarget={state:'ready'|'denied'|'unavailable'|'ambiguous'|'external',sheetRef?:Ref,focus?:Ref,focusState?:string,reason?:string};
 
-export type SchemaNode={ref:Ref,kind:'category'|'type'|'field'|'relation',name:string,fieldCount?:number,
+export type SchemaNode={ref:Ref,kind:'category'|'type'|'field'|'relation',name:string,role?:string,fieldCount?:number,
   fields?:{key:string,name:string,type:string,definitionRef:Ref,typeRef?:Ref,inherited:boolean}[]};
 export type SchemaEdge={id:string,family:string,source:Ref,target:Ref,key?:string,name?:string};
 
@@ -67,7 +67,7 @@ export type Template={id:string,name:string,description:string,requires?:string[
 export type TemplatePlan={ops:Operation[],counts:Record<string,number>,issues:{code:string,detail?:string,[key:string]:unknown}[]};
 
 export type Asset={collection:string,id:string};
-export type AssetItem={asset:Asset,name:string,tags?:string[],width?:number,height?:number,type?:string,missing?:boolean};
+export type AssetItem={asset:Asset,name:string,tags?:string[],width?:number,height?:number,type?:string,bytes?:number,extension?:string,missing?:boolean};
 
 export type ActionRecord={id:string,state:'pending'|'rejected'|'dispatching'|'succeeded'|'failed'|'unknown',digest:string,
   action:{provider:string,actionId:string,target:string,args:Record<string,unknown>,expectedVersion:string|null,subject?:Ref},

@@ -4,7 +4,7 @@ export type Attributes=Record<string,unknown>;
 export type Edge={id:string,type:string,target?:Ref,weight:number,attributes?:Attributes};
 export type Entity=Header & {
   kind:'entity',category:string,body:string,parent?:string,order?:number,tags?:string[],attributes?:Attributes,
-  relations?:Edge[],art?:number|string,symbol?:string
+  relations?:Edge[],art?:number|string,symbol?:string,mark?:string
 };
 type Patch=Partial<Entity>;
 export type Draft={ref:Ref,base:string,original?:Entity,patch:Patch,tagDraft?:string,undo:Patch[],redo:Patch[]};

@@ -29,7 +29,7 @@ test('a category page layout and symbol reach every descendant until one replace
     { kind: 'category', id: 'plain', name: 'Plain' },
     { kind: 'entity', id: 'get', name: 'Get', category: 'internal' },
     { kind: 'entity', id: 'sent', name: 'Sent', category: 'event' },
-    { kind: 'entity', id: 'own', name: 'Own', category: 'method', symbol: 'crown' },
+    { kind: 'entity', id: 'own', name: 'Own', category: 'method', symbol: 'crown', mark: 'star' },
     { kind: 'entity', id: 'art', name: 'Art', category: 'method', art: 3 },
     { kind: 'entity', id: 'note', name: 'Note', category: 'plain' }
   ]);
@@ -38,6 +38,8 @@ test('a category page layout and symbol reach every descendant until one replace
   assert.deepEqual(pick.get, { presentation: endpoint, symbol: 'compass', art: undefined });
   assert.deepEqual(pick.sent, { presentation: { kind: 'article' }, symbol: 'flag', art: undefined });
   assert.equal(pick.own.symbol, 'crown');
+  // A mark belongs to one record. It is neither inherited nor a picture.
+  assert.deepEqual(items.filter(item => item.mark).map(item => [item.ref.id, item.mark]), [['own', 'star']]);
   assert.deepEqual(pick.art, { presentation: endpoint, symbol: undefined, art: 3 });
   assert.deepEqual(pick.note, { presentation: undefined, symbol: undefined, art: undefined });
   assert.deepEqual(pick.internal.presentation, endpoint);

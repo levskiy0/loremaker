@@ -35,7 +35,7 @@ test('Money from within a new product',async({fixture:studio})=>{
   await input('Type name').fill('Money');
   await click('Add field');
   await input('Field name').fill('Currency');
-  await choose('Field type','Enum');
+  await choose('Field type','Choice');
   await input('Options').fill('USD,EUR,GBP');
   await input('Options').press('Enter');
   await click('Apply field');
@@ -119,7 +119,7 @@ test('Weapons fields reach Swords without rewriting values, with paged warnings'
   await click('Weapons');
   await click('Add field');
   await input('Field name').fill('Damage');
-  await choose('Field type','Integer');
+  await choose('Field type','Whole number');
   await input('Required').check();
   await click('Apply field');
   await click('Review changes');
@@ -197,12 +197,12 @@ test('relation endpoints, inverse, weight and typed edge fields persist through 
   await expect(page.getByRole('switch',{name:'Unique'})).toHaveCount(0);
   await choose('Field type','List');
   await choose('List item type','Map');
-  await choose('Map value type','Reference');
+  await choose('Map value type','Link');
   await expect(page.getByRole('switch',{name:'Unique'})).toHaveCount(0);
   await choose('Target categories','Teams');
   await page.keyboard.press('Escape');
   await click('Apply field');
-  await expect(button('Edit Reviewers')).toContainText('List of Map of Reference');
+  await expect(button('Edit Reviewers')).toContainText('List of Map of Link');
   await click('Review changes');
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -221,7 +221,7 @@ test('bundles, child rules and renderer persist, collisions block confirmation',
   await input('Bundle name').fill('Stats');
   await click('Add field');
   await input('Field name').fill('Speed');
-  await choose('Field type','Integer');
+  await choose('Field type','Whole number');
   await input('Default').fill('10');
   await click('Apply field');
   await click('Review changes');
@@ -259,7 +259,7 @@ test('discarding an inline caller removes its private types, not a sibling draft
   await input('Category name').fill('Store');
   await click('Add field');
   await input('Field name').fill('Kept');
-  await choose('Field type','Integer');
+  await choose('Field type','Whole number');
   await input('Default').fill('10');
   await click('Apply field');
   await click('Add field');
@@ -355,7 +355,7 @@ test('only named category members offer uniqueness inside a collection',async({f
   await choose('Field type','List');
   await choose('List item type','Map');
   await expect(input('Default')).toHaveCount(0);
-  await choose('Map value type','Composite');
+  await choose('Map value type','Group of fields');
   const unique=page.getByRole('switch',{name:'Unique'});
   await expect(unique).toHaveCount(1);
   await expect(page.getByRole('switch',{name:'Required'})).toHaveCount(1);

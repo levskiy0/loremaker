@@ -1,0 +1,34 @@
+.lf-value{display:flex;align-items:flex-start;gap:4px;min-width:0;width:100%;border-radius:8px}
+.lk-kit .lf-value button.lf-open,.lk-kit .lf-value button.lf-add{display:flex;align-items:center;gap:8px;min-width:0;border:0;background:none;color:inherit;font:inherit;cursor:pointer;text-align:left}
+.lf-value button.lf-open{border-radius:8px;padding:0}
+.lf-value[data-type=file] button.lf-open{padding:5px 8px;min-height:30px;flex:0 1 auto;color:var(--lk-text)}
+.lf-value[data-type=file] button.lf-open:hover{background:var(--lk-hover)}
+.lf-open>span:not(.la-image){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lf-open small{flex:none;color:var(--lk-muted)}
+.lf-value{position:relative}.lf-value:is([data-type=file],[data-small]) .lf-tools{position:absolute;right:0;top:0;padding-left:20px;background:linear-gradient(90deg,transparent,var(--lk-panel) 18px)}
+.lf-open>.lucide{flex:none;color:var(--lk-muted)}
+.lf-value[data-type=image]:not([data-small]) .la-image{display:grid;place-items:center;min-width:96px;min-height:96px;border-radius:8px;overflow:hidden;background:var(--lk-surface)}
+.lf-value[data-type=image]:not([data-small]) .la-image img{display:block;max-width:100%;max-height:220px;object-fit:contain}
+.lf-value button.lf-add{padding:5px 10px;min-height:32px;border:1px dashed var(--lk-border)!important;border-radius:8px;color:var(--lk-muted)}
+.lf-value button.lf-add:hover,.lf-value[data-over] button.lf-add{color:var(--lk-text);border-color:var(--lk-accent)!important;background:var(--lk-hover)}
+.lf-value[data-over]{outline:2px solid var(--lk-accent);outline-offset:2px}
+.lf-value :is(.lf-open,.lf-add):focus-visible{outline:2px solid var(--lk-focus);outline-offset:1px}
+.lf-tools{display:flex;flex:none;opacity:0;margin-left:auto}
+.lf-value:is(:hover,:focus-within) .lf-tools{opacity:1}
+@media(hover:none){.lf-tools{opacity:1}}
+.lk-kit .lf-value .lk-button.lk-icon{width:28px;min-width:28px;height:30px;min-height:30px}
+.lf-value[data-type=image]:not([data-small]) .lf-tools{flex-direction:column}
+.lp-props td:nth-child(2)>.lf-value.lf-value{margin-left:0}
+.lp-props td:nth-child(2)>.lf-value[data-type=image]{padding:4px 0 4px 8px}
+.lf-value[data-small]{align-items:center;height:28px}
+.lf-value[data-small] .la-image{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:5px;overflow:hidden}
+.lf-value[data-small] .la-image img{width:100%;height:100%;object-fit:cover}
+.lf-value[data-small] button.lf-open{flex:1;padding:0 4px;min-height:28px}
+.lf-value[data-small] button.lf-add{border:0!important;min-height:28px;padding:0 6px;opacity:0}
+.lf-value[data-small] button.lf-add:focus-visible,:is(td,.lr-detail>div):hover>.lf-value[data-small] button.lf-add,.lf-value[data-small][data-over] button.lf-add{opacity:1}
+.lf-viewer{display:grid;place-items:center;min-height:200px}.lf-viewer img{max-width:100%;max-height:70vh;object-fit:contain;border-radius:8px}
+.lf-viewer p,.lf-list p{display:flex;gap:8px;align-items:center;color:var(--lk-muted)}
+.lk-menu.lf-choose{width:min(360px,calc(100vw - 16px));padding:12px;display:block}
+.lf-list [role=listbox]{display:grid;gap:2px;max-height:260px;overflow:auto;margin-top:8px}
+.lf-list [role=option]{display:flex;align-items:center;gap:8px;border:0;border-radius:7px;background:none;color:inherit;font:inherit;font-size:13px;padding:7px 8px;cursor:pointer;text-align:left}
+.lf-list [role=option]:is(:hover,:focus-visible){background:var(--lk-hover)}.lf-list [role=option][aria-selected=true]{background:#39476f}
+.lf-list [role=option] span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lf-list small{color:var(--lk-muted)}

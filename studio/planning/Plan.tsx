@@ -1,11 +1,17 @@
 import {useEffect,useMemo,useState,type ReactNode} from 'react';
-import {Check,Circle,CircleAlert,CircleCheck,CircleDashed,CircleDot,Eye,Link2,List,Lock,Network,Plus,Trash2,X} from 'lucide-react';
-import {Button,Combobox,DateInput,MultiSelect} from '../kit/Controls';
+import {Check,Circle,CircleAlert,CircleCheck,CircleDashed,CircleDot,CalendarRange,Eye,Link2,List,Lock,Network,Plus,SquareKanban,Trash2,X} from 'lucide-react';
+import {Button,Combobox,DateInput,Field,MultiSelect} from '../kit/Controls';
 import {RadioGroup} from '../kit/Inputs';
 import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
 import {Glyph} from '../entities/Picture';
-import {useFaces,useKept,useRequest,useWindow,useWorkspace,More} from '../entities/data';
+import {useFaces,useKept,useRequest,useSteady,useWindow,useWorkspace,More} from '../entities/data';
 import {TextField,useSchema} from '../schema/controls';
+import {SidePanel,SideLink} from '../entities/SidePanel';
+import {Group} from '../kit/Group';
+import {Confirmation} from '../kit/Overlays';
+import {Lanes,type Card} from '../views/Lanes';
+import {Timeline,type Span} from '../views/Timeline';
+import {scales,type Scale} from '../views/scheduleModel';
 import {Missing} from '../pages/Board';
 import {PageHead} from '../pages/PageHead';
 import {RecordPicker} from '../pages/Pickers';
@@ -34,15 +40,17 @@ export const overdue=(task:{due:string|null,status:string},today=new Date().toIS
 type Stored={tasks?:StoredTask[]};
 
 export function Plan({id}:{id:string}){
-  const {project,editable}=useSchema();
+  const {project,...schema}=useSchema(),editable=useSteady(schema.editable);
   const {onSelect,openPage}=useWorkspace();
   const edit=usePageEdit(id);
   const [filter,setFilter]=useState<'all'|TaskState>('all');
-  const [mode,setMode]=useState<'list'|'links'>('list');
+  const [mode,setMode]=useState<'list'|'links'|'board'|'timeline'>('list');
+  const [moving,setMoving]=useState<{task:Task,status:TaskStatus}>();
+  const [scale,setScale]=useState<Scale>('month');
   const [picked,pick]=useState<string>();
   const [early,setEarly]=useState<Record<string,Partial<Task>>>({});
   const [title,setTitle]=useState<string>();
-  const list=useWindow({type:'planReady',planId:id,state:filter==='all'?undefined:filter,limit:mode==='links'?100:50} as const);
+  const list=useWindow({type:'planReady',planId:id,state:filter==='all'?undefined:filter,limit:mode==='list'?50:100} as const);
   const data=useKept(list.data,project+'/'+id+'/'+filter+mode,list.error);
   const whole=useRequest({type:'planReady',planId:id,limit:100});
   const all=useKept(whole?.data,project+'/'+id,whole?.error);
@@ -95,11 +103,13 @@ export function Plan({id}:{id:string}){
   const lines=all.items.flatMap(task=>now(task).requires.filter(item=>item.plan===id&&known.has(item.task)).map((item):DiagramEdge=>
     ({id:item.task+'/'+task.id,from:item.task,to:task.id,tone:task.state==='cyclic'&&known.get(item.task)!.state==='cyclic'?'error':undefined})));
   const head=<PageHead id={id} name={all.plan.name} kind="plan" mode="plan" floating={mode==='links'}>
+    {mode==='timeline'&&<RadioGroup segmented label="Scale" value={scale} options={(Object.keys(scales) as Scale[]).map(key=>({id:key,name:scales[key].name}))} onChange={value=>setScale(value as Scale)}/>}
     <div className="lt-switch" role="group" aria-label="Plan view"><Button aria-pressed={mode==='list'} onClick={()=>setMode('list')}><List size={15}/>List</Button>
-      <Button aria-pressed={mode==='links'} onClick={()=>setMode('links')}><Network size={15}/>Order of work</Button></div></PageHead>;
+      <Button aria-pressed={mode==='links'} onClick={()=>setMode('links')}><Network size={15}/>Order of work</Button>
+      <Button aria-pressed={mode==='board'} onClick={()=>setMode('board')}><SquareKanban size={15}/>Board</Button><Button aria-pressed={mode==='timeline'} onClick={()=>setMode('timeline')}><CalendarRange size={15}/>Dates</Button></div></PageHead>;
   const details=chosen&&<Details key={chosen.id} task={now(chosen)} all={all.items} editable={editable} close={()=>pick(undefined)} patch={change=>void patch(chosen.id,change)}
     needs={ids=>void need(now(chosen),ids)} remove={()=>remove(chosen.id)} waiting={waiting(now(chosen))} others={now(chosen).requires.filter(item=>item.plan!==id).map(item=>names(item.plan,item.task)??'a task of another plan')}
-    recordNames={recordNames} open={ref=>onSelect(ref)}/>;
+    recordNames={recordNames} faces={faces} open={ref=>onSelect(ref)}/>;
   if(mode==='links')return <div className="lp-canvas">
     <Diagram label="Order of work" nodes={boxes} edges={lines} selected={picked} onSelect={pick} onConnect={editable?(from,to)=>{
       const task=to&&known.get(to);
@@ -109,6 +119,22 @@ export function Plan({id}:{id:string}){
     }:undefined}/>
     {!boxes.length&&<div className="lp-note"><h2>No tasks yet</h2><p>Add tasks in the list, then connect them here.</p></div>}
     {head}{details}</div>;
+  const tasks=all.items.map(now),tone=(task:Task)=>state(task)==='done'?'done':overdue(task)?'late':state(task)==='blocked'?'blocked':undefined;
+  const facts=(task:Task)=>[task.due&&day(task.due.slice(0,10)),task.owner].filter((text):text is string=>!!text);
+  if(mode==='board'||mode==='timeline')return <div className="lp-page ly-page">{head}
+    {mode==='board'?<Lanes noun="task" editable={editable} selected={picked} lanes={(Object.keys(statuses) as TaskStatus[]).map(id=>({id,name:statuses[id].name,value:id}))} onOpen={pick}
+      onAdd={(lane,text)=>void edit(doc=>({...doc,tasks:[...(doc as Stored).tasks??[],{id:newId('task'),title:text,status:lane.id as TaskStatus}]}))}
+      onMove={(id,lane)=>{
+        const task=now(known.get(id)!),status=lane.id as TaskStatus;
+        // Work that waits for something can still be moved, but not by accident.
+        if(status!=='todo'&&task.status==='todo'&&(task.state==='blocked'||task.state==='cyclic')&&waiting(task))setMoving({task,status});else void patch(id,{status});
+      }}
+      cards={tasks.map((task):Card=>({id:task.id,name:task.title,lane:task.status,facts:facts(task),tone:tone(task),note:waiting(task)&&<>{icon(task)}{waiting(task)}</>}))}/>:
+      <Timeline scale={scale} editable={editable} ends={false} selected={picked} onOpen={pick} onChange={(id,{start})=>void patch(id,{due:start})}
+        items={tasks.map((task):Span=>({id:task.id,name:[task.title,task.owner].filter(Boolean).join(' · '),start:task.due??undefined,tone:tone(task)}))}/>}
+    {details}
+    {moving&&<Confirmation title={'Start “'+moving.task.title+'” now?'} action="Move anyway" onCancel={()=>setMoving(undefined)} onConfirm={()=>{void patch(moving.task.id,{status:moving.status});setMoving(undefined)}}>
+      <p>{waiting(moving.task)}.</p></Confirmation>}</div>;
   return <div className="lp-page lt-page" data-details={!!chosen||undefined}><div className="lt-main">{head}
     <div className="lt-bar"><RadioGroup segmented label="Show" options={filters} value={filter} onChange={value=>setFilter(value as typeof filter)}/>
       {!!all.items.length&&<span className="lt-progress" role="img" aria-label={done+' of '+all.items.length+' done'}><i style={{width:100*done/all.items.length+'%'}}/></span>}
@@ -131,21 +157,19 @@ export function Plan({id}:{id:string}){
     <More previous={list.previous} next={list.next} label="tasks"/></div>{details}</div>;
 }
 
-function Details({task,all,editable,close,patch,needs,remove,waiting,others,recordNames,open}:{task:Task,all:Task[],editable:boolean,close:()=>void,patch:(change:Partial<StoredTask>)=>void,
-  needs:(ids:string[])=>void,remove:()=>void,waiting:string,others:string[],recordNames:Map<string,string>,open:(id:string)=>void}){
+function Details({task,all,editable,close,patch,needs,remove,waiting,others,recordNames,faces,open}:{task:Task,all:Task[],editable:boolean,close:()=>void,patch:(change:Partial<StoredTask>)=>void,
+  needs:(ids:string[])=>void,remove:()=>void,waiting:string,others:string[],recordNames:Map<string,string>,faces:ReturnType<typeof useFaces>['faces'],open:(id:string)=>void}){
   const {project}=useSchema();
-  const [title,setTitle]=useState(task.title),[owner,setOwner]=useState(task.owner??'');
+  const [owner,setOwner]=useState(task.owner??'');
   const [adding,setAdding]=useState(false);
   const own=task.requires.map(item=>item.task).filter(need=>all.some(other=>other.id===need));
   const people=[...new Set(all.map(item=>item.owner).filter((name):name is string=>!!name))];
   const enter=(event:React.KeyboardEvent<HTMLInputElement>)=>{if(event.key==='Enter')event.currentTarget.blur()};
-  return <aside className="lp-side" aria-label={'Task '+task.title}>
-    <header><span className="lp-icon">{statuses[task.status].icon}</span><small>Task</small>
-      {editable&&<Button variant="icon" aria-label="Delete task" title="Delete task" onClick={remove}><Trash2 size={15}/></Button>}
-      <Button variant="icon" aria-label="Close details" title="Close details" onClick={close}><X size={16}/></Button></header>
+  return <SidePanel label={'Task '+task.title} kind="Task" icon={statuses[task.status].icon} name={task.title} noun="Title" rename={editable?title=>patch({title}):undefined} close={close}
+    actions={editable&&<Button variant="icon" aria-label="Delete task" title="Delete task" onClick={remove}><Trash2 size={16}/></Button>}>
     {waiting&&<p className="lt-why"><Lock size={14}/>{waiting}</p>}
-    <fieldset disabled={!editable}>
-      <TextField label="Title" value={title} onChange={setTitle} onKeyDown={enter} onBlur={()=>{const next=title.trim();if(next&&next!==task.title)patch({title:next});else setTitle(task.title)}}/>
+    <fieldset className="la-form" disabled={!editable}>
+      <Field label="Status"><Combobox label="Status" value={task.status} options={(Object.keys(statuses) as TaskStatus[]).map(key=>({id:key,name:statuses[key].name}))} onChange={status=>patch({status:status as TaskStatus})}/></Field>
       <TextField label="Owner" value={owner} list="lt-people" placeholder="Who does it" onChange={setOwner} onKeyDown={enter} onBlur={()=>{if(owner.trim()!==(task.owner??''))patch({owner:owner.trim()||undefined})}}/>
       <datalist id="lt-people">{people.map(name=><option key={name} value={name}/>)}</datalist>
       <DateInput label="Due" value={task.due?.slice(0,10)??''} onChange={due=>patch({due:due||undefined})}/>
@@ -153,10 +177,10 @@ function Details({task,all,editable,close,patch,needs,remove,waiting,others,reco
         options={all.filter(item=>item.id!==task.id).map(item=>({id:item.id,name:item.title}))} onChange={needs}/></div>
     </fieldset>
     {!!others.length&&<p>Also waits for {others.join(', ')}.</p>}
-    <section aria-label="Records"><h3>Records</h3><ul>{task.targets.map(ref=><li key={ref.id}><button type="button" onClick={()=>open(ref.id)}>{recordNames.get(ref.id)??'…'}</button>
-      {editable&&<Button variant="icon" aria-label={'Remove '+(recordNames.get(ref.id)??'record')} title="Remove" onClick={()=>patch({targets:task.targets.filter(item=>item!==ref)})}><X size={13}/></Button>}</li>)}</ul>
-      {editable&&<Button onClick={()=>setAdding(true)}><Link2 size={14}/>Add records</Button>}</section>
+    <Group id="task/records" title="Records" count={task.targets.length} action={editable&&<Button className="la-add" onClick={()=>setAdding(true)}><Plus size={14}/>Add records</Button>}>
+      <div role="list">{task.targets.map(ref=>{const name=recordNames.get(ref.id)??'…';return <SideLink key={ref.id} name={name} icon={<Glyph face={faces.get(ref.id)}/>} open={()=>open(ref.id)}>
+        {editable&&<Button variant="icon" aria-label={'Remove '+name} title="Remove" onClick={()=>patch({targets:task.targets.filter(item=>item!==ref)})}><X size={14}/></Button>}</SideLink>})}</div></Group>
     {editable&&task.status!=='done'&&<Button variant="secondary" className="lt-finish" onClick={()=>patch({status:'done'})}><Check size={15}/>Mark as done</Button>}
     {adding&&<RecordPicker present={task.targets.map(ref=>ref.id)} onPick={ids=>patch({targets:[...task.targets,...ids.map(id=>({project,id}))]})} close={()=>setAdding(false)}/>}
-  </aside>;
+  </SidePanel>;
 }

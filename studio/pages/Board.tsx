@@ -3,7 +3,7 @@ import {CornerUpRight,Link2,Plus,Unlink,X} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {Dialog} from '../kit/Overlays';
 import {AssetPicker} from '../entities/AssetPicker';
-import {useKept,useRequest,useWorkspace,type Point} from '../entities/data';
+import {useKept,useRequest,useWorkspace,type Point,useSteady} from '../entities/data';
 import {useSchema} from '../schema/controls';
 import {Neighborhood} from '../views/Neighborhood';
 import {Camera,Layout} from '../views/layout';
@@ -47,7 +47,7 @@ export function Missing({kind='page'}:{kind?:string}){
 
 export function Board({id}:{id:string}){
   const {client,openPage,notice}=useWorkspace();
-  const {project,editable}=useSchema();
+  const {project,editable:now}=useSchema(),editable=useSteady(now);
   const query=useRequest({type:'sheet',ref:{project,id}});
   const sheet=useKept(query?.data?.sheet,project+'/'+id,query?.error);
   const edit=usePageEdit(id);

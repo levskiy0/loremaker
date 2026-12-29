@@ -11,7 +11,10 @@ import {ordered,replaced,useAhead,useStaged,type Save} from './inline';
 import {useWorkspace} from './data';
 
 // The name is typed right in the heading. Nothing opens, moves or changes size.
-export function NameEdit({value,save,open,buttonRef}:{value:string,save:Save,open?:number,buttonRef?:ReactRef<HTMLElement>}){
+export function NameEdit({save,...props}:{value:string,save:Save,open?:number,buttonRef?:ReactRef<HTMLElement>}){
+  return <Heading label="Entity name" commit={(before,next)=>save(doc=>replaced(doc,'name',before,next))} {...props}/>;
+}
+export function Heading({value,label,commit:write,open,buttonRef}:{value:string,label:string,commit:(before:string,next:string)=>Promise<unknown>,open?:number,buttonRef?:ReactRef<HTMLElement>}){
   const [shown,run]=useAhead(value);
   const [dirty,mark]=useState(false);
   const [error,warn]=useState('');
@@ -30,7 +33,7 @@ export function NameEdit({value,save,open,buttonRef}:{value:string,save:Save,ope
     typed.current=undefined;
     if(!quiet){warn('');mark(false);if(!next)put(shown)}
     if(!next||next===started.current)return;
-    run(next,()=>save(doc=>replaced(doc,'name',started.current,next))).catch((e:Error)=>{
+    run(next,()=>write(started.current,next)).catch((e:Error)=>{
       if(quiet)notice('Not saved. '+e.message);else{typed.current=next;hold(token.current,true);mark(true);put(next);warn(e.message)}
     });
   }
@@ -38,9 +41,9 @@ export function NameEdit({value,save,open,buttonRef}:{value:string,save:Save,ope
   latest.current=commit;
   // Selecting another record can remove the heading before it loses focus.
   useEffect(()=>()=>latest.current(true),[]);
-  return <div className="ld-name"><h2 aria-label={shown}><div className="ld-text" contentEditable="plaintext-only" suppressContentEditableWarning role="textbox" aria-label="Entity name" aria-invalid={!!error||undefined} spellCheck={false}
+  return <div className="ld-name"><h2 aria-label={shown}><div className="ld-text" contentEditable="plaintext-only" suppressContentEditableWarning role="textbox" aria-label={label} aria-invalid={!!error||undefined} spellCheck={false}
     ref={node=>{field.current=node;if(typeof buttonRef==='function')buttonRef(node);else if(buttonRef)buttonRef.current=node}}
-    onInput={e=>{if(typed.current===undefined)started.current=value;typed.current=e.currentTarget.textContent??'';hold(token.current,true);mark(true)}}
+    onInput={e=>{if(typed.current===undefined)started.current=shown;typed.current=e.currentTarget.textContent??'';hold(token.current,true);mark(true)}}
     onPaste={e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain').replace(/\s+/g,' '))}}
     onBlur={()=>commit()} onKeyDown={e=>{
       if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();commit()}

@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {test,expect,openRecords} from './session';
 import type {Page} from 'playwright/test';
 
 const region=(page:Page)=>page.getByRole('region',{name:'Table',exact:true});
@@ -121,4 +121,26 @@ test('search beside the title and filters narrow the rows together',async({examp
   await expect(names).toHaveCount(some);
   await region(page).getByRole('button',{name:'Clear filters'}).click();
   await expect(cell(page,'Маяк · Name')).toBeVisible();
+});
+
+test('categories that do not fit wait under one button, and the open one never hides',async({fixture:{page,root}})=>{
+  const {mkdir,writeFile}=await import('node:fs/promises'),{dirname,join}=await import('node:path');
+  const {formatDoc,pathFor}=require('../../core/v2/document.cjs');
+  for(let i=1;i<=14;i++)for(const doc of [{lore:2,kind:'category',id:'group-'+i,name:'Large category '+i,order:i,body:''},{lore:2,kind:'entity',id:'thing-'+i,name:'Thing '+i,category:'group-'+i,body:''}]){
+    const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc));
+  }
+  await openRecords(page);
+  const tabs=page.getByRole('navigation',{name:'Categories'}),more=tabs.getByRole('button',{name:/more categories/});
+  await expect(tabs.getByRole('button',{name:'All, 14 records'})).toBeVisible();
+  await expect(more).toBeVisible();
+  const inside=()=>expect.poll(()=>tabs.evaluate(line=>{const end=line.getBoundingClientRect().right;return [...line.querySelectorAll('button')].filter(tab=>getComputedStyle(tab).visibility!=='hidden'&&tab.getBoundingClientRect().right>end+.5).map(tab=>tab.textContent)})).toEqual([]);
+  await inside();
+  await more.click();
+  await page.getByRole('menuitem',{name:/^Large category 9/}).click();
+  await expect(tabs.getByRole('button',{name:'Large category 9, 1 record'})).toHaveAttribute('aria-current','page');
+  await expect(tabs.getByRole('button',{name:'Large category 9, 1 record'})).toBeVisible();
+  await inside();
+  await page.setViewportSize({width:420,height:800});
+  await expect(tabs.getByRole('button',{name:'Large category 9, 1 record'})).toBeVisible();
+  await inside();
 });

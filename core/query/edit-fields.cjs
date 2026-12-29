@@ -179,6 +179,7 @@ function faces(index, scope, { ids, targets }) {
       items.push({ ref: { project, id }, ...face,
         art: typeof doc.art === 'number' || (typeof doc.art === 'string' && /^\d{1,2}$/.test(doc.art)) ? Number(doc.art) : undefined,
         asset: doc.asset ?? (own ? undefined : asset),
+        mark: typeof doc.mark === 'string' ? doc.mark.slice(0,80) : undefined,
         symbol: typeof doc.symbol === 'string' ? doc.symbol.slice(0,80) : own ? undefined : symbol });
     }
     return { revision, items, next: null, complete: true, total: items.length };

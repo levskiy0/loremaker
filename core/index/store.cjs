@@ -227,6 +227,9 @@ function catalog(db, stagingProject, cacheDir) {
   const candidates = prepare('SELECT id FROM unique_values WHERE project=? AND origin=? AND field=? AND digest=? ORDER BY id');
   const assetUses = prepare(`SELECT id, header->>'$.asset.id' AS asset, NULL AS placement FROM documents
       WHERE project=? AND kind IN ('category','entity') AND header->>'$.asset.collection'=?
+    UNION ALL SELECT d.id, t.value->>'$.id', NULL FROM documents d, json_tree(d.header,'$.attributes') t
+      WHERE d.project=? AND d.kind IN ('category','entity') AND instr(d.header,'"collection":')
+        AND t.type='object' AND t.value->>'$.collection'=?
     UNION ALL SELECT d.id, p.value->>'$.asset.id', p.value->>'$.id' FROM documents d,
       json_each(d.header,'$.placements') p WHERE d.project=? AND d.kind='sheet' AND p.value->>'$.asset.collection'=?`);
   const local = () => stagingProject ?? meta.get()?.project;
@@ -276,7 +279,7 @@ function catalog(db, stagingProject, cacheDir) {
       }
     },
     *assetUsages(collection) {
-      yield* assetUses.iterate(local(), collection, local(), collection);
+      yield* assetUses.iterate(local(), collection, local(), collection, local(), collection);
     },
     *uniqueCandidates(origin, field, value, type) {
       const project = local();

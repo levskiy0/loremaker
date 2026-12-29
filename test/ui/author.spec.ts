@@ -39,7 +39,7 @@ test('one key across three views',async({fixture:studio})=>{
   await input('Category name').fill('Weapons');
   await click('Add field');
   await input('Field name').fill('Damage');
-  await choose('Field type','Integer');
+  await choose('Field type','Whole number');
   await input('Default').fill('10');
   await click('Apply field');
   await confirm();
@@ -104,8 +104,9 @@ test('one key across three views',async({fixture:studio})=>{
   await expect(cell).toContainText('120');
   await cell.press('Enter');
   await input('Damage').fill('125');
-  await click('Save');
+  await page.keyboard.press('Enter');
   await expect(cell).toContainText('125');
+  await expect.poll(async()=>(await entities()).find(doc=>doc.id===original.id).attributes).toEqual({damage:125});
   const updated=(await entities()).find(doc=>doc.id===original.id);
   expect(updated).toEqual({...original,attributes:{damage:125},body:source});
   // Someone else changes the same name while it is being typed.
@@ -326,7 +327,7 @@ test('empty Create opens categories first and a late property is editable from t
   const value=input('Property 50');
   await expect(value).toBeFocused();
   await value.fill('101');
-  await click('Save');
+  await page.keyboard.press('Enter');
   await expect(cell).toContainText('101');
 });
 

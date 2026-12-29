@@ -14,7 +14,7 @@ const maxDocuments = 99;
 const prefixes = { category: 'cat', entity: 'ent', relation: 'rel', type: 'type', field: 'field', cohort: 'cohort', sheet: 'sheet' };
 const definitions = new Set(['category', 'field', 'type', 'relation']);
 const primitives = new Set(['text', 'markdown', 'integer', 'number', 'decimal', 'boolean', 'url',
-  'date', 'datetime', 'enum', 'reference', 'list', 'map', 'composite']);
+  'date', 'datetime', 'image', 'file', 'enum', 'reference', 'list', 'map', 'composite']);
 // These hold prose or renderer vocabulary, never a document ID.
 const literal = new Set(['kind', 'lore', 'name', 'body', 'key', 'label', 'title', 'unit', 'description',
   'mode', 'layout', 'renderer', 'children', 'op', 'outcome']);

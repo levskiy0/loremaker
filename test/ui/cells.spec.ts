@@ -1,22 +1,24 @@
-import {test,expect,stored} from './session';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {test,expect,stored,openRecords} from './session';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
-const {formatDoc,pathFor}=require('../../core/v2/document.cjs');
+import type {Page} from 'playwright/test';
+const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
 type Doc=Record<string,any>;
 const make=(kind:string,id:string,rest:Doc={}):Doc=>({lore:2,kind,id,name:id,body:'',...rest});
 async function put(root:string,docs:Doc[]){for(const doc of docs){const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc))}}
 
-test('a number keeps its unit in view and steps by buttons and arrow keys without moving',async({fixture:{page,root}})=>{
+test('a number shows its unit until it is typed and steps by buttons and arrow keys without moving',async({fixture:{page,root}})=>{
   const hero=make('entity','mara',{name:'Mara',category:'people',attributes:{height:180,rate:'0.30'}});
   await put(root,[make('category','people',{name:'People',attributes:[{key:'height',name:'Height',type:'integer',unit:'cm',min:0,max:185},{key:'rate',name:'Rate',type:'decimal',precision:2},{key:'motto',name:'Motto',type:'text'}]}),hero]);
   await page.getByRole('treeitem',{name:'Mara'}).click();
-  const row=page.locator('.li-inspector').getByRole('row').filter({has:page.getByRole('rowheader',{name:'Height'})}),unit=row.getByText('cm').last();
-  const before=await row.boundingBox(),chip=await unit.boundingBox();
+  const row=page.locator('.li-inspector').getByRole('row').filter({has:page.getByRole('rowheader',{name:'Height'})}),unit=row.locator('.lk-unit:visible');
+  const before=await row.boundingBox();
+  await expect(unit).toHaveText('cm');
   await row.getByRole('button',{name:'Edit Height'}).click();
   const field=row.getByRole('textbox',{name:'Height'});
   expect(await row.boundingBox()).toEqual(before);
-  expect(await unit.boundingBox()).toEqual(chip);
+  await expect(unit).toHaveCount(0);
   await field.press('ArrowUp');await field.press('ArrowUp');await field.press('ArrowDown');
   await expect(field).toHaveValue('181');
   await row.getByRole('button',{name:'Increase Height'}).click();
@@ -111,4 +113,66 @@ test('the name is typed in the heading itself, which keeps its place, size and l
   await page.keyboard.press('Enter');
   await expect(name).toHaveText('Mara');
   expect((await stored(root,hero)).name).toBe('Mara');
+});
+
+test('the table names the unit next to the number and drops it while the cell is typed',async({fixture:{page,root}})=>{
+  await put(root,[make('category','people',{name:'People',attributes:[{key:'height',name:'Height',type:'integer',unit:'cm'},{key:'friend',name:'Friend',type:'reference'}]}),
+    make('entity','mara',{name:'Mara',category:'people',attributes:{height:180,friend:{project:parseDoc('project.md',await readFile(join(root,'project.md'))).id,id:'ivar'}}}),make('entity','ivar',{name:'Ivar',category:'people'})]);
+  await openRecords(page);
+  await page.getByRole('navigation',{name:'Categories'}).getByRole('button',{name:/^People/}).click();
+  const cell=page.getByRole('gridcell',{name:'Mara · Height'}),before=await cell.boundingBox();
+  await expect(cell.locator('.lk-unit')).toHaveText('cm');
+  await expect(page.getByRole('gridcell',{name:'Ivar · Height'}).locator('.lk-unit')).toHaveCount(0);
+  // Database marks stay with databases.
+  await expect(page.getByRole('gridcell',{name:'Mara · Name'})).not.toContainText('FK');
+  await cell.dblclick();
+  await expect(cell.getByRole('textbox')).toBeFocused();
+  await expect(cell.locator('.lk-unit')).toHaveCount(0);
+  expect(await cell.boundingBox()).toEqual(before);
+});
+
+// Where the letters stand and how they look, read the same way before and while typing.
+const letters=(node:Element)=>{
+  const input=node.querySelector('input'),style=getComputedStyle(input??node.querySelector('.lr-value,.li-value')!);
+  let x:number,y:number;
+  if(input){const box=input.getBoundingClientRect();x=box.x+parseFloat(style.paddingLeft)+parseFloat(style.borderLeftWidth);y=box.y+box.height/2}
+  else{const range=document.createRange();range.selectNodeContents(node.querySelector('.lr-value,.li-value')!);const box=range.getBoundingClientRect();x=box.x;y=box.y+box.height/2}
+  return {x,y,font:style.fontSize+' '+style.fontWeight+' '+style.fontFamily,digits:style.fontVariantNumeric,color:style.color,spacing:style.letterSpacing};
+};
+test('typing in a cell moves nothing: the same letters stand in the same place',async({fixture:{page,root}})=>{
+  const fields=[{key:'height',name:'Height',type:'integer',unit:'cm'},{key:'motto',name:'Motto',type:'text'},{key:'price',name:'Price',type:'decimal'}];
+  const hero=make('entity','mara',{name:'Mara',category:'people',attributes:{height:1181,motto:'Never late'}});
+  await put(root,[make('category','people',{name:'People',attributes:fields}),hero]);
+  await openRecords(page);
+  await page.getByRole('navigation',{name:'Categories'}).getByRole('button',{name:/^People/}).click();
+  async function still(cell:ReturnType<Page['locator']>,open:()=>Promise<void>,empty=false){
+    const box=await cell.boundingBox(),before=await cell.evaluate(letters);
+    await open();
+    await expect(cell.getByRole('textbox')).toBeFocused();
+    expect(await cell.boundingBox()).toEqual(box);
+    const after=await cell.evaluate(letters);
+    expect(Math.abs(after.x-before.x)).toBeLessThan(.6);expect(Math.abs(after.y-before.y)).toBeLessThanOrEqual(1);
+    if(!empty)expect({...after,x:0,y:0}).toEqual({...before,x:0,y:0});
+    // No frame, and no text painted over as selected.
+    expect(await cell.getByRole('textbox').evaluate((input:HTMLInputElement)=>[getComputedStyle(input).outlineStyle,getComputedStyle(input).boxShadow,input.selectionStart===input.selectionEnd])).toEqual(['none','none',true]);
+    await page.keyboard.press('Escape');
+  }
+  for(const [name,empty] of [['Height'],['Motto'],['Price',true]] as [string,boolean?][]){
+    const cell=page.getByRole('gridcell',{name:'Mara · '+name});
+    await still(cell,()=>cell.dblclick(),empty);
+  }
+  const cell=page.getByRole('gridcell',{name:'Mara · Motto'});
+  // The caret stands at the letter that was pointed at.
+  await cell.dblclick({position:{x:13,y:18}});
+  await page.keyboard.type('Almost ');
+  await page.keyboard.press('Enter');
+  // From the first frame after saving, the old text never comes back.
+  const seen=await cell.evaluate(node=>new Promise<string[]>(done=>{const list:string[]=[];const until=performance.now()+900;const look=()=>{const input=node.querySelector('input');list.push(input?input.value:node.textContent!);performance.now()<until?requestAnimationFrame(look):done([...new Set(list)])};look()}));
+  expect(seen).toEqual(['Almost Never late']);
+  await cell.click();
+  const panel=page.locator('.li-inspector');
+  for(const [name,empty] of [['Height'],['Motto'],['Price',true]] as [string,boolean?][]){
+    const row=panel.getByRole('row').filter({has:page.getByRole('rowheader',{name})}),value=row.getByRole('cell').first();
+    await still(value,()=>row.getByRole('button',{name:'Edit '+name}).click(),empty);
+  }
 });

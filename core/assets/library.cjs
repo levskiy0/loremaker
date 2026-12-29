@@ -160,6 +160,15 @@ function inspect(bytes, name) {
   return info;
 }
 
+// Any other file is kept as it is and never opened by the project. Its ending
+// only names it, and one that the index would read becomes a longer word.
+function inspectFile(bytes, name) {
+  if (bytes.length > maxBytes) fail('ASSET_TOO_LARGE');
+  if (!bytes.length) invalid();
+  const extension = /\.([a-z0-9]{1,12})$/i.exec(name)?.[1].toLowerCase() ?? 'bin';
+  return { type: 'file', extension: extension === 'md' ? 'markdown' : extension };
+}
+
 // Never follow a link out of the collection folder.
 function assetFile(root, collection, name) {
   const file = path.join(root, 'assets', collection, name);
@@ -212,8 +221,16 @@ async function render(bytes, info, size) {
   }
 }
 
+// Values of image and file fields, however deep a list or a group holds them.
+function* attributeAssets(value, depth = 0) {
+  if (value === null || typeof value !== 'object' || depth > 16) return;
+  if (typeof value.collection === 'string' && typeof value.id === 'string') yield { collection: value.collection, id: value.id };
+  for (const item of Object.values(value)) yield* attributeAssets(item, depth + 1);
+}
+
 // Asset refs on published documents: entity and category images, placement overrides.
 function* assetRefs(doc) {
+  if (doc.kind === 'entity' || doc.kind === 'category') yield* attributeAssets(doc.attributes);
   if ((doc.kind === 'entity' || doc.kind === 'category') && doc.asset) yield doc.asset;
   if (doc.kind === 'sheet') for (const item of doc.placements ?? []) if (item.asset) yield item.asset;
 }
@@ -254,7 +271,9 @@ const asset = z.strictObject({ collection: id, id });
 const cursor = z.string().max(128).nullable().optional();
 const limit = z.int().min(1).max(100).optional();
 const assetFields = {
-  assets: { collection: id.optional(), text: z.string().max(256).optional(), tag: z.string().max(64).optional(), limit, cursor },
+  assets: { collection: id.optional(), text: z.string().max(256).optional(), tag: z.string().max(64).optional(), kind: z.enum(['image', 'file']).optional(), limit, cursor },
+  assetInfo: { assets: z.array(asset).min(1).max(100) },
+  assetFile: { asset },
   assetUsages: { asset, limit, cursor },
   images: { ids: z.array(id).max(100), sheet: id.optional(), project: id.optional() },
   thumbnail: { asset, size: z.union([z.literal(32), z.literal(64), z.literal(128), z.literal(256)]), project: id.optional() }
@@ -263,6 +282,7 @@ const changes = z.discriminatedUnion('action', [
   z.strictObject({
     action: z.literal('import'), collection: id, collectionName: z.string().min(1).max(256).optional(),
     name: z.string().min(1).max(255), data: z.base64().max(Math.ceil(maxBytes / 3) * 4 + 8),
+    as: z.enum(['image', 'file']).optional(),
     tags: z.array(z.string().min(1).max(64)).max(20).optional(), assetId: id.optional()
   }),
   z.strictObject({ action: z.literal('delete'), collection: id, id })
@@ -281,6 +301,38 @@ const collection = (index, key) => {
   return doc?.kind === 'collection' ? doc : undefined;
 };
 
+// What a page may show about a file without opening it.
+function describe(key, { id: item, name, tags = [], type, width, height, bytes, path: file }) {
+  return { asset: { collection: key, id: item }, name: name ?? item, tags,
+    ...(type && { type, width, height, bytes }), extension: file.split('.').pop() };
+}
+
+function assetInfo(index, scope, { assets: wanted }) {
+  return unrestricted(index, scope, context => ({
+    revision: context.revision,
+    items: wanted.map(target => {
+      const item = context.document(target.collection) &&
+        collection(index, target.collection)?.items?.find(item => item.id === target.id);
+      return item ? describe(target.collection, item) : { asset: target, missing: true };
+    })
+  }));
+}
+
+// The original, for a viewer or a copy on the person's disk.
+function assetFileOf(index, scope, { asset: target }) {
+  return unrestricted(index, scope, context => {
+    const { revision } = context;
+    const item = context.document(target.collection) &&
+      collection(index, target.collection)?.items?.find(item => item.id === target.id);
+    const source = item && assetFile(index.root, target.collection, item.path);
+    const bytes = source && load(source);
+    if (!bytes) return { revision, state: 'missing' };
+    const { name, type, extension } = describe(target.collection, item);
+    return { revision, state: 'ready', name: name + '.' + extension,
+      type: type === 'svg' ? 'image/svg+xml' : mime[type] ?? 'application/octet-stream', data: bytes.toString('base64') };
+  });
+}
+
 function assets(index, scope, { cursor: handle, limit: size = 50, ...query }) {
   return unrestricted(index, scope, context => {
     const { db, project, revision } = context;
@@ -295,13 +347,12 @@ function assets(index, scope, { cursor: handle, limit: size = 50, ...query }) {
       if (query.collection && key !== query.collection) continue;
       for (const item of collection(index, key).items ?? []) {
         if (position++ < at) continue;
+        if ((item.type === 'file') !== (query.kind === 'file')) continue;
         const tags = item.tags ?? [];
         if ((query.tag && !tags.includes(query.tag)) ||
             (needle && ![item.name ?? item.id, ...tags].some(text => text.toLowerCase().includes(needle)))) continue;
         if (items.length === size) { next = resume.next({ at: position - 1 }); break outer; }
-        const { type, width, height } = item;
-        items.push({ asset: { collection: key, id: item.id }, name: item.name ?? item.id, tags,
-          ...(type && { type, width, height }) });
+        items.push(describe(key, item));
       }
     }
     return { items, collections, next, complete: !next, total: null, revision };
@@ -391,7 +442,7 @@ async function thumbnail(index, scope, { asset: target, size }) {
   return { revision, state: 'ready', ...image };
 }
 
-const assetReads = { assets, assetUsages, images, thumbnail };
+const assetReads = { assets, assetInfo, assetFile: assetFileOf, assetUsages, images, thumbnail };
 
 // Read-only queries about another attached project go to its own session.
 async function assetQuery({ project: target, ...query }, { project, primary, registry, signal }) {
@@ -425,11 +476,11 @@ function install(root, key, name, bytes) {
 async function changeAsset(input, host) {
   const parsed = changes.parse(input);
   const bytes = parsed.action === 'import' && Buffer.from(parsed.data, 'base64');
-  const info = bytes && inspect(bytes, parsed.name);
+  const info = bytes && (parsed.as === 'file' ? inspectFile(bytes, parsed.name) : inspect(bytes, parsed.name));
   for (let attempt = 1; ; attempt++) {
     try { return await applyAsset(parsed, bytes, info, host); }
     catch (error) {
-      if (attempt === 4 || !['CONFLICT', 'STALE_BASE', 'INDEX_PENDING'].includes(error.code)) throw error;
+      if (attempt === 8 || !['CONFLICT', 'STALE_BASE', 'INDEX_PENDING'].includes(error.code)) throw error;
       await delay(100 * attempt);
     }
   }
@@ -476,7 +527,9 @@ async function applyAsset(parsed, bytes, info, { root, preview, commit, verify }
   const hash = sha(bytes);
   const previous = parsed.assetId && items.find(item => item.id === parsed.assetId);
   if (parsed.assetId && !previous) fail('NOT_FOUND');
+  const { extension: ending, ...details } = info;
   const same = !previous && items.find(item => {
+    if ((item.type === 'file') !== (info.type === 'file')) return false;
     if (item.hash) return item.hash === hash;
     const source = assetFile(root, key, item.path);
     const data = source && load(source);
@@ -490,13 +543,13 @@ async function applyAsset(parsed, bytes, info, { root, preview, commit, verify }
     }
     return { asset: { collection: key, id: same.id }, deduplicated: true };
   }
-  const assetId = previous?.id ?? 'img-' + randomUUID();
-  const extension = info.type === 'jpeg' ? 'jpg' : info.type;
+  const assetId = previous?.id ?? (info.type === 'file' ? 'file-' : 'img-') + randomUUID();
+  const extension = ending ?? (info.type === 'jpeg' ? 'jpg' : info.type);
   const stem = previous ? assetId + '-' + hash.slice(0, 12) : assetId;
   const item = {
     ...previous, id: assetId, name: previous?.name ?? (parsed.name.replace(/\.[^.]*$/, '') || assetId),
     path: stem + '.' + extension, ...(parsed.tags && { tags: parsed.tags }),
-    ...info, bytes: bytes.length, hash
+    ...details, bytes: bytes.length, hash
   };
   const blocking = await publish(previous ? items.map(other => other === previous ? item : other) : [...items, item]);
   if (blocking) fail(blocking[0].code);

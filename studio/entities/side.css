@@ -1,0 +1,25 @@
+/* A panel for what is picked on a page. The record panel sets the look. */
+.la-kind{display:grid;place-items:center;flex:none}.la-kind svg{width:17px;height:17px}
+.la-side .li-glyph svg{width:20px;height:20px}
+.la-side>.lk-body>.li-actions{margin:0;padding-bottom:var(--lk-section)}
+.la-side>.lk-body>:last-child{border-bottom:0}
+.la-form{border:0;margin:0;padding:0;min-width:0}
+.la-side>.lk-body>:first-child:not(.le-intro){padding-top:var(--lk-section)}
+/* Values stand on the same line as in the property table: name, then value. */
+.lk-kit .la-form .lk-field{grid-template-columns:calc(38% - 8px) minmax(0,1fr);gap:8px;min-height:34px;padding-block:1px;border-top:1px solid var(--lk-divider)}
+.lk-kit .la-form>.lk-field:is(:first-child,.lw-todo+*){border-top:0}
+.la-form .lk-field>.lk-label{font-size:13px;font-weight:460}
+.lk-kit .la-form .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number){min-height:30px;font-size:13px}
+.lk-kit .la-form .lk-field :is(.lk-input,.lk-combo,.lk-tags):not(:hover,:focus,:focus-within,[aria-expanded=true]){box-shadow:none;background:none}
+.la-form>.li-section>[id]{display:grid;gap:8px;min-width:0}.la-form>.li-section>[id][hidden]{display:none}
+.la-form>.li-section>[id]>.lk-button{justify-self:start}
+.la-form>.li-section h3{font-size:15px}.la-form>.li-section [id]>h3{font-size:13px;margin:8px 0 0}
+.la-fields :is(th,td):last-child{width:84px}
+.la-fields small{display:block;margin-left:8px}
+.la-fields th>svg{margin-right:9px!important}
+.la-fields tbody th:has(.la-typed){display:table-cell;white-space:nowrap}
+.lk-kit .la-typed{width:calc(100% - 23px);height:30px;padding:0 6px;margin-left:-6px;border:0;border-radius:6px;background:none;color:inherit;font:inherit;letter-spacing:inherit;outline:none;box-shadow:none}
+.lk-kit .la-typed:hover{background:var(--lk-hover)}.lk-kit .la-typed:focus{background:var(--lk-cell);color:var(--lk-text)}
+.la-tools{display:flex;justify-content:flex-end;gap:0}.lp-props.la-fields .la-tools .lk-button{width:26px}
+.la-fields .la-new th{width:auto;color:var(--lk-muted);border-bottom:0}
+.la-options .lk-field{grid-template-columns:calc(38% - 8px) minmax(0,1fr)}

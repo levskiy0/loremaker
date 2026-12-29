@@ -113,15 +113,15 @@ dialog::backdrop{background:#07091080}
   .ls-dock .ls-name{display:none}
 }
 @media(max-width:770px){
-  .ls-shell[data-inspect=true]{display:grid;grid-template:minmax(0,1fr) minmax(0,58dvh)/minmax(0,1fr)}
-  .ls-shell[data-inspect=true]:has(.la-editor){grid-template-rows:minmax(0,1fr) minmax(0,84dvh)}
-  .ls-shell[data-inspect=true] :is(.la-step,.la-rail,.la-zoom,.la-scope,.la-stats,.ls-tools [aria-label=Create]){display:none}
-  .ls-shell[data-inspect=true] .la-inspector{
+  .ls-shell:has(>.la-inspector){display:grid;grid-template:minmax(0,1fr) minmax(0,58dvh)/minmax(0,1fr)}
+  .ls-shell:has(>.la-inspector .la-editor){grid-template-rows:minmax(0,1fr) minmax(0,84dvh)}
+  .ls-shell:has(>.la-inspector) :is(.la-step,.la-rail,.la-zoom,.la-scope,.la-stats,.ls-tools [aria-label=Create]){display:none}
+  .ls-shell:has(>.la-inspector) .la-inspector{
     position:relative;z-index:5;width:100%;height:auto;min-height:0;border:0;border-top:1px solid #454b59;
     border-radius:18px 18px 0 0;overflow:hidden;box-shadow:0 -10px 34px #0006;
   }
-  .ls-shell[data-inspect=true] .la-inspector::before{content:"";position:absolute;z-index:1;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:9px;background:#5c6375}
-  .ls-shell[data-inspect=true] :is(.la-editor,.la-inspector>.lk-drawer){height:100%}
+  .ls-shell:has(>.la-inspector) .la-inspector::before{content:"";position:absolute;z-index:1;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:9px;background:#5c6375}
+  .ls-shell:has(>.la-inspector) :is(.la-editor,.la-inspector>.lk-drawer){height:100%}
   .ls-shell .lk-drawer>header{padding-top:16px}
 }
 @media(pointer:coarse){.lk-kit :is(input,textarea,.lk-input){font-size:16px}}

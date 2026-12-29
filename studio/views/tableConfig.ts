@@ -30,7 +30,7 @@ export function useTableConfig(project:string){
     }};
 }
 
-const natural:Record<string,number>={name:300,boolean:110,key:90,integer:120,number:120,decimal:130,date:140,reference:200,relation:210,category:170,sql:180};
+const natural:Record<string,number>={name:300,boolean:110,key:90,integer:120,number:120,decimal:130,date:140,reference:200,relation:210,category:170,sql:180,image:120,file:200};
 export const naturalWidth=(column:Binding)=>column.key==='name'&&!column.origin?natural.name:column.definition?.options?160:natural[column.type]??190;
 
 // Rows of different categories share the columns that several of them have.
@@ -53,7 +53,7 @@ export function sharedColumns(sets:Iterable<Binding[]>):Shared[]{
 
 export type Rule={id:string,field?:Binding,values?:Scalar[],text?:string,min?:string,max?:string};
 export const optionsOf=(field:Binding)=>field.definition?.options?.map(option=>({id:optionKey(option),name:optionName(option)}));
-export const filterable=(field:Binding)=>!['reference','relation','composite','map','list','markdown'].includes(field.type);
+export const filterable=(field:Binding)=>!['reference','relation','composite','map','list','markdown','image','file'].includes(field.type);
 const numeric=(text?:string)=>{const value=Number(text?.trim().replace(',','.'));return text?.trim()&&Number.isFinite(value)?value:undefined};
 // An unfinished condition is not a filter yet, so it hides nothing.
 export function clauseOf({field,values,text,min,max}:Rule):Predicate|undefined{

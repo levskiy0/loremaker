@@ -63,7 +63,7 @@
 .la-inspector .li-actions{gap:7px}
 .la-inspector .li-actions .lk-button{padding-inline:10px}
 .la-library{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-height:0;flex:1;border-top:1px solid var(--lk-divider)}
-.la-wiki{min-height:0;overflow:auto}
+.la-wiki{min-height:0;overflow:auto;scrollbar-gutter:stable}
 .la-wiki .la-editor{height:100%}
 .la-wiki .la-editor>:is(header,.lk-body,footer){padding-inline:max(var(--lk-gutter),(100% - 770px)/2)}
 .la-article{max-width:830px;margin:auto;padding:24px clamp(18px,4vw,50px)}
@@ -103,7 +103,7 @@
 .lk-kit .lp-props :is(.lp-cell,.lk-input,.lk-combo){width:100%;min-height:30px;padding:4px 8px;text-align:left;font-size:13px}
 .lk-kit .lp-props .lk-combo:not(:hover,:focus,[aria-expanded=true]){box-shadow:none;background:none}
 .lk-kit .lp-props :is(.lk-input,.lk-combo):is(:focus,:hover,[aria-expanded=true]){box-shadow:none;outline:none;background:none}
-.lk-kit .lp-props .lk-input{height:30px;min-height:30px;border:0;border-radius:0;box-shadow:none;background:none;line-height:1.5}
+.lk-kit .lp-props .lk-input{font-variant-numeric:tabular-nums;height:30px;min-height:30px;border:0;border-radius:0;box-shadow:none;background:none;line-height:1.5}
 .lp-props td:nth-child(2){position:relative}
 .lp-props td:has(>:is(.lk-input,.lk-field,.lk-combo):focus,>.lk-combo[aria-expanded=true]){background:var(--lk-cell)}
 .lp-props .lp-cell:hover{background:var(--lk-hover)}
@@ -186,5 +186,7 @@
   .lp-frame[data-wide] :is(th,td):first-child:not([colspan]){position:sticky;left:0;z-index:2;width:min(150px,42cqw);padding-right:10px;background:var(--lk-workspace)}
   .lp-frame[data-wide] .lp-open .ld-value{position:sticky;left:0;width:100cqw}
 }
-.lk-kit .lp-name{padding:2px 6px;margin-left:-6px;border-radius:5px;font:inherit;color:inherit;text-align:left}
-.lp-name:hover{background:var(--lk-hover);color:var(--lk-text)}
+.lk-kit .lp-field{padding:2px 6px;margin-left:-6px;border-radius:5px;font:inherit;color:inherit;text-align:left}
+.lk-kit .lp-field:hover{background:var(--lk-hover);color:var(--lk-text)}
+.lk-kit .lp-props .lk-number{font-variant-numeric:tabular-nums}
+.lk-kit .lp-props .lk-input::placeholder{color:inherit;opacity:.4}

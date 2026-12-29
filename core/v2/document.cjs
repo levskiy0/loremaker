@@ -39,19 +39,24 @@ const isObject = value => !!value && typeof value === 'object' && !Array.isArray
 const optional = (value, valid) => value === undefined || valid(value);
 const isKey = value => typeof value === 'string' && stableKey.test(value);
 
+const extension = /^[a-z0-9][a-z0-9_-]*\.([a-z0-9]{1,12})$/, picture = /^(?:png|webp|jpe?g|svg)$/;
 const isAsset = value => isObject(value) && Object.keys(value).length === 2 &&
   [value.collection, value.id].every(isKey);
 
-// An item names a plain file in its own folder, never a path.
+// An item names a plain file in its own folder, never a path. A Markdown name
+// is refused, because the index would read that file as a document.
+function isFileName({ path, type }) {
+  const [, end] = extension.exec(path) ?? [];
+  return typeof path === 'string' && !!end && (type === 'file' ? end !== 'md' : picture.test(end));
+}
 function checkCollection({ items = [] }) {
   const ids = new Set();
   if (!Array.isArray(items)) fail('INVALID_ASSET', 'Expected a list of items');
   for (const item of items) {
-    if (!isObject(item) || !isKey(item.id) || ids.has(item.id) || typeof item.path !== 'string' ||
-        !/^[a-z0-9][a-z0-9_-]*\.(?:png|webp|jpe?g|svg)$/.test(item.path) ||
+    if (!isObject(item) || !isKey(item.id) || ids.has(item.id) || !isFileName(item) ||
         !optional(item.name, value => typeof value === 'string') ||
         !optional(item.tags, value => Array.isArray(value) && value.every(tag => typeof tag === 'string'))) {
-      fail('INVALID_ASSET', 'Expected a unique ID and an image file name in the collection folder');
+      fail('INVALID_ASSET', 'Expected a unique ID and a plain file name in the collection folder');
     }
     ids.add(item.id);
   }

@@ -50,16 +50,26 @@ test('the article has a contents list, tables and tools that keep the text in pl
   await page.getByRole('button',{name:'Open in Wiki'}).click();
   await expect(page.getByRole('navigation',{name:'Contents'}).getByRole('link')).toHaveText(['Port','Tides']);
   const top=(await article(page).boundingBox())!.y;
-  await article(page).getByText('High').click();
-  const bar=page.getByRole('toolbar',{name:'Formatting'});
-  await expect(bar).toBeVisible();
-  expect((await article(page).boundingBox())!.y).toBe(top);
-  await page.keyboard.press('End');await page.keyboard.press('Enter');
-  await bar.getByRole('button',{name:'Table'}).click();
-  await page.keyboard.type('Hour');await page.keyboard.press('Tab');await page.keyboard.type('Level');
-  await expect(bar.getByRole('button',{name:'+ Row'})).toBeVisible();
-  await page.keyboard.press('Escape');
+  const word=article(page).getByText('High'),bar=page.getByRole('toolbar',{name:'Formatting'});
+  await word.click();
+  // A caret alone asks for no tools. They come to the words that are selected.
   await expect(bar).toHaveCount(0);
+  await word.dblclick({position:{x:8,y:10}});
+  await expect(bar).toBeInViewport({ratio:1});
+  const tools=(await bar.boundingBox())!,line=(await word.boundingBox())!;
+  expect(tools.y+tools.height).toBeLessThanOrEqual(line.y+4);
+  expect(line.y-tools.y-tools.height).toBeLessThan(24);
+  expect((await article(page).boundingBox())!.y).toBe(top);
+  // The word is the whole line, so stepping right leaves the caret at its end.
+  await page.keyboard.press('ArrowRight');await page.keyboard.press('Enter');
+  await expect(bar).toHaveCount(0);
+  await page.getByRole('button',{name:'Add a block'}).click();
+  await page.getByRole('group',{name:'Blocks'}).getByRole('button',{name:'Table'}).click();
+  await page.keyboard.type('Hour');await page.keyboard.press('Tab');await page.keyboard.type('Level');
+  const table=page.getByRole('toolbar',{name:'Table'});
+  await expect(table.getByRole('button',{name:'+ Row'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(table).toHaveCount(0);
   await expect.poll(()=>saved()).toMatch(/^# Port\n\nText\n\n## Tides\n\nHigh\n\n\| Hour +\| Level +\|/);
 });
 test('an outside change shows up, and never replaces words being typed',async({fixture})=>{

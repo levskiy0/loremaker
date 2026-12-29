@@ -14,7 +14,7 @@
 .lk-kit .lx-who .lk-segmented{background:none;padding:0}
 .lx-learn{display:grid;gap:10px;margin-top:12px;padding:12px 14px;border-radius:12px;background:#ffffff0a}
 .lx-learn strong{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:590}
-.lp-side .lx-learn li{padding:1px 0;border:0;color:var(--lk-secondary)}
+.la-side .lx-learn li{padding:1px 0;border:0;color:var(--lk-secondary)}
 .lx-learn>div{display:flex;gap:6px}
 .lx-learn>div:empty{display:none}
 .lx-need{display:grid;grid-template-columns:minmax(0,1fr) 112px 28px;align-items:center;gap:6px;min-height:34px}

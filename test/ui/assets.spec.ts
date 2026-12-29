@@ -72,7 +72,7 @@ test('a record without its own picture shows the one of its category',async({exa
   await expect(images(page).getByRole('option',{name:'Docker',selected:true})).toBeVisible();
   await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model'}).click();
   await page.getByRole('region',{name:'Data model'}).getByRole('button',{name:/^Category Services/}).click();
-  await page.getByRole('complementary',{name:'Category Services'}).getByRole('button',{name:'Edit'}).click();
+  await page.getByRole('complementary',{name:'Category Services'}).getByRole('button',{name:'All settings'}).click();
   const editor=page.getByRole('dialog');
   await editor.getByRole('button',{name:'Images',exact:true}).click();
   await editor.getByRole('option',{name:'Docker'}).click();

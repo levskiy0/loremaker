@@ -22,7 +22,7 @@ const bytes=async(root:string)=>{
 const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
 const diagram=(page:Page)=>page.getByRole('region',{name:/^Process /});
 const step=(page:Page,name:string|RegExp)=>diagram(page).getByRole('button',{name:typeof name==='string'?new RegExp('^'+name+', '):name});
-const side=(page:Page)=>page.locator('.lw-side');
+const side=(page:Page)=>page.locator('.la-side');
 const trial=(page:Page)=>page.getByRole('complementary',{name:'Try the process'});
 async function choose(page:Page,label:string,option:string|RegExp){
   await side(page).getByRole('combobox',{name:label,exact:true}).click();
@@ -31,10 +31,10 @@ async function choose(page:Page,label:string,option:string|RegExp){
 async function add(page:Page,kind:string){
   await page.getByRole('button',{name:'Add step'}).click();
   await page.getByRole('menuitem',{name:kind,exact:true}).click();
-  await expect(side(page).getByLabel('Name',{exact:true})).toHaveValue(kind);
+  await expect(side(page).getByRole('textbox',{name:'Name',exact:true})).toHaveText(kind);
 }
 async function name(page:Page,text:string){
-  const field=side(page).getByLabel('Name',{exact:true});
+  const field=side(page).getByRole('textbox',{name:'Name',exact:true});
   await field.fill(text);await field.press('Enter');
   await expect(step(page,text)).toBeVisible();
 }

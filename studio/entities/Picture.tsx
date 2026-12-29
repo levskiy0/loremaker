@@ -7,10 +7,12 @@ import type {Asset} from '../pages/types';
 import {AssetImage,AssetPicker} from './AssetPicker';
 import type {Size} from './thumbnails';
 import type {Entity} from './Drafts';
+import {Mark} from './Mark';
 
 declare const __LORE_SYMBOLS__:IconGroups;
-const groups=typeof __LORE_SYMBOLS__==='undefined'?{}:__LORE_SYMBOLS__;
-const symbols=new Set(Object.values(groups).flat());
+export const symbolSets:IconGroups=typeof __LORE_SYMBOLS__==='undefined'?{}:__LORE_SYMBOLS__;
+const symbols=new Set(Object.values(symbolSets).flat());
+export const isSymbol=(id:unknown):id is string=>typeof id==='string'&&symbols.has(id);
 const names=['Tide key','Compass','Echo vial','Bell','Mara','North lock','Harbor','Salt house',
   'Admiral','Nera','Ivar','Red mask','Lighthouse','North Star','Island','Temple',
   'Shell','Charter','Saber','Clock','Wave','Order of the Sun','Storm','Ravens'];
@@ -33,9 +35,11 @@ export function Picture({art,symbol,asset,size}:{art?:unknown,symbol?:unknown,as
 export function Glyph({face,doc,size}:{size?:Size,face?:Face,doc?:Partial<Entity>}){
   // The face already falls back to the category's symbol.
   const own=doc&&(doc.art!==undefined||doc.symbol!==undefined||doc.asset!==undefined)?doc:undefined;
-  return <span className="li-glyph" style={{'--li-color':tint(face?.category,face?.color)} as CSSProperties}>
+  const mark=doc?doc.mark:face?.mark;
+  const glyph=<span className="li-glyph" style={{'--li-color':tint(face?.category,face?.color)} as CSSProperties}>
     <Picture art={own?own.art:face?.art} symbol={own?own.symbol:face?.symbol} asset={own?own.asset:face?.asset} size={size}/>
   </span>;
+  return isSymbol(mark)?<span className="li-marked">{glyph}<Mark id={mark}/></span>:glyph;
 }
 export type PictureChoice={art?:number,symbol?:string,asset?:Asset};
 // Project images, bundled icons and, for records, the bundled art.
@@ -46,7 +50,7 @@ export function PictureTabs({value,change,art,remove}:{value:{art?:unknown,symbo
       {['Images','Icons',...art?['Art']:[]].map(name=><Button key={name} aria-pressed={tab===name} onClick={()=>open(name)}>{name}</Button>)}</div>
       {remove&&<Button onClick={remove}><Trash2 size={14}/>Remove image</Button>}
     </div>
-    {tab==='Icons'?<IconPicker groups={groups} value={typeof value.symbol==='string'?value.symbol:''} onChange={symbol=>pick({symbol})}/>:
+    {tab==='Icons'?<IconPicker groups={symbolSets} value={typeof value.symbol==='string'?value.symbol:''} onChange={symbol=>pick({symbol})}/>:
       tab==='Images'?<AssetPicker value={value.asset as Asset|undefined} onChange={asset=>pick({asset})}/>:
       <div className="ln-gallery">{names.map((name,i)=><button type="button" aria-label={name} title={name} key={i}
         aria-pressed={String(i)===String(value.art)} onClick={()=>pick({art:i})}><Picture art={i}/></button>)}</div>}</>;

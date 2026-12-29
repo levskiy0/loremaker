@@ -7,7 +7,7 @@ export type TableView={id:string,name:string,category:string,source:'children'|'
 // A shared column (any) reads the same key from every category that has it.
 export type Binding=Column & {definition?:Attribute,any?:boolean};
 export type Change={ops:Operation[],undo:Operation[]};
-export type Cell={id:string,column:Binding,raw:string,base:string,error?:string,creating?:Entity,value?:Ref|string};
+export type Cell={id:string,column:Binding,raw:string,base:string,error?:string,creating?:Entity,value?:Ref|string|{collection:string,id:string}};
 export type Paste={base:string,text:string,category:string,header?:boolean,mapping?:{layout:string,keys:string[]}};
 export type RowDraft={
   owner?:string,viewId?:string,category?:string,
@@ -118,7 +118,7 @@ function setValue(doc:Entity,column:Binding,value:unknown){
 export async function editRow(client:SessionClient,project:string,cell:Cell):Promise<Change>{
   const {id,base,raw,column,creating}=cell;
   const ref={project,id};
-  const value=isReference(column)?cell.value:coerce(column,raw);
+  const value=isReference(column)||column.type==='image'||column.type==='file'?cell.value:coerce(column,raw);
   const original=creating??await readDocument(client,ref,base) as Entity;
   if(original.kind!=='entity')throw Error('Row unavailable.');
   const patch=setValue(original,column,value);

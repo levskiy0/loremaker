@@ -1,3 +1,4 @@
+import {TabLine,type LineTab} from '../kit/TabLine';
 import {useMemo} from 'react';
 import {EditableRows} from '../views/EditableRows';
 import {useKept,useRequest,useWorkspace} from './data';
@@ -20,13 +21,11 @@ export function Table(){
   const total=roots.reduce((sum,item)=>sum+totalOf(item),0);
   // Subcategories follow their open parent, so the line stays short.
   const shown=roots.flatMap(root=>folder&&inside(root).includes(folder)?flatten([root]):[root]);
-  const tab=(id:string|undefined,name:string,count:number,child?:boolean)=><button type="button" key={id??''} data-child={child||undefined}
-    aria-current={folder===id?'page':undefined} aria-label={name+', '+count+(count===1?' record':' records')}
-    onClick={()=>openFolder(id)}>{name}<small>{count}</small></button>;
+  const tab=(id:string|undefined,name:string,count:number,child?:boolean):LineTab=>({id:id??'',name,count,child,label:name+', '+count+(count===1?' record':' records')});
+  const line=[tab(undefined,'All',total),...folder&&!all.some(item=>item.id===folder)?[tab(folder,known?.items.find(item=>item.ref.id===folder)?.name??'…',0)]:[],
+    ...shown.map(item=>tab(item.id,item.name,item.id===folder||!roots.includes(item)?item.total:totalOf(item),!roots.includes(item)))];
   return <section className="lr-main lr-page" aria-label="Table">
     <EditableRows key={folder??''} folder={folder} title="Knowledge base" kinds={kinds}
-      tabs={roots.length?<nav className="lr-tabs" aria-label="Categories">{tab(undefined,'All',total)}
-        {folder&&!all.some(item=>item.id===folder)&&tab(folder,known?.items.find(item=>item.ref.id===folder)?.name??'…',0)}
-        {shown.map(item=>tab(item.id,item.name,item.id===folder||!roots.includes(item)?item.total:totalOf(item),!roots.includes(item)))}</nav>:undefined}/>
+      tabs={roots.length?<TabLine label="Categories" tabs={line} active={folder??''} onOpen={id=>openFolder(id||undefined)}/>:undefined}/>
   </section>;
 }

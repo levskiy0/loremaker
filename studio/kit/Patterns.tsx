@@ -128,7 +128,7 @@ export function InfoPopover({label,children}:{label:string, children:ReactNode})
   </Popover.Root>;
 }
 
-export type Command = {name:string,icon?:ReactNode} & ({run:()=>void} | {items:Command[]});
+export type Command = {name:string,icon?:ReactNode,hint?:string} & ({run:()=>void} | {items:Command[]});
 export function SplitButton({label,action,onClick,commands,disabled}:{
   label:string, action:ReactNode, onClick:()=>void, commands:Command[], disabled?:boolean
 }) {
@@ -207,9 +207,9 @@ export function Menu({label,commands,disabled,split,icon,text,open:controlled,on
             else return;
             e.preventDefault();
           }}>
-          {items.map((command,i)=><Button key={command.name} role="menuitem" tabIndex={-1}
+          {items.map((command,i)=><Button key={i+command.name} role="menuitem" tabIndex={-1}
             aria-haspopup={'items' in command?'menu':undefined} onClick={()=>choose(command,i)}>
-            <span>{command.icon}{command.name}</span>{'items' in command && <ChevronRight size={15}/>}
+            <span>{command.icon}{command.name}</span>{command.hint&&<small>{command.hint}</small>}{'items' in command && <ChevronRight size={15}/>}
           </Button>)}
           {!!trail.length && <Button role="menuitem" tabIndex={-1} onClick={back}><ArrowLeft size={15}/>Back</Button>}
         </Popover.Content>

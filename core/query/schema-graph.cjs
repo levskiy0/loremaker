@@ -49,7 +49,8 @@ function declarations(doc, docs) {
 }
 
 function describe(doc, schema, docs, ref) {
-  const node = { ref: ref(doc.id), kind: doc.kind, name: typeof doc.name === 'string' ? doc.name : doc.id };
+  const node = { ref: ref(doc.id), kind: doc.kind, name: typeof doc.name === 'string' ? doc.name : doc.id,
+    ...(typeof doc.role === 'string' && { role: doc.role }) };
   const owner = doc.kind === 'category' ? schema.categories.get(doc.id)
     : doc.kind === 'relation' ? schema.relations.get(doc.id) : null;
   if (!owner) {

@@ -1,0 +1,19 @@
+.li-marked{position:relative;display:grid;flex:none}
+.li-mark{position:absolute;z-index:1;top:-4px;right:-4px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;
+  background:var(--mark);color:#171920;box-shadow:0 0 0 2px var(--lk-panel);pointer-events:none}
+.lk-kit .li-mark .icon{width:64%;height:64%;stroke-width:2.4}
+:is(.lb-row,.lr-lead,.lq-list,.ly-title,.lz-bar,.lz-undated,.la-matches,.lt-targets,.lx-who,.li-row) .li-mark{top:-3px;right:-3px;width:12px;height:12px;box-shadow:0 0 0 1.5px var(--lk-panel)}
+.la-world .li-mark{top:2%;right:2%;width:clamp(13px,34%,24px);height:auto;aspect-ratio:1;box-shadow:0 0 0 2px var(--lk-workspace)}
+.la-world .li-mark:where(.lv-card *,.la-node:has(.lv-card)>*){top:-8px;right:-8px;width:20px}
+.li-mark:is([data-mark=star],[data-mark=heart],[data-mark=flag],[data-mark=shield],[data-mark=bell]) .icon{fill:currentColor}
+.li-marksign{display:grid;width:17px;height:17px}.li-marksign .icon{width:100%;height:100%}
+.lk-menu.li-marks{width:226px;padding:10px 12px 12px;display:block}
+.lk-menu.li-marks[data-all]{width:min(360px,calc(100vw - 16px))}
+.li-marks header{display:flex;align-items:center;gap:4px;min-height:32px;margin-bottom:6px}.li-marks header strong{flex:1}
+.li-marks>[role=group]{display:grid;grid-template-columns:repeat(6,1fr);gap:2px}
+.li-marks>[role=group] button{display:grid;place-items:center;aspect-ratio:1;border:0;border-radius:7px;background:none;color:var(--lk-text);cursor:pointer}
+.li-marks>[role=group] button:hover{background:var(--lk-hover)}
+.li-marks>[role=group] button[aria-pressed=true]{background:#39476f}
+.li-marks>[role=group] button:focus-visible{outline:2px solid var(--lk-focus);outline-offset:-2px}
+.li-marks>[role=group] .icon{width:18px;height:18px}
+@media(pointer:coarse){.lk-menu.li-marks:not([data-all]){width:290px}}

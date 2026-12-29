@@ -192,7 +192,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     return {key:node.key,id,item:item.category??'',group,name:item.name??'Untitled',face,color:tint(item.category,face?.color),appearance,
       count:frames.has(node.key)?frames.get(node.key)?.total??undefined:children.get(id)??0,
       round:size.round,width:size.width,height:size.height,r,compact:size.compact,dot,
-      fixed:node.x!==undefined&&node.y!==undefined,focus:lead,near:close,trail:past.has(id)&&node.key!==selected,
+      fixed:!page&&node.x!==undefined&&node.y!==undefined,focus:lead,near:close,trail:past.has(id)&&node.key!==selected,
       exception:hidden.includes(item.category??''),rank:ranks.get(node.key)!,
       mounted:table?<Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
         name={item.name??undefined} columns={ruleFor(settings.view,categoryOf(item,face))?.columns??layoutOf(face).columns}
@@ -311,9 +311,11 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
         </Popover.Content></Popover.Portal>
       </Popover.Root>
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph depth" aria-label="Graph depth"><Layers size={17}/><sub>{depth}</sub></Button></Popover.Trigger>
-        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
+        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly la-look">
           <strong>Depth</strong>
-          {([1,2,3] as const).map(n=><Button key={n} aria-pressed={depth===n} onClick={()=>setDepth(n)}>{n} {n===1?'step':'steps'}</Button>)}
+          <RadioGroup segmented label="Graph depth" value={String(depth)} onChange={n=>setDepth(Number(n) as 1|2|3)}
+            options={[{id:'1',name:'1 step'},{id:'2',name:'2 steps'},{id:'3',name:'3 steps'}]}/>
+          <p>{['Only what is linked directly.','Links, and what they link to.','Three links away. Large projects get dense.'][depth-1]}</p>
         </Popover.Content></Popover.Portal>
       </Popover.Root>
       </>}

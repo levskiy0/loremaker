@@ -263,6 +263,7 @@ export function ProjectShell({client}:{client:SessionClient}){
         event.preventDefault();board.save();
       }else if(event.key==='Escape'&&!document.querySelector('.lk-menu')){
         if(side&&narrow())setSide(false);else if(selection)board.onSelect();
+        else document.querySelector<HTMLElement>('.la-side [data-close]')?.click();
       }
     }
     window.addEventListener('keydown',key);
@@ -293,7 +294,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     <WorkspaceContext.Provider value={workspace}>
       <GraphProvider client={board.guarded} active={!catalog&&(view==='Graph'||view==='Page'&&board.page?.kind==='board')} disconnected={disconnected}
         checking={!!manifest&&(manifest.stale||!manifest.complete)}>
-      {!catalog&&<main className="lk-kit ls-shell" data-view={view==='Page'&&canvases.has(board.page!.kind)?'Graph':view} data-inspect={!!selection&&view!=='Wiki'}>
+      {!catalog&&<main className="lk-kit ls-shell" data-view={view==='Page'&&canvases.has(board.page!.kind)?'Graph':view}>
         {panel&&<><Sidebar title={<>{home}{rename}</>} tools={tools} hide={()=>showSide(false)}
           onVisit={()=>{if(narrow())setSide(false)}} createIn={editable?(category,parent)=>board.create(parent,undefined,category):undefined}/>
           <div className="lb-shade" onClick={()=>setSide(false)}/></>}

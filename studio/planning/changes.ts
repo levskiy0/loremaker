@@ -28,7 +28,7 @@ export function changesOf(base:Header|null,current:Header|null,proposed:Header|n
   for(const key of new Set([...Object.keys(now),...Object.keys(next)]))if(!skipped.has(key))walk([key],then[key],now[key],next[key]);
   return found;
 }
-const labels:Record<string,string>={name:'Name',body:'Text',category:'Category',parent:'Parent',order:'Order',tags:'Tags',asset:'Picture',art:'Picture',symbol:'Icon',relations:'Link',attributes:'Properties'};
+const labels:Record<string,string>={name:'Name',body:'Text',category:'Category',parent:'Parent',order:'Order',tags:'Tags',asset:'Picture',art:'Picture',symbol:'Icon',mark:'Mark',relations:'Link',attributes:'Properties'};
 export const labelFor=(path:string[],fields:Map<string,string>)=>path[0]==='attributes'&&path[1]?fields.get(path[1])??words(path[1]):labels[path[0]]??words(path[0]);
 export const words=(key:string)=>{const text=key.replace(/([a-z])([A-Z])/g,'$1 $2').replace(/[_-]+/g,' ').trim();return text.charAt(0).toUpperCase()+text.slice(1).toLowerCase()};
 

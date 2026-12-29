@@ -29,8 +29,8 @@ export function descriptor(item?:Descriptor|string):Descriptor {
 }
 export const keyFor=(name:string)=>name.trim().toLowerCase().replace(/[^\p{L}\p{N}_]+/gu,'_').replace(/^_+|_+$/g,'');
 export const primitiveNames:Record<string,string>={
-  text:'Text',markdown:'Markdown',integer:'Integer',number:'Number',decimal:'Decimal',boolean:'Boolean',
-  url:'URL',date:'Date',datetime:'Date and time',enum:'Enum',reference:'Reference',list:'List',map:'Map',composite:'Composite'
+  text:'Text',markdown:'Markdown',integer:'Whole number',number:'Number',decimal:'Decimal',boolean:'Yes / no',
+  url:'URL',date:'Date',datetime:'Date and time',enum:'Choice',reference:'Link',image:'Image',file:'File',list:'List',map:'Map',composite:'Group of fields'
 };
 export const isPrimitive=(id:string)=>Object.hasOwn(primitiveNames,id);
 export function fieldType(field:Descriptor,names:Map<string,string>):string {

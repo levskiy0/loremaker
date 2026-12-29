@@ -102,6 +102,7 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       await grid.getByLabel('Find row by name').press('Enter');
       const row=grid.locator('[data-row-id="'+targetId+'"]');
       await row.getByRole('gridcell',{name:/ · Name$/}).click();
+      await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('Renamed Ω');
       await page.keyboard.press('Enter');
       await expect(grid.getByRole('button',{name:'Undo row change'})).toBeEnabled({timeout:30000});
@@ -112,12 +113,14 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       await expect(row).toBeVisible();
       await expect(row).toContainText('Renamed Ω');
       await row.getByRole('gridcell',{name:/ · Name$/}).click();
+      await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.type('Cancelled');
       await page.keyboard.press('Escape');
       await expect(row).toBeVisible();
       await expect(row).toContainText('Renamed Ω');
       const sibling=grid.locator('[data-row-id="ent-5001"]');
       await sibling.getByRole('gridcell',{name:/ · Name$/}).click();
+      await page.keyboard.press('ControlOrMeta+a');
       await page.keyboard.press('Backspace');
       await page.keyboard.press('Enter');
       await expect(sibling.getByRole('alert')).toContainText('required');
@@ -125,7 +128,7 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       await expect(sibling.getByRole('alert')).toHaveCount(0);
       expect((await read(root,item('ent-5001'))).name).toBe('Item 1');
       await row.getByRole('gridcell',{name:/ · Order$/}).click();
-      await page.keyboard.type('2');
+      await page.keyboard.press('ControlOrMeta+a');await page.keyboard.type('2');
       await page.keyboard.press('Enter');
       await expect.poll(async()=>(await published()).order,{timeout:30000}).toBe(2);
       expect(await fixture.edgeTarget()).toEqual(original);
@@ -243,6 +246,7 @@ test('mixed inherited fields stay bound by row ID through Tab, insertion, stale 
   await expect(cell('Child · Format')).toHaveText('Child text');
   await expect(cell('Other · Format')).toHaveText('Other text');
   await cell('Child · Name').click();
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Лодка');
   await page.keyboard.press('Tab');
   await expect(cell('Лодка · Format')).toBeFocused();
@@ -256,6 +260,7 @@ test('mixed inherited fields stay bound by row ID through Tab, insertion, stale 
   await expect(cell('Third · Name')).toHaveCount(0);
   await expect(cell('Лодка · Format')).toHaveText('Child text');
   await cell('Лодка · Format').click();
+  await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.type('Pending');
   const grid=page.getByRole('region',{name:'Children'});
   const input=grid.getByRole('textbox',{name:'Format'});
@@ -291,6 +296,7 @@ test('a related view inserts a real outgoing link, lists direct links once and e
   await page.keyboard.type('Alice');
   await page.keyboard.press('Enter');
   await expect(grid).toContainText('Alice');
+  await expect.poll(async()=>(await read(root,'categories/records/objects/top.md').catch(()=>undefined))?.relations?.length).toBe(3);
   const original=await read(root,'categories/records/objects/top.md');
   expect(original.relations).toHaveLength(3);
   const target=original.relations[2].target;
@@ -327,7 +333,8 @@ test('a relation column retargets exactly one edge, keeps metadata, and links to
   await button('Undo row change').click();
   await expect(target).toContainText('First');
   expect((await read(root,path)).relations).toEqual([edge]);
-  await button('Open reference of Child').click();
+  await page.getByRole('gridcell',{name:'Child · Destination'}).or(page.getByRole('row',{name:/Child/})).first().hover();
+  await button('Open Destination of Child').click();
   await expect(page.getByRole('article').getByRole('heading',{name:'First'})).toBeVisible();
 });
 

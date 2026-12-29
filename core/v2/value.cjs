@@ -78,6 +78,8 @@ function matches(field, value) {
     case 'map': case 'composite': return isMap(value);
     case 'list': return Array.isArray(value);
     case 'reference': return isRef(value);
+    // A picture or a file is named by its collection. The bytes stay beside it.
+    case 'image': case 'file': return isMap(value) && Object.keys(value).length === 2 && isId(value.collection) && isId(value.id);
   }
 }
 

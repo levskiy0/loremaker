@@ -1,5 +1,6 @@
+import {caretAt} from './inline';
 import {Fragment,useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
-import {CalendarDays,CheckSquare,CircleDot,Hash,Link2,List,Pencil,RotateCcw,Type} from 'lucide-react';
+import {CalendarDays,CheckSquare,CircleDot,Hash,Link2,List,Paperclip,Pencil,RotateCcw,Type} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
 import {Checkbox,Stepper} from '../kit/Inputs';
 import type {EditField,Value} from '../host';
@@ -10,14 +11,16 @@ import {useSchema} from '../schema/controls';
 import type {Ref} from '../host';
 import {ValueEdit} from './Direct';
 import {useWorkspace} from './data';
+import {FileValue,isFile} from './FileValue';
+import type {Asset} from '../pages/types';
 import {listCategory,useChoices} from './choices';
 
 export const kinds={text:['Text',Type],number:['Numbers',Hash],check:['Yes / no',CheckSquare],choice:['Choices',CircleDot],
-  date:['Dates',CalendarDays],link:['Links',Link2],list:['Lists',List]} as const;
-const single:Record<keyof typeof kinds,string>={text:'Text',number:'Number',check:'Yes / no',choice:'Choice',date:'Date',link:'Link',list:'List'};
+  date:['Dates',CalendarDays],link:['Links',Link2],file:['Files',Paperclip],list:['Lists',List]} as const;
+const single:Record<keyof typeof kinds,string>={text:'Text',number:'Number',check:'Yes / no',choice:'Choice',date:'Date',link:'Link',file:'File',list:'List'};
 export type Kind=keyof typeof kinds;
 export const kindOf=(type:string):Kind=>['integer','decimal','number'].includes(type)?'number':type==='boolean'?'check':type==='enum'?'choice':
-  type==='date'||type==='datetime'?'date':type==='reference'?'link':['list','map','composite'].includes(type)?'list':'text';
+  type==='date'||type==='datetime'?'date':type==='reference'?'link':type==='image'||type==='file'?'file':['list','map','composite'].includes(type)?'list':'text';
 
 // What the typed text means for this field. Undefined clears the value.
 export function readCell(raw:string,field:Pick<Attribute,'type'|'min'|'max'|'precision'|'required'>):{value?:unknown,error?:string}{
@@ -94,6 +97,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     const raw=value?.shared?item.resolvedDefault??field.default:value?.value;
     return typeof raw==='string'||typeof raw==='number'?String(raw):'';
   };
+  const caret=useRef<number>(undefined);
   // One line of plain text is typed right in the cell. The rest opens below.
   const direct=(row:Row)=>['text','url','date','integer','number','decimal'].includes(row.field.type)&&!row.field.options&&
     row.value?.state!=='needs_review'&&!/\n/.test(plain(row))&&!/\bjson\b/i.test(row.field.name);
@@ -139,7 +143,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     const {field}=row,inner=body(row,index);
     if(kindOf(field.type)!=='number'||!direct(row)||!attributes.editable)return inner;
     const limit=(value?:string|number)=>value===undefined?undefined:Number(value),typed=cell?.key===field.key;
-    return <><Stepper label={field.name} unit={field.unit} min={limit(field.min)} max={limit(field.max)} value={typed?cell.raw:plain(row)} onStep={raw=>edit({key:field.key,raw})}>{inner}</Stepper>
+    return <><Stepper label={field.name} unit={typed?undefined:field.unit} min={limit(field.min)} max={limit(field.max)} value={typed?cell.raw:plain(row)} onStep={raw=>edit({key:field.key,raw})}>{inner}</Stepper>
       {typed&&cell.error&&<div role="alert" className="lk-error">{cell.error}</div>}</>;
   }
   function body(row:Row,index:number){
@@ -154,17 +158,23 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
         if(e.key==='Escape'){e.preventDefault();e.stopPropagation();edit(undefined);requestAnimationFrame(()=>cellOf(key)?.focus())}
       };
       return <><input autoFocus className="lk-input" aria-label={name} aria-invalid={!!cell.error} value={cell.raw} type={field.type==='date'?'date':'text'}
-        inputMode={kindOf(field.type)==='number'?'decimal':undefined} onFocus={e=>{if(e.target.type==='text')e.target.select()}}
+        inputMode={kindOf(field.type)==='number'?'decimal':undefined} placeholder="—" onFocus={e=>{
+          if(e.target.type!=='text')return;
+          // The caret lands where the pointer was, and nothing else changes.
+          const at=e.target.value===text&&caret.current!==undefined?Math.min(caret.current,text.length):e.target.value.length;
+          caret.current=undefined;e.target.setSelectionRange(at,at)}}
         onChange={e=>edit({key,raw:e.target.value})} onBlur={()=>finish(field,text)} onKeyDown={move}/>
         {cell.error&&kindOf(field.type)!=='number'&&<div role="alert" className="lk-error">{cell.error}</div>}</>;
     }
     if(usable&&field.type==='boolean')return <Checkbox hideLabel label={name} checked={raw===true} mixed={raw===undefined} onChange={next=>void save(key,next)}/>;
     if(usable&&field.options)return <Combobox label={name} value={text} options={field.options.map(o=>({id:optionKey(o),name:optionName(o)}))}
       own={{...field.open&&{use:(next:string)=>void save(key,next)},add:next=>void lists.addOption(item,next).then(()=>save(key,next),(e:Error)=>notice(e.message)),edit:()=>lists.setUp(item)}} onChange={next=>void save(key,next)}/>;
+    if(value?.state!=='needs_review'&&isFile(field.type))return <FileValue label={name} type={field.type as 'image'|'file'} value={raw as Asset|undefined}
+      change={usable?next=>void save(key,next):undefined} required={field.required}/>;
     if(usable&&linksOf(field)&&opened!==key)return chips(row,raw);
     const shown=show(item,value);
     if(!usable)return shown;
-    return <button type="button" className="lp-cell" data-prop={key} aria-label={'Edit '+name} onClick={()=>typed?edit({key,raw:text}):open(opened===key?undefined:key)} aria-expanded={typed?undefined:opened===key}
+    return <button type="button" className="lp-cell" data-prop={key} aria-label={'Edit '+name} onClick={e=>{caret.current=e.detail?caretAt(e.currentTarget,e.clientX,e.clientY):undefined;if(typed)edit({key,raw:text});else open(opened===key?undefined:key)}} aria-expanded={typed?undefined:opened===key}
       onKeyDown={e=>{
         const next=e.key==='ArrowDown'?visible[index+1]:e.key==='ArrowUp'?visible[index-1]:undefined;
         if(next){e.preventDefault();cellOf(next.field.key)?.focus()}
@@ -185,12 +195,12 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
         const {field,item,value}=row,[label,Icon]=kinds[row.kind];
         const below=attributes.editable&&opened===field.key;
         return <Fragment key={field.key}><tr data-row={field.key} data-default={!value?.explicit||undefined}>
-          <th scope="row"><Icon size={14} aria-label={label}/>{attributes.editable&&lists.available?<button type="button" className="lp-name" aria-label={'Set up '+field.name} title="Set up this field" onClick={()=>lists.setUp(item)}>{field.name}</button>:<span>{field.name}</span>}</th>
+          <th scope="row"><Icon size={14} aria-label={label}/>{attributes.editable&&lists.available?<button type="button" className="lp-field" aria-label={'Set up '+field.name} title="Set up this field" onClick={()=>lists.setUp(item)}>{field.name}</button>:<span>{field.name}</span>}</th>
           <td>{control(row,index)}</td>
           {wide&&<><td><small>{single[row.kind]}</small></td><td><small title={'Defined in '+item.origin}>{value?.explicit?'Set here':value?.value!==undefined||value?.shared?'Default':'Empty'}</small></td></>}
           <td>{attributes.editable&&value?.state==='needs_review'&&<Button variant="icon" aria-label={'Change '+field.name} title="Change"
             aria-expanded={below} onClick={()=>open(below?undefined:field.key)}><Pencil size={13}/></Button>}
-          {!linksOf(field)&&value?.explicit&&attributes.editable&&!field.required&&<Button variant="icon" aria-label={'Reset '+field.name}
+          {!linksOf(field)&&!isFile(field.type)&&value?.explicit&&attributes.editable&&!field.required&&<Button variant="icon" aria-label={'Reset '+field.name}
             title={field.default!==undefined?'Use the default':'Clear the value'} onClick={()=>void save(field.key,undefined)}><RotateCcw size={13}/></Button>}</td>
         </tr>
         {below&&<tr className="lp-open"><td colSpan={wide?5:3}><ValueEdit field={item.field} types={types}

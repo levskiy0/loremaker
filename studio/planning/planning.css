@@ -1,6 +1,5 @@
 .lt-page{display:flex;gap:26px;position:relative}
 .lt-main{flex:1;min-width:0;max-width:1080px;margin:0 auto}
-.lt-page>.lp-side{position:sticky;top:0;right:0;flex:none;height:fit-content;max-height:100%;width:330px;box-shadow:none}
 .lt-main>.lp-head{margin-bottom:16px}
 .lt-switch{display:flex;gap:2px;padding:2px;border-radius:9px;background:#ffffff0a}
 .lk-kit .lt-switch .lk-button{min-height:30px;border-radius:7px;font-size:13px}
@@ -34,8 +33,7 @@
 .lt-new .lk-button{margin-left:-10px;color:var(--lk-secondary)}
 .lk-kit .lt-new input{flex:1;min-width:0;height:36px;outline:none;background:none;font-size:14px}
 .lt-empty{color:var(--lk-muted);padding:20px 0}
-.lp-side fieldset{border:0;margin:14px 0 0;padding:0;display:grid;gap:12px;min-width:0}
-.lp-side .lt-why{display:flex;gap:8px;margin:12px 0 0;padding:9px 11px;border-radius:9px;background:#e2a55e1c;color:#efc48b}
+.la-side .lt-why{display:flex;gap:8px;margin:12px 0 0;padding:9px 11px;border-radius:9px;background:#e2a55e1c;color:#efc48b}
 .lt-why svg{flex:none;margin-top:3px}
 .lt-finish{width:100%;margin-top:18px}
 .lt-box{display:flex;align-items:center;gap:10px;height:100%;padding:0 12px}
@@ -84,11 +82,10 @@
 .lt-lines span{display:block;padding:1px 8px;border-radius:4px;white-space:pre-wrap;color:var(--lk-muted)}
 .lt-lines [data-kind=add]{background:#59c7a71f;color:#a5e6d2}.lt-lines [data-kind=remove]{background:#ff6b5f1c;color:#ffb1a7}
 .lt-review footer{position:sticky;bottom:-72px;display:flex;justify-content:flex-end;gap:8px;padding:14px 0;background:linear-gradient(transparent,var(--lk-workspace) 14px)}
-@container main (max-width:980px){.lt-list li{grid-template-columns:124px minmax(0,1fr) auto}.lt-owner{display:none}.lt-targets{display:none}.lt-page>.lp-side{position:absolute;right:14px;top:14px;box-shadow:0 8px 26px #0005}}
+@container main (max-width:980px){.lt-list li{grid-template-columns:124px minmax(0,1fr) auto}.lt-owner{display:none}.lt-targets{display:none}}
 @container main (max-width:860px){.lt-reviews[data-open]{grid-template-columns:minmax(0,1fr)}.lt-reviews[data-open] .lt-queue{display:none}}
 @container main (max-width:640px){
   .lt-list li{grid-template-columns:104px minmax(0,1fr);gap:6px}.lt-due:empty{display:none}.lt-due{grid-column:2;text-align:left;padding-bottom:6px}
-  .lt-page>.lp-side{position:fixed;left:8px;right:8px;top:auto;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 62px);width:auto;max-height:62%}
   .lt-compare dl>div{grid-template-columns:minmax(0,1fr);gap:2px}
   .lt-review footer{bottom:calc(-96px - env(safe-area-inset-bottom))}
 }

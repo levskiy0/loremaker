@@ -88,7 +88,7 @@ test('drag then navigate during layout',async({fixture:{page,root}})=>{
   expect((await read(page)).camera).not.toBe(cameraBefore);
   await button(page,'Back').click();
   await expect(button(page,'Node 3')).toHaveAttribute('aria-pressed','true');
-  expect((await read(page)).camera).toBe(cameraBefore);
+  await expect.poll(async()=>(await read(page)).camera).toBe(cameraBefore);
   for(const line of await page.locator('.la-edges [data-edge-id]').all()){
     await expect(line.locator('line')).toHaveCount(1);
     await expect(line.locator('path')).toHaveCount(0);
@@ -187,7 +187,7 @@ test('a dense window stays bounded, paints on canvas and remains reachable by po
   await seed(root,Array.from({length:260},(_,i)=>({kind:'entity',id:'n'+i,name:'Node '+i,category:'cat-'+i%30,order:i,
     relations:[1,7,31,53].map(step=>({id:'r'+i+'-'+step,type:'meets',weight:step===31?1:3,target:{project,id:'n'+(i+step)%260}}))})));
   await button(page,'Graph depth').click();
-  await button(page,'3 steps').click();
+  await page.getByRole('radio',{name:'3 steps'}).check({force:true});
   await page.keyboard.press('Escape');
   await expect.poll(async()=>(await read(page)).nodes,{timeout:20000}).toBeGreaterThan(95);
   await settled(page);

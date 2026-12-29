@@ -5,12 +5,12 @@ import {Confirmation} from '../kit/Overlays';
 import {useSchema} from '../schema/controls';
 import {newId} from '../pages/data';
 import type {Asset,AssetItem} from '../pages/types';
-import {More,useKept,useRequest,useWindow} from './data';
+import {settled,More,useKept,useRequest,useWindow} from './data';
 import {thumbnailsOf,useThumbnail,type Size} from './thumbnails';
 import './assets.css';
 
 const same=(a?:Asset,b?:Asset)=>!!a&&!!b&&a.id===b.id&&a.collection===b.collection;
-const kinds=['image/png','image/jpeg','image/webp','image/svg+xml'],largest=8*1024*1024;
+export const imageTypes=['image/png','image/jpeg','image/webp','image/svg+xml'],largest=8*1024*1024;
 export const reasons:Record<string,string>={
   ASSET_TOO_LARGE:'The image is too large. Use one up to 8 MB and 4096 pixels on a side.',
   ASSET_TYPE:'This is not a PNG, JPEG, WebP or SVG image.',
@@ -19,7 +19,7 @@ export const reasons:Record<string,string>={
   ACCESS_DENIED:'You have no access to change images.'
 };
 export const reasonOf=(error:unknown)=>reasons[Object.keys(reasons).find(code=>String(error).includes(code))??'']??'The image was not saved. Try again.';
-async function encode(file:File){
+export async function encode(file:File){
   if(file.size>largest)throw Error('ASSET_TOO_LARGE');
   const bytes=new Uint8Array(await file.arrayBuffer());
   let text='';
@@ -68,7 +68,7 @@ export function AssetPicker({value,onChange}:{value?:Asset,onChange:(asset?:Asse
     if(!place){place=newId('images');name='Images'}
     for(const file of added.slice(0,target?1:20)){
       try{
-        const result=await client!.asset({action:'import',collection:place,collectionName:name,name:file.name,data:await encode(file),assetId:target?.asset.id});
+        const data=await encode(file),result=await settled(()=>client!.asset({action:'import',collection:place,collectionName:name,name:file.name,data,assetId:target?.asset.id}));
         if(result.asset){last=result.asset;thumbnailsOf(client!,project).forget(result.asset)}
       }catch(problem){failed=(added.length>1?file.name+': ':'')+reasonOf(problem)}
     }
@@ -76,7 +76,7 @@ export function AssetPicker({value,onChange}:{value?:Asset,onChange:(asset?:Asse
     if(failed)setError(failed);
   });
   const remove=(item:AssetItem)=>change('Deleting…',async()=>{
-    const result=await client!.asset({action:'delete',collection:item.asset.collection,id:item.asset.id});
+    const result=await settled(()=>client!.asset({action:'delete',collection:item.asset.collection,id:item.asset.id}));
     if(result.blocking?.length)throw Error(result.blocking[0].code);
     thumbnailsOf(client!,project).forget(item.asset);
   });
@@ -93,7 +93,7 @@ export function AssetPicker({value,onChange}:{value?:Asset,onChange:(asset?:Asse
       <label className="lr-search"><Search size={15}/><input type="search" aria-label="Search images" placeholder="Search images" value={text} onChange={event=>setText(event.target.value)}/></label>
       {!!data&&data.collections.length>1&&<Combobox label="Image collection" value={collection} options={[{id:'',name:'All collections'},...data.collections.map(item=>({id:item.id,name:item.name??'Untitled'}))]} onChange={setCollection}/>}
     </div>
-    <input ref={files} type="file" hidden aria-label="Image files" multiple accept={kinds.join(',')} onChange={event=>{
+    <input ref={files} type="file" hidden aria-label="Image files" multiple accept={imageTypes.join(',')} onChange={event=>{
       const added=[...event.target.files??[]];
       event.target.value='';
       if(added.length)void upload(added);

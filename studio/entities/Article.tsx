@@ -17,7 +17,7 @@ export function Article({refId,text,partial,label='Article',placeholder='Write a
   refId:string,text:string,partial?:boolean,label?:string,placeholder?:string,editable:boolean,full?:boolean,save:Save
 }){
   const {client,base,project}=useSchema(),{notice}=useWorkspace();
-  const [loaded,load]=useState<string>(),[source,setSource]=useState(false),[eager,wait]=useState(false),[bar,setBar]=useState<HTMLElement|null>(null);
+  const [loaded,load]=useState<string>(),[source,setSource]=useState(false),[eager,wait]=useState(false);
   const body=partial?loaded:text;
   const store=(before:string,next:string)=>save(doc=>replaced(doc,'body',before,next));
   async function whole(then?:()=>void){
@@ -30,9 +30,9 @@ export function Article({refId,text,partial,label='Article',placeholder='Write a
   const reading=(go?:()=>void)=><Reading source={body??text} contents={full} compact={!full} edit={editable?go:undefined} placeholder={placeholder}/>;
   const content:ReactNode=source&&body!==undefined?editable?<SourceText label={label} rows={full?14:4} body={body} save={store} close={full?undefined:()=>setSource(false)}/>:<pre>{body}</pre>:
     body===undefined?reading(()=>void whole()):
-    <Suspense fallback={reading(()=>wait(true))}><RichText text={body} label={label} placeholder={placeholder} editable={editable} full={full} start={loaded!==undefined||eager} openSource={()=>setSource(true)} bar={bar} save={store}
+    <Suspense fallback={reading(()=>wait(true))}><RichText text={body} label={label} placeholder={placeholder} editable={editable} full={full} start={loaded!==undefined||eager} openSource={()=>setSource(true)} save={store}
       fallback={reading(()=>setSource(true))}/></Suspense>;
-  return full?<Group id="article" title="Article" className="li-section la-prose" icon={<BookOpen size={15}/>} action={<><span className="lrt-bar" ref={setBar}/>
+  return full?<Group id="article" title="Article" className="li-section la-prose" icon={<BookOpen size={15}/>} action={<>
     {editable&&body===undefined&&<Button aria-label="Edit article" onClick={()=>void whole()}><Pencil size={14}/>Edit text</Button>}
     {(editable||!!text)&&<Button aria-pressed={source} title="The text as it is kept in the file" onClick={()=>void whole(()=>setSource(!source))}>Source</Button>}</>}>{content}</Group>:<>{content}</>;
 }
