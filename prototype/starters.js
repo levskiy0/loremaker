@@ -15,6 +15,11 @@ const Starters = (() => {
     const param=(name,location,type,description,required=true)=>({name,in:location,type,required,description});
     const bookingId=param('bookingId','path','string','Booking number returned by POST /bookings.');
     const confirmed={bookingId:'bk_204',sailingId:'sl_82',seatId:'12A',status:'confirmed'};
+    const schema=(properties)=>({type:'object',required:Object.keys(properties),properties});
+    const string={type:'string'};
+    const booking=schema({bookingId:string,sailingId:string,seatId:string,status:{type:'string',enum:['confirmed','cancelled']}});
+    const available=schema({sailingId:string,seats:{type:'array',items:string},available:{type:'integer',minimum:0}});
+    const problem=schema({code:string,message:string});
     const unauthorized={title:'Unauthorized',body:{code:'UNAUTHORIZED',message:'Provide a valid access token.'}};
     const missing={title:'Not found',body:{code:'BOOKING_NOT_FOUND',message:'No booking matches bk_204.'}};
     const conflict={title:'Conflict',body:{code:'SEAT_TAKEN',message:'Seat 12A is no longer available. Choose another seat.'}};
@@ -24,7 +29,7 @@ const Starters = (() => {
         httpMethod:'GET',route:'/sailings/{sailingId}/availability',authorization:'Bearer · bookings:read',
         parameters:[param('sailingId','path','string','Sailing identifier, for example sl_82.'),
           param('deck','query','integer','Limit results to one deck. Omit to search all decks.',false)],
-        responses:{200:{title:'OK',body:{sailingId:'sl_82',seats:['12A','12B'],available:2}},401:unauthorized,
+        responses:{200:{title:'OK',schema:available,body:{sailingId:'sl_82',seats:['12A','12B'],available:2}},401:unauthorized,
           404:{title:'Not found',body:{code:'SAILING_NOT_FOUND',message:'No sailing matches sl_82.'}}}
       },
       {
@@ -33,13 +38,13 @@ const Starters = (() => {
         parameters:[param('Idempotency-Key','header','string','Unique per booking attempt. Repeat the key to retrieve the original result.'),
           param('sailingId','body','string','Sailing to book.'),param('seatId','body','string','Seat from the availability response.')],
         requestBody:{sailingId:'sl_82',seatId:'12A'},
-        responses:{201:{title:'Created',headers:{Location:'/bookings/bk_204'},body:confirmed},
+        responses:{201:{title:'Created',headers:{Location:'/bookings/bk_204'},body:confirmed,schema:booking},
           400:{title:'Bad request',body:{code:'MISSING_FIELD',message:'seatId is required.'}},401:unauthorized,409:conflict}
       },
       {
         id:'read-booking',name:'Get booking',description:'Look up the passenger’s booking and current seat assignment.',
         httpMethod:'GET',route:'/bookings/{bookingId}',authorization:'Bearer · bookings:read',
-        parameters:[bookingId],responses:{200:{title:'OK',body:confirmed},401:unauthorized,404:missing}
+        parameters:[bookingId],responses:{200:{title:'OK',body:confirmed,schema:booking},401:unauthorized,404:missing}
       },
       {
         id:'cancel-booking',name:'Cancel booking',description:'Release the seat before boarding. Repeating a successful cancellation also returns 204.',
@@ -48,6 +53,9 @@ const Starters = (() => {
           409:{title:'Conflict',body:{code:'BOARDING_STARTED',message:'Cancellation closed when boarding began.'}}}
       }
     ];
+    for(const method of methods){
+      for(const [code,response] of Object.entries(method.responses))if(+code>=400)response.schema=problem;
+    }
     const fields=Object.entries({httpMethod:'HTTP method',route:'Route',authorization:'Authorization',
       parameters:'Parameters',requestBody:'Request body',responses:'Responses'}).map(([key,name])=>({
         ...columnField(key,name,'текст',''),group:'methods',

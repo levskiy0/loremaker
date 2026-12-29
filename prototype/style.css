@@ -224,7 +224,8 @@ input{accent-color:#788dff;margin:0}
 
  .reading .top-right{height:44px}
  #wiki{inset:111px 0 0;display:flex;flex-direction:column}
- .library{padding:2px 7px;height:auto;border-bottom:1px solid var(--line);max-height:56%}
+ .library{padding:2px 7px;height:auto;border-bottom:1px solid var(--line);max-height:56%;flex:none}
+ #reading{flex:1;min-height:0}
  #toggleTree{padding:9px}
  .lead{gap:10px;align-items:flex-start}
  .lead>.portrait{width:75px}

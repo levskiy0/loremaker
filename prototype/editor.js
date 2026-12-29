@@ -1,7 +1,7 @@
 // All edits are validated on a copy. Playtest state is separate.
 const template=document.querySelector('main').cloneNode(true);
 const dialog=$('dialog'),storageKey='lore.folders.v1';
-let world,graph,game,feedbackTimer,columnUndo;
+let world,graph,game,feedbackTimer,columnUndo,collectionUndo;
 const by=Lore.byId;
 const option=(id,label,current)=>`<option value="${esc(id)}" ${current===id?'selected':''}>${esc(label)}</option>`;
 const optionsFor=(rows,current,blank='')=>(blank?option('',blank,current):'')+rows.map(r=>option(r.id,r.name,current)).join('');
@@ -66,6 +66,7 @@ function saveDraft(){
 function disposeProject(){
   graph.dispose();game.dispose();dialog.replaceChildren();
   world=graph=game=columnUndo=folder=resume=librarySession=activeProject=null;
+  collectionUndo=null;
   clearTimeout(feedbackTimer);
   $('feedback').hidden=true;
   const empty=template.cloneNode(true);
@@ -97,6 +98,7 @@ function boot(w,state={},trial){
   const panels=graph?.dispose(state.inline);
   game?.dispose();
   columnUndo=state.undo;
+  collectionUndo=state.collectionUndo;
   if(panels){
     // Keep both React roots connected during a cell commit. In particular a
     // blur must not remove the next input, its pending click or its focus.
@@ -161,6 +163,39 @@ function boot(w,state={},trial){
   };
   $('newEntity').hidden=!w.groups.length;
   $('newEntity').onclick=()=>editObject(null,graph.category());
+  $('tableViews').hidden=!(window.LoreHome||window.LoreEditor)?.showCollection;
+  $('tableViews').onclick=()=>openCollection('');
+  $('undoCollection').hidden=!collectionUndo;
+  $('undoCollection').onclick=undoTableChanges;
+}
+function openCollection(owner){
+  if(!flushColumns()||writing)return;
+  const studio=window.LoreHome||window.LoreEditor;
+  const before=world;
+  const validate=next=>{
+    if(before!==world||writing)throw Error('This project changed. Reopen the table.');
+    try{Lore.unpack(Lore.pack(next))}catch(error){throw Error(projectError(error))}
+  };
+  studio.showCollection(dialog,{owner,project:before,validate,onSave(next,openId){
+    validate(next);
+    const previous=graph.current();
+    const target=openId||owner||before.objects[previous.index]?.id;
+    const index=Math.max(0,next.objects.findIndex(o=>o.id===target));
+    const same=JSON.stringify(next)===JSON.stringify(before);
+    const state={...previous,index,wiki:!!(openId||previous.wiki)&&!!next.objects.length,
+      board:before.objects.length?graph.layout():undefined,
+      collectionUndo:same?collectionUndo:{before,previous}};
+    if(!same||openId)boot(Lore.unpack(Lore.pack(next)),state,game.trial);
+    if(!same)cache();
+    dialog.close();
+    if(!same)notice('Table saved · Undo table changes in the project menu');
+  }});
+}
+function undoTableChanges(){
+  if(writing||!flushColumns()||!collectionUndo)return;
+  const {before,previous}=collectionUndo;
+  boot(before,previous,game.trial);cache();
+  notice('Table changes undone');
 }
 function showGame(view,quest='',selected=''){
   graph.reading(false);graph.pause();
@@ -177,6 +212,9 @@ function change(fn,state,reset=false){
 }
 function pendingColumn(){
   return document.querySelector(':is(#drawer,#wiki):not([hidden]) .li-columns input[data-draft]');
+}
+function pendingArticle(){
+  return document.querySelector('#wikiEditor [data-draft],#dialog[open] [data-draft]');
 }
 function flushColumns(){
   const active=document.activeElement;
@@ -202,6 +240,7 @@ function bindColumns(studio,snapshot,table,onOpen){
   }
   function deletion(id){
     current();
+    if(snapshot.views?.some(v=>v.owner===id))throw Error('Remove the table views on this column first.');
     const mentioned=snapshot.objects.find(o=>o.id!==id&&[o.description,o.history].some(s=>s?.includes('[['+id+']]')));
     if(mentioned)throw Error('Remove the link in “'+mentioned.name+'” before deleting this column.');
     if(activeProject){
@@ -406,8 +445,26 @@ async function saveFolder(as=false){
   }catch(e){if(current())fail(e)}
   finally{main.inert=writing=false}
 }
+// Both Electron's menu and the scoped browser preview must submit the same
+// draft before writing files. An invalid form stays mounted for correction.
+function saveArticleShortcut(){
+  if(writing||document.querySelector('dialog[open]:not(.lj-large)'))return;
+  const form=$('wikiEditor')?.querySelector('form');
+  if(!form)return;
+  form.requestSubmit();
+  if(!$('wikiEditor')&&(activeProject||!librarySession&&folder)){
+    const edit=$('article').querySelector('.lw-edit');
+    saveFolder().finally(()=>{if(!dialog.open)edit?.focus({preventScroll:true})});
+  }
+}
 document.addEventListener('keydown',e=>{
-  if(!world||document.querySelector('dialog[open]')||writing)return;
+  if(!world||writing)return;
+  if(!desktop&&(e.ctrlKey||e.metaKey)&&e.code==='KeyS'&&($('wikiEditor')||dialog.open)){
+    e.preventDefault();
+    saveArticleShortcut();
+    return;
+  }
+  if(document.querySelector('dialog[open],#wikiEditor'))return;
   if(e.key==='Escape'&&!$('projectMenu').hidden){e.stopImmediatePropagation();menu(false);$('projectButton').focus()}
   if(desktop||!(e.ctrlKey||e.metaKey)||!['KeyS','KeyO'].includes(e.code))return;
   if((host||librarySession)&&e.code==='KeyO')return;
@@ -465,7 +522,7 @@ function fieldInput(w,f,explicit){
   const limits=f.type==='число'?`type="number" step="any" min="${esc(numberInput(f.min))}" max="${esc(numberInput(f.max))}"`:'';
   return input(title,key,explicit,`${limits} placeholder="${esc(hint)}"`);
 }
-function editObject(index,group,{parent,location,relation:addRelation}={}){
+function editObject(index,group,{parent,location,relation:addRelation,wiki=false}={}){
   const w=world;
   const o=w.objects[index]||{id:uid(w.objects,'obj'),group,name:'',tags:'',art:'',description:'',history:''};
   const targets=w.objects.filter(a=>a.id!==o.id);
@@ -512,7 +569,8 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
       return {key:f.key,group:f.group,name:f.name+(f.unit?' · '+f.unit:''),hint,value,
         options:options&&[{id:'',name:hint},...options],numeric:f.type==='число',integer:!!+f.cost,min:numberInput(f.min),max:numberInput(f.max)};
     });
-    return studio.showEntity(dialog,{
+    const render=wiki?studio.showArticle:studio.showEntity;
+    return render(wiki?$('article'):dialog,{
       title:index===null?(parent?'Add child':'Create entity'):'Edit entity',create:index===null,addRelation,
       initial:{name:o.name,group:o.group,parent:parent??o.parent??'',tags:Lore.tags(o.tags),
         description:o.description,history:o.history,relations},
@@ -524,7 +582,8 @@ function editObject(index,group,{parent,location,relation:addRelation}={}){
         for(const [key,value] of Object.entries(values))v['v-'+key]=value;
         try{apply(v,draft.relations.map(l=>({...l,verb:l.verb.trim()})))}
         catch(err){throw new Error(projectError(err),{cause:err})}
-        dialog.close();graph.focus();
+        if(wiki)$('article').querySelector('.lw-edit')?.focus({preventScroll:true});
+        else{dialog.close();graph.focus()}
       },
       onCustomize(id){
         dialog.close();
@@ -612,6 +671,7 @@ function saveAttribute(group,key,v,training){
     }else if(!next.needs)next.rank=same&&!prior.needs?prior.rank:'';
     if(v.type!=='вариант')next.options=same?prior.options:'';
     if(prior)Object.assign(prior,next);else copy.fields.push(next);
+    Lore.syncViewEditors(copy,next);
   },training?{view:'skills',selected:key}:undefined,training||Lore.ancestry(world,by(world.objects,world.games[0]?.hero)?.group).includes(group));
 }
 function studioSchema(group,{create=false,location,training=false,field,onReturn}={}){
@@ -734,13 +794,14 @@ function start(){
     if(!window.LoreHome){main.textContent='LORE Home could not load. Run npm run home:build and refresh.';return}
     main.hidden=true;
     window.addEventListener('beforeunload',e=>{
-      if(writing||librarySession?.pending||librarySession?.failed||librarySession&&!librarySession.temporary&&pendingColumn()){e.preventDefault();e.returnValue=true}
+      if(writing||librarySession?.pending||librarySession?.failed||pendingArticle()||librarySession&&!librarySession.temporary&&pendingColumn()){e.preventDefault();e.returnValue=true}
     });
     return LoreHome.browser($('home'),{
       starters:Starters,codec:Lore,importCopy,
       example(model,selected,leave){
         librarySession={temporary:true,leave,queue:Promise.resolve()};
-        boot(model,{index:model.objects.findIndex(o=>o.id===selected),drawer:true});
+        const anchor=model.objects.find(o=>o.group==='methods'&&location.hash==='#method-'+o.id);
+        boot(model,{index:model.objects.findIndex(o=>o.id===(anchor?.id||selected)),drawer:!anchor,wiki:!!anchor});
       },
       edit(model,save,leave){
         librarySession={save,leave,queue:Promise.resolve(),pending:false,failed:false};

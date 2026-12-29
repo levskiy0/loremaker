@@ -80,6 +80,15 @@ async function check(browser,url) {
     await click('Add 2 rows');
     await expect(panel.getByRole('alert')).toContainText(/Row 3.*whole number/);
     await expect(button(panel,'Save')).toBeDisabled();
+    await paste.fill(text.replace('2.5','"2.5'));
+    await expect(panel.getByRole('alert')).toContainText(/quoted/i);
+    await paste.fill(text);
+    await expect(combo('Map column 4')).toHaveText('Skip');
+    await click('Columns');
+    await choose('Type for Years','Decimal');
+    await expect(combo('Map column 4')).toHaveText('Skip');
+    await choose('Type for Years','Integer');
+    await click('Columns');
     await paste.fill(text.replace('2.5','2'));
     await expect(combo('Map column 4')).toHaveText('Skip');
     await click('Add 2 rows');

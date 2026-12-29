@@ -104,13 +104,24 @@ function PasteRows({p,v,text,setText,commit,cancel}:{
   const match = (label:string)=>v.columns.find(c=>c.label.toLowerCase()===label?.toLowerCase());
   const hasHeader = header ?? (rows.length>1 && width>1 && rows[0].some(s=>match(s)?.key==='name'));
   const data = hasHeader ? rows.slice(1) : rows;
-  const keys = Array.from({length:width},(_,i)=>mapped[i] ??
-    (hasHeader ? match(rows[0][i])?.key : width===1?'name':v.columns[i]?.key) ?? '');
+  const keys = Array.from({length:width},(_,i)=>{
+    const key=mapped[i];
+    if(key!==undefined)return key==='skip'||v.columns.some(c=>c.key===key)?key:'';
+    return (hasHeader ? match(rows[0][i])?.key : width===1?'name':v.columns[i]?.key) ?? '';
+  });
   const options = [...v.columns.map(c=>({id:c.key,name:c.label})),{id:'skip',name:'Skip'}];
   const [issue,setIssue] = useState('');
-  // Corrections to row values shouldn't reset a hand-picked mapping.
-  const layout = JSON.stringify([v.group,v.columns,width,hasHeader ? rows[0] : null]);
-  useLayoutEffect(()=>{map({});setIssue('')},[layout]);
+  // Only a new source layout resets assignments. An unfinished quoted
+  // cell has no layout yet, and changing an editor keeps its field ID.
+  const layout = error ? null : JSON.stringify([v.group,width,hasHeader ? rows[0] : null]);
+  const previousLayout=useRef(layout);
+  useLayoutEffect(()=>{
+    if(layout!==null&&layout!==previousLayout.current){
+      previousLayout.current=layout;
+      map({});
+    }
+    setIssue('');
+  },[layout,v.columns]);
   function add() {
     try { commit(addRows(p,v,data,keys,hasHeader)) } catch (e) { setIssue(message(e)) }
   }

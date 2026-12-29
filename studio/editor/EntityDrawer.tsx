@@ -5,6 +5,8 @@ import {
 } from 'lucide-react';
 import { Button, Combobox, Field, Pager, TagInput, Weight, numberError, pageSize, pageStart, type Option } from '../kit/Controls';
 import { Drawer } from '../kit/Overlays';
+import { JsonEditor, jsonError } from '../kit/JsonEditor';
+import { WikiForm } from './WikiForm';
 import './editor.css';
 
 type Relation = { verb:string, to:string, weight:string };
@@ -17,6 +19,7 @@ type Draft = {
   relations:Relation[]
 };
 export type EntityDrawerProps = {
+  wiki?:boolean,
   title:string, create:boolean, initial:Draft, addRelation?:boolean,
   categories:(Option & { ancestry:string[] })[], targets:Option[], fields:Attribute[],
   onSave:(draft:Draft, values:Record<string,string>)=>void, onClose:()=>void, onCustomize:(id:string)=>void
@@ -24,13 +27,19 @@ export type EntityDrawerProps = {
 
 // Siblings can use the same key. Inherited fields keep the scope of the defining category.
 const scope = (f:Attribute)=>f.group+'/'+f.key;
+const isJson=(f:Attribute)=>!f.options&&!f.numeric&&(
+  f.group==='methods'&&['parameters','requestBody','responses'].includes(f.key)||
+  /\bjson\b/i.test(f.name)
+);
 function validate(f:Attribute, value:string) {
   if (f.numeric) return numberError(value,f.min,f.max,f.integer);
+  if (isJson(f)&&value!==f.value) return jsonError(value);
 }
 
 export function EntityDrawer({ title, create, initial, addRelation, categories, targets, fields,
-  onSave, onCustomize, onClose }:EntityDrawerProps) {
+  onSave, onCustomize, onClose, wiki }:EntityDrawerProps) {
   const [draft,setDraft] = useState(initial);
+  const [tagDraft,setTagDraft] = useState('');
   // A partial number ('-', '1e') has an empty DOM value. Keep it distinct from a deliberate clear.
   const [values,setValues] = useState<Record<string,string|null>>({});
   const [error,setError] = useState('');
@@ -62,7 +71,9 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
       setFieldOffset(pageStart(hiddenIndex));
     }}>Go to page {Math.floor(hiddenIndex/pageSize)+1}</Button>
   </> : error;
-  const current = ()=>({...draft,relations:links.map(({verb,to,weight})=>({verb,to,weight}))});
+  const current = ()=>({...draft,
+    tags:tagDraft.trim()?[...draft.tags,tagDraft]:draft.tags,
+    relations:links.map(({verb,to,weight})=>({verb,to,weight}))});
   function update(patch:Partial<Draft>) {
     setDraft({...draft,...patch});
     setError('');
@@ -86,7 +97,9 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
       setError(e instanceof Error ? e.message : 'Could not save this entity.');
     }
   }
-  return <Drawer title={title} icon={create?CirclePlus:FilePenLine} action={create?'Create':'Save'}
+  const Frame=wiki?WikiForm:Drawer;
+  const dirty=JSON.stringify(current())!==JSON.stringify(initial)||fields.some(f=>values[scope(f)]===null||value(f)!==f.value);
+  return <Frame dirty={dirty} title={title} icon={create?CirclePlus:FilePenLine} action={create?'Create':'Save'}
     disabled={invalid} error={warning} onSubmit={submit} onClose={onClose}>
     <div className="le-intro">
       <input className="le-name" name="name" aria-label="Name" placeholder="Entity name" autoComplete="off"
@@ -106,7 +119,7 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
           onChange={parent=>update({parent})}/>
       </Field>
       <Field htmlFor="entity-tags" label="Tags" icon={Tags}>
-        <TagInput id="entity-tags" value={draft.tags} onChange={tags=>update({tags})}/>
+        <TagInput id="entity-tags" value={draft.tags} onDraft={setTagDraft} onChange={tags=>update({tags})}/>
       </Field>
       <Pager label="attributes" offset={fieldOffset} total={active.length} onChange={setFieldOffset}/>
       {category.ancestry.map(id=>{
@@ -123,9 +136,7 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
             };
             return <Field key={scope(f)} htmlFor={inputId} label={f.name} error={error}>
               {f.options ? <Combobox id={inputId} label={f.name} value={value(f)} options={f.options} onChange={change}/> :
-                f.group==='methods' && !f.numeric && ['parameters','requestBody','responses'].includes(f.key) ?
-                <textarea className="lk-input la-json" id={inputId} aria-label={f.name} spellCheck={false} rows={7}
-                  value={value(f)} placeholder={f.hint} onChange={e=>change(e.currentTarget.value)}/> :
+                isJson(f) ? <JsonEditor id={inputId} label={f.name} value={value(f)} onChange={change} error={error}/> :
                 <input id={inputId} className="lk-input" type={f.numeric?'number':'text'} placeholder={f.hint}
                   min={f.min || undefined} max={f.max || undefined} step="any"
                   aria-invalid={!!error} aria-describedby={error?inputId+"-error":undefined} aria-label={f.name} value={value(f)}
@@ -134,7 +145,7 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
           })}
         </div>;
       })}
-      <Button className="le-customize" onClick={customize}><SlidersHorizontal size={15}/>Edit category attributes</Button>
+      {!wiki&&<Button className="le-customize" onClick={customize}><SlidersHorizontal size={15}/>Edit category attributes</Button>}
     </div>
     <div className="le-relations">
       <div className="le-heading">
@@ -173,5 +184,5 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
       <textarea id="entity-history" hidden={!history} name="history" className="lk-input" aria-label="History"
         placeholder="Add history…" rows={4} value={draft.history} onChange={e=>update({history:e.target.value})}/>
     </div>
-  </Drawer>;
+  </Frame>;
 }

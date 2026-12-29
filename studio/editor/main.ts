@@ -7,9 +7,37 @@ import { ApiReference, type ApiProps } from './ApiReference';
 import { showDrawer } from '../kit/Overlays';
 import { EntityDrawer, type EntityDrawerProps } from './EntityDrawer';
 import { SchemaDrawer, type SchemaDrawerProps } from './SchemaDrawer';
+import { Collection, type CollectionProps } from './Collection';
+
+export function showCollection(dialog:HTMLDialogElement,props:Omit<CollectionProps,'onClose'>) {
+  showDrawer(dialog,createElement(Collection,{...props,onClose:()=>dialog.close()}));
+  dialog.className='lk-collection-dialog';
+}
 
 export function showEntity(dialog:HTMLDialogElement, props:Omit<EntityDrawerProps,'onClose'>) {
   showDrawer(dialog, createElement(EntityDrawer,{...props, onClose:()=>dialog.close()}));
+}
+
+export function showArticle(article:HTMLElement,props:Omit<EntityDrawerProps,'onClose'>) {
+  const parent=article.parentElement!, scroll=parent.scrollTop;
+  const container=document.createElement('div');
+  container.id='wikiEditor';
+  article.hidden=true;
+  article.after(container);
+  const root=createRoot(container);
+  function dispose(){
+    if(!container.parentNode)return;
+    root.unmount();container.remove();article.hidden=false;
+    parent.scrollTop=scroll;
+  }
+  flushSync(()=>root.render(createElement(EntityDrawer,{...props,wiki:true,onClose:()=>{
+    dispose();
+    article.querySelector<HTMLElement>('.lw-edit')?.focus({preventScroll:true});
+    article.dispatchEvent(new Event('article-closed',{bubbles:true}));
+  }})));
+  parent.scrollTop=0;
+  container.querySelector<HTMLElement>('[data-initial-focus]')?.focus({preventScroll:true});
+  return dispose;
 }
 
 export function showSchema(dialog:HTMLDialogElement, props:Omit<SchemaDrawerProps,'onClose'>) {

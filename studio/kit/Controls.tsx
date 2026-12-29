@@ -138,9 +138,10 @@ export function Combobox(props:ComboProps) {
   </div>;
 }
 
-type TagsProps = { value:string[], onChange:(value:string[])=>void, label?:string, id?:string, item?:'tag'|'option' };
-export function TagInput({ id, value, onChange, label='Tags', item='tag' }:TagsProps) {
-  const [draft,setDraft] = useState('');
+type TagsProps = { value:string[], onChange:(value:string[])=>void, label?:string, id?:string, item?:'tag'|'option', onDraft?:(text:string)=>void };
+export function TagInput({ id, value, onChange, label='Tags', item='tag', onDraft }:TagsProps) {
+  const [draft,setText] = useState('');
+  function setDraft(text:string){setText(text);onDraft?.(text)}
   const input = useRef<HTMLInputElement>(null);
   function commit(text:string) {
     const added = text.split(',').map(s=>item==='tag'?s.trim().replace(/^#+/,''):s.trim()).filter(Boolean);

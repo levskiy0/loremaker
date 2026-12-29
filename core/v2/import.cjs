@@ -161,6 +161,10 @@ function convert(model) {
     project.legacy = { subject: objectRef(game.hero), levelField: subjectKey(game.level) };
     if (model.quests.length) scenarios(subjectKey);
   }
+  if (model.views?.length) {
+    project.legacy = { ...project.legacy, tableViews: model.views };
+    warnings.push('Table view settings retained in project metadata with their original v1 IDs.');
+  }
   if (Object.keys(idMap.ranks).length) progression();
   return { docs, idMap, warnings };
 

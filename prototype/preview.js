@@ -22,7 +22,7 @@ const studio=window.LoreHome||window.LoreEditor;
 // Read contracts from the same category fields as the entity editor. A legacy
 // or differently typed schema keeps the normal attribute presentation.
 const contractKeys=['httpMethod','route','authorization','parameters','requestBody','responses'];
-const contracts=new Map(),endpoints=new Map();
+const contracts=new Map(),endpoints=new Map(),responseCodes=saved?.responseCodes||new Map();
 if(studio?.mountApi){
   const schema=w.fields.filter(f=>f.group==='methods'&&contractKeys.includes(f.key)&&
     (f.type==='текст'||f.key==='httpMethod'&&f.type==='вариант'));
@@ -37,7 +37,8 @@ if(studio?.mountApi){
 }
 function apiFor(id){
   if(contracts.has(id)||endpoints.has(id))
-    return {method:contracts.get(id),methods:endpoints.get(id)||[],onSelect:key=>choose(index.get(key),true)};
+    return {method:contracts.get(id),methods:endpoints.get(id)||[],status:responseCodes.get(id),
+      onStatus:code=>responseCodes.set(id,code),onSelect:key=>choose(index.get(key),true)};
 }
 const articleFields=o=>Lore.fields(w,o.group).filter(f=>!contracts.has(o.id)||!contractKeys.includes(f.key));
 // Markdown order and disk deletions can change every index on the next mount.
@@ -61,7 +62,9 @@ function actions(i){
   const o=w.objects[i];
   const tags=Lore.tags(o.tags).map(t=>'<button data-tag="'+esc(t)+'">#'+esc(t)+'</button>').join('');
   const used=questsFor(o);
-  return '<div class="object-tools"><button data-edit="'+i+'">'+icon('adjustments-horizontal')+'Attributes and tags</button>'+tags+'</div>'+
+  const viewButton=studio?.showCollection?'<button data-collection>'+icon('layers-intersect-2')+'View as table</button>':'';
+  const editButton=studio?.showArticle?'<button class="lw-edit">'+icon('pencil')+'Edit</button>':'';
+  return '<div class="object-tools">'+editButton+'<button data-edit="'+i+'">'+icon('adjustments-horizontal')+'Attributes and tags</button>'+viewButton+tags+'</div>'+
     (used.length?'<div class="used">In quests '+used.map(q=>'<button data-quest="'+q.id+'">'+esc(q.name)+'</button>').join(' · ')+'</div>':'');
 }
 const typeOf=i=>nodes[i][1];
@@ -129,6 +132,14 @@ const points=nodes.map(([name,type,x,y,d,named],i)=>{
   el.className='node'+(art(i)>=24?' plain':'')+(named?' named':'');
   el.style.setProperty('--tint',tint(i));
   el.innerHTML=entityIcon(i)+'<span class="name">'+name+'</span>';
+  const method=contracts.get(entityId(i));
+  if(method){
+    const route=method.httpMethod+' '+method.route;
+    el.setAttribute('aria-description',route);
+    const line=document.createElement('span');
+    line.className='la-node';line.textContent=route;
+    el.querySelector('.name').append(line);
+  }
   $('dots').append(el);
   return el;
 });
@@ -816,7 +827,7 @@ function thumbnail(i){
   return portrait(i)||'<span class="mark" style="--tint:'+tint(i)+'"></span>';
 }
 const inspector=panels?.inspector??studio?.mountInspector?.($('inspector'));
-let unmountApi;
+let unmountApi,unmountEditor;
 let dictionary=panels?.dictionary;
 if(inspector&&!panels){
   $('close').remove();
@@ -964,7 +975,9 @@ function search(){
   const q=$('query').value.trim().toLowerCase();
   const found=nodes.map(([name,type],i)=>({name,type,i})).filter(({i})=>{
     const o=w.objects[i],tags=Lore.tags(o.tags).map(t=>t.toLowerCase());
-    return q.startsWith('#')?tags.some(t=>t.startsWith(q.slice(1))):o.name.toLowerCase().includes(q)||tags.some(t=>t.includes(q));
+    const method=contracts.get(o.id);
+    return q.startsWith('#')?tags.some(t=>t.startsWith(q.slice(1))):o.name.toLowerCase().includes(q)||tags.some(t=>t.includes(q))||
+      method&&(method.httpMethod+' '+method.route).toLowerCase().includes(q);
   });
   $('matches').innerHTML=found.map(({name,type,i})=>'<button data-index="'+i+'">'+thumbnail(i)+name+'<small>'+categories[type][1]+'</small></button>').join('')||'<p>No matches</p>';
   $('matches').hidden=!q;
@@ -1086,7 +1099,7 @@ function layout(kind=aggregate?'category':'entity',id,location){
   if(location)nextPins.set(pinKey(kind==='category',id),location);
   const {w,h,cx,cy,k}=base;
   const positions=new Map(base.particles.map(p=>[keyOf(p.id),{x:p.x,y:p.y}]));
-  return {pins:nextPins,positions,w,h,cx,cy,k,zoom,dx,dy,focus:id,
+  return {pins:nextPins,positions,responseCodes,w,h,cx,cy,k,zoom,dx,dy,focus:id,
     aggregate:kind==='category',center:kind==='category'||aggregate?null:entityId(center),
     scope:kind==='entity'&&!aggregate?{
       grouped,allSelected:selected.length===all.length,selected:selected.map(t=>roots[t].id),
@@ -1250,6 +1263,11 @@ function readArticle(i){
   $('reading').scrollTop=0;
 }
 $('wiki').onclick=e=>{
+  if(e.target.closest('.lw-edit')){
+    if(flushColumns())unmountEditor=editObject(focusId,undefined,{wiki:true});
+    return;
+  }
+  if(e.target.closest('[data-collection]'))return openCollection(entityId(focusId));
   const row=e.target.closest('[data-index]');
   if(row)visit(+row.dataset.index);
 };
@@ -1291,6 +1309,7 @@ return {
   },
   dispose(inline){
     observer.disconnect();stopSimulation();lifetime.abort();
+    unmountEditor?.();
     unmountApi?.();
     if(inline)return {inspector,dictionary,table:entityId(focusId),length:w.objects.length};
     inspector?.dispose();dictionary?.dispose();

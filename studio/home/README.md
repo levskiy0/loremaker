@@ -24,7 +24,9 @@ The library uses [localhost on port 4242](http://localhost:4242/home/). The serv
 
 ## Editing an entity
 
-Open **Attributes and tags** in the inspector or Wiki, or choose **Edit** from a node menu. **Create entity**, **Add child** and **Add relation** use the same side panel. Search a picker by typing, move with the arrow keys and press Enter to choose. Escape closes the picker first and returns focus to its field. A second Escape cancels the edit.
+In Wiki, select **Edit** below the article title. The category tree stays open on wide screens. Edit the title, description, parent, category, tags, field values, outgoing links and history in place. **Save** applies the draft. **Cancel** or navigation asks before discarding changes. In a desktop folder or a scoped preview, ⌘ S or Ctrl S applies the article and writes the project to disk, including while a JSON field is expanded.
+
+Use **Attributes and tags** in Wiki or **Edit** in the inspector or node menu for a side panel. **Create entity**, **Add child** and **Add relation** use the same panel. Search a picker by typing, move with the arrow keys and press Enter to choose. Escape closes the picker first and returns focus to its field. A second Escape cancels the edit.
 
 Press Enter or comma to add a tag. Leaving the tag field also applies it. The numbered controls set a relation’s weight from 1 to 5. Use **Save** or **Create** to apply changes to the current draft. In a desktop folder or a single-project preview, save the project separately to write those changes to disk.
 
@@ -32,7 +34,17 @@ Press Enter or comma to add a tag. Leaving the tag field also applies it. The nu
 
 Create an **Architecture** project or visit **UI kit → Booking API** for a temporary copy. Previously saved projects keep their existing data. Select **Booking API** to browse its four methods. Open **Create booking** to inspect the required header, request fields and JSON, then choose **409** to see the seat conflict. Follow the links to **Capacity service** or **Seat ledger**. The examples are local documentation. Selecting an operation sends no HTTP request.
 
-Each method is an editable entity in **API methods** with a service as its parent. The list and detail views read the same six category fields. Use **Edit** in the inspector or **Attributes and tags** in Wiki. Parameters are an array of objects containing name, in, type, description and required. Responses map status codes to a title, optional headers and optional JSON body. Omit the body for 204. Unrecognized JSON is displayed as source. In an unbuilt direct-file preview, method attributes remain available as plain text.
+Each method is an editable entity in **API methods** with a service as its parent. The list and detail views read the same six category fields. Parameters are an array of objects containing name, in, type, description and required. Responses map status codes to a title, optional headers, optional JSON body and optional schema. Omit the body for 204. Unrecognized structures are displayed as source. In an unbuilt direct-file preview, method attributes remain available as plain text.
+
+Open [Create booking in Wiki](http://localhost:4242/home/?kit=api#method-create-booking) with the Home server running. Select **Edit**. CodeMirror handles the three JSON fields and any user-defined text attribute whose name contains the word JSON. Expand a field to edit it in a larger window. Escape returns to the form. **Format** keeps large numbers and escaped strings intact. Syntax errors in changed JSON block saving until corrected. Reloading the temporary example discards changes.
+
+## Table views
+
+Open **View as table** on an article to see its links and children, just its children, or a category. For a project-wide list use **Table views** in the project menu. **New view** and **Save as** give each view its own name, source, category, column order, headers and editors. An entity can appear in many views. Changes to its fields appear everywhere.
+
+For a staff list, select or create **Employees**, open **Columns** and rename the Name header to Employee. Add a text attribute for Role, an integer for Years and a reference for Manager. **Paste rows** accepts one name per line or tab-separated spreadsheet cells. Check the header setting and preview, map the source columns and skip unwanted ones. A manager may appear later in the same batch. Use an ID for ambiguous names. Fix invalid rows before adding the batch. **Discard row** removes a new draft entry. Existing records survive removing a link or hiding a column.
+
+Choose **Save** to apply all rows and views to the project. **Undo table changes** in the project menu restores the previous state until the next edit, reload or host save. Explicit **Cancel** discards the table draft. The v1 project stores view definitions in `project.md`. Field definitions stay with the owning category. On v2 import, the original view definitions are retained as legacy metadata with a warning, pending conversion to native sheets.
 
 ## Database columns
 

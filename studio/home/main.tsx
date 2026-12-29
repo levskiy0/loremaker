@@ -113,4 +113,4 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
   showHome();
 }
 
-export { applyColumn, columnData, commitCell, mountColumns, mountApi, mountInspector, showEntity, showSchema } from '../editor/main';
+export { applyColumn, columnData, commitCell, mountColumns, mountApi, mountInspector, showEntity, showSchema, showCollection, showArticle } from '../editor/main';

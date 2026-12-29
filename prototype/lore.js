@@ -1,6 +1,8 @@
 // One file per entity. Paths carry stable IDs independently of display names.
 const Lore=(()=>{
   const tables={
+    views:['Table views','id owner name source group','ID|Owner|View|Source|Category'],
+    viewColumns:['View columns','view key label type','View ID|Field|Header|Editor'],
     fields:['Атрибуты','key name kind type unit min max initial options ref cost needs rank description','Ключ|Название|Раздел|Тип|Ед.|Мин.|Макс.|По умолчанию|Варианты|Статья|Цена|Требует|Ранг|Описание'],
     values:['Значения','key value','Атрибут|Значение'],
     links:['Связи','verb to weight','Действие|Цель|Вес'],
@@ -13,7 +15,7 @@ const Lore=(()=>{
     quest:{mode:'Вид',giver:'Заказчик',prev:'После задания',level:'Уровень',coins:'Монеты',xp:'Опыт',tags:'Теги'},
     scene:{ref:'Объект'}
   };
-  const sections={project:[],group:['fields'],object:['description','history','values','links'],quest:[],scene:['text','choices']};
+  const sections={project:['views','viewColumns'],group:['fields'],object:['description','history','values','links'],quest:[],scene:['text','choices']};
   const labels={description:'Описание',history:'История',text:'Текст'};
   const columns=t=>tables[t][1].split(' ');
   function check(ok,msg){if(!ok)throw new Error(msg)}
@@ -45,7 +47,10 @@ const Lore=(()=>{
     function put(path,content){
       check(!files.has(path),'Duplicate path '+path);files.set(path,content);
     }
-    put('project.md',documentOf('project',{name:w.title,...w.games[0]}));
+    const views=w.views||[];
+    put('project.md',documentOf('project',{name:w.title,...w.games[0]},{
+      views,viewColumns:views.flatMap(v=>v.columns.map(c=>({...c,view:v.id})))
+    }));
     w.groups.forEach((g,i)=>put(categoryDir(w,g.id)+'/category.md',documentOf('group',g,{fields:w.fields.filter(f=>f.group===g.id)},i+1)));
     w.objects.forEach((o,i)=>put(objectPath(w,o),documentOf('object',o,{
       values:w.values.filter(v=>v.owner===o.id),links:w.links.filter(l=>l.from===o.id)
@@ -125,6 +130,12 @@ const Lore=(()=>{
         order.set(item,i);
         if(type==='project'){
           w.title=item.name;
+          if(parts.views.length)w.views=parts.views.map(v=>({...v,columns:[]}));
+          const viewById=new Map(w.views?.map(v=>[v.id,v]));
+          for(const {view,...column} of parts.viewColumns){
+            check(viewById.has(view),'Unknown table view “'+view+'”.');
+            viewById.get(view).columns.push(column);
+          }
           if(item.hero||item.level)w.games.push({hero:item.hero,level:item.level});
         }else if(type==='group'){
           item.id=group;item.parent=dirs.at(-2)||'';w.groups.push(item);
@@ -164,6 +175,22 @@ const Lore=(()=>{
   // A key is scoped to a branch. Sibling categories can define the same key independently.
   function fields(w,group){
     return ancestry(w,group).flatMap(id=>w.fields.filter(f=>f.group===id));
+  }
+  function editors(f){
+    if(!f)return ['text'];
+    switch(f.type){
+      case 'число':return +f.cost?['integer']:['decimal','integer'];
+      case 'да/нет':return ['checkbox'];
+      case 'вариант':return ['choice'];
+      case 'ссылка':return ['reference'];
+      default:return ['text','date'];
+    }
+  }
+  function syncViewEditors(w,f){
+    const key='attr:'+f.group+'/'+f.key,allowed=editors(f);
+    for(const v of w.views||[])for(const c of v.columns){
+      if(c.key===key&&!allowed.includes(c.type))c.type=allowed[0];
+    }
   }
   const get=(w,o,f)=>w.values.find(v=>v.owner===o.id&&v.key===f.key)?.value??f.initial;
   const tags=s=>[...new Set(s.split(',').map(t=>t.trim().replace(/^#+/,'')).filter(Boolean))];
@@ -221,6 +248,20 @@ const Lore=(()=>{
       acyclic(fs,'key','needs');
     }
     acyclic(w.objects,'id','parent');
+    const viewIds=new Set();
+    for(const v of w.views||[]){
+      check(identifier(v.id)&&!viewIds.has(v.id)&&v.name.trim(),'Table views need names and unique IDs.');
+      viewIds.add(v.id);
+      check(!v.owner||byId(w.objects,v.owner),'Remove the table view “'+v.name+'” before deleting its owner.');
+      check(v.source==='category'||v.owner&&['children','related'].includes(v.source),'Unknown table view source.');
+      check(!v.group||byId(w.groups,v.group),'Unknown table view category.');
+      const allowed=new Map(['name','description','tags'].map(key=>[key,editors()]));
+      for(const f of fields(w,v.group))allowed.set('attr:'+f.group+'/'+f.key,editors(f));
+      for(const c of v.columns){
+        check(c.label.trim()&&allowed.get(c.key)?.includes(c.type)&&allowed.delete(c.key),'Check column “'+c.label+'” in view “'+v.name+'”.');
+      }
+      check(!allowed.has('name'),'A table view must include its Name column.');
+    }
     for(const o of w.objects){
       check(byId(w.groups,o.group),'Unknown category for “'+o.name+'”.');
       check(!o.art||(/^\d+$/.test(o.art)&&+o.art<72),'Invalid portrait number.');
@@ -274,6 +315,6 @@ const Lore=(()=>{
       }
     }
   }
-  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,byId,get,tags,choices,types,numeric,columns};
+  return {pack,unpack,objectPath,categoryDir,validate,fields,ancestry,byId,get,tags,choices,types,numeric,columns,editors,syncViewEditors};
 })();
 if(typeof module!=='undefined')module.exports=Lore;

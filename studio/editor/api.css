@@ -1,5 +1,3 @@
-.lk-kit textarea.la-json{font:12px/1.5 ui-monospace,monospace;white-space:pre}
-.le-attributes .lk-field:has(.la-json){grid-template-columns:1fr}
 .la-api{container:api / inline-size;overflow-wrap:anywhere;margin-top:22px;color:var(--lk-secondary)}
 .la-api section{margin:22px 0}
 .la-api section:first-child{margin-top:0}
@@ -41,6 +39,9 @@
 .la-api .la-status button:hover{background:#353b4d}
 .la-api .la-caption{font-size:13px;font-weight:510}
 .la-api .la-header{display:block;margin:0 0 8px;color:var(--lk-secondary)}
+.la-schema summary{font-size:13px;color:var(--lk-accent);cursor:pointer;padding:10px 0}
+.la-schema summary:hover{color:var(--lk-text)}
+.node .name .la-node{font:11px/1.3 ui-monospace,monospace;display:block;max-width:190px;text-overflow:ellipsis;overflow:hidden;color:var(--tint)}
 #article .la-api button:hover{text-decoration:none}
 #article .la-api button:not(.la-method){color:#84ddb9}
 #article .la-api button[data-error=true]{color:#ffa8a1}

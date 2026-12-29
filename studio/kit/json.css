@@ -1,0 +1,23 @@
+.le-attributes .lk-field:has(.lj-editor){grid-template-columns:minmax(0,1fr);padding-block:10px}
+.lj-editor{border:1px solid var(--lk-border);border-radius:8px;background:#141720;overflow:hidden}
+.lj-editor:focus-within{border-color:var(--lk-focus)}
+.lj-editor[data-invalid=true]{border-color:#eb8e8e}
+.lj-tools{display:flex;gap:6px;align-items:center;min-height:32px;padding:2px 5px 2px 12px;background:#222631;color:var(--lk-muted);border-bottom:1px solid var(--lk-divider)}
+.lj-tools strong{margin-right:auto;font-size:12px;font-weight:530;overflow-wrap:anywhere}
+.lj-tools .lk-button{min-height:26px;padding-inline:7px;font-size:12px}
+.lj-tools .lk-icon{width:28px}
+.lj-editor .cm-editor{font:12px/1.65 ui-monospace,SFMono-Regular,Menlo,monospace;background:#141720;max-height:216px;min-height:84px}
+.lj-editor .cm-editor.cm-focused{outline:0}
+.lj-editor .cm-scroller{font:inherit;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+.lj-editor .cm-gutters{background:#141720;color:#818aa0;border-right:1px solid var(--lk-divider)}
+.lj-editor .cm-activeLine,.lj-editor .cm-activeLineGutter{background:#96adff10}
+.lj-editor .cm-content{padding:9px 0}
+.lj-editor .cm-line{padding:0 9px}
+.lj-editor .cm-foldGutter{min-width:15px}
+dialog.lj-large{width:min(1060px,94vw);max-width:none;height:88dvh;max-height:none;overflow:hidden;background:#141720;border-radius:12px;padding:0;margin:auto;inset:0}
+dialog.lj-large[open]{display:flex;flex-direction:column}
+.lj-large .lj-tools{padding:10px 14px}
+.lj-large .lj-tools strong{font-size:14px}
+.lj-space{flex:1;min-height:0}
+.lj-large .cm-editor{font-size:14px;max-height:none;height:100%}
+.lj-editor .lk-warning{max-height:20dvh;overflow:auto;overflow-wrap:anywhere}

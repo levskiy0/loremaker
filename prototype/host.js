@@ -56,7 +56,7 @@ function pendingFiles(){
 }
 function isDirty(){
   if(!world)return false;
-  if(pendingColumn())return true;
+  if(pendingColumn()||pendingArticle())return true;
   const diff=pendingFiles();
   return !diff||!!(diff.write.length+diff.remove.length);
 }
@@ -88,7 +88,7 @@ async function leaveProject(){
 let modelDirty=false;
 function updateDirty(){
   if(!world)return;
-  const dirty=modelDirty||!!pendingColumn();
+  const dirty=modelDirty||!!pendingColumn()||!!pendingArticle();
   $('projectButton').classList.toggle('hasChanges',dirty);
   desktop?.dirty(dirty);
 }
@@ -107,7 +107,7 @@ function hostStatus(){
     // Opening or saving replaces activeProject. Each applied edit replaces world.
     // A new in-cell draft does not replace world until it commits.
     const project=activeProject,draft=world,input=columnInput;
-    const current=()=>project===activeProject&&draft===world&&input===columnInput&&!writing&&!dialog.open;
+    const current=()=>project===activeProject&&draft===world&&input===columnInput&&!writing&&!dialog.open&&!$('wikiEditor');
     try{
       const data=await host.load();
       if(current())applySnapshot(data,true);
@@ -160,6 +160,8 @@ async function saveHosted(as){
     const data=await (as||!activeProject?desktop.saveAs(payload):host.save(payload));
     if(!data)return false;
     activeProject={name:data.name,revision:data.revision,base:Lore.pack(Lore.unpack(new Map(data.files)))};
+    collectionUndo=null;
+    $('undoCollection').hidden=true;
     lastWarning='';hostStatus();notice('Project saved · '+data.name);return true;
   }catch(err){fail(err);return false}
   finally{
@@ -182,12 +184,12 @@ async function startHosted(){
     if(lastWarning!==msg){lastWarning=msg;notice(msg)}
   }
   async function refresh(){
-    if(!activeProject||refreshing||writing||dialog.open||document.hidden)return;
+    if(!activeProject||refreshing||writing||dialog.open||$('wikiEditor')||document.hidden)return;
     refreshing=true;
     const original=activeProject;
     try{
       const data=await host.load();
-      if(original!==activeProject||data.revision===original.revision||writing||dialog.open)return;
+      if(original!==activeProject||data.revision===original.revision||writing||dialog.open||$('wikiEditor'))return;
       if(isDirty()){warn('External changes detected. Save a copy or reload the folder.');return}
       applySnapshot(data,true);notice('Reloaded changes from disk');
     }catch(err){warn(projectError(err))}
@@ -218,9 +220,17 @@ async function startHosted(){
   new MutationObserver(updateDirty).observe(document,{subtree:true,attributes:true,attributeFilter:['data-draft']});
   host.onChange(refresh);
   document.addEventListener('visibilitychange',refresh);
-  dialog.addEventListener('close',refresh);
+  function editorClosed(){updateDirty();refresh()}
+  dialog.addEventListener('close',editorClosed);
+  document.addEventListener('article-closed',editorClosed);
   if(desktop)desktop.onCommand(id=>{
-    if(writing||document.querySelector('dialog[open]'))return;
+    if(writing)return;
+    if($('wikiEditor')){
+      if(id==='saveFile')saveArticleShortcut();
+      else notice('Save or cancel your article before leaving Wiki.');
+      return;
+    }
+    if(document.querySelector('dialog[open]'))return;
     if(world){if(!$(id)?.hidden)$(id)?.click()}
     else if(id==='openFile')$('home').querySelector('.lh-head .lh-action')?.click();
   });

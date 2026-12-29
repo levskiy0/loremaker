@@ -4,12 +4,13 @@ import { flushSync } from 'react-dom';
 import { ArrowLeft, X, type LucideIcon } from 'lucide-react';
 import { Button } from './Controls';
 
-type DrawerProps = {
+export type DrawerProps = {
+  dirty?:boolean,
   title:string, icon:LucideIcon, onClose:()=>void, onBack?:()=>void, onSubmit?:SubmitEventHandler<HTMLFormElement>,
   action?:string, error?:ReactNode, disabled?:boolean, children:ReactNode
 };
 
-export function Drawer({ title, icon:Icon, onClose, onBack, onSubmit, action, error, disabled, children }:DrawerProps) {
+export function Drawer({ title, icon:Icon, onClose, onBack, onSubmit, action, error, disabled, children, dirty }:DrawerProps) {
   const form = useRef<HTMLFormElement>(null);
   useLayoutEffect(()=>{
     const dialog = form.current?.closest('dialog');
@@ -18,7 +19,7 @@ export function Drawer({ title, icon:Icon, onClose, onBack, onSubmit, action, er
     dialog.addEventListener('cancel',back);
     return ()=>dialog.removeEventListener('cancel',back);
   },[onBack]);
-  return <form ref={form} className="lk-kit lk-drawer" onSubmit={event=>{
+  return <form ref={form} className="lk-kit lk-drawer" data-draft={dirty||undefined} onSubmit={event=>{
     event.preventDefault();
     onSubmit?.(event);
   }}>
