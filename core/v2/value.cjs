@@ -313,4 +313,6 @@ function validateEntity(entity, schema, catalog) {
   return ctx.issues;
 }
 
-module.exports = { validateEntity, resolve, validDefault, readBudget, compareDecimal, isDecimal, isMap, isId };
+module.exports = {
+  validateEntity, resolve, validDefault, readBudget, compareDecimal, isDecimal, isMap, isId, splitPath, targetError
+};

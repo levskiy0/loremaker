@@ -220,3 +220,83 @@ into many nested values. Compilation stops with `VALUE_LIMIT` when the
 budget is exhausted. Validation reports the same issue at the affected
 path. Resolution returns `needs_review` and withholds the partial result.
 A narrower path reads just the requested subtree and its ancestors.
+
+## Previewing typed changes in the host
+
+Call `await previewPatch(catalog, base, ops, { offset: 0, limit: 50 })` from
+`core/v2/patch.cjs`. The last argument is optional. The host accepts only
+typed operations and derives every path with `pathFor`.
+
+- `{ op: 'put', doc }` creates or replaces a full document, including its
+  Markdown article. Keep its ID and kind stable. To correct an incompatible
+  value, supply a valid value or omit its key to clear the override.
+- `{ op: 'move', id, category, parent }` moves an entity. Supply a local
+  parent ID or `null` to detach it. A category change can touch two paths.
+- `{ op: 'remove', id }` removes a document. Resolve incoming references
+  in the same patch. For a sheet only, `acknowledgeBrokenShortcuts: true`
+  can leave incoming navigation links broken. The review lists them.
+
+Operations on the same ID compose in order. Validation uses the final set
+of documents. A schema change can make an old explicit value incompatible.
+The review identifies its file and field, and the entity file keeps its
+exact bytes. When editing the entity itself, preserve unresolved values
+and the article unless deliberately changing them. A replacement header
+can reformat YAML. A new invalid value blocks the patch even if the same
+field already had a review issue.
+
+### Catalog contract
+
+Use one complete, stable, authorized revision for all synchronous reads.
+Supply the validation catalog described above and the following information.
+
+- `revision` is the observed string revision. It must cover changes to
+  reviewed content and dependencies. Pass it as `base`. A mismatch before
+  or after preview produces `STALE_BASE`.
+- `definitions()` iterates the manifest, categories, fields, types and
+  relations. If the manifest is omitted, supply `projectId`. For an empty
+  root, use an empty iterator and put the first manifest in the patch.
+- `hash(path)` returns the lowercase hexadecimal SHA-256 of the original
+  bytes at the project-relative path, or `null` for absence. Include
+  occupied destinations even when the file is unmarked.
+- `usages(id)` iterates direct incoming local references in stable order.
+  Include category descendants, direct members, bundles, type bindings,
+  explicit and default references, parent links, edge types and targets,
+  sheet links, saved filters and display expressions. For a saved expression,
+  index its owning category or relation ID and include the escaped field
+  path on the source ref. For example, a rule on the `swords` category
+  yields `{project: 'shop', id: 'sheet-1', field: 'damage.points'}` from
+  `usages('swords')`. The host follows dependencies transitively.
+- For additional expression formats supply `references(doc)`, yielding
+  **target** refs with the same optional `field` path for newly written
+  documents. Use the same extraction rules as the reverse index. The
+  preview already checks typed definitions, entity values, ownership and
+  edges. In saved views and other untyped metadata it recognizes nested
+  `{project, id}` and `{category, field}` entries, including sheet
+  `links[].to`. Article text does not supply references.
+
+### Diff and commit boundary
+
+The frozen diff includes `base`, a page-independent `reviewId`, sorted
+`touchedPaths`, `expectedHashes` keyed by path and `counts`. The review ID
+binds the base, impacted references, diagnostics and old and proposed file
+hashes with SHA-256. It conveys no permission to install anything.
+
+- `preview` pages affected refs, including direct edits. `review` pages
+  issues with `ref`, `file`, `path` and `code`. Both use the requested
+  offset and limit, default 50 and maximum 100. `blocking` always starts
+  at the first error and follows the same limit.
+- `counts.affected`, `counts.review` and `counts.blocking` cover all pages.
+  Review counts distinguish `needsReview`, `missingRequired` and
+  `brokenShortcuts`. Use the authorized editor resolver for raw values.
+- Keep the original diff in the host. Only that object, with zero blocking
+  errors, works with `changesFor(diff)`. It returns fresh copies of
+  `{path, expectedHash, hash, bytes}`. A new path expects `null`, a removal
+  has both `hash` and `bytes` set to `null`. Other bytes are Buffers.
+  Never send these records to a client.
+
+Before installing an explicitly approved change, verify the reviewed ID
+and base against a fresh preview under the root writer lock. Check every
+current file against its expected hash, including expected absence, and
+recheck the proposed bytes against their hash. Stop on conflict. Only the
+transaction writer may journal and install files. Preview performs no I/O
+of its own.
