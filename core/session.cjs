@@ -12,6 +12,7 @@ const { compileScope, fail } = require('./query/access.cjs');
 const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
+const { sheetFields, sheetQuery } = require('./workspace/sheets.cjs');
 const { acquire } = require('./session-pool.cjs');
 
 const id = z.string().refine(isId);
@@ -33,6 +34,7 @@ const querySchema = z.discriminatedUnion('type', [
   variant('workspaceDetach', { project: id }),
   variant('members', { cohort: z.unknown(), limit: z.int().positive().optional(), cursor }),
   variant('aggregate', { view: z.unknown() }),
+  ...Object.entries(sheetFields).map(([type, fields]) => variant(type, fields)),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
@@ -406,6 +408,10 @@ async function connect(info, profile, options = {}, local = false) {
       } else if (['workspace','workspaceResolve','workspaceLabels','workspacePage','workspaceDetach'].includes(q.type)) {
         result = await workspace(q, controller.signal);
         if (status().revision !== result.revision) fail('INDEX_PENDING');
+      } else if (Object.hasOwn(sheetFields, q.type)) {
+        const current = status();
+        const primary = query => work(query, controller.signal, true, current.revision, token);
+        result = await sheetQuery(q, { project, primary, registry, signal: controller.signal });
       } else {
         const current = status();
         const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;

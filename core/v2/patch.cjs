@@ -200,26 +200,30 @@ function* references(doc, catalog, projectId) {
       seen.add(link.id);
     }
   }
-  const destinations = new Map();
+  const destinations = { to: new Map(), focus: new Map() };
   if (Array.isArray(prior)) {
-    for (const link of prior) if (isId(link?.id)) destinations.set(link.id, link.to);
+    for (const link of prior) if (isId(link?.id)) {
+      destinations.to.set(link.id, link.to);
+      if (link.focus) destinations.focus.set(link.id, link.focus);
+    }
   }
   function retainedShortcut(path, value) {
     if (!Array.isArray(prior) || path.length !== 3 || path[0] !== 'links' ||
-        path[2] !== 'to' || Object.keys(value).length !== 2) return false;
+        !Object.hasOwn(destinations, path[2]) || Object.keys(value).length !== 2) return false;
     const link = doc.links[path[1]];
     // Without an ID only an unchanged link in its original slot can match.
     if (link.id === undefined) return isDeepStrictEqual(prior[path[1]], link);
-    return isDeepStrictEqual(destinations.get(link.id), value) && destinations.delete(link.id);
+    return isDeepStrictEqual(destinations[path[2]].get(link.id), value) && destinations[path[2]].delete(link.id);
   }
   function* visit(value, path) {
     if (!value || typeof value !== 'object') return;
     if (isId(value.project) && isId(value.id)) {
-      yield { project: value.project, id: value.id, shortcut: retainedShortcut(path, value) };
+      yield { project: value.project, id: value.id, shortcut: retainedShortcut(path, value) && path[2] };
     }
     if (isId(value.category)) yield { project: projectId, id: value.category, field: value.field };
     for (const [key, child] of Object.entries(value)) yield* visit(child, [...path, key]);
   }
+  if (doc.kind === 'sheet' && isId(doc.cohort)) yield { project: projectId, id: doc.cohort };
   yield* visit(doc, []);
 }
 
@@ -230,7 +234,7 @@ function checkUse(ctx, result, source, targetId, field, shortcut) {
     result.block({ ...issue, code: 'REFERENCED' });
   } else if (!target) {
     if (source.kind === 'sheet' && shortcut && field === undefined &&
-        (ctx.acknowledgments.has(targetId) || !ctx.catalog.get(targetId))) {
+        (shortcut === 'focus' || ctx.acknowledgments.has(targetId) || !ctx.catalog.get(targetId))) {
       result.review({ ...issue, code: 'BROKEN_SHORTCUT' });
     } else result.block({ ...issue, code: 'REFERENCED' });
   } else if (field !== undefined && (typeof field !== 'string' || !hasField(ctx.schema, target, field))) {
@@ -256,7 +260,7 @@ function impacted(ctx, result) {
       ids.add(r.id);
       if (published && r.field === undefined) continue;
       const source = get(r.id);
-      if (old?.kind === 'sheet' && source.kind === 'sheet' && r.field === undefined) {
+      if (source.kind === 'sheet' && r.field === undefined) {
         // A single reverse-index row may represent several shortcuts and
         // ordinary references. Apply the acknowledgment to each use separately.
         let matched = false;

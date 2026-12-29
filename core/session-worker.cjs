@@ -16,6 +16,7 @@ const { definitions, definitionFields, canReadDefinitions } = require('./query/d
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
 const { neighbors, impact, links } = require('./query/graph.cjs');
+const { sheetReads } = require('./workspace/sheets.cjs');
 const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
 
@@ -119,6 +120,7 @@ function lookup(ref) {
 }
 
 function read({ type, relay, ...params }) {
+  if (Object.hasOwn(sheetReads, type)) return sheetReads[type](index, scope, params);
   switch (type) {
     case 'editFields': return editFields(index, scope, params);
     case 'faces': return faces(index, scope, params);

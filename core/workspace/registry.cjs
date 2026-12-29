@@ -217,6 +217,8 @@ function createRegistry(primary, local = false, origin) {
         next: data.next, complete: data.complete, total: null };
     });
   }
+  // A read-only session on one attached project, under the same grant checks.
+  const visit = (project, load, signal) => read(project, undefined, signal, load);
   async function close() {
     closed = true;
     listeners.clear();
@@ -228,7 +230,7 @@ function createRegistry(primary, local = false, origin) {
     belongsTo: (root, project) => local && primary === project && origin === root,
     attach: (root, scope) => select(root, scope),
     relink: (project, root, scope) => select(root, scope, project),
-    resolve, detach, page, list, labels, observe, close, release: () => enqueue(release),
+    resolve, detach, page, list, labels, visit, observe, close, release: () => enqueue(release),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
   };
 }
