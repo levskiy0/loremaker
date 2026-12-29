@@ -52,6 +52,23 @@ async function gallery(browser,url,width){
     await button(form,'Change image').click();
     await button(form,'Icons').click();
     const lookup=form.getByRole('searchbox',{name:'Search icons'});
+    await lookup.press('Enter');
+    await expect(form.locator('.ln-preview .portrait')).toBeVisible();
+    for(const key of ['git','go','database']){
+      await lookup.fill(key);
+      await lookup.press('Enter');
+      await expect(form.locator('.ln-preview use')).toHaveAttribute('href','#i-'+key);
+    }
+    await lookup.fill('    ');
+    await lookup.press('Enter');
+    await expect(form.locator('.ln-preview use')).toHaveAttribute('href','#i-database');
+    await lookup.fill('');
+    await lookup.press('ArrowDown');
+    await expect(button(form,'Docker')).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    await expect(button(form,'Kubernetes')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(form.locator('.ln-symbols button:focus')).toHaveCount(0);
     await lookup.fill('k8s');
     await expect(button(form,'Kubernetes')).toBeVisible();
     await lookup.fill('nonexistent!');
@@ -70,6 +87,9 @@ async function gallery(browser,url,width){
     await button(form,'Anchor').click();
     await button(form,'Save').click();
     await expect(page.locator('#article .lead use')).toHaveAttribute('href','#i-anchor');
+    await button(page.locator('#article'),'Appearance').click();
+    await expect(button(d,'Anchor')).toBeInViewport({ratio:1});
+    await button(d,'Cancel').click();
     await page.locator('#network').click();
     await expect(page.locator('.node[data-entity="0"] use')).toHaveAttribute('href','#i-anchor');
     if(await panel.isVisible())await button(panel,'Close panel').click();

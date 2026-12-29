@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Search, X } from 'lucide-react';
 import { Button, Combobox } from '../kit/Controls';
 
@@ -35,31 +35,67 @@ export function IconPicker({groups,value,onChange}:{
 }){
   const [query,setQuery]=useState('');
   const [filter,setFilter]=useState('');
+  const [active,setActive]=useState(value);
   const input=useRef<HTMLInputElement>(null);
   const list=useRef<HTMLDivElement>(null);
-  const terms=query.toLowerCase().trim().split(/\s+/);
+  const normalized=query.toLowerCase().trim();
+  const terms=normalized.split(/\s+/);
+  const exact=(id:string)=>Number(id===normalized||iconName(id).toLowerCase()===normalized);
   const results=Object.entries(groups).filter(([key])=>!filter||key===filter).map(([name,ids])=>({
     name, ids:ids.filter(id=>{
       const text=[id,iconName(id),aliases[id],name].join(' ').toLowerCase();
       return terms.every(word=>text.includes(word));
     })
   })).filter(group=>group.ids.length);
+  if(normalized){
+    for(const group of results)group.ids.sort((a,b)=>exact(b)-exact(a));
+    results.sort((a,b)=>exact(b.ids[0])-exact(a.ids[0]));
+  }
+  const ids=results.flatMap(group=>group.ids);
+  const tabStop=ids.includes(active)?active:ids[0];
   const options=[{id:'',name:'All icons'},...Object.keys(groups).map(name=>({id:name,name}))];
   useLayoutEffect(()=>{
     const grid=list.current!;
-    const selected=grid.querySelector<HTMLButtonElement>('button[aria-pressed=true]');
-    grid.scrollTop=selected&&!query&&!filter ? selected.offsetTop-40 : 0;
+    // The host dialog can still be hidden during the first layout.
+    const frame=requestAnimationFrame(()=>{
+      const selected=grid.querySelector<HTMLButtonElement>('button[aria-pressed=true]');
+      if(selected&&!query&&!filter){
+        grid.scrollTop=selected.offsetTop-40;
+        selected.scrollIntoView({block:'nearest'});
+      }else grid.scrollTop=0;
+    });
+    return ()=>cancelAnimationFrame(frame);
   },[query,filter]);
+  function navigate(event:KeyboardEvent<HTMLButtonElement>){
+    if(event.altKey||event.metaKey||event.ctrlKey)return;
+    const buttons=Array.from(list.current!.querySelectorAll<HTMLButtonElement>('.ln-symbols button'));
+    const index=buttons.indexOf(event.currentTarget);
+    const columns=getComputedStyle(event.currentTarget.parentElement!).gridTemplateColumns.split(' ').length;
+    let next=index;
+    switch(event.key){
+      case 'ArrowLeft': next--; break;
+      case 'ArrowRight': next++; break;
+      case 'ArrowUp': next-=columns; break;
+      case 'ArrowDown': next+=columns; break;
+      case 'Home': next=0; break;
+      case 'End': next=buttons.length-1; break;
+      default:return;
+    }
+    event.preventDefault();
+    if(event.key==='ArrowUp'&&next<0)input.current?.focus();
+    else buttons[Math.max(0,Math.min(next,buttons.length-1))].focus();
+  }
   return <div className="ln-icons">
     <div className="ln-filters">
       <div className="ln-search">
         <Search size={16}/>
         <input className="lk-input" type="search" aria-label="Search icons" placeholder="Search icons" value={query} ref={input}
-          onChange={event=>setQuery(event.target.value)} onKeyDown={event=>{
+          onChange={event=>{setQuery(event.target.value);setActive('')}} onKeyDown={event=>{
+            if(event.nativeEvent.isComposing)return;
             if(event.key==='Escape'&&query){event.preventDefault();event.stopPropagation();setQuery('')}
             if(event.key==='Enter'){
               event.preventDefault();
-              if(results.length)onChange(results[0].ids[0]);
+              if(normalized&&ids.length)onChange(ids[0]);
             }
             if(event.key==='ArrowDown'){event.preventDefault();list.current?.querySelector('button')?.focus()}
           }}/>
@@ -75,6 +111,7 @@ export function IconPicker({groups,value,onChange}:{
         <div className="ln-group">{name}<span>{ids.length}</span></div>
         <div className="ln-symbols">
           {ids.map(id=><button key={id} type="button" title={iconName(id)} aria-label={iconName(id)}
+            tabIndex={id===tabStop?0:-1} onFocus={()=>setActive(id)} onKeyDown={navigate}
             onClick={()=>onChange(id)} aria-pressed={value===id}>
             <SymbolIcon id={id}/><span>{iconName(id)}</span>{value===id&&<Check size={14}/>}
           </button>)}
