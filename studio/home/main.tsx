@@ -112,4 +112,4 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
   showHome();
 }
 
-export { mountInspector, showEntity, showSchema } from '../editor/main';
+export { applyColumn, columnData, commitCell, mountColumns, mountInspector, showEntity, showSchema } from '../editor/main';

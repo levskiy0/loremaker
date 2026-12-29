@@ -1,7 +1,7 @@
 // All edits are validated on a copy. Playtest state is separate.
 const template=document.querySelector('main').cloneNode(true);
 const dialog=$('dialog'),storageKey='lore.folders.v1';
-let world,graph,game,feedbackTimer;
+let world,graph,game,feedbackTimer,columnUndo;
 const by=Lore.byId;
 const option=(id,label,current)=>`<option value="${esc(id)}" ${current===id?'selected':''}>${esc(label)}</option>`;
 const optionsFor=(rows,current,blank='')=>(blank?option('',blank,current):'')+rows.map(r=>option(r.id,r.name,current)).join('');
@@ -65,14 +65,14 @@ function saveDraft(){
 }
 function disposeProject(){
   graph.dispose();game.dispose();dialog.replaceChildren();
-  world=graph=game=folder=resume=librarySession=activeProject=null;
+  world=graph=game=columnUndo=folder=resume=librarySession=activeProject=null;
   clearTimeout(feedbackTimer);
   $('feedback').hidden=true;
   const empty=template.cloneNode(true);
   empty.hidden=true;document.querySelector('main').replaceWith(empty);
 }
 async function leaveDraft(){
-  if(writing||!librarySession)return;
+  if(writing||!librarySession||!flushColumns())return;
   const session=librarySession, main=document.querySelector('main');
   writing=main.inert=true;
   try{
@@ -94,15 +94,23 @@ function cache(){
   catch{notice('The browser could not save a copy. Download ZIP from the project menu.')}
 }
 function boot(w,state={},trial){
-  graph?.dispose();game?.dispose();
-  document.querySelector('main').replaceWith(template.cloneNode(true));
+  const panels=graph?.dispose(state.inline);
+  game?.dispose();
+  columnUndo=state.undo;
+  if(panels){
+    // Keep both React roots connected during a cell commit. In particular a
+    // blur must not remove the next input, its pending click or its focus.
+    document.querySelector('.stage').classList.remove('reading');
+    for(const id of ['viewport','types','game'])$(id).replaceWith(template.querySelector('#'+id).cloneNode(true));
+    $('tree').replaceChildren();
+  }else document.querySelector('main').replaceWith(template.cloneNode(true));
   world=w;
   document.title=world.title+' · LORE';
   $('projectName').textContent=world.title;
   document.querySelector('.stage').setAttribute('aria-label',world.title);
   $('projectButton').querySelector('.portrait').hidden=!w.games.length;
   $('drawer').hidden=!state.drawer||!w.objects.length;
-  graph=mountGraph(w,state.index??0,state.board);
+  graph=mountGraph(w,state.index??0,state.board,panels);
   game=createGame(w,trial);
   function exitGame(){
     game.hide();
@@ -158,11 +166,46 @@ function showGame(view,quest='',selected=''){
 }
 function change(fn,state,reset=false){
   const next=structuredClone(world);
-  fn(next);
+  if(fn(next)===false)return;
   const clean=Lore.unpack(Lore.pack(next));
   const trial=reset?null:game.trial;
   const view=state||game.state()||graph.current();
   boot(clean,{...view,board:view.board??graph.layout()},trial);cache();
+}
+function pendingColumn(){
+  return document.querySelector(':is(#drawer,#wiki):not([hidden]) .li-columns input[data-draft]');
+}
+function flushColumns(){
+  const active=document.activeElement;
+  if(active.matches('.li-columns input[data-draft]'))(window.LoreHome||window.LoreEditor).commitCell(active);
+  const invalid=pendingColumn();
+  invalid?.focus();
+  return !invalid;
+}
+function bindColumns(studio,snapshot,table,onOpen){
+  const data=studio?.columnData?.(snapshot,table);
+  if(!data)return;
+  function current(){
+    if(snapshot!==world||writing)throw Error('The project changed. Reopen this table.');
+  }
+  function commit(operation){
+    current();
+    change(next=>studio.applyColumn(next,table,operation),{
+      ...graph.current(),inline:true,undo:{table,before:snapshot}
+    });
+  }
+  return {...data,onOpen,canUndo:columnUndo?.table===table,
+    onEdit:(id,patch)=>commit({kind:'edit',id,patch}),
+    onAdd(){
+      const id=uid(snapshot.objects,'column');
+      commit({kind:'add',id});
+      return id;
+    },
+    onUndo(){
+      current();
+      if(columnUndo?.table!==table)throw Error('The table changed. Undo is unavailable.');
+      change(next=>Object.assign(next,columnUndo.before),{...graph.current(),inline:true});
+    }};
 }
 function menu(open){
   $('projectMenu').hidden=!open;
@@ -289,7 +332,7 @@ $('fileInput').onchange=async e=>{
 async function saveFolder(as=false){
   if(librarySession?.temporary)return;
   if(host)return saveHosted(as);
-  if(writing)return;
+  if(writing||!flushColumns())return;
   if(!window.showDirectoryPicker){
     modal('Save folder',`<p>Your browser cannot write directly to folders. Download ZIP and extract it to an empty folder. The archive contains individual Markdown-files.</p>`,'Download ZIP',download);
     return;
@@ -663,7 +706,7 @@ function start(){
     if(!window.LoreHome){main.textContent='LORE Home could not load. Run npm run home:build and refresh.';return}
     main.hidden=true;
     window.addEventListener('beforeunload',e=>{
-      if(writing||librarySession?.pending||librarySession?.failed){e.preventDefault();e.returnValue=true}
+      if(writing||librarySession?.pending||librarySession?.failed||librarySession&&!librarySession.temporary&&pendingColumn()){e.preventDefault();e.returnValue=true}
     });
     return LoreHome.browser($('home'),{
       starters:Starters,codec:Lore,importCopy,

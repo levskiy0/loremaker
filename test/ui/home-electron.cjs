@@ -158,6 +158,28 @@ async function run(){
     await button('Create project').click();
     await title('Orders');
     await expect(page.locator('#viewport')).toContainText('users');
+    await page.locator('#details').click();
+    const sql=page.getByRole('textbox',{name:'Type for users.id',exact:true});
+    const dirty=async value=>{
+      if(process.platform==='darwin'){
+        await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isDocumentEdited())).toBe(value);
+      }
+      await expect(page.locator('#projectButton')).toHaveClass(value?/hasChanges/:/^(?!.*hasChanges)/);
+    };
+    await sql.fill('cancelled');
+    await dirty(true);
+    await sql.press('Escape');
+    await dirty(false);
+    await expect(sql).toHaveValue('BIGINT');
+    await sql.fill('INT8');
+    await dirty(true);
+    await app.evaluate(({Menu})=>Menu.getApplicationMenu().items.find(m=>m.label==='Project')
+      .submenu.items.find(m=>m.label==='Save').click());
+    await dirty(false);
+    await expect(sql).toBeFocused();
+    expect((await readProject(second)).model.values).toContainEqual({owner:'users-id',key:'sqlType',value:'INT8'});
+    await page.locator('#close').click();
+    console.log('Native dirty indicator tracks pending column text, cancellation and menu Save');
     await page.locator('#viewport').getByRole('button',{name:'users',exact:true}).press('Shift+F10');
     await page.getByRole('menuitem',{name:'Edit'}).click();
     const entity = page.getByRole('dialog',{name:'Edit entity'});

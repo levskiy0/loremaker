@@ -5,6 +5,7 @@ import {
   List, Map, Pencil, Rows3, Tags, Type, X
 } from 'lucide-react';
 import { Button, Field, Pager, pageSize } from '../kit/Controls';
+import { Columns, type ColumnsProps } from './ProjectColumns';
 import './editor.css';
 import './inspector.css';
 
@@ -21,7 +22,7 @@ type Select = (id:string)=>void;
 export type InspectorProps = {
   entity:Target, tags:string[], description:Prose, history:Prose, parents:Target[],
   fields:Attribute[], children:Target[], outgoing:Relation[], incoming:Relation[],
-  quests:{id:string,name:string}[],
+  quests:{id:string,name:string}[], columns?:ColumnsProps,
   onSelect:Select, onTag:Select, onQuest:Select, onEdit:()=>void, onWiki:()=>void, onClose:()=>void
 };
 
@@ -65,7 +66,7 @@ function Relations({outgoing,items,onSelect}:{outgoing?:boolean,items:Relation[]
 }
 
 export function Inspector({entity,description,tags,fields,parents,children,outgoing,incoming,
-  history,quests,onSelect,onEdit,onWiki,onTag,onQuest,onClose}:InspectorProps) {
+  history,quests,columns,onSelect,onEdit,onWiki,onTag,onQuest,onClose}:InspectorProps) {
   function reference(item:Target) {
     return <button className="li-ref" onClick={()=>onSelect(item.id)}>
       <span className="lk-swatch" style={{backgroundColor:item.color}}/>{item.name}<ArrowUpRight size={14}/>
@@ -90,6 +91,7 @@ export function Inspector({entity,description,tags,fields,parents,children,outgo
           <Button variant="secondary" onClick={onWiki}><BookOpen size={16}/>Open in Wiki</Button>
         </div>
       </div>
+      {columns && <Columns data={columns} compact/>}
       {!!(parents.length || fields.length || tags.length) && <div className="le-properties">
         {!!parents.length && <Field label="Parent" icon={CornerLeftUp}>
           <div className="li-path">
@@ -116,7 +118,7 @@ export function Inspector({entity,description,tags,fields,parents,children,outgo
       </section>}
       <Relations outgoing items={outgoing} onSelect={onSelect}/>
       <Relations items={incoming} onSelect={onSelect}/>
-      {!outgoing.length && !incoming.length && !children.length && !parents.length &&
+      {!outgoing.length && !incoming.length && !children.length && !columns && !parents.length &&
         <div className="li-section le-heading"><Link2 size={16}/>No relations</div>}
       {!!quests.length && <section className="li-section" aria-label="In quests">
         <div className="le-heading"><Map size={16}/><h3>In quests</h3></div>

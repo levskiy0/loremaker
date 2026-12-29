@@ -56,6 +56,7 @@ function pendingFiles(){
 }
 function isDirty(){
   if(!world)return false;
+  if(pendingColumn())return true;
   const diff=pendingFiles();
   return !diff||!!(diff.write.length+diff.remove.length);
 }
@@ -72,7 +73,7 @@ function showDesktopHome(){
   },projectError);
 }
 async function leaveProject(){
-  if(writing||!activeProject)return;
+  if(writing||!activeProject||!flushColumns())return;
   const main=document.querySelector('main');
   writing=main.inert=true;
   try{
@@ -82,14 +83,23 @@ async function leaveProject(){
   }catch(error){fail(error)}
   finally{main.inert=writing=false}
 }
+// Host status already computes the model diff on commit. A cell going dirty
+// or clean only needs to update the close guard, without repacking Markdown.
+let modelDirty=false;
+function updateDirty(){
+  if(!world)return;
+  const dirty=modelDirty||!!pendingColumn();
+  $('projectButton').classList.toggle('hasChanges',dirty);
+  desktop?.dirty(dirty);
+}
 function hostStatus(){
   if(!host)return;
   const diff=pendingFiles();
   const count=diff?diff.write.length+diff.remove.length:0;
   $('folderStatus').textContent=activeProject?
     activeProject.name+' · '+(count?'files changed — '+count:'saved'):'New project · draft';
-  $('projectButton').classList.toggle('hasChanges',isDirty());
-  desktop?.dirty(isDirty());
+  modelDirty=!diff||count>0;
+  updateDirty();
   $('reloadProject').hidden=!activeProject;
   $('reloadProject').onclick=async()=>{
     if(writing||!activeProject)return;
@@ -128,7 +138,8 @@ function hostStatus(){
   };
 }
 async function saveHosted(as){
-  if(writing)return false;
+  const cell=document.activeElement.closest('.li-columns input');
+  if(writing||!flushColumns())return false;
   const moves=as?[]:pendingFiles()?.remove||[];
   if(moves.length&&!confirm('Move objects? Previous versions of these files will be removed after saving.\n'+moves.join('\n')))return false;
   const main=document.querySelector('main');
@@ -140,7 +151,10 @@ async function saveHosted(as){
     activeProject={name:data.name,revision:data.revision,base:Lore.pack(Lore.unpack(new Map(data.files)))};
     lastWarning='';hostStatus();notice('Project saved · '+data.name);return true;
   }catch(err){fail(err);return false}
-  finally{writing=main.inert=false}
+  finally{
+    writing=main.inert=false;
+    if(!dialog.open)cell?.focus({preventScroll:true});
+  }
 }
 // Load the local bundle only in Electron. Direct files and scoped previews need no build.
 async function loadDesktopHome(){
@@ -189,6 +203,7 @@ async function startHosted(){
       return;
     }
   }
+  new MutationObserver(updateDirty).observe(document,{subtree:true,attributes:true,attributeFilter:['data-draft']});
   host.onChange(refresh);
   document.addEventListener('visibilitychange',refresh);
   dialog.addEventListener('close',refresh);

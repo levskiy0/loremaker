@@ -11,15 +11,17 @@ export type GridColumn<T> = {
 export type GridProps<T extends Row> = {
   rows:T[], columns:GridColumn<T>[], label:string, compact?:boolean, title?:ReactNode,
   selected?:string[], onSelect?:(ids:string[])=>void, onRemove?:(ids:string[])=>void,
-  onAdd?:()=>string|void, addLabel?:string, onUndo?:()=>void, canUndo?:boolean
+  detailLabel?:(row:T)=>string, onAdd?:()=>string|void, addLabel?:string, onUndo?:()=>void, canUndo?:boolean
 };
 
 export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[],onSelect,
-  onRemove,onAdd,addLabel='Add row',onUndo,canUndo}:GridProps<T>) {
+  onRemove,onAdd,detailLabel,addLabel='Add row',onUndo,canUndo}:GridProps<T>) {
   const [page,setPage] = useState(0);
   const [expanded,expand] = useState<string>();
   const table = useRef<HTMLTableElement>(null);
   const undo = useRef<HTMLButtonElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const undoing = useRef(false);
   const removing = useRef(false);
   const pending = useRef<string | void>(undefined);
   const offset = Math.min(page,pageStart(rows.length-1));
@@ -29,6 +31,10 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
   const span = fields.length+Number(!!onSelect)+Number(!!details.length);
   const checked = items.filter(row=>selected.includes(row.id));
   useLayoutEffect(()=>{
+    if (undoing.current) {
+      undoing.current = false;
+      if (undo.current?.disabled) (add.current ?? table.current)?.focus();
+    }
     if (removing.current) {
       removing.current = false;
       if (!selected.length && document.activeElement===document.body) {
@@ -60,9 +66,10 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
       <span aria-live="polite">{selected.length?selected.length+' selected':rows.length+' '+label}</span>
       {onRemove && !!selected.length && <Button className="lk-remove" aria-label="Remove selected"
         onClick={()=>{removing.current=true;onRemove(selected)}}><Trash2 size={15}/>Remove</Button>}
-      {onUndo && <Button ref={undo} disabled={canUndo===false} aria-label="Undo" title="Undo" onClick={onUndo}>
+      {onUndo && <Button ref={undo} disabled={canUndo===false} aria-label="Undo" title="Undo"
+        onClick={()=>{undoing.current=true;onUndo()}}>
         <Undo2 size={16}/>Undo</Button>}
-      {onAdd && <Button variant="primary" onClick={()=>{pending.current=onAdd()}}>
+      {onAdd && <Button ref={add} variant="primary" onClick={()=>{pending.current=onAdd()}}>
         <Plus size={16}/>{addLabel}</Button>}
     </div>
     <div className="lk-grid-scroll">
@@ -82,7 +89,7 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
                 checked={selected.includes(row.id)} onChange={value=>select([row],value)}/></td>}
               {fields.map(c=><td key={c.id} data-field={c.id}>{c.render(row)}</td>)}
               {!!details.length && <td className="lk-expand">
-                <Button variant="icon" aria-expanded={expanded===row.id} aria-label={'Details for '+row.name}
+                <Button variant="icon" aria-expanded={expanded===row.id} aria-label={detailLabel?.(row) ?? 'Details for '+row.name}
                   title={'Details for '+row.name} onClick={()=>expand(expanded===row.id?undefined:row.id)}>
                   <Ellipsis size={18}/>
                 </Button>
@@ -118,7 +125,8 @@ export function TextCell({label,value,placeholder,commit}:{
     cancel();
   }
   return <div>
-    <input type="text" spellCheck={false} aria-label={label} aria-invalid={!!error}
+    <input type="text" title={value} data-draft={draft!==undefined && draft!==value || undefined}
+      spellCheck={false} aria-label={label} aria-invalid={!!error}
       aria-describedby={error?id:undefined} value={draft ?? value} placeholder={placeholder}
       onChange={event=>{setDraft(event.target.value);setError(undefined)}} onBlur={save}
       onKeyDown={event=>{

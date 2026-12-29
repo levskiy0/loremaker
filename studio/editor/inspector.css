@@ -46,3 +46,36 @@
   .li-inspector h2{font-size:23px}
   .li-section .li-row{gap:8px}
 }
+.li-inspector .li-columns{margin:18px -10px}
+.li-inspector .le-intro:has(+.li-columns){border:0;padding-bottom:0}
+.li-columns .lk-grid[data-compact=true] [data-field=sqlType]{width:32%}
+.li-columns .lk-grid[data-compact=true] td{vertical-align:top}
+.li-columns .lk-grid[data-compact=true] th[data-field=name]{padding-left:30px}
+.li-columns .lk-grid[data-compact=true] .lk-visit{min-height:32px}
+.li-columns .lk-grid[data-compact=true] .lk-typed input[type=text]{padding-inline:23px 3px}
+.li-columns .lk-grid[data-compact=true] .lk-typed>svg{left:4px}
+.li-columns .lk-grid[data-compact=true] .lk-grid-name input{padding-inline:6px 2px}
+.li-columns .lk-grid[data-compact=false] table{min-width:0}
+.li-columns .lk-grid[data-compact=false] [data-field=name]{width:25%}
+.li-columns .lk-grid[data-compact=false] [data-field=sqlType]{width:20%}
+.li-columns .lk-grid[data-compact=false] [data-field=defaultValue]{width:13%}
+.li-columns .lk-grid[data-compact=false] [data-field=key]{width:94px}
+.li-columns .lk-grid[data-compact=false] [data-field=nullable]{width:78px}
+#article:has(.li-columns){max-width:1100px;padding-inline:clamp(20px,3vw,48px)}
+#dictionary:not(:empty){margin-top:24px}
+#article .li-columns button{text-decoration:none;color:var(--lk-secondary)}
+#article .li-columns .lk-primary{color:white}
+#article .li-columns :is(.lk-visit,.lk-combo){color:var(--lk-accent)}
+#article .li-columns .lk-button.lk-fk{color:#90c3ff}
+body>[data-radix-popper-content-wrapper]:has(.lk-menu){z-index:25!important}
+
+.li-columns .lk-grid[data-compact=false] th[data-field=key]{padding-inline:9px}
+.li-columns .lk-grid[data-compact=true] .lk-details>div{grid-template-columns:34% minmax(0,1fr)}
+@media(max-width:1160px){
+  .li-columns .lk-grid[data-compact=false] [data-field=sqlType]{width:21%}
+  .li-columns .lk-grid[data-compact=false] .lk-typed>svg{left:4px}
+  .li-columns .lk-grid[data-compact=false] .lk-typed input[type=text]{padding-inline:23px 2px}
+  .li-columns .lk-reference .lk-button.lk-fk svg:first-child{display:none}
+  .li-columns .lk-grid[data-compact=false] td{padding-inline:3px}
+  .li-columns .lk-grid[data-compact=false] [data-field=defaultValue]{width:11%}
+}

@@ -6,6 +6,11 @@ const Starters = (() => {
   });
   const link = (from, verb, to) => ({ from, verb, to, weight:'3' });
 
+  const columnField = (key,name,type,initial) => ({
+    group:'columns', key, name, kind:'Property', type, initial, unit:'', min:'', max:'',
+    options:'', ref:'', cost:'', needs:'', rank:'', description:''
+  });
+
   const starters = {
     blank: { name:'Blank', build:() => ({}) },
     architecture: {
@@ -38,8 +43,13 @@ const Starters = (() => {
           entity('orders-id', 'columns', 'orders.id', 'Primary key.', 'orders'),
           entity('orders-user', 'columns', 'orders.user_id', 'Customer who placed the order.', 'orders')
         ],
-        fields:[{ group:'columns', key:'sqlType', name:'SQL type', kind:'Property', type:'текст',
-          unit:'', min:'', max:'', initial:'BIGINT', options:'', ref:'', cost:'', needs:'', rank:'', description:'' }],
+        fields:[
+          columnField('sqlType','SQL type','текст','BIGINT'),
+          columnField('primaryKey','Primary key','да/нет','нет'),
+          columnField('nullable','Nullable','да/нет','нет'),
+          columnField('defaultValue','Default','текст','')
+        ],
+        values:['users-id','orders-id'].map(owner=>({owner,key:'primaryKey',value:'да'})),
         links:[link('orders-user', 'foreign key', 'users-id')]
       })
     },

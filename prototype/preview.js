@@ -2,7 +2,7 @@ const $=id=>document.getElementById(id);
 const icon=name=>'<svg class="icon" aria-hidden="true"><use href="#i-'+name+'"/></svg>';
 const sprite=i=>i<24?'<span class="portrait '+(i<8?'':'more')+'" style="--x:'+i%4*100/3+'%;--y:'+(i<8?Math.floor(i/4)*100:Math.floor((i-8)/4)*100/3)+'%"></span>':'';
 const esc=s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
-function mountGraph(w,start=0,saved){
+function mountGraph(w,start=0,saved,panels){
 const lifetime=new AbortController();
 const listen=(target,event,handler)=>target.addEventListener(event,handler,{signal:lifetime.signal});
 const roots=w.groups.filter(g=>!g.parent&&w.objects.some(o=>Lore.ancestry(w,o.group)[0]===g.id));
@@ -203,7 +203,7 @@ $('depth').onkeydown=e=>{
   e.preventDefault();
   toggleMenu('depthMenu');
 };
-$('scope').addEventListener('scroll',positionDepth);
+listen($('scope'),'scroll',positionDepth);
 depthOptions.forEach((option,i)=>option.onclick=()=>pickDepth(i+1));
 $('depthMenu').onkeydown=e=>{
   const index=depthOptions.indexOf(document.activeElement);
@@ -794,8 +794,9 @@ function thumbnail(i){
   return portrait(i)||'<span class="mark" style="--tint:'+tint(i)+'"></span>';
 }
 const studio=window.LoreHome||window.LoreEditor;
-const inspector=studio?.mountInspector?.($('inspector'));
-if(inspector){
+const inspector=panels?.inspector??studio?.mountInspector?.($('inspector'));
+let dictionary=panels?.dictionary;
+if(inspector&&!panels){
   $('close').remove();
   $('drawer').classList.add('li-ready');
 }
@@ -812,6 +813,9 @@ function richText(text){
     const id=part.slice(2,-2);
     return index.has(id)?target(id):part;
   }).filter(Boolean);
+}
+function columnsFor(id){
+  return bindColumns(studio,w,id,key=>choose(index.get(key),true));
 }
 function inspectorData(i){
   const o=w.objects[i],parents=[];
@@ -831,9 +835,11 @@ function inspectorData(i){
     (out?outgoing:incoming).push({target:target(out?to:from),verb,weight:+weight,visible:shown.has(links[n])});
   });
   for(const rows of [outgoing,incoming])rows.sort((a,b)=>Number(b.visible)-Number(a.visible));
-  return {entity:target(o.id),tags:Lore.tags(o.tags),description:richText(o.description),
+  const columns=columnsFor(o.id);
+  const displayed=new Set(columns?.rows.map(row=>row.id));
+  return {columns,entity:target(o.id),tags:Lore.tags(o.tags),description:richText(o.description),
     history:richText(o.history),parents,fields,outgoing,incoming,
-    children:w.objects.filter(child=>child.parent===o.id).map(child=>target(child.id)),
+    children:w.objects.filter(child=>child.parent===o.id&&!displayed.has(child.id)).map(child=>target(child.id)),
     quests:questsFor(o).map(({id,name})=>({id,name})),
     onEdit:()=>editObject(i),onWiki:()=>setWiki(true),onClose:dismissInspector,
     onSelect:id=>choose(index.get(id),true),onTag:t=>graph.tag(t),onQuest:id=>showGame('quests',id)};
@@ -941,6 +947,8 @@ listen(document,'pointerdown',e=>{
 });
 listen(document,'keydown',e=>{
   if($('dialog').open||!$('game').hidden||!$('projectMenu').hidden)return;
+  if(e.defaultPrevented||e.target.closest('.lk-menu'))return;
+  if(e.key!=='Escape'&&e.target.closest('.li-columns'))return;
   if(openMenu){
     if(e.key==='Escape'){e.preventDefault();closeMenu(true)}
     return;
@@ -1141,7 +1149,7 @@ function setWiki(open){
   $('wiki').hidden=!wiki;
   viewport.closest('.stage').classList.toggle('reading',wiki);
   pressed('wikiMode',wiki);
-  if(!open)return;
+  if(!open){dictionary?.dispose();dictionary=null;return}
   stopSimulation();panel(false);options(false);
   pressed('network',false);pressed('clusters',false);
   readArticle(focusId);
@@ -1156,7 +1164,9 @@ function ref(i){return '<button data-index="'+i+'" style="--tint:'+tint(i)+'">'+
 function readArticle(i){
   focusId=i;
   const [title,type]=nodes[i],data=facts[i]||[],[description,fields=[],history]=data;
-  const related=links.filter(([a,b])=>a===i||b===i);
+  const columns=columnsFor(w.objects[i].id);
+  const displayed=new Set(columns?.rows.map(row=>row.id));
+  const related=links.filter(([a,b,,,owns])=>(a===i||b===i)&&!(owns&&a===i&&displayed.has(entityId(b))));
   const rows=related.map(([a,b,label,weight=1,ownership])=>{
     const verb=label?label:('link');
     return '<li>'+(a===i?title:ref(a))+'<span>'+verb+' →</span>'+(b===i?title:ref(b))+
@@ -1173,11 +1183,25 @@ function readArticle(i){
   const art=$('article');
   art.style.setProperty('--tint',tint(i));
   const intro=description||'This article lists the known links for this object.';
+  if(dictionary&&columns&&panels?.dictionary===dictionary&&panels.table===columns.id){
+    // Child edits leave the article itself intact, including any pending
+    // click on its actions. Authored references should show renamed targets.
+    for(const link of art.querySelectorAll('[data-index]'))link.textContent=w.objects[link.dataset.index].name;
+    dictionary.render(columns);
+    return;
+  }
+  dictionary?.dispose();
+  dictionary=null;
   art.innerHTML='<div class="crumbs">'+[esc(w.title),...path.map(id=>esc(Lore.byId(w.groups,id).name))].join(icon('chevron-right'))+'</div>'+
     '<div class="lead">'+portrait(i)+'<div><small>'+esc(Lore.byId(w.groups,w.objects[i].group).single)+'</small><h2>'+title+'</h2><p>'+intro+'</p></div></div>'+actions(i)+
     (fields.length?'<dl>'+fields.map(([a,b])=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>').join('')+'</dl>':'')+
     (history?'<h3>History</h3><p>'+history+'</p>':'')+
-    '<h3>Links <small>'+related.length+'</small></h3><ul>'+rows.join('')+'</ul>';
+    (columns?'<div id="dictionary"></div>':'')+
+    (columns&&!related.length?'':'<h3>Links <small>'+related.length+'</small></h3><ul>'+rows.join('')+'</ul>');
+  if(columns){
+    dictionary=studio.mountColumns($('dictionary'));
+    dictionary.render(columns);
+  }
   $('reading').scrollTop=0;
 }
 $('wiki').onclick=e=>{
@@ -1213,7 +1237,11 @@ return {
     const target=aggregate?headings[groupIndex.get(saved.focus)]:points[focusId];
     target?.focus({preventScroll:true});
   },
-  dispose(){inspector?.dispose();observer.disconnect();stopSimulation();lifetime.abort()},
+  dispose(inline){
+    observer.disconnect();stopSimulation();lifetime.abort();
+    if(inline)return {inspector,dictionary,table:entityId(focusId)};
+    inspector?.dispose();dictionary?.dispose();
+  },
   reading:setWiki,
   pause(){board.close();stopSimulation();panel(false);options(false);closeMenu()},
   tag(t){$('query').value='#'+t;focusSearch();search()}

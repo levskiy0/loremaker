@@ -1,0 +1,301 @@
+// Run after npm run home:build. LORE_COLUMN_SHOTS enables visual evidence.
+const {chromium,expect} = require('playwright/test');
+const {mkdir,mkdtemp,rm} = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const {home,preview} = require('../../core/preview.cjs');
+const {writeProject,readProject} = require('../../core/project.cjs');
+const Starters = require('../../prototype/starters.js');
+const Lore = require('../../prototype/lore.js');
+
+const role = (scope,type,name)=>scope.getByRole(type,{name,exact:true});
+const button = (scope,name)=>role(scope,'button',name);
+const input = (scope,name)=>role(scope,'textbox',name);
+const failures = [];
+async function open(browser,url,width=1440) {
+  const page = await browser.newPage({viewport:{width,height:width===390?844:1000},reducedMotion:'reduce'});
+  page.setDefaultTimeout(4500);
+  page.on('pageerror',e=>failures.push(e.message));
+  await page.goto(url,{waitUntil:'domcontentloaded'});
+  return page;
+}
+async function shot(page,name) {
+  const dir = process.env.LORE_COLUMN_SHOTS;
+  if (!dir) return;
+  await mkdir(dir,{recursive:true});
+  await page.screenshot({path:path.join(dir,name+'-'+page.viewportSize().width+'.png'),animations:'disabled'});
+}
+async function inspect(page,name) {
+  const query = page.locator('#query');
+  await query.fill(name);
+  await query.press('Enter');
+  await page.locator('#details').click();
+  await expect(role(page.locator('#drawer'),'heading',name)).toBeVisible();
+}
+async function enter(cell,text,key='Enter') {
+  await cell.fill(text);
+  await cell.press(key);
+}
+async function choose(page,combo,option) {
+  await combo.click();
+  await role(page,'option',option).click();
+  await expect(combo).toBeFocused();
+}
+async function bounds(scope) {
+  for (const locator of [scope,scope.locator('.lk-grid-scroll')]) {
+    expect(await locator.evaluate(el=>el.scrollWidth-el.clientWidth)).toEqual(0);
+  }
+}
+async function project(browser,url) {
+  const page = await open(browser,url);
+  try {
+    await button(page,'Database').click();
+    await page.getByLabel('Project name').fill('Orders');
+    await button(page,'Create project').click();
+    await inspect(page,'orders.user_id');
+    const panel = page.locator('#drawer'), article = page.locator('#article');
+    await button(panel,'orders').click();
+    await expect(page.getByRole('table').first()).toBeVisible();
+    await expect(page.getByText('orders.user_id').first()).toBeVisible();
+    const user = panel.locator('[data-row=orders-user]');
+    const name = input(user,'Name for orders.user_id');
+    const type = input(user,'Type for orders.user_id');
+    await expect(type).toHaveValue('BIGINT');
+    await expect(user).toContainText('FK');
+    await expect(user).toContainText('users.id');
+    await expect(panel.locator('[data-row=orders-id]')).toContainText('PK');
+    await expect(button(panel,'Undo')).toBeDisabled();
+    await bounds(panel);
+    await shot(page,'compact');
+    await enter(name,'ORDERS.ID');
+    await expect(user.getByRole('alert')).toContainText(/already/i);
+    await enter(name,'  ');
+    await expect(user.getByRole('alert')).toContainText(/required/i);
+    await name.press('Escape');
+    await expect(name).toHaveValue('orders.user_id');
+    const protectedDraft=()=>page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})));
+    await type.fill('discard');
+    expect(await protectedDraft()).toBe(true);
+    await type.press('Escape');
+    expect(await protectedDraft()).toBe(false);
+    await expect(type).toHaveValue('BIGINT');
+    await expect(button(panel,'Undo')).toBeDisabled();
+    await user.getByTitle('Details for orders.user_id').click();
+    const fk = role(panel,'combobox','Reference for orders.user_id');
+    await expect(fk).toHaveText('users.id');
+    await fk.click();
+    await page.keyboard.press('Escape');
+    await expect(fk).toBeFocused();
+    await expect(panel).toBeVisible();
+    await enter(name,'orders.顧客','Tab');
+    const renamed = input(user,'Type for orders.顧客');
+    await expect(renamed).toBeFocused();
+    await enter(renamed,'NUMERIC(18,2)');
+    await expect(renamed).toBeFocused();
+    await expect(role(panel,'combobox','Reference for orders.顧客')).toHaveText('users.id');
+    await enter(input(panel,'Default for orders.顧客'),'0');
+    await button(panel,'Open in Wiki').click();
+    await expect(role(article,'heading','orders')).toBeVisible();
+    await expect(input(article,'Type for orders.顧客')).toHaveValue('NUMERIC(18,2)');
+    await expect(input(article,'Default for orders.顧客')).toHaveValue('0');
+    await expect(role(article,'combobox','Reference for orders.顧客')).toHaveText('users.id');
+    const add = button(article,'Add column');
+    await add.click();
+    const created = input(article,'Name for orders.new_column');
+    await expect(created).toBeFocused();
+    const id = await created.evaluate(el=>el.closest('tr').dataset.row);
+    await enter(created,'orders.agent_id');
+    const key = role(article,'combobox','Key for orders.agent_id');
+    const nullable = role(article,'checkbox','Nullable for orders.agent_id');
+    const target = role(article,'combobox','Reference for orders.agent_id');
+    await choose(page,key,'PK');
+    await expect(key).toHaveText('PK');
+    await choose(page,key,'None');
+    await nullable.check();
+    await nullable.uncheck();
+    await expect(nullable).not.toBeChecked();
+    await enter(input(article,'Default for orders.agent_id'),'false');
+    await choose(page,target,'users.id');
+    await choose(page,target,'orders.id');
+    await button(article,'Undo').click();
+    await expect(target).toHaveText('users.id');
+    for (const width of [1440,1024]) {
+      await page.setViewportSize({width,height:1000});
+      await bounds(article);
+      await shot(page,'wiki');
+    }
+    await button(article,'Open users.id from orders.agent_id').click();
+    await expect(role(article,'heading','users.id')).toBeVisible();
+    await expect(article).toContainText('orders.agent_id');
+    await button(article,'orders.顧客').click();
+    await expect(role(article,'heading','orders.顧客')).toBeVisible();
+    await expect(article).toContainText('Customer who placed the order.');
+    await button(page,'Home').click();
+    await page.reload();
+    await button(page.getByRole('listitem'),'Orders').click();
+    await inspect(page,'orders');
+    await expect(input(user,'Name for orders.顧客')).toHaveValue('orders.顧客');
+    await expect(input(user,'Type for orders.顧客')).toHaveValue('NUMERIC(18,2)');
+    await expect(button(panel,'Undo')).toBeDisabled();
+    await button(panel,'Open in Wiki').click();
+    await expect(article.locator('[data-row="'+id+'"]')).toContainText('users.id');
+    await expect(nullable).not.toBeChecked();
+    await expect(input(article,'Default for orders.agent_id')).toHaveValue('false');
+    await expect(input(article,'Default for orders.顧客')).toHaveValue('0');
+    await expect(target).toHaveText('users.id');
+    await button(article,'Open orders.agent_id').click();
+    await expect(role(article,'heading','orders.agent_id')).toBeVisible();
+    await expect(article).toContainText('foreign key');
+    await expect(article).toContainText('users.id');
+    console.log('Database compact editing, Wiki dictionary, validation, FK navigation, undo and reload passed');
+  } finally {await page.close()}
+}
+
+async function conflict(browser,url) {
+  const context = await browser.newContext({reducedMotion:'reduce'});
+  try {
+    const main = await open(context,url);
+    await button(main,'Database').click();
+    await main.getByLabel('Project name').fill('Concurrent');
+    await button(main,'Create project').click();
+    await inspect(main,'orders');
+    const other = await open(context,url);
+    await button(other.getByRole('listitem'),'Concurrent').click();
+    await inspect(other,'orders');
+    await enter(input(main,'Type for orders.user_id'),'SMALLINT');
+    await button(main,'Home').click();
+    await expect(button(main.getByRole('listitem'),'Concurrent')).toBeVisible();
+    await enter(input(other,'Type for orders.user_id'),'BOOLEAN');
+    await expect(other.getByRole('alert')).toContainText(/another tab/i);
+    await button(main.getByRole('listitem'),'Concurrent').click();
+    await inspect(main,'orders');
+    await expect(input(main,'Type for orders.user_id')).toHaveValue('SMALLINT');
+    await button(main,'Home').click();
+    await button(main,'Architecture').click();
+    await main.getByLabel('Project name').fill('Database');
+    await button(main,'Create project').click();
+    await main.locator('#details').click();
+    await expect(role(main.locator('#drawer'),'heading','Booking API')).toBeVisible();
+    await expect(main.getByRole('table')).toHaveCount(0);
+    await button(main,'Open in Wiki').click();
+    await expect(role(main.locator('#article'),'heading','Booking API')).toBeVisible();
+    await expect(main.getByRole('table')).toHaveCount(0);
+    console.log('Stale browser save and ordinary non-database project passed');
+  } finally {await context.close()}
+}
+async function temporary(browser,url) {
+  const page = await open(browser,url+'?kit=inspector',390);
+  try {
+    const panel = page.locator('#drawer'), article = page.locator('#article');
+    await button(panel,'orders').click();
+    await panel.getByTitle('Details for orders.user_id').click();
+    const type = input(panel,'Type for orders.user_id');
+    await enter(type,'DATE');
+    await expect(type).toBeFocused();
+    await bounds(panel);
+    await shot(page,'details');
+    await button(panel,'Open in Wiki').click();
+    await expect(input(article,'Type for orders.user_id')).toHaveValue('DATE');
+    await bounds(article);
+    await shot(page,'wiki');
+    await button(article,'Undo').click();
+    await expect(input(article,'Type for orders.user_id')).toHaveValue('BIGINT');
+    await button(article,'Add column').click();
+    await expect(input(article,'Name for orders.new_column')).toBeFocused();
+    await button(article,'Undo').press('Enter');
+    await expect(input(article,'Name for orders.new_column')).toHaveCount(0);
+    await expect(button(article,'Add column')).toBeFocused();
+    await page.reload();
+    await expect(role(panel,'heading','orders.user_id')).toBeVisible();
+    expect(await page.evaluate(async()=>[await indexedDB.databases(),localStorage.length,sessionStorage.length])).toEqual([[],0,0]);
+    console.log('Narrow in-memory demo, cross-view undo and isolated storage passed');
+  } finally {await page.close()}
+}
+async function legacy(browser) {
+  const root = await mkdtemp(path.join(os.tmpdir(),'lore-columns-'));
+  let app,page;
+  try {
+    const model = Starters.create('Archive','database');
+    model.fields = model.fields.filter(f=>f.key==='sqlType');
+    model.fields[0].name = 'Format';
+    model.groups[1].name = 'Fields';
+    model.objects[1].name = '注文';
+    model.values = [{owner:'orders-user',key:'sqlType',value:'varchar(27)'}];
+    model.links[0].weight = '5';
+    model.links.push({from:'orders-user',verb:'uses',to:'users-id',weight:'2'});
+    await writeProject(root,{files:[...Lore.pack(model)]},true);
+    app = await preview(root);
+    page = await open(browser,app.url);
+    await inspect(page,'注文');
+    const panel = page.locator('#drawer');
+    await button(panel,'Open in Wiki').click();
+    const article = page.locator('#article');
+    await expect(input(article,'Type for orders.user_id')).toHaveValue('varchar(27)');
+    await expect(article.locator('[data-field=key],[data-field=nullable],[data-field=defaultValue]')).toHaveCount(0);
+    await expect(article.getByText('PK')).toHaveCount(0);
+    await enter(input(article,'Type for orders.user_id'),'timestamp with time zone');
+    await choose(page,role(article,'combobox','Reference for orders.user_id'),'orders.id');
+    await expect(button(article,'Undo')).toBeEnabled();
+    await input(article,'Type for orders.user_id').fill('integer');
+    await button(article,'Attributes and tags').click();
+    const dialog = page.getByRole('dialog');
+    await input(dialog,'Description').fill('Updated');
+    await button(dialog,'Save').click();
+    await expect(button(article,'Undo')).toBeDisabled();
+    expect((await readProject(root)).model).toEqual(model);
+    await page.locator('#projectButton').click();
+    await page.locator('#saveFile').click();
+    await expect(page.locator('#projectButton')).not.toHaveClass(/hasChanges/);
+    model.objects[1].description='Updated';
+    model.values[0].value='integer';
+    model.links[0].to='orders-id';
+    expect((await readProject(root)).model).toEqual(model);
+    const name = input(article,'Name for orders.user_id');
+    const posts = [];
+    page.on('request',r=>{if(r.method()==='POST')posts.push(r.url())});
+    await enter(name,'orders.id','Control+s');
+    await expect(name).toHaveAttribute('aria-invalid','true');
+    await expect(name).toBeFocused();
+    expect(posts).toHaveLength(0);
+    await name.press('Escape');
+    await name.fill('orders.account');
+    const save = page.waitForResponse(r=>r.request().method()==='POST');
+    await page.keyboard.press('Control+s');
+    expect((await save).status()).toBe(200);
+    model.objects[4].name='orders.account';
+    expect((await readProject(root)).model).toEqual(model);
+    const active = input(article,'Name for orders.account');
+    await expect(active).toBeFocused();
+    await active.fill('unfinished');
+    const external = await readProject(root);
+    external.model.objects[0].description='External update';
+    await writeProject(root,{revision:external.revision,files:[...Lore.pack(external.model)]});
+    await expect(page.locator('#feedback')).toContainText(/external changes/i);
+    await expect(active).toHaveValue('unfinished');
+    await expect(active).toBeFocused();
+    await active.press('Control+s');
+    await expect(dialog).toContainText(/changed on disk/i);
+    expect((await readProject(root)).model).toEqual(external.model);
+    console.log('Ctrl+S validation, focus recovery, pending edits and external conflicts passed');
+    console.log('Scoped editor bundle, v1 IDs, SQL text, unrelated links, weight and stale undo passed');
+  } finally {
+    await page?.close();
+    await app?.close();
+    await rm(root,{recursive:true,force:true});
+  }
+}
+(async()=>{
+  const app = await home(0);
+  let browser;
+  try {
+    browser = await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'});
+    await project(browser,app.url);
+    await conflict(browser,app.url);
+    await temporary(browser,app.url);
+    await legacy(browser);
+    expect(failures).toEqual([]);
+  } finally {
+    await browser?.close();
+    await app.close();
+  }
+})().catch(error=>{console.error(error);process.exitCode=1});

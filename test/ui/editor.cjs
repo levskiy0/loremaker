@@ -154,6 +154,9 @@ async function scoped(browser) {
   let app, page;
   try {
     const model = Starters.create('Roster','database');
+    // Keep the original v1 fixture with only the inherited SQL type.
+    model.fields = model.fields.filter(f=>f.key==='sqlType');
+    model.values = [];
     model.groups.push({...model.groups[1], id:'index',name:'Indexed',parent:'columns'});
     model.objects[2].group = 'index';
     model.objects[2].art = '4';

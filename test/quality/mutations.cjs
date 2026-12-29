@@ -24,7 +24,8 @@ const mutations = [
       const model = Starters.create('Inventory','database');
       model.groups.push({...model.groups[1],id:'indexed',name:'Indexed',parent:'columns'});
       assert.deepEqual(Lore.fields(model,'indexed').map(f=>[f.group,f.key,f.initial]),
-        [['columns','sqlType','BIGINT']],message);
+        [['columns','sqlType','BIGINT'],['columns','primaryKey','нет'],
+          ['columns','nullable','нет'],['columns','defaultValue','']],message);
     }
   },
   {
