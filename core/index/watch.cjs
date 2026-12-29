@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { onCommit, ownsReview } = require('../v2/commit.cjs');
+const { fingerprint } = require('../v2/recovery.cjs');
 const { updateIndex } = require('./worker.cjs');
 
 const empty = (revision, state = 'pending', diagnostics = []) => ({
@@ -8,7 +9,7 @@ const empty = (revision, state = 'pending', diagnostics = []) => ({
 });
 
 function queue() {
-  return { paths: new Set(), metadata: false, bytes: false, receipt: undefined };
+  return { paths: new Set(), parents: new Map(), metadata: false, bytes: false, receipt: undefined };
 }
 
 // A second notification can arrive while a worker is finishing. Report the
@@ -21,7 +22,7 @@ function merge(previous, delta) {
   for (const id of delta.removedIds) { changed.delete(id); removed.add(id); }
   const invalidated = new Set([...previous.invalidatedIds, ...delta.invalidatedIds]);
   const metrics = { ...delta.metrics };
-  for (const key of ['reads', 'reparsed', 'entityWrites', 'revalidated']) metrics[key] += previous.metrics[key];
+  for (const key of ['reads', 'reparsed', 'entityWrites', 'revalidated']) metrics[key] += previous.metrics?.[key] ?? 0;
   return { ...delta, metrics, changedIds: [...changed].sort(), removedIds: [...removed].sort(),
     invalidatedIds: [...invalidated].sort() };
 }
@@ -33,6 +34,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   if (root !== index.root || !complete) throw new Error('A complete index for this root is required');
   let last = empty(revision);
   let pending = queue();
+  let undelivered;
   let timer, deadline, running, controller, events;
   let closed = false;
   const dirty = () => pending.bytes || pending.metadata || pending.paths.size > 0;
@@ -72,26 +74,28 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   const unsubscribe = onCommit(root, (paths, base, revision) => {
     if (base !== (pending.receipt ?? last.revision)) pending.bytes = true;
     pending.receipt = revision;
-    for (const key of paths) pending.paths.add(key);
+    // macOS reports the parent directory on an atomic save. Record its
+    // identity at receipt time, before another edit can change its contents.
+    const parents = new Set();
+    for (const key of paths) {
+      pending.paths.add(key);
+      for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) {
+        parents.add(dir);
+      }
+    }
+    for (const dir of parents) {
+      if (pending.paths.has(dir)) pending.metadata = true;
+      try { pending.parents.set(dir, fingerprint(path.join(root, dir))); }
+      catch { pending.metadata = true; }
+    }
     if (dirty()) schedule();
   });
   async function drain() {
-    let published;
+    let published = undelivered;
     do {
       cancelTimers();
       const batch = pending;
       pending = queue();
-      // macOS reports the containing directory as well as the file on an
-      // atomic save. The worker fingerprints those parents in the same pass.
-      const parents = new Set();
-      if (batch.receipt) {
-        for (const key of batch.paths) {
-          for (let dir = path.posix.dirname(key); dir !== '.' && dir !== '/'; dir = path.posix.dirname(dir)) {
-            parents.add(dir);
-          }
-        }
-        for (const dir of parents) batch.paths.delete(dir);
-      }
       controller = new AbortController();
       let delta;
       try {
@@ -111,7 +115,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         // Ignore duplicate notifications only after comparing the committed
         // observation with the live file. A later write still gets a pass.
         for (const key of pending.paths) {
-          if ((batch.paths.has(key) || parents.has(key)) && index.observed(key)) pending.paths.delete(key);
+          if ((batch.paths.has(key) || batch.parents.has(key)) && index.observed(key)) pending.paths.delete(key);
         }
         published = merge(published, delta);
         last = published;
@@ -119,6 +123,13 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       }
       if (!dirty()) { cancelTimers(); break; }
     } while (!closed);
+    // A later failed batch can hide an earlier committed transaction. Carry
+    // only its IDs into the next successful notification, never its work counts.
+    undelivered = undefined;
+    if (!last.complete && published) {
+      const { changedIds, removedIds, invalidatedIds } = published;
+      undelivered = { changedIds, removedIds, invalidatedIds };
+    }
     return last;
   }
   function flush() {

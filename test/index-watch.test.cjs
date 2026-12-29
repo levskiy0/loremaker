@@ -283,16 +283,19 @@ test('parent and edge edits invalidate reverse usages, reparented targets are re
   const target = entity('target', { category: 'other' });
   const link = { id: 'edge', type: 'related', target: ref('target'), weight: 3 };
   const source = entity('source', { relations: [link] });
-  const { watcher, index, file, edit } = await fixture(t, [
+  const { watcher, index, file, edit, put, hint } = await fixture(t, [
     items, { ...other, parent: 'items' }, child, owner, target, source, relation
   ]);
   const detached = await edit({ ...child, parent: 'target' });
   assert.equal(detached.state, 'ready');
   assert.deepEqual([...index.children('parent')], []);
   assert.deepEqual([...index.children('target')].map(d => d.id), ['child']);
+  put({ ...target, body: 'Also edited in this batch' });
+  hint(target);
   const bad = await edit(other);
   assert.equal(bad.state, 'ready');
-  assert.equal(index.generation.review[0].code, 'TARGET_TYPE');
+  assert.deepEqual(bad.changedIds, ['other', 'target']);
+  assert.equal(index.generation.review[0]?.code, 'TARGET_TYPE');
   assert.equal(index.generation.review[0].ref.id, 'source');
   assert.equal(index.header('other').parent, undefined);
   const fixed = await edit({ ...source, relations: [{ ...link, target: ref('parent') }] });
@@ -412,4 +415,60 @@ test('a delayed macOS parent directory hint is covered by the same receipt', asy
   assert.equal(result.revision, receipt.revision);
   assert.equal(validations, 1);
   assert.equal(result.metrics.reads, 1);
+});
+
+test('a receipt does not hide a sibling deletion reported by its containing directory', async t => {
+  const one = entity('one');
+  const two = entity('two');
+  const { root, index, watcher, file } = await fixture(t, [items, one, two]);
+  const diff = await previewPatch(index, index.revision, [{ op: 'put', doc: { ...one, body: 'changed' } }]);
+  const receipt = await commitPatch(root, diff);
+  fs.unlinkSync(file(two));
+  watcher.enqueue('categories/items/objects');
+  const delta = await watcher.flush();
+  assert.equal(delta.state, 'ready', JSON.stringify(delta.diagnostics));
+  assert.deepEqual(delta.changedIds, ['one']);
+  assert.deepEqual(delta.removedIds, ['two']);
+  assert.equal(index.header('two'), undefined);
+  assert.notEqual(delta.revision, receipt.revision);
+  assert.equal((await watcher.verify()).revision, delta.revision);
+});
+
+test('a failed overlapping batch retains earlier published changes until recovery', async t => {
+  const one = entity('one');
+  const two = entity('two');
+  const three = entity('three');
+  let during;
+  const { watcher, events, file, index, put, hint } = await fixture(t, [items, one, two, three], {
+    onProgress: ({ phase }) => { if (phase === 'verifying') during?.(); }
+  });
+  during = () => {
+    during = undefined;
+    fs.appendFileSync(file(two), Buffer.from([0xff]));
+    hint(two);
+  };
+  put({ ...one, body: 'published' });
+  hint(one);
+  fs.unlinkSync(file(three));
+  hint(three);
+  const failed = await watcher.flush();
+  assert.equal(failed.state, 'degraded');
+  assert.equal(failed.diagnostics[0].code, 'INVALID_UTF8');
+  assert.equal(index.get('one').body, 'published');
+  assert.equal(index.header('three'), undefined);
+  assert.equal(index.revision, null);
+  assert.deepEqual(events, [failed]);
+  put(two);
+  hint(two);
+  const recovered = await watcher.flush();
+  assert.equal(recovered.state, 'ready');
+  assert.equal(recovered.revision, failed.revision);
+  assert.deepEqual(recovered.changedIds, ['one']);
+  assert.deepEqual(recovered.removedIds, ['three']);
+  assert.deepEqual(recovered.invalidatedIds, ['one']);
+  assert.equal(recovered.metrics.reparsed, 0);
+  assert.deepEqual(events, [failed, recovered]);
+  const verified = await watcher.verify();
+  assert.deepEqual(verified.changedIds, []);
+  assert.deepEqual(verified.removedIds, []);
 });

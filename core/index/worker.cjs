@@ -179,6 +179,10 @@ function observations(root, stage, request, check) {
   const absent = new Set();
   let sweep = request.metadata || request.bytes;
   const same = (old, info) => old?.identity === info.id && old.changed === info.changed;
+  function matchesReceipt(key, info) {
+    const atCommit = request.parents.get(key);
+    return atCommit?.id === info.id && atCommit.changed === info.changed;
+  }
   function note(key, info, directory, hash) {
     update.run(key, info.id, info.changed, directory, hash);
     if (!sweep) touched.set(key, info);
@@ -205,13 +209,19 @@ function observations(root, stage, request, check) {
         sweep = true;
         break;
       }
-      directory(prefix, fingerprint(dir));
+      const info = fingerprint(dir);
+      if (request.parents.has(prefix) && !matchesReceipt(prefix, info)) {
+        sweep = true;
+        break;
+      }
+      directory(prefix, info);
     }
     if (sweep) break;
     const file = path.join(root, key);
     const type = stat(file);
-    if (type?.isDirectory() || find.get(key)?.directory) sweep = true;
-    else if (type?.isSymbolicLink()) fail('UNSAFE_PATH', key);
+    if (type?.isDirectory() || find.get(key)?.directory) {
+      if (!type?.isDirectory() || !matchesReceipt(key, fingerprint(file))) sweep = true;
+    } else if (type?.isSymbolicLink()) fail('UNSAFE_PATH', key);
     else if (key.endsWith('.md')) keys.add(key);
   }
   const missing = [];
@@ -366,7 +376,9 @@ async function refresh({ root, cacheDir, request, control, progress }) {
         check();
         for (const { id: source } of index.usages(id)) {
           check();
-          if (removed.has(source) || affected.has(source)) continue;
+          // A directly edited entity is already affected, but an ancestry
+          // change also needs to reach its incoming references.
+          if (removed.has(source) || propagate.has(source)) continue;
           affected.add(source);
           const type = kind.get(source)?.kind;
           if (['type', 'field', 'category', 'relation'].includes(type) ||
