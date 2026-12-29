@@ -107,7 +107,7 @@ export function DefinitionPicker({label,kind,value,onChange,options=[],exclude,p
   const [open,setOpen]=useState(false);
   const remote=useDefinitions(kind,open,Math.max(1,50-options.length));
   const selected=asList(value);
-  const names=useNames(kind,selected.filter(id=>!options.some(item=>item.id===id)));
+  const names=useNames(kind,selected.filter(id=>id&&!options.some(item=>item.id===id)));
   const local=remote.previous?[]:options.filter(item=>item.name.toLowerCase().includes(remote.text.toLowerCase().trim()));
   const display=selected.slice(0,50).map(id=>options.find(o=>o.id===id)?.name??names.get(id)??id).join(', ')+(selected.length>50?'…':'');
   const common={id,label,placeholder,open,onOpenChange:setOpen,remote:{...remote,display},

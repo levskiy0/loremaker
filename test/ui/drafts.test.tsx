@@ -1,5 +1,7 @@
 import {expect,it} from 'vitest';
+import {renderToStaticMarkup} from 'react-dom/server';
 import {Drafts} from '../../studio/entities/Drafts';
+import {Property} from '../../studio/entities/Presentation';
 
 it('undo and redo stay on the full project ref, preserving eight drafts at capacity',()=>{
   const drafts=new Drafts();
@@ -22,4 +24,13 @@ it('undo and redo stay on the full project ref, preserving eight drafts at capac
   drafts.drop(ref);
   drafts.put({...ref,id:'extra'},'rev3',{name:'Fits'});
   expect(drafts.read({...ref,id:'extra'})?.patch.name).toBe('Fits');
+});
+
+it('shared defaults render in the inspector and Wiki property view',()=>{
+  const text='word'.repeat(6144);
+  const props={origin:'Items',file:'items/category.md',types:{},value:{state:'valid' as const,explicit:false,shared:true}};
+  const field={key:'note',name:'Note',type:'text',default:text};
+  const rendered=renderToStaticMarkup(<Property {...props} field={field}/>);
+  expect(rendered.includes(text)).toBe(true);
+  expect(renderToStaticMarkup(<Property {...props} field={field} resolvedDefault="expanded"/>)).toContain('expanded');
 });

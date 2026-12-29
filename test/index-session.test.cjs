@@ -1172,3 +1172,34 @@ test('same-revision reader grant changes drop article and list access without en
   await assert.rejects(session.query({type:'section',ref:ref('one')}),{code:'NOT_FOUND'});
   assert.deepEqual((await session.query({type:'page'})).items,[{ref:ref('one'),name:'one'}]);
 });
+
+test('shared 24 KiB edge defaults keep all 50 rows and explicit raw repairs within budget',async t=>{
+  const note='x'.repeat(24*1024);
+  const fields=[{key:'note',name:'Note',type:'text',default:note}];
+  const relations=Array.from({length:50},(_,i)=>({id:'edge-'+i,type:'owns',weight:3,target:ref('other'),
+    ...(i===49?{attributes:{note:17}}:{})}));
+  const f=fixture(t,[doc('category','items'),entity('one',{relations}),entity('other'),
+    doc('relation','owns',{attributes:fields})]);
+  const session=await f.open();
+  await session.ready();
+  const result=await session.query({type:'editFields',owner:'owns',source:'one',ids:relations.map(edge=>edge.id)});
+  const [item]=result.items;
+  assert.equal(item.field.default,note);
+  assert.equal(Object.keys(item.values).length,50);
+  assert.equal(item.values['edge-0'].shared,true);
+  assert.equal(item.values['edge-0'].explicit,false);
+  assert.equal(item.values['edge-49'].state,'needs_review');
+  assert.equal(item.values['edge-49'].raw,17);
+  assert.ok(Buffer.byteLength(JSON.stringify(result))<40*1024);
+});
+
+test('compact category fields supply expanded member defaults even when all rows override them',async t=>{
+  const field={key:'stats',name:'Stats',type:'composite',default:{},attributes:[{key:'score',name:'Score',type:'integer',default:5}]};
+  const f=fixture(t,[doc('category','items',{attributes:[field]}),entity('one',{attributes:{stats:{score:8}}})]);
+  const session=await f.open();
+  await session.ready();
+  const [item]=(await session.query({type:'editFields',owner:'items',ids:['one'],compact:true})).items;
+  assert.deepEqual(item.field.default,{});
+  assert.deepEqual(item.resolvedDefault,{score:5});
+  assert.deepEqual(item.values.one.value,{score:8});
+});

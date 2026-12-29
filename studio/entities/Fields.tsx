@@ -165,7 +165,9 @@ function Editor(props:EditorProps) {
 export function Fields({schema,values={},onChange,id,original={},focus}:{
   schema:Schema,values?:Attributes,onChange:(values:Attributes)=>void,id?:string,original?:Attributes,focus?:string
 }){
-  const [repairing,setRepairing]=useState<string[]>([]);
+  // A replacement may start with the exact invalid value (1 → 15).
+  // Keep that input mounted until focus leaves the completed edit.
+  const [replacements,setReplacements]=useState<Attributes>({});
   if(!map(values))values={};
   return schema.items.map(({field,origin,file,values:resolved})=>{
     const {key,name}=field;
@@ -173,21 +175,26 @@ export function Fields({schema,values={},onChange,id,original={},focus}:{
     const status=id?resolved[id]:undefined;
     const value=explicit?values[key]:field.default;
     const review=status?.state==='needs_review'&&explicit&&JSON.stringify(values[key])===JSON.stringify(status.raw);
+    const repairing=Object.hasOwn(replacements,key);
+    const finish=()=>setReplacements(old=>changed(old,key,undefined));
     const change=(next:unknown)=>{
-      if(repairing.includes(key))setRepairing(repairing.filter(k=>k!==key));
+      if(repairing)setReplacements(old=>({...old,[key]:next}));
       onChange(changed(values,key,next));
     };
-    return <div className="la-attribute" key={key} data-active-field={focus===key||undefined}>
+    return <div className="la-attribute" key={key} data-active-field={focus===key||undefined}
+      onBlur={event=>{
+        if(repairing&&!review&&!event.currentTarget.contains(event.relatedTarget))finish();
+      }}>
       {review&&<div className="la-review"><strong>{name} · Needs review</strong>
         <code>{JSON.stringify(status.raw)}</code>
-        {!repairing.includes(key)&&<Button variant="secondary" onClick={()=>setRepairing([...repairing,key])}>Set value</Button>}
+        {!repairing&&<Button variant="secondary" onClick={()=>setReplacements(old=>({...old,[key]:undefined}))}>Set value</Button>}
       </div>}
-      {(!review||repairing.includes(key))&&<Editor label={name} field={field} value={review?undefined:value}
+      {(!review||repairing)&&<Editor label={name} field={field} value={repairing?replacements[key]:value}
         types={schema.types} change={change} original={original?.[key]}/>}
       <div className="la-hint">
         <span title={file+' · '+key}>{origin} · {explicit?'Override':field.default!==undefined?'Default':field.required?'Required':'Optional'}
           {field.unit&&' · '+field.unit}</span>
-        {explicit?<Button onClick={()=>change(undefined)}>{field.default!==undefined?'Use default':'Unset'}</Button>:
+        {explicit?<Button onClick={()=>{finish();onChange(changed(values,key,undefined))}}>{field.default!==undefined?'Use default':'Unset'}</Button>:
           value!==undefined&&<Button onClick={()=>change(value)}>Set value</Button>}
       </div>
     </div>;

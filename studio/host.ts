@@ -10,8 +10,8 @@ export type Operation = {op:'put',doc:Header & {body:string}} |
   {op:'move',id:string,category:string,parent:string|null} | {op:'remove',id:string,acknowledgeBrokenShortcuts?:boolean};
 export type FieldSummary = {ref:Ref,origin:string,name:string,key:string,type:string};
 export type DefinitionKind = 'category'|'type'|'relation'|'field';
-export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review',explicit:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
-export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,values:Record<string,Value>};
+export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review',explicit:boolean,shared?:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
+export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,resolvedDefault?:unknown,values:Record<string,Value>};
 export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,parentShape?:Shape,ownShape?:Shape,
   color?:string,art?:number,symbol?:string};
 type Cursor = {cursor?:string|null};

@@ -4,10 +4,13 @@ import {useSchema} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Drafts} from './Drafts';
 
+export type Point={x:number,y:number};
 export type View='Graph'|'Table'|'Wiki';
 export type Workspace={
   client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
-  onSelect:(id?:string,view?:View)=>void,edit:(id:string,field?:string)=>void,create:(parent?:string)=>void,addRelation:(id:string)=>void,
+  onSelect:(id?:string,view?:View)=>void,edit:(id:string,field?:string)=>void,addRelation:(id:string)=>void,
+  create:(parent?:string,point?:Point)=>void,createCategory:()=>void,
+  positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
   focus?:string
 };

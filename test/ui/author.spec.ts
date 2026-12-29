@@ -447,8 +447,10 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   const {click,input,button}=controls(page);
   const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
   await write(root,{kind:'category',lore:2,id:'items',name:'Items',body:''});
+  const note='x'.repeat(24*1024);
   await write(root,{kind:'relation',id:'owns',lore:2,name:'Owns',body:'',
-    attributes:[{key:'size',name:'Size',type:'integer',min:1,default:7}]});
+    attributes:[{key:'note',name:'Note',type:'text',default:note},
+      {key:'size',name:'Size',type:'integer',min:1,default:7}]});
   const entity={kind:'entity',lore:2,category:'items',body:''};
   const relations=Array.from({length:50},(_,i)=>({type:'owns',id:'edge-'+i,weight:3,target:{project,id:'other'},
     attributes:{size:i<3?0:i}}));
@@ -462,6 +464,8 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   await click('Edit');
   const edges=page.locator('.le-relation');
   await expect(edges).toHaveCount(50);
+  await expect(input('Note')).toHaveCount(50);
+  await expect(input('Note').last()).toHaveValue(note);
   await expect(input('Size')).toHaveCount(47);
   await expect(page.getByText('Size · Needs review')).toHaveCount(3);
   await expect(edges.last()).toContainText('Other');
@@ -470,7 +474,7 @@ test('a full edge page batches lookups and repairs a stable edge without changin
     expect(calls).toBeGreaterThan(0);
     expect(calls).toBeLessThan(25);
   }
-  await edges.first().getByRole('button',{name:'Set value'}).click();
+  await edges.first().locator('.la-review').getByRole('button',{name:'Set value'}).click();
   await edges.first().getByLabel('Size',{exact:true}).fill('4');
   await edges.nth(1).getByRole('button',{name:'Use default'}).click();
   await click('Save');
@@ -484,6 +488,13 @@ test('a full edge page batches lookups and repairs a stable edge without changin
 
 test('node, list and canvas menus target the caller and list scope clamps paging',async({fixture:{root,page}})=>{
   const {click,input,button}=controls(page);
+  const invalidQueries:string[]=[];
+  page.on('request',request=>{
+    if(!request.url().endsWith('/api/v2/query'))return;
+    const query=request.postDataJSON();
+    if(query.type==='definitions'&&query.ids?.includes(''))invalidQueries.push(query.kind);
+    if(query.type==='neighbors'&&query.ref.id.startsWith('ent-'))invalidQueries.push('unsaved node');
+  });
   for(const id of ['items','more'])await write(root,{kind:'category',lore:2,id,name:id,body:''});
   const entity={kind:'entity',lore:2,category:'items',body:''};
   await write(root,{...entity,id:'a',name:'Anchor',order:0});
@@ -511,4 +522,89 @@ test('node, list and canvas menus target the caller and list scope clamps paging
   await page.getByRole('combobox',{name:'Categories'}).click();
   await page.getByRole('option',{name:'more'}).click();
   await expect(page.locator('.la-node-list').getByRole('button',{name:'Child 0'})).toBeVisible();
+  expect(invalidQueries).toEqual([]);
+});
+
+test('repair input keeps a prefix identical to the invalid raw integer',async({fixture:{root,page}})=>{
+  const {click,input}=controls(page);
+  await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:'',
+    attributes:[{key:'amount',name:'Amount',type:'integer',min:10}]});
+  await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:'',attributes:{amount:1}});
+  await click('Apple');
+  await click('Edit');
+  await click('Set value');
+  await input('Amount').pressSequentially('15');
+  await expect(input('Amount')).toHaveValue('15');
+  await click('Save');
+  await expect(page.getByRole('heading',{name:'Apple'})).toBeVisible();
+  await click('Table');
+  await expect(page.getByRole('gridcell',{name:'Apple · Amount'})).toHaveText('15');
+});
+
+test('nested reset in a draft previews the published member default',async({fixture:{root,page}})=>{
+  const {click,button}=controls(page);
+  const note='Shared article '+'x'.repeat(24*1024);
+  await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:'',
+    attributes:[{key:'note',name:'Note',type:'text',default:note},{key:'stats',name:'Stats',type:'composite',default:{},
+      attributes:[{key:'score',name:'Score',type:'integer',default:5}]}]});
+  await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:'',attributes:{stats:{score:8}}});
+  const property=page.locator('.li-value').filter({hasText:'Shared article'});
+  await click('Apple');
+  await expect(property).toHaveText(note);
+  await click('Open in Wiki');
+  await expect(property).toHaveText(note);
+  await click('Table');
+  const cell=page.getByRole('gridcell',{name:'Apple · Stats'});
+  await expect(cell).toHaveText('{"score":8}');
+  await cell.press('Enter');
+  await click('Use default');
+  await expect(cell).toHaveText('{"score":5}');
+  await click('Save');
+  await expect(button('Edit')).toBeVisible();
+  await expect(cell).toHaveText('{"score":5}');
+});
+
+test('canvas offers both create actions and retains a new entity at its board point',async({fixture:{root,page}})=>{
+  const {click,input,choose,button}=controls(page);
+  await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:''});
+  await write(root,{kind:'entity',id:'a',name:'Apple',category:'items',lore:2,body:''});
+  await expect(button('Apple')).toBeVisible();
+  const canvas=page.locator('.la-canvas');
+  await canvas.press('Shift+F10');
+  await page.getByRole('menuitem',{name:'Create category'}).click();
+  await expect(input('Category name')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await click('Zoom in');
+  const rect=(await canvas.boundingBox())!;
+  const point={x:225,y:195};
+  await page.mouse.move(rect.x+100,rect.y+110);
+  await page.mouse.down();
+  await page.mouse.move(rect.x+150,rect.y+145,{steps:4});
+  await page.mouse.up();
+  const world=page.locator('.la-world');
+  const origin=(await world.boundingBox())!;
+  await canvas.click({button:'right',position:point});
+  await page.getByRole('menuitem',{name:'Create entity'}).click();
+  await choose('Category','Items');
+  await input('Entity name').fill('Placed');
+  await click('Save');
+  await expect(page.getByRole('heading',{name:'Placed'})).toBeVisible();
+  await click('Close inspector');
+  const position=async()=>{const r=(await button('Placed').boundingBox())!;return [r.x+r.width/2,r.y+r.height/2]};
+  const [x,y]=await position();
+  expect(Math.abs(x-rect.x-point.x)).toBeLessThan(2);
+  expect(Math.abs(y-rect.y-point.y)).toBeLessThan(2);
+  const expected=[(x-origin.x)/1.15,(y-origin.y)/1.15];
+  await click('Wiki');await click('Graph');
+  const [left,top]=await position();
+  const now=(await world.boundingBox())!;
+  expect(Math.abs(left-now.x-expected[0])).toBeLessThan(2);
+  expect(Math.abs(top-now.y-expected[1])).toBeLessThan(2);
+  await button('Placed').press('Shift+F10');
+  await page.getByRole('menuitem',{name:'Locate in graph'}).click();
+  await click('Close inspector');
+  const located=(await world.boundingBox())!;
+  const [afterX,afterY]=await position();
+  expect(Math.abs(afterX-located.x-expected[0])).toBeLessThan(2);
+  expect(Math.abs(afterY-located.y-expected[1])).toBeLessThan(2);
 });

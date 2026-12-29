@@ -127,7 +127,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const board=useEditing(client,manifest,editable,setNotice);
   const {view,selection}=board;
   const openSearch=(text:string)=>{setSearch(text);setResultCursor(null);setMatches(undefined);showResults(!!text)};
-  const workspace={...board,client,readerVersion,records:records?.items??[],search:openSearch,notice:setNotice};
+  const workspace={...board,client,readerVersion,createCategory:()=>edit('category'),records:records?.items??[],search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;

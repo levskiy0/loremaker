@@ -61,11 +61,12 @@ export function Table(){
           const doc=draft&&entity(draft);
           const name=doc?.name??item.name??ref.id;
           const cols=[{label:'Name',text:name,key:''},{label:'Category',text:categories.get(item.category??'')??item.category??'—',key:''},
-            ...active.map(({field,values})=>{
+            ...active.map(({field,values,resolvedDefault})=>{
               const result=values[ref.id];
               const patch=draft?.patch.attributes;
               const changed=patch&&JSON.stringify(patch[field.key])!==JSON.stringify(draft.original?.attributes?.[field.key]);
-              const value=changed?(Object.hasOwn(patch,field.key)?patch[field.key]:field.default):result?.value;
+              const fallback=resolvedDefault??field.default;
+              const value=changed?(Object.hasOwn(patch,field.key)?patch[field.key]:fallback):result?.shared?fallback:result?.value;
               return {label:field.name,key:field.key,text:item.category!==owner?'—':
                 !changed&&result?.state==='needs_review'?'Needs review':formatValue(value,field,fields.data?.types)};
             })];

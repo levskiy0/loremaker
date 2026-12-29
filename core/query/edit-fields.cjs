@@ -1,3 +1,4 @@
+const { isDeepStrictEqual } = require('node:util');
 const { readScope, continuation, fail } = require('./access.cjs');
 const { canReadDefinitions } = require('./definitions.cjs');
 const { resolve, readBudget } = require('../v2/value.cjs');
@@ -5,6 +6,13 @@ const { pathFor } = require('../v2/document.cjs');
 
 const bytes = value => Buffer.byteLength(JSON.stringify(value));
 const maxBytes = 1024 * 1024;
+
+function compact(value) {
+  if (bytes(value) <= 512) return value;
+  const preview = value.raw ?? value.value;
+  return { state: value.state, explicit: value.explicit, truncated: true,
+    value: (typeof preview === 'string' ? preview : JSON.stringify(preview)).slice(0, 128) + '…' };
+}
 
 // Keep named types as a shared dictionary. Expanding repeated nested type
 // definitions in each cell would make a small type graph grow exponentially.
@@ -62,6 +70,9 @@ function editFields(index, scope, { cursor, ...query }) {
     const start = resume.state?.after ?? Math.floor(Math.max(0, indexOfField) / 50) * 50;
     let after = start, size = 0;
     const budgets = rows.map(() => readBudget());
+    const blank = relation ? { type: owner } : { category: owner };
+    const defaults = readBudget();
+    const options = { editor: true, catalog, relation };
     while (after < fields.length && items.length < 50) {
       const descriptor = fields[after], field = descriptor.def;
       const source = index.header(descriptor.origin);
@@ -69,13 +80,28 @@ function editFields(index, scope, { cursor, ...query }) {
       const cost = collectTypes(descriptor, index, types, pending);
       const item = { ref: { project, id: source.id }, origin: typeof source.name === 'string' ? source.name : source.id,
         file: pathFor(source), field, values: Object.create(null) };
+      // Resolve the absence of an override once, including nested member
+      // defaults. The grid needs this result even if every row overrides it.
+      let fallback;
+      if (field.default !== undefined && (query.compact || rows.length > 1)) {
+        const resolved = resolve(blank, [field.key], schema, options, defaults);
+        fallback = query.compact ? compact(resolved) : resolved;
+        if (resolved.state === 'valid') {
+          if (!isDeepStrictEqual(fallback.value, field.default)) item.resolvedDefault = fallback.value;
+          // Keep large inherited values in the definition or resolvedDefault.
+          // Explicit overrides and their original review data stay per row.
+          if (!query.compact && bytes(resolved) > 512) {
+            fallback = { state: 'valid', explicit: false, origin: resolved.origin, shared: true };
+          }
+        }
+      }
       for (const [i, row] of rows.entries()) {
-        const value = resolve(row, [field.key], schema, { editor: true, catalog, relation }, budgets[i]);
-        if (query.compact && bytes(value) > 512) {
-          const preview = value.raw ?? value.value;
-          item.values[row.id] = { state: value.state, explicit: value.explicit, truncated: true,
-            value: (typeof preview === 'string' ? preview : JSON.stringify(preview)).slice(0, 128) + '…' };
-        } else item.values[row.id] = value;
+        if (fallback && !Object.hasOwn(row.attributes ?? {}, field.key)) {
+          item.values[row.id] = fallback;
+          continue;
+        }
+        const value = resolve(row, [field.key], schema, options, budgets[i]);
+        item.values[row.id] = query.compact ? compact(value) : value;
       }
       size += cost + bytes(item);
       if (size > maxBytes || pending.size + types.size > 100) {

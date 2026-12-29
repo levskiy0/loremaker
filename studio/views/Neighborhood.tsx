@@ -7,10 +7,9 @@ import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
 import type {Summary} from '../host';
 import {Picture,tint} from '../entities/Picture';
-import {useFaces,useWindow,useWorkspace} from '../entities/data';
+import {useFaces,useWindow,useWorkspace,type Point} from '../entities/data';
 import './graph.css';
 
-type Point={x:number,y:number};
 function location(index:number,count:number,width:number,height:number):Point{
   if(width<560&&count<=7){
     const x=Math.min(114,(width-160)/4);
@@ -31,9 +30,9 @@ function boundary(shape:string|undefined,x:number,y:number){
   if(shape==='hexagon')return 31/Math.max(a+b/2,b);
   return 31;
 }
-type MenuState={item?:Summary,trigger:HTMLElement,x:number,y:number};
+type MenuState={item?:Summary,point?:Point,trigger:HTMLElement,x:number,y:number};
 export function Neighborhood(){
-  const {selection,records,onSelect,create,edit,addRelation}=useWorkspace();
+  const {selection,records,drafts,onSelect,create,createCategory,edit,addRelation,positions,place}=useWorkspace();
   const {editable,project}=useSchema();
   const surface=useRef<HTMLElement>(null);
   const [bounds,setBounds]=useState({width:900,height:750});
@@ -53,9 +52,11 @@ export function Neighborhood(){
   const [pan,move]=useState<Point>({x:0,y:0});
   const [hover,setHover]=useState<string>();
   const [menu,setMenu]=useState<MenuState>();
-  const [positions,setPositions]=useState(new Map<string,Point>());
+  const world=useRef<HTMLDivElement>(null);
   const drag=useRef<{id?:string,x:number,y:number,origin:Point,active:boolean}>(undefined);
-  const ref={project,id:selection??records[0]?.ref.id};
+  const draft=selection?drafts.read({project,id:selection}):undefined;
+  const anchor=draft&&!draft.original?undefined:selection;
+  const ref={project,id:anchor??records[0]?.ref.id};
   const graph=useWindow(ref.id?{type:'neighbors',ref,depth,includeContainment:true}:undefined);
   const window=graph.data;
   const all=new Map<string,Summary>();
@@ -77,17 +78,27 @@ export function Neighborhood(){
     trigger.focus();
     const rect=trigger.getBoundingClientRect();
     const pointer='clientX' in event;
-    setMenu({trigger,item,x:pointer?event.clientX:rect.left+rect.width/2,
-      y:pointer?event.clientY:item?rect.bottom:rect.top+rect.height/2});
+    const x=pointer?event.clientX:rect.left+rect.width/2;
+    const y=pointer?event.clientY:item?rect.bottom:rect.top+rect.height/2;
+    // The world is a zero-sized origin transformed by both pan and zoom.
+    // Capture it before the inspector changes the available board width.
+    const origin=world.current?.getBoundingClientRect();
+    const point=!item&&origin?{x:(x-origin.left)/scale,y:(y-origin.top)/scale}:undefined;
+    setMenu({trigger,item,x,y,point});
   }
-  function reset(){setPositions(new Map());move({x:0,y:0});zoom(1)}
+  function reset(){place();move({x:0,y:0});zoom(1)}
   const target=menu?.item?.ref.id;
   const actions=target?[
     ...editable?[{label:'Edit',run:()=>edit(target)},{label:'Add child',run:()=>create(target)},
       {label:'Add relation',run:()=>addRelation(target)}]:[],
     {label:'Open in Wiki',run:()=>onSelect(target,'Wiki')},
-    {label:'Locate in graph',run:()=>{onSelect(target);reset()}}
-  ]:[{label:'Create entity',run:()=>create()}];
+    {label:'Locate in graph',run:()=>{
+      const point=positions.get(target);
+      onSelect(target);
+      setList(false);
+      move(point?{x:-point.x*scale,y:-point.y*scale}:{x:0,y:0});
+    }}
+  ]:[{label:'Create entity',run:()=>create(undefined,menu?.point)},{label:'Create category',run:createCategory}];
   const step=(by:number)=>zoom(value=>Math.max(.25,Math.min(2,value+by)));
   return <section ref={surface} className="la-board" aria-label="Neighborhood">
     <div className="la-rail">
@@ -128,10 +139,10 @@ export function Neighborhood(){
       const dx=event.clientX-state.x,dy=event.clientY-state.y;
       if(!state.active&&Math.hypot(dx,dy)<5)return;
       state.active=true;event.currentTarget.setPointerCapture(event.pointerId);
-      if(state.id)setPositions(new Map(positions).set(state.id,{x:state.origin.x+dx/scale,y:state.origin.y+dy/scale}));
+      if(state.id)place(state.id,{x:state.origin.x+dx/scale,y:state.origin.y+dy/scale});
       else move({x:state.origin.x+dx,y:state.origin.y+dy});
     }} onPointerUp={()=>{drag.current=undefined}} onWheel={e=>{if(!list)step(e.deltaY>0?-.1:.1)}}>
-      <div className={list?'la-list-items':'la-world'} style={list?{}:{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+scale+')'}}>
+      <div ref={world} className={list?'la-list-items':'la-world'} style={list?{}:{transform:'translate('+pan.x+'px,'+pan.y+'px) scale('+scale+')'}}>
         {!list&&<svg className="la-edges" aria-hidden="true">
           <defs><marker id="edge-tip" orient="auto" refX="7" refY="3" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="6">
             <path d="M0 0 L8 3 L0 6 L2 3 Z" fill="#88b9d1"/></marker></defs>

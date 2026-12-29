@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
 import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Drafts';
-import type {View} from './data';
+import type {Point,View} from './data';
 
 type Position={selection?:string,view:View,focus?:string};
 type Step={position:Position,trigger:Element|null};
@@ -11,6 +11,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const [position,move]=useState<Position>({view:'Graph'});
   const [history,setHistory]=useState<Step[]>([]);
   const [busy,setBusy]=useState(false);
+  const [positions,setPositions]=useState(()=>new Map<string,Point>());
   const [error,setError]=useState('');
   const running=useRef(false);
   const active=useRef<AbortController>(undefined);
@@ -76,11 +77,22 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       else document.querySelector<HTMLElement>('.la-editor [data-initial-focus],.ls-modes [aria-pressed=true]')?.focus();
     });
   }
-  function create(parent?:string){
+  // Session-only graph coordinates belong to the workspace. Switching
+  // views must neither reset positions nor write them to an entity.
+  function place(id?:string,point?:Point){
+    setPositions(old=>{
+      if(!id)return new Map();
+      const next=new Map(old);
+      if(point)next.set(id,point);else next.delete(id);
+      return next;
+    });
+  }
+  function create(parent?:string,point?:Point){
     if(!editable||!base||busy)return;
     const id='ent-'+crypto.randomUUID();
     try{
       drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category:'',body:'',parent});
+      if(point)place(id,point);
       navigate({view,selection:id});
     }catch(e){notice((e as Error).message)}
   }
@@ -109,7 +121,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(!current||busy)return;
     drafts.drop(current.ref);
     setError('');
-    if(!current.original)back();
+    if(!current.original){place(current.ref.id);back()}
     else move({view,selection});
   }
   async function publish(remove=false){
@@ -140,6 +152,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       const receipt=await client.commit(review.reviewId);
       if(ops.length===1&&!remove)drafts.committed(ref(selection),review.base,receipt.revision);
       else drafts.drop(ref(selection));
+      if(remove)place(selection);
       move({view,selection:remove?undefined:selection,focus:remove?undefined:position.focus});
       notice(remove?'Entity deleted':'Entity saved');
     }catch(e){
@@ -152,6 +165,6 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(active instanceof HTMLInputElement&&active.closest('.lk-add-tag'))active.blur();
     void publish();
   }
-  return {...position,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string)=>edit(id,undefined,true),discard,save,remove:()=>publish(true),
+  return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string)=>edit(id,undefined,true),discard,save,remove:()=>publish(true),
     drafts,busy,error,guarded,current};
 }

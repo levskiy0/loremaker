@@ -38,15 +38,15 @@ export function formatValue(value:unknown,field?:Attribute,types:Record<string,D
   return typeof value==='object'?JSON.stringify(value):value===''?'“”':String(value);
 }
 
-export function Property({field,origin,file,value,types}:{
-  field:Attribute,origin:string,file:string,value?:Value,types:Record<string,Definition>
+export function Property({field,origin,file,value,types,resolvedDefault}:{
+  field:Attribute,origin:string,file:string,value?:Value,types:Record<string,Definition>,resolvedDefault?:unknown
 }){
   const workspace=useWorkspace();
   const {project}=useSchema();
   const {key,name,type,unit}=field;
   const icon=type==='boolean'?CheckSquare:type==='reference'?Link2:['integer','decimal','number'].includes(type)?
     Hash:['enum','list','map'].includes(type)?List:Type;
-  const raw=value?.value;
+  const raw=value?.shared?resolvedDefault??field.default:value?.value;
   return <Field label={name} icon={icon}>
     {value?.state==='needs_review'?<div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>:
       value?.state==='missing_required'?<span className="lk-error">Required value missing</span>:
