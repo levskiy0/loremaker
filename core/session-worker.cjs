@@ -26,8 +26,6 @@ function unchangedSiblings(paths) {
     for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) dirs.add(dir);
   }
   const original = index.db.prepare('SELECT identity,directory FROM files WHERE path=?');
-  const count = index.db.prepare(`SELECT count(*) AS n FROM files
-    WHERE path GLOB ? AND instr(substr(path, ?), '/')=0`);
   for (const dir of dirs) {
     const folder = path.join(root, dir);
     const old = original.get(dir);
@@ -36,7 +34,7 @@ function unchangedSiblings(paths) {
     if (!stat?.isDirectory() || fs.realpathSync.native(folder) !== folder) return false;
     const before = fingerprint(folder);
     if (old && (!old.directory || before.id !== old.identity)) return false;
-    let remaining = count.get(dir + '/*', dir.length + 2).n;
+    let remaining = index.entryCount(dir);
     for (const file of files) {
       if (path.posix.dirname(file) === dir && original.get(file)) remaining--;
     }
@@ -52,7 +50,7 @@ function unchangedSiblings(paths) {
           if (!item.isDirectory()) return false;
           if (original.get(key)) remaining--;
         } else {
-          if (!index.observed(key)) return false;
+          if (!index.observed(key, true)) return false;
           remaining--;
         }
       }

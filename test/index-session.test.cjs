@@ -281,6 +281,74 @@ test('cold cancellation, retry, warm stale markers and writer barriers never rep
   assert.equal((await warm.query({ type: 'page' })).stale, false);
 });
 
+test('a cold retry rechecks project identity and accepts a renamed manifest after cancellation', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  const session = await f.open();
+  assert.equal(session.cancel('index'), true);
+  await assert.rejects(session.ready(), /ABORTED/);
+  f.write(doc('project', 'shop', { name: 'New title' }));
+  const manifest = await session.query({ type: 'manifest', retry: true });
+  assert.equal(manifest.complete, true);
+  assert.equal(manifest.title, 'New title');
+  assert.deepEqual((await session.query({ type: 'page', fresh: true })).items.map(item => item.ref), [ref('one')]);
+});
+
+test('a cold retry cannot redirect a grant to a different project or a replaced root', async t => {
+  const f = fixture(t);
+  const session = await f.open();
+  assert.equal(session.cancel('index'), true);
+  await assert.rejects(session.ready(), /ABORTED/);
+  f.write(doc('project', 'other'));
+  await assert.rejects(session.retry(), /ACCESS_DENIED/);
+  fs.renameSync(f.root, path.join(f.base, 'old'));
+  f.write(doc('project', 'shop', { name: 'Магазин' }));
+  await assert.rejects(session.retry(), /ACCESS_DENIED|INDEX_PENDING/);
+  fs.renameSync(f.root, path.join(f.base, 'replacement'));
+  fs.renameSync(path.join(f.base, 'old'), f.root);
+  f.write(doc('project', 'shop'));
+  await session.retry();
+  assert.equal((await session.query({ type: 'manifest', fresh: true })).title, 'shop');
+});
+
+test('a complete obsolete cache upgrades before serving pages and follows incremental edits', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  assert.ok((await buildIndex(f.root, f.cacheDir)).complete);
+  const db = new DatabaseSync(path.join(f.cacheDir, 'index.sqlite'));
+  try { db.exec('ALTER TABLE edges DROP COLUMN position; PRAGMA user_version=1'); }
+  finally { db.close(); }
+  f.write(entity('one', { name: 'After upgrade' }));
+  const session = await f.open();
+  assert.equal((await session.query({ type: 'manifest' })).revision, null);
+  await session.ready();
+  const page = () => session.query({ type: 'page', fresh: true });
+  assert.equal((await page()).items[0].name, 'After upgrade');
+  f.write(entity('one', { name: 'After refresh' }));
+  await session.verify();
+  assert.equal((await page()).items[0].name, 'After refresh');
+});
+
+test('wildcard read-only subscribers see published changes and removals without draft IDs', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  manualWatch(t, f.root);
+  const session = await f.open({ ...f.profile, principal: 'reader', operations: ['read'] });
+  await session.ready();
+  const events = [];
+  session.subscribe(event => { if (event.complete) events.push(event); });
+  const draft = doc('proposal', 'private-draft');
+  const draftFile = f.write(draft);
+  const itemFile = f.write(entity('one', { name: 'Published' }));
+  await session.verify();
+  await assert.rejects(session.query({ type: 'get', ref: ref(draft.id) }), /NOT_FOUND/);
+  f.write({ ...draft, body: 'Pending' });
+  await session.verify();
+  fs.unlinkSync(draftFile);
+  fs.unlinkSync(itemFile);
+  await session.verify();
+  assert.deepEqual(events.map(e => [e.changedIds, e.removedIds, e.invalidatedIds]), [
+    [['one'], [], ['one']], [[], [], []], [[], ['one'], []]
+  ]);
+});
+
 test('grant changes invalidate in-flight reads, continuations and previews without leaking restricted counts', async t => {
   const hidden = 'hidden-secret';
   const f = fixture(t, [
@@ -717,6 +785,23 @@ function manualWatch(t, root) {
     for (const listener of observers) listener('rename', key);
   };
 }
+
+test('a parent-only hint before commit blocks a stale review of an in-place category edit', async t => {
+  const category = doc('category', 'items'), item = entity('one');
+  const f = fixture(t, [category, item]);
+  const notify = manualWatch(t, f.root);
+  const editor = await f.open();
+  const before = await editor.ready();
+  const diff = await editor.preview(put({ ...item, name: 'Obsolete' }), before);
+  assert.equal(diff.counts.blocking, 0);
+  f.write({ ...category, attributes: [{ key: 'price', name: 'Price', type: 'integer' }] });
+  notify('categories/items');
+  await assert.rejects(editor.commit(diff.reviewId), /STALE_BASE|CONFLICT|INDEX_PENDING/);
+  assert.deepEqual(fs.readFileSync(path.join(f.root, pathFor(item))), formatDoc(item));
+  assert.notEqual(await editor.ready(), before);
+  const current = await editor.query({ type: 'get', ref: ref('items'), fresh: true });
+  assert.equal(current.header.attributes[0].key, 'price');
+});
 
 for (const [sibling, atomic] of [[doc('category', 'items'), true], [entity('other'), true], [entity('other'), false]]) {
   const change = atomic ? 'an atomic replacement' : 'an in-place edit';

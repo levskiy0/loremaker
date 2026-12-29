@@ -275,7 +275,7 @@ async function connect(info, profile, options = {}) {
       waits.add(cancel);
     });
     try {
-      const result = restart ? shared.retry(member) : shared.ready(verify);
+      const result = restart ? shared.retry(member, identify) : shared.ready(verify);
       const revision = await Promise.race([result, cancelled]);
       grant('read', token);
       return revision;

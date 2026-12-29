@@ -247,11 +247,14 @@ function impacted(ctx, result) {
     const doc = get(id);
     const old = docs.has(id) ? catalog.get(id) : doc;
     const moved = doc?.kind === 'entity' && old && (old.category !== doc.category || ctx.ancestryEdit);
-    if (doc && (!definitions.has(doc.kind) || doc.kind === 'project') && !moved) continue;
+    // A missing shortcut target can still have users. A draft reserves
+    // its ID but cannot become the destination of a published reference.
+    const published = doc && doc.kind !== 'proposal';
+    if (published && (!definitions.has(doc.kind) || doc.kind === 'project') && !moved) continue;
     for (const r of catalog.usages(id)) {
       if (r.project !== view.projectId || docs.has(r.id)) continue;
       ids.add(r.id);
-      if (doc && r.field === undefined) continue;
+      if (published && r.field === undefined) continue;
       const source = get(r.id);
       if (old?.kind === 'sheet' && source.kind === 'sheet' && r.field === undefined) {
         // A single reverse-index row may represent several shortcuts and

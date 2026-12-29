@@ -219,9 +219,8 @@ function observations(root, stage, request, check) {
     if (sweep) break;
     const file = path.join(root, key);
     const type = stat(file);
-    if (type?.isDirectory() || find.get(key)?.directory) {
-      if (!type?.isDirectory() || !matchesReceipt(key, fingerprint(file))) sweep = true;
-    } else if (type?.isSymbolicLink()) fail('UNSAFE_PATH', key);
+    if (type?.isDirectory() || find.get(key)?.directory) sweep = true;
+    else if (type?.isSymbolicLink()) fail('UNSAFE_PATH', key);
     else if (key.endsWith('.md')) keys.add(key);
   }
   const missing = [];
@@ -265,6 +264,7 @@ function observations(root, stage, request, check) {
 async function refresh({ root, cacheDir, request, control, progress }) {
   const metrics = { reads: 0, reparsed: 0, entityWrites: 0, revalidated: 0, reviewCount: 0 };
   const changed = new Set(), removed = new Set(), affected = new Set(), propagate = new Set();
+  const drafts = new Set(), before = new Map();
   const check = () => { if (Atomics.load(control, 0)) fail('ABORTED'); };
   const notify = phase => {
     check();
@@ -293,7 +293,6 @@ async function refresh({ root, cacheDir, request, control, progress }) {
       let revision = old.revision;
       const generation = { ...old, counts: { ...old.counts } };
       const source = db.prepare('SELECT id,kind,hash FROM documents WHERE path=?');
-      const before = new Map();
       function account(doc, sign) {
         if (doc.kind === 'proposal') {
           delete generation.proposalDigest;
@@ -322,6 +321,7 @@ async function refresh({ root, cacheDir, request, control, progress }) {
           doc = inputs.insert(file);
           if (doc) {
             changed.add(doc.id);
+            if (doc.kind === 'proposal') drafts.add(doc.id);
             account(doc, 1);
             if (doc.kind === 'entity') metrics.entityWrites++;
           }
@@ -417,9 +417,17 @@ async function refresh({ root, cacheDir, request, control, progress }) {
       result.revision = revision;
       stage.publish(result);
     });
+    // Draft IDs participate in reverse validation, but never in the
+    // published feed. A published document replaced by a draft disappears.
+    for (const id of drafts) {
+      changed.delete(id);
+      affected.delete(id);
+      if (before.has(id)) removed.add(id);
+    }
     return {
       state: 'ready', complete: true, revision: result.revision, metrics, diagnostics: [],
-      changedIds: [...changed].sort(), removedIds: [...removed].sort(), invalidatedIds: [...affected].sort()
+      changedIds: [...changed].sort(), removedIds: [...removed].filter(id => before.get(id).kind !== 'proposal').sort(),
+      invalidatedIds: [...affected].sort()
     };
   } catch (error) {
     const { code = 'INDEX_FAILED', message, path: field, ref, file } = error;

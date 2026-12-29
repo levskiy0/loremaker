@@ -157,13 +157,21 @@ function pool(data, firstMember) {
       return true;
     } finally { if (!index) reader.close(); }
   }
-  function start(member) {
+  function start(member, identify) {
     buildOwner = member;
     controller = new AbortController();
     failure = phase = diagnostics = undefined;
     state = 'pending';
     build = (async () => {
-      const result = await buildIndex(root, cacheDir, controller.signal, progress, { manifestHash: hash });
+      let manifestHash = hash;
+      if (identify) {
+        if (barrier()) fail('INDEX_PENDING');
+        const info = await identify(root);
+        if (info.root !== root || info.project !== project) fail('ACCESS_DENIED');
+        if (barrier()) fail('INDEX_PENDING');
+        manifestHash = info.hash;
+      }
+      const result = await buildIndex(root, cacheDir, controller.signal, progress, { manifestHash });
       phase = undefined;
       if (closing) return;
       if (!result.complete || !attach()) {
@@ -174,9 +182,9 @@ function pool(data, firstMember) {
         return;
       }
       await trackChanges()?.flush();
-    })().catch(() => {
+    })().catch(error => {
       if (!closing) {
-        failure = 'INDEX_FAILED';
+        failure = ['ACCESS_DENIED', 'INDEX_PENDING'].includes(error.code) ? error.code : 'INDEX_FAILED';
         state = 'degraded';
         announce();
       }
@@ -185,7 +193,8 @@ function pool(data, firstMember) {
   if (fs.existsSync(path.join(cacheDir, 'index.sqlite'))) {
     try { attach(); }
     catch (e) {
-      if (![11, 26].includes(e.errcode & 255) && !e.message.includes('no such table')) throw e;
+      if (e.code !== 'INDEX_REBUILD_REQUIRED' && ![11, 26].includes(e.errcode & 255) &&
+          !e.message.includes('no such table')) throw e;
     }
   }
   if (index) {
@@ -281,8 +290,8 @@ function pool(data, firstMember) {
       controller.abort();
       return true;
     },
-    retry(member) {
-      if (!index && !build) start(member);
+    retry(member, identify) {
+      if (!index && !build) start(member, identify);
       return ready();
     }
   };

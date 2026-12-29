@@ -161,6 +161,8 @@ function catalog(db, stagingProject, cacheDir) {
   const summary = prepare('SELECT summary FROM generation');
   const occupied = prepare('SELECT hash FROM files WHERE path=?');
   const observed = prepare('SELECT identity,changed,directory FROM files WHERE path=?');
+  const entriesIn = prepare(`SELECT count(*) AS n FROM files
+    WHERE path GLOB ? AND instr(substr(path, ?), '/')=0`);
   const find = prepare('SELECT header FROM documents WHERE id=?');
   const article = prepare('SELECT text FROM chunks WHERE project=? AND id=? ORDER BY part');
   const definitions = prepare(`SELECT header FROM documents WHERE project=?
@@ -185,9 +187,10 @@ function catalog(db, stagingProject, cacheDir) {
     get root() { return meta.get()?.root; },
     get generation() { return JSON.parse(summary.get()?.summary ?? 'null') ?? { ...absent }; },
     hash: key => occupied.get(key)?.hash ?? null,
-    observed(key) {
+    entryCount: dir => entriesIn.get(dir + '/*', dir.length + 2).n,
+    observed(key, allowDirectory = false) {
       const row = observed.get(key);
-      if (!row) return false;
+      if (!row || row.directory && !allowDirectory) return false;
       try {
         const info = fingerprint(path.join(meta.get().root, key));
         return info.id === row.identity && info.changed === row.changed;
@@ -239,7 +242,12 @@ function catalog(db, stagingProject, cacheDir) {
 function openIndex(cacheDir, root, cacheKiB) {
   const file = cacheFile(cacheDir, root);
   const db = connect(file, true, cacheKiB);
-  try { return catalog(db, undefined, path.dirname(file)); } catch (e) { db.close(); throw e; }
+  try {
+    const current = db.prepare('PRAGMA user_version').get().user_version;
+    if (current > version) conflict('Newer index version');
+    if (current !== version) throw Object.assign(new Error('Full rebuild required'), { code: 'INDEX_REBUILD_REQUIRED' });
+    return catalog(db, undefined, path.dirname(file));
+  } catch (e) { db.close(); throw e; }
 }
 
 function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, cacheKiB } = {}) {

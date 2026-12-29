@@ -349,6 +349,22 @@ test('drafts cannot satisfy links, offline edges and sheet shortcuts stay distin
   assert.equal(index.generation.unresolved, 0);
 });
 
+test('a retained broken shortcut blocks a proposal with its destination ID before installation', async t => {
+  const sheet = doc('sheet', 'map', { links: [{ id: 'jump', to: ref('gone') }] });
+  const { root, index, watcher, file } = await fixture(t, [sheet]);
+  const draft = doc('proposal', 'gone');
+  const putDraft = { op: 'put', doc: draft };
+  const blocked = await previewPatch(index, index.revision, [putDraft]);
+  assert.deepEqual(blocked.blocking, [{ code: 'REFERENCED', ref: ref('map'), file: 'sheets/map.md', path: 'gone' }]);
+  await assert.rejects(commitPatch(root, blocked), { code: 'UNREVIEWED_PATCH' });
+  assert.equal(fs.existsSync(file(draft)), false);
+  const resolved = await previewPatch(index, index.revision, [putDraft, { op: 'put', doc: { ...sheet, links: [] } }]);
+  assert.equal(resolved.counts.blocking, 0);
+  await commitPatch(root, resolved);
+  assert.equal((await watcher.flush()).state, 'ready');
+  assert.equal(index.header('gone').kind, 'proposal');
+});
+
 test('a live manifest edit is included even if only another file was hinted', async t => {
   const one = entity('one');
   const { index, put, edit } = await fixture(t, [items, one]);
@@ -416,6 +432,31 @@ test('a delayed macOS parent directory hint is covered by the same receipt', asy
   assert.equal(validations, 1);
   assert.equal(result.metrics.reads, 1);
 });
+
+for (const when of ['before refresh', 'during verification']) {
+  test('a receipt cannot hide an in-place sibling edit hinted only by directory ' + when, async t => {
+    const one = entity('one'), two = entity('two');
+    let delayed;
+    const { root, index, watcher, put } = await fixture(t, [items, one, two], {
+      onProgress: ({ phase }) => { if (phase === 'verifying') delayed?.(); }
+    });
+    const diff = await previewPatch(index, index.revision, [{ op: 'put', doc: { ...one, body: 'saved' } }]);
+    const receipt = await commitPatch(root, diff);
+    const change = () => {
+      delayed = undefined;
+      put({ ...two, body: 'external' });
+      watcher.enqueue('categories/items/objects');
+    };
+    if (when === 'before refresh') change();
+    else delayed = change;
+    const delta = await watcher.flush();
+    assert.equal(delta.state, 'ready');
+    assert.deepEqual(delta.changedIds, ['one', 'two']);
+    assert.notEqual(delta.revision, receipt.revision);
+    assert.equal(index.get('two').body, 'external');
+    assert.equal((await watcher.verify()).revision, delta.revision);
+  });
+}
 
 test('a receipt does not hide a sibling deletion reported by its containing directory', async t => {
   const one = entity('one');

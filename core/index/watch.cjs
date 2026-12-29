@@ -121,6 +121,23 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     if (dirty()) schedule();
   }
   const unsubscribe = onCommit(root, committed);
+  // A late receipt hint may duplicate a save or describe an in-place
+  // sibling edit. Compare direct entries in streamed batches before
+  // suppressing it. Only journal-derived directories reach this check.
+  async function coveredParent(dir) {
+    if (!index.observed(dir, true)) return false;
+    try {
+      let remaining = index.entryCount(dir);
+      for await (const item of await fs.promises.opendir(path.join(root, dir))) {
+        if (item.name.startsWith('.')) continue;
+        if (closed || item.isSymbolicLink() || item.name.includes('\\')) return false;
+        if (!item.isDirectory() && !item.name.endsWith('.md')) continue;
+        if (!index.observed(dir + '/' + item.name, true)) return false;
+        remaining--;
+      }
+      return remaining === 0 && index.observed(dir, true);
+    } catch { return false; }
+  }
   async function drain() {
     let published = undelivered;
     do {
@@ -145,8 +162,13 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       } else {
         // Ignore duplicate notifications only after comparing the committed
         // observation with the live file. A later write still gets a pass.
+        for (const key of batch.parents.keys()) {
+          // Delete first so a second hint during the check is retained.
+          if (pending.paths.delete(key) && !await coveredParent(key)) pending.paths.add(key);
+        }
+        if (closed) return empty(last.revision, 'closed');
         for (const key of pending.paths) {
-          if ((batch.paths.has(key) || batch.parents.has(key)) && index.observed(key)) pending.paths.delete(key);
+          if (batch.paths.has(key) && index.observed(key)) pending.paths.delete(key);
         }
         published = merge(published, delta);
         last = published;
@@ -206,9 +228,9 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       events = fs.watch(root, { recursive: true, persistent: false }, (_, key) => {
         if (closed) return;
         const relative = key?.split(path.sep).join('/');
-        // A changed file need not change its containing directory's ctime.
-        // During a review even such a parent-only hint must be checked.
-        if (relative && !saving?.parents.has(relative) && index.observed(relative)) return;
+        // Only an unchanged file is unambiguous. A child edit can leave
+        // its directory's identity and timestamp untouched.
+        if (relative && index.observed(relative)) return;
         enqueue(relative || { overflow: true });
       });
       events.on('error', () => enqueue({ overflow: true }));
