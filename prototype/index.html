@@ -173,22 +173,36 @@ SOFTWARE.
         <i class="rule"></i>
         <button class="tool" id="details" aria-label="Object properties" title="Object properties"><svg class="icon" aria-hidden="true"><use href="#i-layout-sidebar-right"/></svg></button>
       </div>
-      <div class="dock" id="author" role="group" aria-label="Graph actions">
-        <button id="create" aria-haspopup="menu" aria-expanded="false" aria-controls="boardMenu" title="Create here or right-click the canvas">
-          <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>Create
-        </button>
-        <button id="nodeActions" aria-haspopup="menu" aria-expanded="false" aria-controls="boardMenu" title="Selected node actions (Shift + F10)">
-          Node actions<svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
-        </button>
+      <div class="dock tools" id="tools" role="group" aria-label="Tools">
+        <button class="tool" id="select" aria-label="Select" data-key="V"><svg class="icon" aria-hidden="true"><use href="#i-pointer"/></svg></button>
+        <button class="tool" id="hand" aria-label="Hand" data-tip="Pan canvas" data-key="H"><svg class="icon" aria-hidden="true"><use href="#i-hand-stop"/></svg></button>
+        <div id="author" role="group" aria-label="Graph actions">
+          <button class="tool" id="create" aria-label="Create" aria-haspopup="menu" aria-expanded="false" aria-controls="boardMenu">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+          </button>
+          <button class="tool" id="nodeActions" aria-label="Node actions" data-key="Shift + F10" aria-haspopup="menu" aria-expanded="false" aria-controls="boardMenu">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3m8 0h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3m8 0h3a2 2 0 0 0 2-2v-3M7 12h.01M12 12h.01M17 12h.01"/></svg>
+          </button>
+        </div>
+        <div id="scope" role="group" aria-label="Graph scope">
+          <button class="tool" id="overview" aria-label="Entire project"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg></button>
+          <button class="tool" id="clusters" aria-label="By category"><svg class="icon" aria-hidden="true"><use href="#i-circles-relation"/></svg></button>
+          <button class="tool" id="depth" aria-label="Graph depth" aria-describedby="depthHint" aria-haspopup="listbox" aria-controls="depthMenu" aria-expanded="false">
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5"/></svg>
+            <span id="depthValue" aria-hidden="true">2</span><span id="depthHint" hidden></span>
+          </button>
+          <button class="tool" id="toggleMinor" hidden>
+            <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 14 4-4m-2-2 2-2a4 4 0 0 1 6 6l-2 2m-6 2-2 2a4 4 0 0 1-6-6l2-2M3 5h5M5.5 2.5v5"/></svg>
+          </button>
+          <button class="tool" id="returnNode" aria-label="Back" data-key="Esc" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg></button>
+        </div>
+        <div id="displayTools" role="group" aria-label="Display">
+          <button class="tool" id="names" aria-label="Labels" data-tip="Node labels" data-key="L"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg></button>
+          <button class="tool" id="settings" aria-label="Graph settings" aria-controls="options"><svg class="icon" aria-hidden="true"><use href="#i-adjustments-horizontal"/></svg></button>
+        </div>
       </div>
+      <div id="toolTip" role="tooltip" hidden></div>
       <div class="popover" id="boardMenu" role="menu" hidden></div>
-      <div class="dock tools" role="group" aria-label="Tools">
-        <button class="tool" id="select" aria-label="Select" title="Select and move a node (V)"><svg class="icon" aria-hidden="true"><use href="#i-pointer"/></svg></button>
-        <button class="tool" id="hand" aria-label="Hand" title="Pan canvas (H or hold Space)"><svg class="icon" aria-hidden="true"><use href="#i-hand-stop"/></svg></button>
-        <i class="rule"></i>
-        <button class="tool" id="names" aria-label="Labels" title="Node names (L)"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg></button>
-        <button class="tool" id="settings" aria-label="Graph settings" title="Graph settings"><svg class="icon" aria-hidden="true"><use href="#i-adjustments-horizontal"/></svg></button>
-      </div>
       <div class="dock options" id="options" hidden>
         <strong>Graph view</strong>
         <label><input id="grid" type="checkbox" checked>Dot grid</label>
@@ -197,16 +211,6 @@ SOFTWARE.
         <label for="weight">Minimum weight <output id="minimum">2</output></label>
         <input id="weight" type="range" min="1" max="5" value="2">
         <small>Reveal weaker links on individual nodes.</small>
-      </div>
-      <div id="scope" class="dock" role="group" aria-label="Graph scope">
-        <button id="returnNode" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>Back</button>
-        <button id="overview"><svg class="icon" aria-hidden="true"><use href="#i-topology-star-3"/></svg>Entire project</button>
-        <button id="clusters" title="Show categories and link counts between them"><svg class="icon" aria-hidden="true"><use href="#i-circles-relation"/></svg>By category</button>
-        <i class="rule" id="scopeRule"></i>
-        <button id="depth" aria-label="Graph depth" aria-haspopup="listbox" aria-controls="depthMenu" aria-expanded="false">
-          <span id="depthValue">2 steps</span><svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
-        </button>
-        <button id="toggleMinor" hidden></button>
       </div>
       <div class="popover" id="depthMenu" role="listbox" aria-label="Graph depth" hidden>
         <div class="menu-title" aria-hidden="true">Graph depth</div>

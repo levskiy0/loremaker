@@ -29,29 +29,28 @@ h1{font-size:14px;font-weight:570}
 .search input{outline:0;width:clamp(116px,12vw,245px)}
 .search input::placeholder{color:#adb3c2}
 kbd{font:12px -apple-system,BlinkMacSystemFont,Arial,sans-serif}
-#scope{left:50%;transform:translateX(-50%)}
 .layout{position:static;padding:0;border:0;background:transparent;box-shadow:none}
 .layout::before{content:"";width:1px;height:22px;background:#41454f;margin-right:6px}
 .layout button[aria-pressed=true],.tools button[aria-pressed=true]:is(#select,#hand,#local){background:#445ce0;color:white}
-.tools{flex-direction:column;top:50%;transform:translateY(-50%);left:16px;gap:4px}
-.tools .tool{width:38px;height:38px}
-.tools .icon{width:21px;height:21px}
-.tools .rule{height:1px;width:25px;margin:3px 0}
+.tools{flex-direction:column;top:50%;transform:translateY(-50%);left:16px;gap:3px;max-height:calc(100dvh - 160px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+.tools>[role=group]{display:flex;flex-direction:column;gap:3px;align-items:center}
+.tools>[role=group]::before{content:"";width:25px;height:1px;background:#41454f;margin:4px 0}
+.tools .tool{width:38px;height:38px;flex:none;position:relative}
+.tools .icon{width:20px;height:20px}
+.tools button[aria-haspopup]::after{content:"";position:absolute;bottom:4px;right:4px;border:2.5px solid transparent;border-bottom-color:currentColor;border-right-color:currentColor;opacity:.8}
+#tools #depth::after{display:none}
+#depthValue{position:absolute;bottom:2px;right:2px;background:#374367;box-shadow:0 0 0 1px #242730;border-radius:4px;min-width:14px;line-height:14px;color:#dde5ff;font-size:10px;font-weight:650}
+#toolTip{position:absolute;z-index:15;border:1px solid #3e4351;box-shadow:0 4px 14px #0003;background:#292d37;border-radius:7px;pointer-events:none;padding:8px 11px;font-size:12px;font-weight:520;overflow-wrap:anywhere;max-width:min(245px,70cqw)}
+#toolTip kbd{color:#adb5c8;margin-left:14px}
 #select .icon{fill:currentColor;stroke-width:1}
 #names[aria-pressed=true]{background:transparent;color:#a8baff}
 #names[aria-pressed=false]{opacity:.58}
 #names:hover{background:#ffffff10}
-.options{left:76px;top:50%;transform:translateY(-50%);padding:19px;display:grid;font-size:13px;gap:14px;z-index:8}
+.options{max-height:calc(100dvh - 16px);max-width:calc(100cqw - 64px);overflow:auto;padding:19px;display:grid;font-size:13px;gap:14px;z-index:8}
 .options label{display:flex;gap:8px;align-items:center;color:#d5d9e5}
 input{accent-color:#788dff;margin:0}
 .options output{margin-left:auto}
-#scope{top:78px;padding:3px;z-index:4;max-width:calc(100% - 14px);overflow-x:auto;scrollbar-width:none;background:#20232b}
-#scope button,#scope .rule{flex:none}
-#scope button{padding:0 10px}
-
-#scope .rule{margin:0 2px}
 #scope button[aria-pressed=true]{color:#c5d3ff;background:#384361}
-#scope button{height:30px;font-size:12px}
 .zoom{right:16px;bottom:16px}
 .zoom .icon{width:17px;height:17px}
 .zoom .tool{width:32px}
@@ -149,7 +148,7 @@ input{accent-color:#788dff;margin:0}
  .search input{width:91px}
  .search .icon{width:15px}
  .rule{margin:0 1px}
- .tools{left:5px;padding:3px}
+ .tools{left:8px;padding:3px;max-height:calc(100dvh - 224px)}
  .tools .tool{height:30px}
  .tools .icon{width:17px}
  .totals{bottom:69px;left:12px;font-size:11px}
@@ -157,7 +156,7 @@ input{accent-color:#788dff;margin:0}
 
  .heading{font-size:11px;gap:4px;padding-inline:3px}
  .heading .icon{display:none}
- #scope{top:107px}
+
  .node:not(.main) .name{display:none}
  .node.main .name{font-size:11px}
 }
@@ -169,7 +168,6 @@ input{accent-color:#788dff;margin:0}
 .local .node .name{font-size:clamp(13px,1.1cqw,17px)}
 .local .node.main .name{font-size:clamp(16px,1.32cqw,20px)}
 
-#scope .icon{width:16px}
 .options small{max-width:200px;white-space:normal;color:#adb3c2;line-height:1.5}
 .reading :is(#viewport,.tools,#options,#scope,.zoom,#counts,#types,.top-right>.rule,#details){display:none}
 .reading .top-right{height:48px}
@@ -218,8 +216,7 @@ input{accent-color:#788dff;margin:0}
  .top-right .search input{width:94px}
 }
 @container(max-width:739px){
- #scope{top:108px}
- #scope button{font-size:11px;gap:3px}
+
  .local #edges text{font-size:10.5px}
  .local .node .name{font-size:10px}
  .local .node.main .name{font-size:12px}
@@ -239,7 +236,7 @@ input{accent-color:#788dff;margin:0}
 }
 
 /* Обзор категорий и след перемещений по графу */
-.stage.aggregate :is(#types,#details,.top-right>.rule,#settings,#names,.tools .rule){display:none}
+.stage.aggregate :is(#types,#details,.top-right>.rule,#displayTools){display:none}
 .aggregate .top-right{height:48px}
 .heading.cluster{padding:0;display:grid;place-items:center;border-radius:50%;background:color-mix(in srgb,var(--tint) 14%,var(--bg));color:var(--tint);border:1.5px solid var(--tint);box-shadow:0 0 0 4px var(--bg)}
 .heading.cluster:hover,.heading.cluster.held{background:color-mix(in srgb,var(--tint) 30%,var(--bg))}
@@ -300,25 +297,17 @@ img.portrait{background-image:none;object-fit:cover}
 #viewport{background-image:radial-gradient(circle,#ffffff11 .8px,transparent 1px)}
 .node:focus-visible .name{display:block;visibility:visible!important;transform:translate(-50%,calc(50% + 7px))}
 .node.held{z-index:6;cursor:grabbing}
-@container(max-width:560px){
- #scope button{padding:0 7px}
- #scope button .icon{display:none}
- #scope #returnNode{font-size:0;gap:0}
- #scope #returnNode .icon{display:block}
- #depth{font-size:11px}
-}
+
 
 /* Фильтрация и глубина используют одинаковые меню поверх холста. */
 .popover{position:absolute;padding:6px;z-index:9;border-radius:12px;box-shadow:0 12px 40px #0006,0 2px 5px #0004;border:1px solid #414653;background:#242730;color:#e8ebf2;font-size:13px}
 #types{bottom:16px;left:16px;gap:0;overflow:visible}
 #types:has(#categoryMenu:not([hidden])){z-index:9}
-#scope #depth{gap:5px;color:#e0e4ef}
-#scope #depth .icon,#categoryButton .icon:last-child{display:block;width:14px;opacity:.8;transition:transform .15s}
-#depth[aria-expanded=true] .icon{transform:rotate(180deg)}
+#categoryButton .icon:last-child{display:block;width:14px;opacity:.8;transition:transform .15s}
 #categoryButton .icon:last-child{transform:rotate(180deg)}
 #categoryButton[aria-expanded=true] .icon:last-child{transform:none}
 #scope #depth[aria-expanded=true],#categoryButton[aria-expanded=true]{background:#384361;color:#e1e8ff}
-#depthMenu{width:176px;max-height:calc(100dvh - 160px);overflow-y:auto}
+#depthMenu{width:176px;max-height:calc(100dvh - 16px);overflow-y:auto}
 .menu-title{color:#a9b1c1;font-size:12px;font-weight:500;padding:7px 10px 10px}
 #depthMenu button{display:flex;align-items:center;justify-content:space-between;width:100%;padding:0 10px;border-radius:6px;height:34px;font-weight:510}
 #depthMenu button .icon{width:17px;stroke-width:2.2;visibility:hidden}
@@ -364,13 +353,14 @@ img.portrait{background-image:none;object-fit:cover}
 
 /* Leave a compact graph rail accessible beside the inspector on phones. */
 @media(max-width:979px){
-  #types:has(#categoryMenu:not([hidden])),.stage:has(+.li-ready:not([hidden])) #options{z-index:16}
+  #types:has(#categoryMenu:not([hidden])),.stage:has(+.li-ready:not([hidden])) :is(#depthMenu,#options,#toolTip){z-index:16}
 }
 @media(max-width:540px){
   .stage:has(+.li-ready:not([hidden])){
-    :is(.layout,#scope,#counts,#author,.top-right,.zoom,#clearFilter),.board:has(#goHome[hidden]),
+    :is(.layout,#counts,.top-right,.zoom,#clearFilter),.board:has(#goHome[hidden]),
     .board :is(.rule,.logo,#projectButton){display:none}
     .board,#types,.tools{left:9px;padding:3px;height:auto}
+    .tools{max-height:calc(100dvh - 120px)}
     #types #categoryButton{width:30px;font-size:0;gap:0;padding:0}
     #categoryButton .icon:first-child{display:block}
     #categoryButton :is(.icon:last-child,#categoryCount){display:none}

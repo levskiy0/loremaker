@@ -234,6 +234,33 @@ async function check(browser, width) {
     };
 
     await expect(node(first.name)).toBeVisible();
+    const rail = page.getByRole('group', { name:'Tools', exact:true });
+    const railBounds = await rail.boundingBox();
+    expect(railBounds.x + railBounds.width).toBeLessThan(75);
+    for (const id of ['select','hand','create','nodeActions','overview','clusters','depth','names','settings']) {
+      const tool = rail.locator('#'+id);
+      await expect(tool).toBeVisible();
+      const box = await tool.boundingBox();
+      expect(box.y).toBeGreaterThan(100);
+      expect(Math.abs(box.x+box.width/2-railBounds.x-railBounds.width/2)).toBeLessThan(1);
+    }
+    const depth = rail.getByRole('button',{name:'Graph depth'});
+    await depth.hover();
+    await expect(page.getByRole('tooltip')).toContainText('2 steps');
+    await depth.click();
+    const list = page.locator('#depthMenu');
+    await expect(list).toBeVisible();
+    expect((await list.boundingBox()).x).toBeGreaterThan(railBounds.x+railBounds.width);
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('Enter');
+    await expect(rail.locator('#depthValue')).toHaveText('1');
+    await expect(depth).toBeFocused();
+    await depth.click();
+    await list.locator('[data-depth="2"]').click();
+    await button('Graph settings').click();
+    await expect(page.locator('#options')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(button('Graph settings')).toBeFocused();
     await page.mouse.click(width - 2, 842, right);
     await checkBounds();
     await expect(item('Create entity')).toBeFocused();
@@ -253,6 +280,7 @@ async function check(browser, width) {
     expect(categories.x + categories.width <= tools.x || tools.y + tools.height <= categories.y).toBe(true);
     await button('Create').click();
     await expect(item('Create category')).toBeVisible();
+    expect((await menu.boundingBox()).x).toBeGreaterThan(railBounds.x+railBounds.width);
     await escape();
     await expect(button('Create')).toBeFocused();
     await button('Node actions').click();

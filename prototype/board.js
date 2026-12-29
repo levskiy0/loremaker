@@ -1,3 +1,11 @@
+// Keep tool popovers alongside the left rail, inside the visible canvas.
+function placeToolPopup(source,popup){
+  const area=$('viewport').getBoundingClientRect(),button=source.getBoundingClientRect();
+  const clamp=(value,max)=>Math.max(6,Math.min(value,max-6))+'px';
+  popup.style.left=clamp($('tools').getBoundingClientRect().right-area.left+10,area.width-popup.offsetWidth);
+  popup.style.top=clamp(button.top-area.top+(button.height-popup.offsetHeight)/2,area.height-popup.offsetHeight);
+}
+
 // The menu owns focus and action targets. The graph owns gestures and projection.
 function mountBoard({viewport,listen,selected,place,view,objects,groups,category}){
   const popup=$('boardMenu'),create=$('create'),nodeActions=$('nodeActions');
@@ -52,13 +60,12 @@ function mountBoard({viewport,listen,selected,place,view,objects,groups,category
     popup.hidden=false;
     if(fromTool){
       source.setAttribute('aria-expanded','true');
-      const button=source.getBoundingClientRect();
-      x=button.left-bounds.left;y=button.bottom-bounds.top+8;
-      if(y+popup.offsetHeight>bounds.height-6)y=button.top-bounds.top-popup.offsetHeight-8;
+      placeToolPopup(source,popup);
+    }else{
+      const clamp=(value,max)=>Math.max(6,Math.min(value,max-6))+'px';
+      popup.style.left=clamp(x,bounds.width-popup.offsetWidth);
+      popup.style.top=clamp(y,bounds.height-popup.offsetHeight);
     }
-    const clamp=(value,max)=>Math.max(6,Math.min(value,max-6))+'px';
-    popup.style.left=clamp(x,bounds.width-popup.offsetWidth);
-    popup.style.top=clamp(y,bounds.height-popup.offsetHeight);
     popup.querySelector('button').focus({preventScroll:true});
   }
 
@@ -99,6 +106,7 @@ function mountBoard({viewport,listen,selected,place,view,objects,groups,category
   }
   listen(document,'pointerdown',outside);
   listen(document,'focusin',outside);
+  listen($('tools'),'scroll',()=>{if(trigger===create||trigger===nodeActions)close()});
   listen(window,'blur',()=>close());
   listen(window,'resize',()=>close(true));
   return {close,invoke,open};
