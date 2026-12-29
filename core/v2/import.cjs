@@ -549,7 +549,8 @@ async function importV1(source, destinationPath) {
   const { extras, verify } = extrasFor(original, docs, warnings);
   stable();
   const receipt = await publish(dest, docs, extras, () => { verify(); stable(); });
-  return { receipt, idMap, warnings, counts: counts(docs) };
+  const copiedFiles = extras.map(item => item.key).sort();
+  return { receipt, idMap, warnings, counts: counts(docs), copiedFiles };
 }
 
 module.exports = { initProject, importV1, validateProject, counts };

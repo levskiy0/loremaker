@@ -163,7 +163,7 @@ async function commitPatch(input, diff, { verifyInitial } = {}) {
         entry.staged = fingerprint(after);
       }
     }
-    ctx.set('journal', journal);
+    ctx.stage(journal, changes);
     checkBase();
     for (const entry of entries) install(ctx, entry);
     const directories = new Map();

@@ -66,19 +66,56 @@ async function fixture(t, docs = pair) {
 // switches or timing assumptions in the production writer.
 if (process.argv[2] === 'publish') {
   const [root, point, args] = process.argv.slice(3);
+  const { DatabaseSync, StatementSync } = require('node:sqlite');
   let { docs, ops, count } = JSON.parse(args);
-  const method = point === 'evacuated' ? 'renameSync' : point === 'published' ? 'unlinkSync' : 'linkSync';
-  const original = fs[method];
-  fs[method] = function (...args) {
-    const [from, to] = args;
-    const result = original(...args);
-    if (point === 'published' ? from.endsWith('.before') : (point === 'evacuated' ? from : to).endsWith('.md')) {
-      if (--count) return result;
-      process.send('paused');
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000);
+  let transactionId, transaction = 'claimed';
+  function pause(name) {
+    if (name !== point || --count) return;
+    process.send({ point, transactionId });
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15000);
+  }
+  function after(object, method, observe) {
+    const original = object[method];
+    object[method] = function (...args) {
+      const result = original.apply(this, args);
+      observe(result, ...args);
+      return result;
+    };
+  }
+  // The receipt and head become durable together at COMMIT.
+  after(StatementSync.prototype, 'run', (_, key, data) => {
+    if (key === 'journal') {
+      const journal = JSON.parse(data);
+      if (!journal) pause('journal cleared');
+      else if (journal.entries.every(e => e.staged)) pause('staging recorded');
+      else transaction = 'journaled';
+    } else if (key.startsWith('receipt/')) {
+      transaction = 'committed';
+      pause('receipt pending');
+    } else if (key === 'head') pause('head pending');
+  });
+  after(DatabaseSync.prototype, 'exec', (_, sql) => {
+    if (sql !== 'COMMIT') return;
+    transactionId ??= JSON.parse(fs.readFileSync(path.join(root, '.lore-write.lock'))).transactionId;
+    pause(transaction);
+  });
+  const staging = new Set();
+  after(fs, 'openSync', (fd, name, flags) => {
+    if (flags !== 'wx') return;
+    if (name.endsWith('.lore-write.lock')) pause('empty lock');
+    if (name.endsWith('.after')) {
+      pause('empty stage');
+      staging.add(fd);
     }
-    return result;
-  };
+  });
+  after(fs, 'closeSync', (_, fd) => { if (staging.delete(fd)) pause('staged'); });
+  after(fs, 'renameSync', (_, from, to) => { if (to.endsWith('.before')) pause('evacuated'); });
+  after(fs, 'linkSync', (_, from, to) => { if (to.endsWith('.md')) pause('installed'); });
+  after(fs, 'unlinkSync', (_, name) => {
+    if (name.endsWith('.after')) pause('staging link removed');
+    if (name.endsWith('.before')) pause('backup removed');
+    if (name.endsWith('.lore-write.lock')) pause('released');
+  });
   preview(catalog(root, docs), ops).then(diff => commitPatch(root, diff));
   return;
 }
@@ -88,12 +125,223 @@ async function interrupt(root, { docs = pair, ops = edit, point = 'installed', c
   const exited = once(child, 'exit');
   try {
     const [message] = await Promise.race([once(child, 'message'), exited]);
-    assert.equal(message, 'paused');
+    assert.equal(message?.point, point);
     await during?.();
+    return message.transactionId;
   } finally {
     child.kill('SIGKILL');
-    await exited;
+    assert.deepEqual(await exited, [null, 'SIGKILL']);
   }
+}
+
+const rollback = [
+  ['claimed'], ['journaled'], ['staged', 1], ['staged', 2], ['staging recorded'],
+  ['evacuated', 1], ['installed', 1], ['staging link removed', 1],
+  ['evacuated', 2], ['installed', 2], ['staging link removed', 2],
+  ['receipt pending'], ['head pending']
+];
+const published = [['committed'], ['backup removed', 1], ['backup removed', 2], ['journal cleared'], ['released']];
+
+async function pendingCopies(root) {
+  const { DatabaseSync } = require('node:sqlite');
+  const dir = path.dirname(await recoveryPath(root));
+  const db = new DatabaseSync(path.join(dir, 'transactions.sqlite'), { readOnly: true });
+  try { return db.prepare('SELECT COUNT(*) AS n FROM staged').get().n; }
+  finally { db.close(); }
+}
+
+for (const phase of [...rollback, ...published]) {
+  const [point, count] = phase;
+  const committed = published.includes(phase);
+  test('interrupted publication at ' + phase.join(' '), async t => {
+    const { root } = await fixture(t);
+    const transactionId = await interrupt(root, { point, count });
+    assert.ok(transactionId);
+    const expected = committed ? [project, updated(a), updated(b)] : pair;
+    const revision = revisionFor(expected.map(d => [pathFor(d), sha(formatDoc(d))]));
+    const receipt = committed ? { revision, changedIds: ['a', 'b'], removedIds: [] } : null;
+    assert.deepEqual(await receiptFor(root, transactionId), receipt);
+    for (const status of [point === 'released' ? 'clean' : 'recovered', 'clean']) {
+      assert.equal(await recover(root), status);
+      assert.equal(await pendingCopies(root), 0);
+      assert.deepEqual(await receiptFor(root, transactionId), receipt);
+      for (const d of expected) assert.deepEqual(read(root, d), formatDoc(d));
+      assert.deepEqual(fs.readdirSync(root).sort(), ['project.md', 'sheets']);
+      assert.deepEqual(fs.readdirSync(path.join(root, 'sheets')).sort(), ['a.md', 'b.md']);
+    }
+    // A new write must accept this exact generation without reconciling the head.
+    await commitPatch(root, await preview(catalog(root, expected), [put({ ...a, name: 'Next' })]));
+  });
+}
+
+async function checkConflict(root, checkFiles, copies = []) {
+  const lock = path.join(root, '.lore-write.lock');
+  const owner = fs.readFileSync(lock);
+  const guide = await recoveryPath(root);
+  assert.ok(guide.startsWith(fs.realpathSync(process.env.LORE_STATE_DIR) + path.sep));
+  const versions = [];
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await recover(root), 'conflict');
+    assert.deepEqual(fs.readFileSync(lock), owner);
+    checkFiles();
+    versions.push(fs.existsSync(guide) && fs.readFileSync(guide, 'utf8'));
+  }
+  const [text, repeated] = versions;
+  assert.ok(text, 'Missing recovery guide at ' + guide);
+  assert.equal(repeated, text);
+  assert.ok(text.includes(root));
+  assert.match(text, /lock/i);
+  assert.match(text, /copy|back up/i);
+  for (const bytes of copies) {
+    const dir = path.dirname(guide);
+    const name = fs.readdirSync(dir).find(f => f.includes(sha(bytes)));
+    assert.ok(name && text.includes(' → ' + name + '\n'));
+    assert.deepEqual(fs.readFileSync(path.join(dir, name)), bytes);
+  }
+  return text;
+}
+
+for (const phase of [['empty lock'], ['empty stage', 1], ['empty stage', 2]]) {
+  test('interrupted creation preserves an unknown ' + phase.join(' '), async t => {
+    const { root } = await fixture(t);
+    const [point, count] = phase;
+    await interrupt(root, { point, count });
+    const sheets = path.join(root, 'sheets');
+    const snapshot = () => fs.readdirSync(sheets).sort().map(name => [name, fs.readFileSync(path.join(sheets, name))]);
+    const before = snapshot();
+    const partial = before.find(([name, bytes]) => name.endsWith('.after') && !bytes.length);
+    if (point === 'empty lock') assert.equal(fs.statSync(path.join(root, '.lore-write.lock')).size, 0);
+    else assert.ok(partial);
+    const text = await checkConflict(root, () => {
+      for (const d of pair) assert.deepEqual(read(root, d), formatDoc(d));
+      assert.deepEqual(snapshot(), before);
+    }, partial ? [partial[1]] : []);
+    if (partial) assert.ok(text.includes(partial[0]));
+  });
+}
+
+test('a truncated lock never displaces an existing recovery guide', async t => {
+  const { root } = await fixture(t);
+  const lock = path.join(root, '.lore-write.lock');
+  const guide = await recoveryPath(root);
+  fs.writeFileSync(lock, '{"pid":');
+  fs.writeFileSync(guide, 'Preserve the previous incident');
+  for (let i = 0; i < 2; i++) {
+    assert.equal(await recover(root), 'conflict');
+    assert.equal(fs.readFileSync(lock, 'utf8'), '{"pid":');
+    assert.equal(fs.readFileSync(guide, 'utf8'), 'Preserve the previous incident');
+  }
+});
+
+for (const point of ['installed', 'head pending', 'committed', 'backup removed']) {
+  test('a divergent manual edit survives interrupted publication at ' + point, async t => {
+    const { root } = await fixture(t);
+    await interrupt(root, { point });
+    const other = read(root, b);
+    const committed = point === 'committed' || point === 'backup removed';
+    const manual = formatDoc({ ...a, body: 'Human edit' });
+    fs.writeFileSync(file(root, a), manual);
+    await checkConflict(root, () => {
+      assert.deepEqual(read(root, a), manual);
+      assert.deepEqual(read(root, b), other);
+      assert.deepEqual(read(root, project), formatDoc(project));
+    }, [manual, formatDoc(updated(a)), ...(committed ? [] : [formatDoc(a)])]);
+    assert.equal(await pendingCopies(root), 2);
+    // Repair from bytes the user can actually recover after a crash.
+    const dir = path.dirname(await recoveryPath(root));
+    const digest = sha(formatDoc(updated(a)));
+    const copy = fs.readdirSync(dir).find(name => name.endsWith(digest + '.quarantine'));
+    fs.writeFileSync(file(root, a), fs.readFileSync(path.join(dir, copy)));
+    assert.equal(await recover(root), 'recovered');
+    assert.equal(await pendingCopies(root), 0);
+    assert.equal(await recover(root), 'clean');
+    assert.ok(!fs.existsSync(path.join(root, '.lore-write.lock')));
+    for (const d of [a, b]) assert.deepEqual(read(root, d), formatDoc(committed ? updated(d) : d));
+  });
+}
+
+test('a failed journal clear preserves the independent copies until a successful retry', async t => {
+  const { root } = await fixture(t);
+  await interrupt(root, { point: 'committed' });
+  const { StatementSync } = require('node:sqlite');
+  const run = StatementSync.prototype.run;
+  const hook = t.mock.method(StatementSync.prototype, 'run', function (...args) {
+    if (args[0] === 'journal' && args[1] === 'null') throw Error('Journal update interrupted');
+    return run.apply(this, args);
+  });
+  assert.equal(await recover(root), 'conflict');
+  hook.mock.restore();
+  assert.equal(await pendingCopies(root), 2);
+  assert.equal(await recover(root), 'recovered');
+  assert.equal(await pendingCopies(root), 0);
+});
+
+test('a failed quarantine write can be retried without losing the proposed copy', async t => {
+  const { root } = await fixture(t);
+  const id = await interrupt(root, { point: 'committed' });
+  const manual = formatDoc({ ...a, body: 'Keep my changes' });
+  fs.writeFileSync(file(root, a), manual);
+  const expected = formatDoc(updated(a));
+  const write = fs.writeFileSync;
+  let failed = false;
+  const hook = t.mock.method(fs, 'writeFileSync', (fd, data, ...args) => {
+    if (expected.equals(Buffer.from(data))) {
+      failed = true;
+      throw Error('Copy interrupted');
+    }
+    return write(fd, data, ...args);
+  });
+  assert.equal(await recover(root), 'conflict');
+  hook.mock.restore();
+  assert.ok(failed);
+  const dir = path.dirname(await recoveryPath(root));
+  const dest = path.join(dir, id + '-' + sha(expected) + '.quarantine');
+  assert.ok(!fs.existsSync(dest));
+  await checkConflict(root, () => assert.deepEqual(read(root, a), manual), [expected, manual]);
+});
+
+test('recovery recognizes a flushed quarantine copy interrupted before temporary unlink', async t => {
+  const { root } = await fixture(t);
+  const id = await interrupt(root, { point: 'committed' });
+  const manual = formatDoc({ ...a, body: 'Keep my changes' });
+  fs.writeFileSync(file(root, a), manual);
+  const expected = formatDoc(updated(a));
+  const dir = path.dirname(await recoveryPath(root));
+  const dest = path.join(dir, id + '-' + sha(expected) + '.quarantine');
+  const unlink = fs.unlinkSync;
+  let pending;
+  const hook = t.mock.method(fs, 'unlinkSync', filename => {
+    if (filename.startsWith(dest + '.')) {
+      pending = filename;
+      throw Error('Interrupted before unlink');
+    }
+    return unlink(filename);
+  });
+  assert.equal(await recover(root), 'conflict');
+  hook.mock.restore();
+  assert.ok(pending);
+  assert.equal(fs.statSync(dest).nlink, 2);
+  await checkConflict(root, () => assert.deepEqual(read(root, a), manual), [expected, manual]);
+  assert.deepEqual(fs.readFileSync(dest), expected);
+});
+
+for (const point of ['installed', 'committed']) {
+  test('the reviewed manifest remains recoverable after an in-place edit at ' + point, async t => {
+    const { root } = await fixture(t);
+    const expected = formatDoc(updated(project));
+    const transaction = await interrupt(root, { point, ops: [put(updated(project)), ...edit] });
+    const manual = formatDoc({ ...project, name: 'Manual' });
+    fs.writeFileSync(file(root, project), manual);
+    const dir = path.dirname(await recoveryPath(root));
+    await checkConflict(root, () => assert.deepEqual(read(root, project), manual), [expected]);
+    // A mismatched manifest blocks recovery reads from the project itself.
+    assert.ok(!fs.readdirSync(dir).some(name => name.includes(sha(manual))));
+    const copy = path.join(dir, transaction + '-' + sha(expected) + '.quarantine');
+    fs.writeFileSync(file(root, project), fs.readFileSync(copy));
+    assert.equal(await recover(root), 'recovered');
+    assert.equal(await recover(root), 'clean');
+    for (const d of pair) assert.deepEqual(read(root, d), formatDoc(point === 'committed' ? updated(d) : d));
+  });
 }
 
 test('crash after first rename', async t => {
@@ -145,7 +393,7 @@ test('crash in the middle of replacement restores an evacuated original', async 
 
 test('a published receipt survives interrupted cleanup and is keyed by transaction ID', async t => {
   const { root } = await fixture(t);
-  await interrupt(root, { point: 'published' });
+  await interrupt(root, { point: 'backup removed' });
   const { transactionId } = JSON.parse(fs.readFileSync(path.join(root, '.lore-write.lock')));
   const receipt = await receiptFor(root, transactionId);
   assert.deepEqual(receipt, { changedIds: ['a', 'b'], removedIds: [], revision: catalog(root, pair).revision });

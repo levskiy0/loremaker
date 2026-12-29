@@ -230,11 +230,12 @@ async function disk(browser){
     await page.locator('#network').click();
     await expect(page.locator('#dots .node[data-shape="square"]')).toHaveCount(2);
     await expect(page.locator('#dots [data-entity="1"] img')).toBeVisible();
-    const {idMap}=await importV1(root,copy);
+    const {idMap,copiedFiles}=await importV1(root,copy);
     async function read(key){return parseDoc(key,await readFile(path.join(copy,key)))}
     const manifest=await read('assets/portraits/collection.md');
     assert.equal(manifest.items.length,1);
     const item=manifest.items[0];
+    assert.ok(copiedFiles.includes('assets/portraits/'+item.path));
     assert.deepEqual(await readFile(path.join(copy,'assets','portraits',item.path)),Buffer.from(img.webp,'base64'));
     const category='categories/'+idMap.groups.characters+'/';
     assert.equal((await read(category+'category.md')).shape,'square');
@@ -265,10 +266,12 @@ async function disk(browser){
     const many=path.join(dir,'many'),migrated=path.join(dir,'migrated');
     await require('node:fs/promises').mkdir(many);
     await writeProject(many,{files:[...Lore.pack(large)]},true);
-    await importV1(many,migrated);
+    const report=await importV1(many,migrated);
     const key=category+'objects/'+idMap.objects.tess+'.md';
     const {asset}=parseDoc(key,await readFile(path.join(migrated,key)));
     assert.equal(asset.collection,'portraits-2');
+    assert.equal(report.copiedFiles.filter(file=>file.endsWith('.webp')).length,97);
+    assert.ok(report.copiedFiles.includes('assets/portraits-2/'+asset.id+'.webp'));
     assert.deepEqual(await readFile(path.join(migrated,'assets',asset.collection,asset.id+'.webp')),Buffer.from(img.webp,'base64'));
     expect(errors).toEqual([]);
     console.log('Image validation, reuse, removal, folder round trip and v2 import passed');

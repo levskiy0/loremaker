@@ -21,7 +21,7 @@ an ancestor of it or an alias of either will fail. To roll back, reopen
 the untouched v1 source. Edits in the copy stay in the copy.
 
 The command and `await importV1(source, destination)` return a receipt,
-`idMap`, `warnings` and `counts`. Each copy has a fresh project ID. Converted
+`idMap`, `warnings`, `counts` and `copiedFiles`. Each copy has a fresh project ID. Converted
 records have deterministic IDs and retain the original ID in `legacy.id`.
 For example, `idMap.objects["orders-user"]` identifies a column. Its
 `parent` points to its table. Its category can inherit fields from another
@@ -53,7 +53,9 @@ reports a warning. This includes scenario gates, rewards and rank costs.
 
 Unmanaged notes (`.md`, `.markdown`, `.txt`) and common local images
 (PNG, JPEG, GIF, WebP, AVIF and SVG) copy byte for byte at the same relative
-paths. Hidden entries are ignored. Other file types produce warnings.
+paths. The sorted `copiedFiles` list gives their destination paths relative
+to the new project, including portraits extracted from the old project.
+Hidden entries are ignored. Each unsupported visible file gets a warning.
 Links and collisions with project records stop the copy. Unmanaged files
 copy before the document transaction. The importer checks the destination
 under the writer lock before staging and again before publication. It
@@ -544,7 +546,10 @@ Resolve any interrupted save at its original path before reusing it.
 
 1. The writer acquires the exclusive lock, assigns a transaction ID and
    persists the previous and proposed hashes. It flushes the sibling
-   files and records their identities before installation.
+   files and records their identities before installation. During that
+   transaction, the private journal keeps a copy of each distinct proposed
+   document. This protects the proposal if a manual edit changes the file
+   and its staging link together.
 2. It renames originals aside, verifies the captured bytes and installs
    staged files with exclusive hard links. A competing destination cannot
    be overwritten. Use a local filesystem with hard links. Outside readers
@@ -556,13 +561,22 @@ Resolve any interrupted save at its original path before reusing it.
 4. On restart, `recover` checks owner liveness and the journal. It rolls
    back a recognized incomplete write or finishes cleanup for an existing
    receipt. Successful recovery returns `'recovered'`. A further call
-   returns `'clean'`.
+   returns `'clean'`. Successful settlement clears the staged copies and
+   the active journal together. Receipts remain available.
 5. On unfamiliar bytes, recovery returns `'conflict'` and preserves the
    journal and root lock. The private database records that this transaction
    has suspended writing. After repair, recovery can resume even while the
    original application remains open. Only successful settlement removes
    the lock. Inspect the guide at `await recoveryPath(root)` from
    `recovery.cjs`. It lists the affected files and private quarantine
-   copies when safe to read. Back up the folder and private state, preserve
+   copies when safe to read. A copy marked `(proposed)` contains the
+   reviewed bytes from the interrupted save. Back up the folder and private state, preserve
    manual changes separately, and restore recognized versions before retrying
    recovery. Reapply any manual edits through a fresh review.
+
+A crash can leave an incomplete writer lock before a journal exists. If
+the host cannot verify the owner, it keeps the lock and returns `conflict`.
+It leaves the private recovery guide in place or creates one with backup
+instructions. Check for active writers on every host before making a copy.
+Do not remove an unknown lock. Verify a complete project in a separate
+folder before resuming work.

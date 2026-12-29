@@ -233,7 +233,8 @@ async function withState(input, fn) {
   const db = new DatabaseSync(file);
   try {
     db.exec(`PRAGMA synchronous=FULL;
-      CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, data TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS staged (hash TEXT PRIMARY KEY, data BLOB NOT NULL);`);
     const get = key => JSON.parse(db.prepare('SELECT data FROM state WHERE name=?').get(key)?.data ?? 'null');
     const set = (key, data) => db.prepare('INSERT OR REPLACE INTO state VALUES (?,?)').run(key, JSON.stringify(data));
     const atomic = action => {
@@ -244,7 +245,34 @@ async function withState(input, fn) {
         return result;
       } catch (e) { db.exec('ROLLBACK'); throw e; }
     };
-    return await fn({ root, dir, checkRoot, get, set, atomic, lock: path.join(root, '.lore-write.lock') });
+    // The .after file and the installed document can be the same inode.
+    // An in-place edit can overwrite both. Retain one independent copy per
+    // changed hash only while this root's single writer journal is active.
+    const stage = (journal, changes) => atomic(() => {
+      const insert = db.prepare('INSERT OR IGNORE INTO staged VALUES (?, ?)');
+      for (const change of changes) if (change.bytes) insert.run(change.hash, change.bytes);
+      set('journal', journal);
+    });
+    const staged = hash => db.prepare('SELECT data FROM staged WHERE hash=?').get(hash)?.data;
+    const clear = () => {
+      db.exec('DELETE FROM staged');
+      set('journal', null);
+    };
+    function clearJournal() {
+      if (!db.isTransaction) return atomic(clear);
+      // Recovery records a suspended transaction on failure. Isolate the
+      // cleanup so that recording that decision cannot commit half of it.
+      db.exec('SAVEPOINT cleanup');
+      try {
+        clear();
+        db.exec('RELEASE cleanup');
+      } catch (e) {
+        if (db.isTransaction) db.exec('ROLLBACK TO cleanup; RELEASE cleanup');
+        throw e;
+      }
+    }
+    return await fn({ root, dir, checkRoot, get, set, atomic, stage, staged, clearJournal,
+      lock: path.join(root, '.lore-write.lock') });
   } catch (e) {
     if (e.code === 'ERR_SQLITE_ERROR' && [5, 6].includes(e.errcode)) conflict('Writer busy');
     throw e;
@@ -278,21 +306,57 @@ function release(ctx) {
   syncDirectory(ctx.root);
 }
 
-function quarantine(ctx, journal, error, bound) {
+// Publish only completely written files, without replacing an earlier guide
+// or overwriting a human copy. A failed write leaves the final name free.
+function publishPrivate(file, bytes) {
+  const info = stat(file);
+  if (info) {
+    // A crash between link and unlink leaves two names for one complete
+    // copy. Recognize only our own temporary sibling and verify both in read().
+    if (info.isFile() && info.nlink === 2) {
+      const dir = path.dirname(file), prefix = path.basename(file) + '.';
+      for (const name of fs.readdirSync(dir)) {
+        if (!name.startsWith(prefix) || !uuid.test(name.slice(prefix.length))) continue;
+        const sibling = path.join(dir, name);
+        if (sameFile(info, stat(sibling))) return sibling;
+      }
+    }
+    return;
+  }
+  const temp = file + '.' + randomUUID();
+  writeNew(temp, bytes);
+  try { fs.linkSync(temp, file); }
+  finally { fs.unlinkSync(temp); }
+  syncDirectory(path.dirname(file));
+}
+
+function quarantine(ctx, journal, error, verified, bound) {
   const guide = path.join(ctx.dir, 'RECOVERY.md');
   const copies = [];
-  if (bound) for (const entry of journal.entries) {
+  function preserve(label, hash, bytes) {
+    const name = ctx.transactionId + '-' + hash + '.quarantine';
+    const dest = path.join(ctx.dir, name);
+    const sibling = publishPrivate(dest, bytes);
+    check(dest, hash, sibling);
+    copies.push(label + ' → ' + name);
+  }
+  if (verified) for (const entry of journal.entries) {
+    if (entry.hash) {
+      try {
+        const bytes = ctx.staged(entry.hash);
+        if (bytes && sha(bytes) === entry.hash) preserve(entry.path + ' (proposed)', entry.hash, bytes);
+      } catch (e) { copies.push(entry.path + ' proposed copy unavailable (' + e.message + ')'); }
+    }
+    // A divergent manifest prevents reading other files in this project.
+    // The host's own reviewed bytes remain available independently.
+    if (!bound) continue;
     try {
       const { file, before, after, undo } = names(ctx, entry);
       const sibling = sameFile(stat(file), stat(before)) ? before : after;
       for (const source of [file, before, after, undo]) {
         const data = read(source, source === file ? sibling : file);
         if (!data) continue;
-        const name = ctx.transactionId + '-' + data.hash + '.quarantine';
-        const dest = path.join(ctx.dir, name);
-        if (!stat(dest)) writeNew(dest, data.bytes);
-        check(dest, data.hash);
-        copies.push(path.relative(ctx.root, source) + ' → ' + name);
+        preserve(path.relative(ctx.root, source), data.hash, data.bytes);
       }
     } catch (e) { copies.push(entry.path + ' could not be copied safely (' + e.message + ')'); }
   }
@@ -312,7 +376,7 @@ function quarantine(ctx, journal, error, bound) {
 function settle(ctx) {
   const journal = ctx.get('journal');
   if (!journal) return;
-  let bound = false;
+  let verified = false, bound = false;
   try {
     if (journal.version !== 1 || journal.transactionId !== ctx.transactionId) conflict('Unknown journal');
     if (fingerprint(ctx.root).id !== journal.directory) conflict('Root replaced');
@@ -321,6 +385,7 @@ function settle(ctx) {
     const expected = receipt ? journal.revision : journal.previous;
     if ((head?.revision ?? null) !== expected || (head?.projectId && head.projectId !== journal.projectId) ||
         (receipt && receipt.revision !== expected)) conflict('Generation changed');
+    verified = true;
     const manifest = journal.entries.find(e => e.path === 'project.md');
     if (manifest) inspect(ctx, manifest, !!receipt);
     else check(target(ctx.root, 'project.md'), journal.manifestHash);
@@ -332,9 +397,9 @@ function settle(ctx) {
       verifyOwner(ctx);
       settleEntry(ctx, entry, !!receipt);
     }
-    ctx.set('journal', null);
+    ctx.clearJournal();
   } catch (e) {
-    quarantine(ctx, journal, e, bound);
+    quarantine(ctx, journal, e, verified, bound);
     conflict('See ' + path.join(ctx.dir, 'RECOVERY.md'));
   }
 }
@@ -372,7 +437,24 @@ async function withWriter(input, fn) {
 async function recover(input) {
   try {
     const result = await withState(input, ctx => ctx.atomic(() => {
-      const lock = owner(ctx);
+      let lock;
+      try { lock = owner(ctx); }
+      catch (error) {
+        // A crash can leave a partial lock before a journal exists. Never
+        // adopt it, read project documents or replace a prior recovery guide.
+        if (error.code === 'CONFLICT') {
+          ctx.checkRoot();
+          const guide = path.join(ctx.dir, 'RECOVERY.md');
+          publishPrivate(guide, [
+            '# Unverified writer in ' + ctx.root,
+            '', 'The owner of .lore-write.lock could not be verified. Keep the folder closed.',
+            'Check for active writers on all hosts. Do not delete or replace the lock.',
+            'Back up the project and this private state directory, including hidden files.',
+            'Preserve any manual edits. Verify the last complete version in a separate folder before resuming work.'
+          ].join('\n'));
+        }
+        throw error;
+      }
       const journal = ctx.get('journal');
       if (!lock && !journal) return 'clean';
       const suspended = journal && ctx.get('suspended') === journal.transactionId;

@@ -180,6 +180,36 @@ test('Home draft preserves ownership separately from inheritance and links, Unic
   assert.deepEqual(fs.readFileSync(at('copy/art/image.png')), image);
 });
 
+test('copy report distinguishes unchanged files from unsupported input and omits private entries', t => {
+  const at = fixture(t), root = at('source');
+  draft(root, Starters.create('Notes'));
+  put(root, 'notes/intro.md', 'Meeting notes\r\n');
+  put(root, 'notes/手記.txt', 'Draft № 2');
+  put(root, 'art/sample.png', Buffer.from([137, 80, 78, 71]));
+  put(root, 'art/sketch.psd', 'Unsupported');
+  put(root, 'extra.bin', 'Unsupported');
+  put(root, '.private/private.md', 'Private');
+  const before = digest(root);
+  const report = cli('import-v1', root, '--out', at('copy'));
+  assert.deepEqual(report.copiedFiles, ['art/sample.png', 'notes/intro.md', 'notes/手記.txt']);
+  assert.deepEqual(report.warnings.sort(), ['Skipped unsupported file art/sketch.psd', 'Skipped unsupported file extra.bin']);
+  assert.equal(digest(root), before);
+  assert.deepEqual(files(at('copy')), [...report.copiedFiles, 'project.md']);
+  for (const key of report.copiedFiles) assert.deepEqual(fs.readFileSync(at('copy/' + key)), fs.readFileSync(at('source/' + key)));
+  assert.ok(!JSON.stringify(report).includes('private.md'));
+});
+
+test('copy rejects a Unicode normalization alias of the source even on normalization-sensitive volumes', async t => {
+  const at = fixture(t);
+  const root = at('Café'), alias = root.normalize('NFD');
+  draft(root, Starters.create('Notes'));
+  const before = digest(root);
+  const { importV1 } = require('../core/v2/import.cjs');
+  await assert.rejects(importV1(root, path.join(alias, 'child')), /independent/);
+  assert.equal(digest(root), before);
+  assert.ok(!fs.existsSync(path.join(alias, 'child')));
+});
+
 test('refuse occupied destinations, overlaps, aliased paths and collisions without damaging files', async t => {
   const at = fixture(t), root = at('source');
   const { importV1, initProject } = require('../core/v2/import.cjs');
