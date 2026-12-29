@@ -26,6 +26,7 @@ async function contrasts(control:Locator) {
     const shadow=css.boxShadow.match(/rgb\([^)]+\)/)?.[0];
     const ring=css.outlineStyle==='solid'&&parseFloat(css.outlineWidth)>=2;
     return {
+      fill:ratio(inside,outside),
       text:ratio(rgb(css.color).slice(0,3),inside),
       outline:ring?ratio(rgb(css.outlineColor).slice(0,3),parseFloat(css.outlineOffset)<0?inside:outside):1,
       inset:shadow&&css.boxShadow.includes('inset')?
@@ -67,7 +68,10 @@ test('mode, field and primary contrast leave control geometry unchanged',async({
     await mode.press('Enter');
     await expect(mode).toHaveAttribute('aria-pressed','true');
     const active=await contrasts(mode);
-    expect.soft(active.inset,view+' selection').toBeGreaterThanOrEqual(3);
+    // A solid fill marks the selected view, without an underline.
+    expect.soft(active.fill,view+' selection').toBeGreaterThanOrEqual(3);
+    expect.soft(active.inset,view+' frame').toBe(1);
+    expect(active.text,view+' text').toBeGreaterThanOrEqual(4.5);
     expect(active.outline,view+' focus').toBeGreaterThanOrEqual(3);
     await page.keyboard.press('Tab');
   }
@@ -76,13 +80,13 @@ test('mode, field and primary contrast leave control geometry unchanged',async({
   await button('Edit').click();
   const order=page.getByLabel('Order',{exact:true});
   await expect(order).toBeVisible();
-  const bounds=await order.boundingBox();
-  expect.soft((await contrasts(order)).inset).toBeGreaterThanOrEqual(3);
+  const field=page.locator('.lk-number').filter({has:order});
+  const bounds=await field.boundingBox();
+  expect((await contrasts(order)).text).toBeGreaterThanOrEqual(4.5);
   await order.hover();
-  expect.soft((await contrasts(order)).inset).toBeGreaterThanOrEqual(3);
   await order.focus();
-  expect((await contrasts(order)).inset).toBeGreaterThanOrEqual(3);
-  expect(await order.boundingBox()).toEqual(bounds);
+  expect((await contrasts(field)).inset).toBeGreaterThanOrEqual(3);
+  expect(await field.boundingBox()).toEqual(bounds);
 });
 
 test('keyboard focus follows menu navigation even while another item is hovered',async({fixture:{page}})=>{
@@ -140,7 +144,8 @@ test('the keyboard cursor in commands and pickers is visible while search keeps 
   await expect(page.getByRole('searchbox',{name:'Search Category'})).toBeFocused();
   const active=page.getByRole('option',{name:'Cast',exact:true});
   expect((await contrasts(active)).outline).toBeGreaterThanOrEqual(3);
-  expect((await contrasts(active.locator('.lk-option-detail'))).text).toBeGreaterThanOrEqual(4.5);
+  // Names are enough. Internal IDs never appear beside them.
+  await expect(active).toHaveText('Cast');
 });
 
 test('an article returning from save leaves a newer search focus intact',async({fixture:{page}})=>{

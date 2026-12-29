@@ -287,10 +287,13 @@ export function GraphAppearance({item,face,count}:{item:Summary,face?:Face,count
   const placement=candidates.find(p=>placementKey(item.ref.project,p.id)===active)??candidates[0]??
     derivedPlacement(item.ref,new Set(graph.placements.map(p=>p.id)));
   const {renderer,children,zoomDetail}=resolveAppearance(placement,graph.view,categoryOf(item,face));
+  // Only what differs from the defaults is worth a line.
+  const custom=[renderer.origin!=='default'&&renderers[renderer.name],children.origin!=='default'&&childModes[children.name],
+    zoomDetail.origin!=='default'&&zoomLevels[zoomDetail.name]].filter(Boolean);
   return <section className="lv-summary">
     <Button aria-label="Graph appearance" className="ls-expand" disabled={!open||!face}
       onClick={()=>open?.({item,face,count,placement})}><LayoutPanelTop size={15}/>Graph appearance<ChevronRight size={15}/></Button>
-    <small>{renderers[renderer.name]} · {origins[renderer.origin]} / {childModes[children.name]} · {origins[children.origin]} / {zoomLevels[zoomDetail.name]} · {origins[zoomDetail.origin]}</small>
+    {!!custom.length&&<small>{custom.join(' · ')}</small>}
     {renderer.reason&&<small className="lv-warning">{renderer.reason} Using a circle and list.</small>}
   </section>;
 }

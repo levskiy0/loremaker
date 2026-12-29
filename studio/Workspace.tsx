@@ -1,3 +1,4 @@
+import {compactId} from './schema/model';
 import {useLayoutEffect,useRef,useState} from 'react';
 import {ArrowUpRight,FolderPlus,FolderSymlink,Link2,RefreshCw,Unlink} from 'lucide-react';
 import {Button,Pager,pageSize,pageStart} from './kit/Controls';
@@ -6,7 +7,7 @@ import {useSchema} from './schema/controls';
 import {More,useRequest,useWindow,useWorkspace} from './entities/data';
 import {readDocument,type Header,type Ref,type Resolved,type SessionClient} from './host';
 
-export const compactId=(id:string)=>id.length<=16?id:'…'+id.slice(-8);
+export {compactId};
 export const address=({project,id}:Ref)=>project===id?id:project+'/'+id;
 
 export function projectLabels(refs:Ref[],items?:Resolved[]){

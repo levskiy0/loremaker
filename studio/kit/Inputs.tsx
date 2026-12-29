@@ -61,6 +61,46 @@ function add(value:string,step:string,direction:number) {
   return (sum<0n?'-':'')+digits.slice(0,-places)+'.'+digits.slice(-places);
 }
 
+// The next exact decimal, or nothing outside the limits or for exponents.
+export function stepped(value:string,direction:number,step='1',min?:number,max?:number) {
+  const text = value || '0';
+  if (!/^-?\d+(\.\d+)?$/.test(text)) return;
+  const next = add(text,step,direction);
+  if (min!==undefined && direction<0 && Number(next)<min || max!==undefined && direction>0 && Number(next)>max) return;
+  return next;
+}
+// One control: the value, its unit and both steps. Holding a step repeats it.
+export function Stepper({label,value,onStep,step,min,max,unit,children}:{
+  label:string, value:string, onStep:(value:string)=>void, step?:string, min?:number, max?:number, unit?:string, children:ReactNode
+}) {
+  const latest = useRef(()=>{});
+  const timer = useRef(0);
+  const held = useRef(false);
+  const stop = ()=>clearTimeout(timer.current);
+  useLayoutEffect(()=>stop,[]);
+  return <div className="lk-number">
+    {children}
+    {unit && <span className="lk-unit" aria-hidden="true">{unit}</span>}
+    {[-1,1].map(direction=>{
+      const next = stepped(value,direction,step,min,max);
+      const run = ()=>{if (next!==undefined) onStep(next)};
+      return <Button key={direction} variant="icon" disabled={next===undefined} tabIndex={-1}
+        aria-label={(direction<0?'Decrease ':'Increase ')+label}
+        ref={node=>{if (node?.matches(':active')) latest.current = run}}
+        onPointerDown={event=>{
+          if (event.button) return;
+          latest.current = run;
+          held.current = false;
+          const repeat = ()=>{held.current = true;latest.current();timer.current = window.setTimeout(repeat,70)};
+          timer.current = window.setTimeout(repeat,420);
+        }} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+        onMouseDown={event=>event.preventDefault()} onClick={()=>{if (!held.current) run();held.current = false}}>
+        {direction<0?<Minus size={14}/>:<Plus size={14}/>}
+      </Button>;
+    })}
+  </div>;
+}
+
 type NumberProps = {
   id?:string, label:string, mode:'integer'|'decimal', value:string, onChange:(value:string)=>void,
   min?:string, max?:string, step?:string, disabled?:boolean, placeholder?:string

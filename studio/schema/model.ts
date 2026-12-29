@@ -52,3 +52,5 @@ export function dependencies(root:Partial<Descriptor>,staged:Definition[]) {
   visit(root);
   return [...found.values()];
 }
+
+export const compactId=(id:string)=>id.length<=16?id:'…'+id.slice(-8);

@@ -3,7 +3,8 @@ import {createPortal} from 'react-dom';
 import {Button,Combobox,Field,MultiSelect,type Option} from '../kit/Controls';
 import {Confirmation,Drawer,type DrawerProps} from '../kit/Overlays';
 import type {DefinitionKind,Page,SessionClient} from '../host';
-import {asList,type Definition} from './model';
+import {asList,compactId,type Definition} from './model';
+import {Stepper} from '../kit/Inputs';
 import './schema.css';
 
 type Context={
@@ -35,22 +36,28 @@ export function Sheet({dirty,onClose,onSubmit,busy,...props}:DrawerProps & {busy
     </Confirmation>}
   </>,document.body);
 }
-export function TextField({label,value,onChange,initial,error,...props}:{
-  label:string,value?:string|number,onChange:(text:string)=>void,initial?:boolean,error?:string
+export function TextField({label,hint,value,onChange,initial,error,unit,stepper,...props}:{
+  label:string,hint?:string,value?:string|number,onChange:(text:string)=>void,initial?:boolean,error?:string,unit?:string,stepper?:boolean
 }&Omit<ComponentProps<'input'>,'onChange'|'value'>){
   const id=useId();
-  return <Field label={label} htmlFor={id} error={error}>
-    <input id={id} data-initial-focus={initial||undefined} className="lk-input" value={value??''} onChange={e=>onChange(e.target.value)}
-      aria-invalid={!!error} aria-describedby={error?id+'-error':undefined} {...props}/>
+  const input=<input id={id} data-initial-focus={initial||undefined} className="lk-input" value={value??''} onChange={e=>onChange(e.target.value)}
+    aria-invalid={!!error} aria-describedby={error?id+'-error':undefined} {...props}/>;
+  stepper??=props.type==='number';
+  const limit=(value?:string|number)=>value===undefined?undefined:Number(value);
+  return <Field label={label} hint={hint} htmlFor={id} error={error}>
+    {stepper?<Stepper label={label} unit={unit} value={String(value??'')} min={limit(props.min)} max={limit(props.max)} onStep={onChange}>{input}</Stepper>:
+      unit?<div className="lk-affixed">{input}<span>{unit}</span></div>:input}
   </Field>;
 }
-export function Select({label,value,options,onChange}:{label:string,value?:string,options:Option[],onChange:(id:string)=>void}){
+export function Select({label,hint,value,options,onChange}:{label:string,hint?:string,value?:string,options:Option[],onChange:(id:string)=>void}){
   const id=useId();
-  return <Field label={label} htmlFor={id}>
+  return <Field label={label} hint={hint} htmlFor={id}>
     <Combobox id={id} label={label} value={value??''} options={options} onChange={onChange}/>
   </Field>;
 }
-const option=({name,ref}:Page['items'][number])=>({id:ref.id,name:name??ref.id,detail:ref.id});
+// Names identify definitions. A shortened ID only separates equal names.
+const named=(items:Page['items'])=>items.map(({name,ref})=>({id:ref.id,name:name??ref.id,
+  detail:name&&items.filter(item=>item.name===name).length>1?compactId(ref.id):undefined}));
 export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
   const {client,base,editable}=useSchema();
   const [text,setText]=useState('');
@@ -111,7 +118,7 @@ export function DefinitionPicker({label,kind,value,onChange,options=[],exclude,p
   const local=remote.previous?[]:options.filter(item=>item.name.toLowerCase().includes(remote.text.toLowerCase().trim()));
   const display=selected.slice(0,50).map(id=>options.find(o=>o.id===id)?.name??names.get(id)??id).join(', ')+(selected.length>50?'…':'');
   const common={id,label,placeholder,open,onOpenChange:setOpen,remote:{...remote,display},
-    options:[...local,...remote.items.filter(item=>item.ref.id!==exclude).map(option)]};
+    options:[...local,...named(remote.items.filter(item=>item.ref.id!==exclude))]};
   return <Field label={label} htmlFor={id}>
     {multiple?<MultiSelect {...common} value={value} onChange={onChange}/>:
       <Combobox {...common} value={value??''} onChange={onChange}/>}

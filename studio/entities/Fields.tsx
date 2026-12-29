@@ -1,12 +1,13 @@
 import {lazy,Suspense,useId,useState} from 'react';
-import {ArrowDown,ArrowUp,ArrowUpRight,Plus,Trash2,X} from 'lucide-react';
-import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart} from '../kit/Controls';
-import {Dialog} from '../kit/Overlays';
+import {ArrowDown,ArrowUp,ArrowUpRight,Pin,Plus,RotateCcw,Trash2,X} from 'lucide-react';
+import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart,type Option} from '../kit/Controls';
+import {RadioGroup} from '../kit/Inputs';
+import {Dialog,TooltipButton} from '../kit/Overlays';
 import {DefinitionPicker,Select,TextField,useSchema} from '../schema/controls';
 import {asList,descriptor,isPrimitive,optionKey,optionName,type Descriptor,type Definition} from '../schema/model';
 import {address,compactId,projectLabels} from '../Workspace';
 import type {Ref,Resolved,ResponseFor} from '../host';
-import {More,useFields,useRequest,useWindow} from './data';
+import {More,useFaces,useFields,useRequest,useWindow} from './data';
 import {newEdge,pendingNumber,type Attributes,type Edge} from './Drafts';
 
 const Structured=lazy(()=>import('./Structured'));
@@ -28,8 +29,8 @@ function initial(field:Descriptor):unknown{
   }
 }
 
-export function Reference({label,value,onChange,exclude,target,names,resolved}:{
-  label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[],names?:Map<string,string>,resolved?:Resolved
+export function Reference({label,hint,value,onChange,exclude,target,names,resolved}:{
+  label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[],names?:Map<string,string>,resolved?:Resolved,hint?:string
 }){
   const {project}=useSchema();
   if(value&&(typeof value.project!=='string'||typeof value.id!=='string'))value=undefined;
@@ -49,30 +50,32 @@ export function Reference({label,value,onChange,exclude,target,names,resolved}:{
   const refs=(projects.data?.items??[]).filter(item=>item.state==='ready').map(item=>item.ref);
   const namesPage=useRequest((choosing||browse)&&refs.length?{type:'workspaceLabels',refs}:undefined);
   const titles=projectLabels(refs,namesPage?.data?.items);
-  const choices=[{id:project,name:'This project'},...refs.map((ref,i)=>({id:ref.project,name:titles[i],detail:compactId(ref.project)}))];
+  const choices=[{id:project,name:'This project'},...refs.map((ref,i)=>({id:ref.project,name:titles[i]}))];
   const restrict=target!==undefined&&!targets.includes('entity');
   const constraints=restrict?targets:undefined;
   const list=useWindow(!open||onlyProject?undefined:local?
     {type:'search',text,targets:constraints,limit:49} as const:
     {type:'workspacePage',project:selected,text,targets:constraints,limit:49} as const);
   const current=useRequest(!names&&value?.project===project&&!onlyProject?{type:'page',ids:[value.id]}:undefined);
-  const options=(list.data?.items??[]).filter(item=>!local||item.ref.id!==exclude)
-    .map(({ref,name})=>({id:ref.id,name:name??ref.id,detail:compactId(ref.id)}));
+  const found=(list.data?.items??[]).filter(item=>!local||item.ref.id!==exclude);
+  // The category tells equal names apart in words.
+  const {faces}=useFaces(open&&local?found.map(item=>item.ref.id):[]);
+  const options:Option[]=found.map(({ref,name})=>({id:ref.id,name:name??ref.id,detail:local?faces.get(ref.id)?.categoryName:undefined}));
   const attribute=useRequest(!names&&value&&value.project!==project?{type:'workspaceLabels',refs:[value]}:undefined);
   const linked=resolved??attribute?.data?.items[0];
   const title=linked?.state==='ready'&&linked.ref.project===selected?
     linked.kind==='project'?linked.name:linked.projectName:undefined;
   const projectLabel=title??choices.find(item=>item.id===selected)?.name??compactId(selected);
   if(allowProject&&!list.previous&&projectLabel.toLowerCase().includes(text.toLowerCase()))
-    options.unshift({id:selected,name:projectLabel,detail:compactId(selected)});
+    options.unshift({id:selected,name:projectLabel});
   const id=useId();
   const display=value?.project===project?(value.id===project?'This project':names?.get(value.id)??current?.data?.items[0]?.name??value.id):
     value?linked?.state==='ready'?linked.name??compactId(value.id):compactId(value.id):undefined;
   const unavailable=list.error||list.data&&'state' in list.data&&list.data.state!=='ready';
   const switching=!!value&&selected!==value.project;
   const cancel=()=>{setBrowse(undefined);toggle(false);search('')};
-  const picker=<Field label={label} htmlFor={id}>
-    <div className="la-line" title={value&&!switching?address(value):undefined}>
+  const picker=<Field label={label} hint={hint} htmlFor={id}>
+    <div className="la-line lk-joined" title={value&&!switching?address(value):undefined}>
       <Combobox id={id} label={label} initialFocus={switching} value={value?.project===selected?value.id:''}
         options={options} open={open} onOpenChange={toggle}
         onChange={id=>{onChange({project:selected,id});setBrowse(undefined)}} remote={{search,
@@ -152,9 +155,9 @@ export function resolveType(field:Descriptor,types:Record<string,Definition>):De
   return !isPrimitive(field.type)&&Object.hasOwn(types,field.type)?
     {...field,type:named.options?'enum':'composite',attributes:named.attributes,options:named.options}:field;
 }
-type EditorProps={collectionItem?:boolean,label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
+type EditorProps={hint?:string,collectionItem?:boolean,label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
 function Editor(props:EditorProps) {
-  const {label,value,change,types,original}=props;
+  const {label,hint,value,change,types,original}=props;
   const id=useId();
   const field=resolveType(props.field,types);
   const text=typeof value==='string'||typeof value==='number'?String(value):'';
@@ -165,7 +168,7 @@ function Editor(props:EditorProps) {
     const entries=map(value)?value:{};
     const members=field.attributes??[];
     return <details className="la-nested" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
-      <summary>{label}{field.required&&!value?' · Required':''}</summary>
+      <summary title={hint}>{label}{field.required&&!value?' · Required':''}</summary>
       {open&&<Pager label={label} offset={offset} total={members.length} onChange={setOffset}/>}
       {open&&members.slice(offset,offset+pageSize).map(item=><div key={item.key}>
         <Editor label={item.name} field={item} value={Object.hasOwn(entries,item.key)?entries[item.key]:item.default}
@@ -177,30 +180,32 @@ function Editor(props:EditorProps) {
     </details>;
   }
   if(type==='list'||type==='map')return <details className="la-nested" open={open} onToggle={event=>toggle(event.currentTarget.open)}>
-    <summary>{label}{field.required&&!value?' · Required':''}</summary>{open&&<Collection {...props} field={field}/>}
+    <summary title={hint}>{label}{field.required&&!value?' · Required':''}</summary>{open&&<Collection {...props} field={field}/>}
     {!value&&<Button onClick={()=>change(initial(field))}>Set empty {type}</Button>}
   </details>;
-  if(type==='reference')return <Reference label={label} target={field.target} value={map(value)?value as Ref:undefined} onChange={change}/>;
-  if(type==='boolean')return <Select label={label} value={value===undefined?'':String(value)}
-    options={[{id:'true',name:'Yes'},{id:'false',name:'No'}]} onChange={v=>change(v==='true')}/>;
-  if(type==='enum')return <Select label={label} value={text} onChange={change}
+  if(type==='reference')return <Reference label={label} hint={hint} target={field.target} value={map(value)?value as Ref:undefined} onChange={change}/>;
+  if(type==='boolean')return <Field label={label} hint={hint}>
+    <RadioGroup segmented label={label} value={value===undefined?'':String(value)}
+      options={[{id:'true',name:'Yes'},{id:'false',name:'No'}]} onChange={v=>change(v==='true')}/>
+  </Field>;
+  if(type==='enum')return <Select label={label} hint={hint} value={text} onChange={change}
     options={(field.options??[]).map(o=>({id:optionKey(o),name:optionName(o)}))}/>;
   if(type==='text'&&/\bjson\b/i.test(label)){
     return <Suspense fallback={<small>Loading JSON editor…</small>}>
       <Structured id={id} label={label} value={text} validate={original!==value} onChange={change}/>
     </Suspense>;
   }
-  if(type==='markdown')return <Field label={label} htmlFor={id}>
+  if(type==='markdown')return <Field label={label} hint={hint} htmlFor={id}>
     <textarea id={id} className="lk-input" rows={4} value={text} onChange={event=>change(event.target.value)}/>
   </Field>;
   const numeric=type==='number'||type==='integer';
   const precision=field.precision;
   const error=value===pendingNumber?'Enter a number or remove this entry.':type==='decimal'&&text&&(!/^-?\d+(?:\.\d+)?$/.test(text)||
     precision!==undefined&&(text.split('.')[1]?.length??0)>precision)?'Enter a decimal'+(precision===undefined?'': ' with up to '+precision+' fractional digits')+'.':undefined;
-  return <TextField label={label} type={numeric?'number':type==='date'?'date':type==='url'?'url':'text'}
+  return <TextField label={label} hint={hint} unit={field.unit} stepper={numeric||type==='decimal'} type={numeric?'number':type==='date'?'date':type==='url'?'url':'text'}
     step={type==='integer'?1:numeric?'any':undefined} min={numeric?field.min:undefined} max={numeric?field.max:undefined}
     inputMode={type==='decimal'?'decimal':undefined} value={text} error={error}
-    placeholder={type==='datetime'?'YYYY-MM-DDThh:mm±hh:mm':field.unit}
+    placeholder={type==='datetime'?'YYYY-MM-DDThh:mm±hh:mm':field.required?'Required':undefined}
     onChange={v=>{
       if(!numeric)change(v);
       else if(v!==''&&Number.isFinite(Number(v)))change(Number(v));
@@ -217,6 +222,7 @@ export function Fields({schema,values={},onChange,id,original={},focus}:{
   if(!map(values))values={};
   return schema.items.map(({field,origin,file,values:resolved})=>{
     const {key,name}=field;
+    const hint=origin+' · '+file+' · '+key;
     const explicit=Object.hasOwn(values,key);
     const status=id?resolved[id]:undefined;
     const value=explicit?values[key]:field.default;
@@ -235,14 +241,12 @@ export function Fields({schema,values={},onChange,id,original={},focus}:{
         <code>{JSON.stringify(status.raw)}</code>
         {!repairing&&<Button variant="secondary" onClick={()=>setReplacements(old=>({...old,[key]:undefined}))}>Set value</Button>}
       </div>}
-      {(!review||repairing)&&<Editor label={name} field={field} value={repairing?replacements[key]:value}
+      {(!review||repairing)&&<Editor label={name} hint={hint} field={field} value={repairing?replacements[key]:value}
         types={schema.types} change={change} original={original?.[key]}/>}
-      <div className="la-hint">
-        <span title={file+' · '+key}>{origin} · {explicit?'Override':field.default!==undefined?'Default':field.required?'Required':'Optional'}
-          {field.unit&&' · '+field.unit}</span>
-        {explicit?<Button onClick={()=>{finish();onChange(changed(values,key,undefined))}}>{field.default!==undefined?'Use default':'Unset'}</Button>:
-          value!==undefined&&<Button onClick={()=>change(value)}>Set value</Button>}
-      </div>
+      {(explicit||value!==undefined)&&<TooltipButton className="la-inherit" data-own={explicit||undefined}
+        label={!explicit?'Set value':field.default!==undefined?'Use default':'Unset'}
+        onClick={()=>{if(!explicit)return change(value);finish();onChange(changed(values,key,undefined))}}>
+        {explicit?<RotateCcw size={14}/>:<Pin size={14}/>}</TooltipButton>}
     </div>;
   });
 }
@@ -258,12 +262,14 @@ function LinkEditor({edge,source,ids,names,resolved,original,focused,update,remo
     <DefinitionPicker label="Relation type" kind="relation" value={edge.type} options={choices} exclude={edge.type}
       onChange={id=>{if(id!==edge.type)update({...edge,type:id})}}/>
     <Reference label="Target" value={edge.target} names={names} resolved={resolved} target={schema.data?.target??['entity','project']} onChange={target=>update({...edge,target})}/>
-    <Field label="Weight"><Weight value={String(edge.weight)} onChange={n=>update({...edge,weight:+n})}/></Field>
+    <div className="le-line">
+      <span aria-hidden="true">Weight</span><Weight value={String(edge.weight)} onChange={n=>update({...edge,weight:+n})}/>
+      <TooltipButton label="Remove relation" onClick={remove}><Trash2 size={15}/></TooltipButton>
+    </div>
     {schema.error&&<div role="alert">Relation properties unavailable. <Button onClick={schema.retry}>Retry properties</Button></div>}
     {schema.data&&<Fields schema={schema.data} id={edge.id} values={edge.attributes} original={original?.attributes}
       onChange={attributes=>update({...edge,attributes})}/>}
     <More {...schema} label="edge fields"/>
-    <Button onClick={remove}><Trash2 size={14}/>Remove relation</Button>
   </div>;
 }
 export function Relations({edges,onChange,source,original,focus}:{

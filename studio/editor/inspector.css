@@ -30,7 +30,9 @@
 .li-inspector .li-ref:hover,.li-inspector .li-inline:hover{background:var(--lk-hover);color:white}
 .li-path>span{max-width:100%}
 .li-path>span+span::before{content:'›';color:var(--lk-muted);margin-right:6px}
-.li-value{font:14px/1.6 ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace;color:var(--lk-accent);white-space:pre-wrap}
+.li-value{font-size:14px;line-height:1.5;color:var(--lk-text);white-space:pre-wrap;font-variant-numeric:tabular-nums}
+.li-value[data-empty]{color:var(--lk-muted)}
+.li-actions>span{display:flex;gap:2px;margin-left:auto}
 .li-section{border-top:1px solid var(--lk-divider);padding-block:18px}
 .li-inspector .le-intro+.li-section{border-top:0}
 .li-section .le-heading{margin-bottom:8px}

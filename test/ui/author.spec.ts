@@ -244,7 +244,7 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   await input('Map key').fill('de');
   await click('Add entry');
   await input('de').fill('Äpfel');
-  await choose('Visible','No');
+  await page.getByRole('radiogroup',{name:'Visible'}).getByRole('radio',{name:'No'}).check();
   const json=page.locator('.cm-content[aria-label="Request JSON"]');
   await json.fill('{bad');
   await click('Save');

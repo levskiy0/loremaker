@@ -22,10 +22,10 @@ export function Pager({ offset, total, onChange, label, size=pageSize }:PagerPro
   </div>;
 }
 
-type FieldProps = { htmlFor?:string, label:string, icon?:LucideIcon, error?:string, children:ReactNode };
-export function Field({ label, htmlFor, icon:Icon, error, children }:FieldProps) {
+type FieldProps = { hint?:string, htmlFor?:string, label:string, icon?:LucideIcon, error?:string, children:ReactNode };
+export function Field({ label, hint, htmlFor, icon:Icon, error, children }:FieldProps) {
   return <div className="lk-field">
-    <label className="lk-label" htmlFor={htmlFor}>{Icon && <Icon size={16}/>}{label}</label>
+    <label className="lk-label" htmlFor={htmlFor} title={hint}>{Icon && <Icon size={16}/>}{label}</label>
     <div className="lk-control">
       {children}
       {error && <div role="alert" id={htmlFor && htmlFor+"-error"} className="lk-error">{error}</div>}

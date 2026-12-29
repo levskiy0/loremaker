@@ -47,6 +47,7 @@ async function ring(root:string,weights:(i:number)=>number=()=>3){
 }
 
 test('drag then navigate during layout',async({fixture:{page,root}})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
   await ring(root);
   await expect(button(page,'Node 7')).toBeVisible();
   await settled(page);
@@ -187,6 +188,12 @@ test('a dense window stays bounded, paints on canvas and remains reachable by po
   await button(page,'3 steps').click();
   await page.keyboard.press('Escape');
   await expect.poll(async()=>(await read(page)).nodes,{timeout:20000}).toBeGreaterThan(60);
+  for(let count=0;count<100;){
+    count=(await read(page)).nodes;
+    if(count>=100)break;
+    await button(page,'More neighbors').click();
+    await expect.poll(async()=>(await read(page)).nodes).toBeGreaterThan(count);
+  }
   await settled(page);
   const stats=await read(page);
   expect(stats.nodes).toBeLessThanOrEqual(200);

@@ -232,6 +232,15 @@ dialog.lk-sheet::backdrop{background:#0709106b;backdrop-filter:none}
   box-shadow:inset 0 0 0 1px var(--lk-border);background:#16181f;border-radius:var(--lk-radius);
 }
 .lk-kit .lk-number input{flex:1;min-width:0;outline:none;font-variant-numeric:tabular-nums;padding:4px 8px}
+/* The field owns the frame, so its parts read as one control. */
+.lk-kit .lk-number .lk-input,.lk-kit .lk-affixed .lk-input{box-shadow:none;background:none;min-height:30px}
+.lk-number input::-webkit-inner-spin-button{appearance:none}
+.lk-number input[type=number]{appearance:textfield}
+.lk-unit{padding:0 8px 0 2px;color:var(--lk-muted);font-size:var(--lk-small);white-space:nowrap}
+.lk-joined{position:relative}
+.lk-joined:has(>.lk-icon) .lk-combo{padding-right:36px}
+.lk-joined:has(>.lk-icon) .lk-combo>svg:last-child{display:none}
+.lk-kit .lk-joined>.lk-icon{position:absolute;right:3px;top:3px;width:28px;min-height:28px}
 .lk-number:focus-within{box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
 .lk-number:has([aria-invalid=true]){box-shadow:inset 0 0 0 1.5px var(--lk-error)}
 .lk-kit .lk-number input[aria-invalid=true]:focus-visible{outline:2px solid var(--lk-focus);outline-offset:-2px}

@@ -5,18 +5,33 @@
 .la-editor footer{border-top:1px solid var(--lk-divider)}
 .la-editor .le-name{width:100%;min-width:0}
 .la-editor .le-name::placeholder{color:var(--lk-secondary)}
-.la-attribute,.la-member{padding:8px 0;border-top:1px solid var(--lk-divider)}
+.la-editor{--lk-row:38px}
+.la-editor .lk-field{padding-block:2px;gap:10px;grid-template-columns:minmax(0,30%) minmax(0,1fr)}
+.la-editor .lk-field:has(textarea){align-items:start}
+.la-editor .lk-field:has(textarea) .lk-label{padding-top:7px}
+.la-editor .le-intro{padding:14px 0 10px}
+.la-editor .le-properties{padding:8px 0}
+.la-editor .le-properties>.lk-field+.lk-field{border-top:0}
+.lk-kit.la-editor .le-name{font-size:21px}
+.la-editor .le-customize{margin-top:4px}
+.la-editor .li-section{padding-block:12px}
+.la-editor .li-section .le-heading{margin-bottom:4px}
+.la-editor .lk-segmented{width:fit-content}
+.la-attribute{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:2px}
+.la-attribute>:not(.la-inherit){grid-column:1;min-width:0}
+.lk-kit .la-inherit{grid-column:2;grid-row:1;width:26px;min-height:30px;margin-right:-10px;opacity:0;transition:opacity .12s}
+.la-attribute:is(:hover,:focus-within)>.la-inherit,.la-inherit[data-own]{opacity:1}
+@media(hover:none){.lk-kit .la-inherit{opacity:1}}
+.la-attribute:not(:has(>.la-inherit)){padding-right:18px}
+.la-member{padding:4px 0}
 .la-nested{padding:7px 0 7px 12px;border-left:1px solid var(--lk-border)}
 .la-nested summary,.la-origin summary{cursor:pointer}
 .la-line,.la-hint{display:flex;align-items:center;gap:6px}
 .la-line>.lk-combo{min-width:0;flex:1}
-.la-hint{justify-content:space-between;flex-wrap:wrap;padding-bottom:5px}
-.la-hint .lk-button{min-height:22px;padding:0 6px;color:var(--lk-accent);font-size:12px}
 .la-review{color:#ffc486}
 .la-review code{display:block;white-space:pre-wrap;color:var(--lk-text);padding:6px 0}
 .la-origin{margin-top:5px}
-.la-origin code{display:block;user-select:all;overflow-wrap:anywhere}
-.la-origin>.la-line{justify-content:space-between;margin-bottom:16px}
+.la-origin>.la-line{justify-content:space-between}
 .la-editor .lk-field:has(.lj-editor){display:block}
 .la-editor .lk-field:has(.lj-editor) .lk-label{margin-bottom:6px}
 .la-source{padding:16px 0}
