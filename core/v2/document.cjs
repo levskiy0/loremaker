@@ -39,6 +39,24 @@ const isObject = value => !!value && typeof value === 'object' && !Array.isArray
 const optional = (value, valid) => value === undefined || valid(value);
 const isKey = value => typeof value === 'string' && stableKey.test(value);
 
+const isAsset = value => isObject(value) && Object.keys(value).length === 2 &&
+  [value.collection, value.id].every(isKey);
+
+// An item names a plain file in its own folder, never a path.
+function checkCollection({ items = [] }) {
+  const ids = new Set();
+  if (!Array.isArray(items)) fail('INVALID_ASSET', 'Expected a list of items');
+  for (const item of items) {
+    if (!isObject(item) || !isKey(item.id) || ids.has(item.id) || typeof item.path !== 'string' ||
+        !/^[a-z0-9][a-z0-9_-]*\.(?:png|webp|jpe?g|svg)$/.test(item.path) ||
+        !optional(item.name, value => typeof value === 'string') ||
+        !optional(item.tags, value => Array.isArray(value) && value.every(tag => typeof tag === 'string'))) {
+      fail('INVALID_ASSET', 'Expected a unique ID and an image file name in the collection folder');
+    }
+    ids.add(item.id);
+  }
+}
+
 // Unknown keys stay. Check only what navigation and rendering depend on.
 function checkSheet({ order, cohort, view, placements = [], links = [] }) {
   if (!optional(order, Number.isFinite) || !optional(cohort, isKey) || !optional(view, isObject)) {
@@ -49,7 +67,8 @@ function checkSheet({ order, cohort, view, placements = [], links = [] }) {
   if (!Array.isArray(placements)) fail('INVALID_PLACEMENT', place);
   for (const item of placements) {
     if (!isObject(item) || !optional(item.id, isKey) || parents.has(item.id) || !isRef(item.ref) ||
-        !optional(item.x, Number.isFinite) || !optional(item.y, Number.isFinite)) fail('INVALID_PLACEMENT', place);
+        !optional(item.x, Number.isFinite) || !optional(item.y, Number.isFinite) ||
+        !optional(item.asset, isAsset)) fail('INVALID_PLACEMENT', place);
     if (item.id !== undefined) parents.set(item.id, item.parentPlacement);
   }
   const checked = new Set();
@@ -82,6 +101,10 @@ function checkHeader(header) {
     }
   }
   if (header.kind === 'sheet') checkSheet(header);
+  if (header.kind === 'collection') checkCollection(header);
+  if ((header.kind === 'entity' || header.kind === 'category') && !optional(header.asset, isAsset)) {
+    fail('INVALID_ASSET', 'Expected a collection ID and an asset ID');
+  }
   return pathFor(header);
 }
 

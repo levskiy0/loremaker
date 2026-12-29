@@ -210,7 +210,7 @@ route('v2:attach',async expected=>{
   const handle=await bound.attach(folder,expected);
   return bound===v2?handle:null;
 },true);
-for(const operation of ['query','preview','commit','cancel']){
+for(const operation of ['query','preview','commit','cancel','asset']){
   route('v2:'+operation,async payload=>{
     const bound=v2;
     if(!bound)throw Object.assign(Error('CLOSED'),{code:'CLOSED'});

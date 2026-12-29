@@ -14,6 +14,7 @@ const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { sheetFields, sheetQuery } = require('./workspace/sheets.cjs');
 const { schemaGraphFields } = require('./query/schema-graph.cjs');
+const { assetFields, assetQuery, changes, changeAsset } = require('./assets/library.cjs');
 const { acquire } = require('./session-pool.cjs');
 
 const id = z.string().refine(isId);
@@ -36,6 +37,7 @@ const querySchema = z.discriminatedUnion('type', [
   variant('members', { cohort: z.unknown(), limit: z.int().positive().optional(), cursor }),
   variant('aggregate', { view: z.unknown() }),
   variant('schemaWindow', schemaGraphFields),
+  ...Object.entries(assetFields).map(([type, fields]) => variant(type, fields)),
   ...Object.entries(sheetFields).map(([type, fields]) => variant(type, fields)),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
@@ -63,13 +65,15 @@ const querySchema = z.discriminatedUnion('type', [
 const bodies = {
   preview: z.strictObject({ ops: z.array(z.unknown()).min(1).max(100), base: digest,
     offset: z.int().nonnegative().optional(), limit: z.int().min(1).max(100).optional() }),
-  commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId })
+  commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId }),
+  asset: changes
 };
 const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoch', 'allowedDocuments',
   'allowedFields', 'allowedCategories', 'operations', 'audiences'];
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
   'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'FILTER_LIMIT', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
-  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT']);
+  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT',
+  'ASSET_TYPE', 'ASSET_INVALID', 'ASSET_TOO_LARGE', 'HEADER_TOO_LARGE']);
 function checked(schema, value) {
   if (value && forbidden.some(key => Object.hasOwn(value, key))) fail('ACCESS_DENIED');
   const parsed = schema.safeParse(value);
@@ -85,6 +89,7 @@ async function dispatch(session, operation, body, signal) {
     const input = checked(bodies[operation], body);
     if (operation === 'preview') return await session.preview(input.ops, input.base, { offset: input.offset, limit: input.limit });
     if (operation === 'commit') return await session.commit(input.reviewId);
+    if (operation === 'asset') return await session.asset(input);
     return { cancelled: session.cancel(input.requestId) };
   } catch (error) {
     fail(publicCodes.has(error.code) ? error.code : 'SESSION_FAILED');
@@ -415,6 +420,10 @@ async function connect(info, profile, options = {}, local = false) {
         const current = status();
         const primary = query => work(query, controller.signal, true, current.revision, token);
         result = await sheetQuery(q, { project, primary, registry, signal: controller.signal });
+      } else if (Object.hasOwn(assetFields, q.type)) {
+        const current = status();
+        const primary = query => work(query, controller.signal, true, current.revision, token);
+        result = await assetQuery(q, { project, primary, registry, signal: controller.signal });
       } else {
         const current = status();
         const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
@@ -460,13 +469,18 @@ async function connect(info, profile, options = {}, local = false) {
     review = undefined;
     return work({ type: 'commit', reviewId }, undefined, true, base, token, paths);
   }
+  // An upload is its own reviewed commit and retires any pending preview.
+  async function asset(input) {
+    grant('commit');
+    return changeAsset(input, { root, preview, commit, verify: () => ready(true) });
+  }
   try {
     for (const folder of options.workspace ?? []) await attach(folder);
   } catch (error) {
     await close();
     throw error;
   }
-  return { query, preview, commit, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
+  return { query, preview, commit, asset, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
     attach, registry, refreshTarget: id => shared.refreshTarget(id) };
 }
 

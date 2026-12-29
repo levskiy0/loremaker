@@ -68,6 +68,7 @@ test('invalid placements and link origins never publish', async t => {
     ['INVALID_PLACEMENT', { placements: [place('a'), place('a')] }],
     ['INVALID_PLACEMENT', { placements: [place('a', { parentPlacement: 'b' }), place('b', { parentPlacement: 'a' })] }],
     ['INVALID_PLACEMENT', { placements: [place('a', { x: 'left' })] }],
+    ['INVALID_PLACEMENT', { placements: [place('a', { asset: { collection: 'tech' } })] }],
     ['INVALID_LINK', { links: [{ id: 'go', fromPlacement: 'gone', to: ref('shop', 'x') }] }],
     ['INVALID_LINK', { links: [{ id: 'go', to: 'storage' }] }]
   ];

@@ -142,14 +142,14 @@ function v2api(session, streams) {
       response.write('data: ' + JSON.stringify(initial) + '\n\n');
       return;
     }
-    const match = /^\/api\/v2\/(query|preview|commit|cancel)$/.exec(route);
+    const match = /^\/api\/v2\/(query|preview|commit|cancel|asset)$/.exec(route);
     if (!match || request.method !== 'POST') return send(404, {});
     if (request.headers.origin !== origin || request.headers['content-type'] !== 'application/json')
       return send(403, { error: 'ACCESS_DENIED' });
     const controller = new AbortController();
     response.on('close', () => controller.abort());
     let body;
-    const limit = (match[1] === 'preview' ? 16 : 1) * 1024 * 1024;
+    const limit = ({ preview: 16, asset: 12 }[match[1]] ?? 1) * 1024 * 1024;
     if (receiving + limit > 32 * 1024 * 1024) return send(429, { error: 'BUSY' });
     receiving += limit;
     try { body = await receive(request, limit); }

@@ -3,6 +3,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { pathFor, formatDoc } = require('./document.cjs');
 const { compileSchema } = require('./schema.cjs');
 const { isId, isMap, splitPath, childField, targetError } = require('./value.cjs');
+const { checkAssetRemovals } = require('../assets/library.cjs');
 
 const definitions = new Set(['project', 'category', 'field', 'type', 'relation']);
 const privateChanges = new WeakMap();
@@ -381,6 +382,7 @@ async function previewPatch(catalog, base, ops, options = {}) {
     const ctx = projection(catalog, staged);
     projectId = ctx.view.projectId;
     changes = fileChanges(catalog, staged.docs);
+    checkAssetRemovals(ctx, result);
     for (const id of impacted(ctx, result)) {
       const doc = ctx.get(id);
       result.impact(ctx.ref(id));
