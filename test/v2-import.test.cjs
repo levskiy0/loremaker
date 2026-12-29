@@ -368,6 +368,21 @@ test('large v1 scenario gates, rewards, transition thresholds and progression ra
   assert.equal(cli('validate', at('copy')).reviewCounts.review, 0);
 });
 
+test('import refuses a matching notes directory created after the initial destination check', async t => {
+  const at = fixture(t), root = at('source'), dest = at('copy');
+  draft(root, Starters.create('Safe'));
+  put(root, 'notes/memo.md', 'Source note');
+  const { importV1 } = require('../core/v2/import.cjs');
+  const mkdir = fs.mkdirSync;
+  t.mock.method(fs, 'mkdirSync', (dir, options) => {
+    const result = mkdir(dir, options);
+    if (dir === dest) mkdir(path.join(dest, 'notes'));
+    return result;
+  });
+  await assert.rejects(importV1(root, dest), /empty/i);
+  assert.deepEqual(fs.readdirSync(dest, { recursive: true }), ['notes']);
+});
+
 for (const stage of ['claim', 'install']) {
   test('a concurrent addition during ' + stage + ' blocks publication and survives rollback', async t => {
     const at = fixture(t), root = at('source'), dest = at('copy');

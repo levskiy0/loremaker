@@ -146,6 +146,14 @@ test('manifest initialization and reviewed bytes stay private, deterministic and
   assert.notEqual((await previewPatch(existing, 'r1', [put({ ...project, name: 'Edited' })])).reviewId, revision.reviewId);
 });
 
+test('a catalog with a project ID still blocks removal of its manifest', async () => {
+  const index = catalog([project]);
+  index.projectId = project.id;
+  const diff = await previewPatch(index, 'r1', [remove(project.id)]);
+  assert.equal(diff.blocking[0]?.code, 'MANIFEST');
+  assert.throws(() => changesFor(diff), { code: 'UNREVIEWED_PATCH' });
+});
+
 test('malformed operations, definitions, missing targets and invalid new values block the whole patch', async () => {
   const index = catalog([project, simple(10), swords, entity('e', 'swords')]);
   for (const [op, code] of [
