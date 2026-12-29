@@ -234,6 +234,11 @@ async function journey(browser,url,width,record,probe) {
     await expect(save).toBeEnabled();
     await repaint();
     await shot('appearance');
+    await button('Icons').click();
+    await button('Docker').click();
+    await expect(drawer.locator('.ln-preview use')).toHaveAttribute('href','#i-docker');
+    await repaint();
+    await shot('icons');
   } finally {
     await page.close();
   }
@@ -245,7 +250,8 @@ async function main({update,probe}) {
   let browser;
   try {
     browser = await chromium.launch({
-      args:['--disable-gpu','--force-color-profile=srgb'],
+      // Partial rasterization can round the same border differently after scrolling.
+      args:['--disable-gpu','--disable-partial-raster','--force-color-profile=srgb'],
       ...(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {channel:'chrome'})
     });
     const platform = process.platform+'-'+process.arch+'-chrome-'+browser.version().split('.')[0];

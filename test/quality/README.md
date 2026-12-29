@@ -62,7 +62,8 @@ major. A missing baseline fails comparison. Use the same OS version, fonts and
 Chrome build for reproductions, or review a separate set for another platform.
 
 Each fresh context uses English (US), UTC, dark mode, reduced motion and device
-scale 1. Chrome uses software rendering and sRGB. Screenshots wait for images,
+scale 1. Chrome uses software rendering and sRGB. Partial rasterization is
+disabled to keep rounded borders stable after scrolling. Screenshots wait for images,
 fonts and layout and hide the text caret. The widths are 390, 1024 and 1440
 CSS pixels with height 844. After Home artwork loads, after the compact grid
 updates and when opening a method directly, the test hides the document for
@@ -80,8 +81,9 @@ repaint of rounded borders and small icons.
 | `method`, `article-edit` | Follow a direct link to Create booking and switch to inline Wiki editing with three JSON editors. |
 | `related` | Open a method's related entities in the table editor. |
 | `appearance` | Open the image picker for Tess and preview the hexagon shape for Characters. |
+| `icons` | Switch to the offline icon catalog and preview Docker on the same node. |
 
-`npm run test:visual` compares all 42 screenshots. The PNG comparison allows
+`npm run test:visual` compares all 45 screenshots. The PNG comparison allows
 at most eight changed pixels per image, each differing by only one step per
 RGBA channel, to accommodate border rounding. A size change always fails.
 The report lives in `.cache/quality/visual/<platform>/report.json`. Mismatches
