@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {ArrowLeft, Boxes, BookOpen, Check, Command, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
+import {ArrowLeft, Boxes, Layers, BookOpen, Check, Command, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
@@ -9,6 +9,7 @@ import {Inspector} from './entities/Inspector';
 import {WorkspaceContext} from './entities/data';
 import {useEditing} from './entities/useEditing';
 import {entity} from './entities/Drafts';
+import {CohortEditor} from './views/CohortEditor';
 import {Neighborhood} from './views/Neighborhood';
 import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
@@ -17,7 +18,7 @@ import {Catalog} from './kit/Catalog';
 import {Workspace} from './Workspace';
 import {readDocument,type Ref,type SessionClient,type Manifest,type Page} from './host';
 
-type Editor={kind:'project'|'category'|'schema',base:string,project:string,name:string,paused?:boolean};
+type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean};
 type Action={id:string,name:string,run:()=>void};
 function Commands({actions,close}:{actions:Action[],close:()=>void}) {
   const [query,setQuery]=useState('');
@@ -238,7 +239,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     ...(editable?[{id:'category',name:'Create category',run:()=>edit('category')},{id:'rename',name:'Rename project',run:()=>edit('project')},{id:'schema',name:'Schema',run:()=>edit('schema')}]:[]),
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
-    ...(editable?[{id:'entity',name:'Create entity',run:createEntity}]:[]),
+    ...(editable?[{id:'entity',name:'Create entity',run:createEntity},{id:'cohort',name:'Cohorts',run:()=>edit('cohort')}]:[]),
     {id:'workspace',name:'Workspace',run:()=>showWorkspace({})},
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
   ];
@@ -309,6 +310,7 @@ export function ProjectShell({client}:{client:SessionClient}){
                 </div>}
               </div>}
               {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
+              {editable&&<Button variant="icon" aria-label="Cohorts" title="Cohorts" onClick={()=>edit('cohort')}><Layers size={17}/></Button>}
               <Button variant="icon" aria-label="Workspace" title="Workspace" disabled={!manifest?.complete||!!error}
                 onClick={()=>showWorkspace({})}><FolderSymlink size={17}/></Button>
               <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
@@ -343,6 +345,10 @@ export function ProjectShell({client}:{client:SessionClient}){
         {editor&&<ModalStack paused={!!editor.paused}>{editor.kind==='project'?
           <ProjectEditor client={board.guarded} editor={editor} editable={editable} close={()=>setEditor(undefined)}
             saved={()=>{setEditor(undefined);setNotice('Project renamed')}}/>:
+          editor.kind==='cohort'?<CohortEditor client={board.guarded} onSelect={id=>{
+            setEditor(undefined);
+            if(id)board.onSelect(id);
+          }}/>:
           <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'}
             editable={editable} close={()=>setEditor(undefined)}
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}

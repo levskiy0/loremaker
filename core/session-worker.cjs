@@ -8,6 +8,8 @@ const { fingerprint } = require('./v2/recovery.cjs');
 const { openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, fail } = require('./query/access.cjs');
 const { page, section, summaries } = require('./query/page.cjs');
+const { members, validateCohort } = require('./query/cohort.cjs');
+const { aggregate } = require('./query/aggregate.cjs');
 const { editFields, faces } = require('./query/edit-fields.cjs');
 const { definitions, definitionFields, canReadDefinitions } = require('./query/definitions.cjs');
 const { search } = require('./search/lexical.cjs');
@@ -119,6 +121,8 @@ function read({ type, relay, ...params }) {
     case 'definitions': return definitions(index, scope, params);
     case 'search': return search(index, scope, params, relay);
     case 'context': return context(index, scope, params);
+    case 'members': return members(index, scope, params.cohort, params.cursor, params.limit);
+    case 'aggregate': return aggregate(index, scope, params.view);
     case 'page': return page(index, scope, params);
     case 'get': return lookup(params.ref);
     case 'section': return section(index, scope, params.ref, params.cursor ?? 0, relay);
@@ -134,6 +138,9 @@ function read({ type, relay, ...params }) {
 async function write({ type, ops, reviewId, offset, limit }) {
   if (type === 'preview') {
     review = undefined;
+    for (const change of ops) {
+      if (change?.op === 'put' && change.doc?.kind === 'cohort') validateCohort(change.doc);
+    }
     const diff = await index.read(() => previewPatch(index, request.revision, ops, { offset, limit }));
     if (!diff.counts.blocking) review = diff;
     // Validation errors may include local paths. Only typed issue data crosses.

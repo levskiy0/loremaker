@@ -8,6 +8,17 @@ export type Resolved = {state:'ready',ref:Ref,kind:'entity'|'project'|'sheet',na
   {state:'ambiguous'|'denied'|'unavailable',reason?:'missing'|'unsupported'};
 export type Attachment = {ref:Ref,state:'ready'|'ambiguous'};
 export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,tags?:string[],icon?:string|null};
+export type Scalar = string|number|boolean;
+export type Predicate =
+  {op:'all'|'any'|'none',clauses:Predicate[]} |
+  {op:'eq',field:string,value:Scalar} |
+  {op:'in',field:string,values:Scalar[]} |
+  {op:'range',field:string,min?:number,max?:number} |
+  {op:'tag',value:string} |
+  {op:'descendant-of',category:string} |
+  {op:'relation',type:string,direction?:'in'|'out',target?:Ref};
+export type Cohort = {id?:string} & ({members:Ref[]}|{filter:Predicate});
+export type GroupView = {groupBy:string,filter?:Predicate,cohort?:Cohort|string,cohorts?:(Cohort|string)[]};
 export type Header = {lore:2,id:string,kind:string,name?:string,[key:string]:unknown};
 export type Operation = {op:'put',doc:Header & {body:string}} |
   {op:'move',id:string,category:string,parent:string|null} | {op:'remove',id:string,acknowledgeBrokenShortcuts?:boolean};
@@ -28,7 +39,9 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   ({type:'editFields',owner:string,source?:string,ids?:string[],compact?:boolean,seek?:string} & Cursor) |
   {type:'faces',ids:string[],targets?:string[]} |
   ({type:'definitionFields',parent?:string,bundles?:string[]} & Cursor) |
-  ({type:'definitions',kind:DefinitionKind,text?:string,ids?:string[],limit?:number} & Cursor) |
+  ({type:'members',cohort:Cohort|string,limit?:number} & Cursor) |
+  {type:'aggregate',view:GroupView} |
+  ({type:'definitions',kind:DefinitionKind|'cohort',text?:string,ids?:string[],limit?:number} & Cursor) |
   ({type:'page',category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
   ({type:'search',targets?:string[],text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
   {type:'context',text:string,filters?:Record<string,unknown>,asOf?:string,receiver?:string,maxTokens?:number} |
@@ -44,7 +57,10 @@ type Result = {revision:string,stale:boolean};
 export type Page<T=Summary> = Result & {items:T[],next:string|null,complete:boolean,total:number|null};
 export type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number}[],
   paths:Ref[][],next:string|null,complete:boolean,reason?:string,total:number|null};
+type Aggregate = Result & {buckets:{id:string,count:number,edges:number}[],
+  pairs:{source:string,target:string,count:number}[],total:number|null,pending:boolean,truncated?:boolean};
 type Responses = {
+  members:Page & {filter?:Predicate}, aggregate:Aggregate,
   workspace:Page<Attachment>,workspaceDetach:Page<Attachment>,
   workspaceLabels:Result & {items:Resolved[]},
   workspaceResolve:Result & {resolved:Resolved,next:string|null},workspacePage:Page & {state:Resolved['state']},
@@ -114,6 +130,13 @@ function validate(query:Query,id:string,value:unknown) {
     check(record(value.item) && record(value.item.ref) && value.item.ref.id===query.ref.id &&
       value.item.ref.project===query.ref.project && typeof value.item.kind==='string');
     if (value.header!==undefined) check(record(value.header) && value.header.id===query.ref.id && value.header.kind===value.item.kind);
+  } else if (query.type==='aggregate') {
+    const count=(n:unknown)=>typeof n==='number'&&Number.isSafeInteger(n)&&n>=0;
+    check(typeof value.pending==='boolean'&&(value.pending?value.total===null:count(value.total))&&
+      Array.isArray(value.buckets)&&value.buckets.length<=100&&value.buckets.every(b=>record(b)&&
+        typeof b.id==='string'&&count(b.count)&&count(b.edges))&&
+      Array.isArray(value.pairs)&&value.pairs.length<=100&&value.pairs.every(p=>record(p)&&
+        typeof p.source==='string'&&typeof p.target==='string'&&count(p.count)));
   } else if (query.type==='context') check(Array.isArray(value.evidence));
   else {
     if(query.type==='workspacePage')check(Array.isArray(value.items)&&value.items.every(item=>item?.ref?.project===query.project));

@@ -31,8 +31,10 @@ const querySchema = z.discriminatedUnion('type', [
   variant('workspacePage', { project: id, text: z.string().max(256).optional(), cursor,
     limit: z.int().min(1).max(100).optional(), targets: z.array(id).max(100).optional() }),
   variant('workspaceDetach', { project: id }),
+  variant('members', { cohort: z.unknown(), limit: z.int().positive().optional(), cursor }),
+  variant('aggregate', { view: z.unknown() }),
   variant('definitions', {
-    kind: z.enum(['category', 'type', 'relation', 'field']), text: z.string().max(256).optional(),
+    kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
   }),
   variant('editFields', { owner: id, source: id.optional(), ids: z.array(id).max(50).optional(), compact: z.boolean().optional(), seek: z.string().max(128 * 1024).optional(), cursor }),
@@ -58,7 +60,7 @@ const bodies = {
 const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoch', 'allowedDocuments',
   'allowedFields', 'allowedCategories', 'operations', 'audiences'];
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
-  'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
+  'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'FILTER_LIMIT', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
   'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT']);
 function checked(schema, value) {
   if (value && forbidden.some(key => Object.hasOwn(value, key))) fail('ACCESS_DENIED');
