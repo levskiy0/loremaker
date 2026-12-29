@@ -108,7 +108,7 @@ function pool(data, firstMember) {
   const readers = channel(data), editor = channel(data, true);
   const members = new Set();
   let index, watcher, build, controller, timer, warmTimer, state = 'pending', phase, failure, closing;
-  let reading = 0, diagnostics, buildOwner;
+  let foreground = 0, expiring = false, diagnostics, buildOwner;
   function issues(value) {
     // Worker errors can include absolute paths, YAML text and filenames.
     return value?.slice(0, 50).map(({ code }) => ({
@@ -197,18 +197,20 @@ function pool(data, firstMember) {
 
   function touch() {
     if (closing) fail('CLOSED');
+    expiring = false;
     clearTimeout(timer);
     const armed = timer = setTimeout(function expire() {
       if (closing || armed !== timer) return;
+      expiring = true;
       // Do not discard the final debounce batch or a refresh already
       // publishing it. A foreground action replaces the timer meanwhile.
-      if (watcher?.busy && !reading) {
+      if (watcher?.busy && !foreground) {
         Promise.resolve().then(() => watcher.flush()).then(expire, () => {
           if (!closing && armed === timer) touch();
         });
         return;
       }
-      if (build || reading) return touch();
+      if (build || foreground) return touch();
       close();
     }, idle);
     armed.unref();
@@ -249,8 +251,11 @@ function pool(data, firstMember) {
     return closing;
   }
   async function work(job, write) {
-    if (job.query.type !== 'warm') touch();
-    reading++;
+    // An idle flush still publishes its delta. Its background permission
+    // warmup must neither start new work nor renew the root's lifetime.
+    if (job.query.type === 'warm') return expiring || closing ? undefined : readers.send(job);
+    touch();
+    foreground++;
     try {
       if (write && job.query.type === 'commit') {
         if (!watcher) fail('INDEX_PENDING');
@@ -265,7 +270,7 @@ function pool(data, firstMember) {
       const result = await (write ? editor : readers).send(job);
       if (!watcher && !closing && job.query.type === 'page') trackChanges();
       return result;
-    } finally { reading--; }
+    } finally { foreground--; }
   }
   touch();
   return {

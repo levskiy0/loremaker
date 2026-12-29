@@ -828,3 +828,36 @@ for (const change of ['addition', 'deletion', 'in-place edit']) {
     assert.equal((await editor.query({ type: 'page' })).total, change === 'deletion' ? 1 : 2);
   });
 }
+
+test('draining the final restricted delta releases its slot without another minute of warming', async t => {
+  const item = entity('one');
+  const first = fixture(t, [doc('category', 'items'), item]);
+  const second = fixture(t), third = fixture(t);
+  const notify = manualWatch(t, first.root);
+  const reader = await first.open({ ...first.profile, allowedCategories: ['items'], operations: ['read'] });
+  const revision = await reader.ready();
+  const active = await second.open();
+  await active.ready();
+  await assert.rejects(third.open(), /ROOT_LIMIT/);
+  const updates = [];
+  const off = reader.subscribe(event => updates.push(event));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  await reader.query({ type: 'page' });
+  t.mock.timers.tick(59950);
+  first.write({ ...item, name: 'Last change' });
+  notify(pathFor(item));
+  t.mock.timers.tick(50);
+  t.mock.timers.reset();
+  await until(() => updates.some(event => event.complete && event.revision !== revision));
+  // Wait for worker shutdown without advancing the idle clock again.
+  const next = await until(async () => {
+    try { return await third.open(); }
+    catch (error) { if (error.code !== 'ROOT_LIMIT') throw error; }
+  });
+  await next.ready();
+  assert.equal((await active.query({ type: 'manifest' })).complete, true);
+  await assert.rejects(reader.query({ type: 'page' }), /ROOT_LIMIT/);
+  await next.close();
+  assert.equal((await reader.query({ type: 'page' })).items[0].name, 'Last change');
+  off();
+});
