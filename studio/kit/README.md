@@ -99,3 +99,13 @@ Run `npm run test:kit` from the repository root with local Chrome or set `CHROMI
 ```sh
 LORE_PATTERN_SHOTS=.cache/patterns LORE_CATALOG_SHOTS=.cache/catalog LORE_EDITOR_SHOTS=.cache/editor LORE_SCHEMA_SHOTS=.cache/schema LORE_KIT_SHOTS=.cache/kit npm run test:kit
 ```
+
+## Check for regressions
+
+Run `npm run test:visual` to compare the catalog, inspector, expanded column
+details and Wiki with reviewed images at 390, 1024 and 1440 px. The reference
+platform is macOS 26.6.2 on Apple silicon with Chrome 159.0.8154.113.
+Run `npm run test:mutations` to check that an incorrect comma conversion and
+a lost SQL type after reload each fail their own assertion. See the
+[quality checks](../../test/quality/README.md) for the full case list, visual
+probe and image review procedure.

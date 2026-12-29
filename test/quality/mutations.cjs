@@ -70,6 +70,59 @@ const mutations = [
     }
   },
   {
+    id:'decimal', file:'studio/kit/Inputs.tsx', browser:true,
+    from:"const number = text.replace(',','.');", to:'const number = text;',
+    assertion:'Escape restores the decimal committed with a comma on Tab',
+    async check(message) {
+      await withPage(async (page,expect,url)=>{
+        await page.goto(url+'?kit');
+        const decimal = page.getByRole('spinbutton',{name:'Decimal',exact:true});
+        await expect(decimal).toHaveValue('3.75');
+        await decimal.fill('+2,5');
+        await decimal.press('Tab');
+        await decimal.fill('-');
+        await decimal.press('Escape');
+        expect(await decimal.inputValue(),message).toBe('2.5');
+      });
+    }
+  },
+  {
+    id:'column', file:'studio/editor/columns.ts', browser:true,
+    from:'project.values.push({owner:id,key:field.key,value})',
+    to:'project.values.push({owner:id,key:field.key,value:field.initial})',
+    assertion:'The Wiki keeps the SQL type saved from the inspector after a reload',
+    async check(message) {
+      await withPage(async (page,expect,url)=>{
+        const button = name=>page.getByRole('button',{name,exact:true});
+        const inspect = async ()=>{
+          const query = page.locator('#query');
+          await query.fill('orders');
+          await query.press('Enter');
+          await page.locator('#details').click();
+          await expect(page.locator('#drawer').getByRole('heading',{name:'orders',exact:true})).toBeVisible();
+        };
+        const type = scope=>page.locator(scope+' [data-row="orders-user"]').getByRole('textbox',{name:'Type for orders.user_id'});
+        await page.goto(url);
+        await button('Database').click();
+        await page.getByLabel('Project name').fill('Orders');
+        await button('Create project').click();
+        await inspect();
+        await expect(type('#drawer')).toHaveValue('BIGINT');
+        await type('#drawer').fill('INTEGER');
+        await type('#drawer').press('Enter');
+        await button('Home').click();
+        const recent = page.getByRole('listitem').getByRole('button',{name:'Orders',exact:true});
+        await expect(recent).toBeVisible();
+        await page.reload();
+        await recent.click();
+        await inspect();
+        await button('Open in Wiki').click();
+        await expect(type('#article')).toBeVisible();
+        expect(await type('#article').inputValue(),message).toBe('INTEGER');
+      });
+    }
+  },
+  {
     id:'weight', file:'prototype/editor.js', browser:true,
     from:'{...l,verb:l.verb.trim()}', to:"{...l,verb:l.verb.trim(),weight:'2'}",
     assertion:'The relation keeps weight 5 after saving and reopening',
@@ -109,6 +162,18 @@ const mutations = [
 ];
 
 async function withBoard(check) {
+  await withPage(async (page,expect,url)=>{
+    await page.goto(url);
+    await page.getByRole('button',{name:'Architecture',exact:true}).click();
+    await page.getByLabel('Project name').fill('Reservations');
+    await page.getByRole('button',{name:'Create project'}).click();
+    const node = page.locator('#viewport').getByRole('button',{name:'Capacity service',exact:true});
+    await expect(node).toBeVisible();
+    await check(page,expect,node);
+  });
+}
+
+async function withPage(check) {
   const { chromium, expect } = require('playwright/test');
   const { home } = require('../../core/preview.cjs');
   const app = await home(0);
@@ -120,13 +185,7 @@ async function withBoard(check) {
     page.setDefaultTimeout(4000);
     const errors = [];
     page.on('pageerror',error=>errors.push(error.message));
-    await page.goto(app.url);
-    await page.getByRole('button',{name:'Architecture',exact:true}).click();
-    await page.getByLabel('Project name').fill('Reservations');
-    await page.getByRole('button',{name:'Create project'}).click();
-    const node = page.locator('#viewport').getByRole('button',{name:'Capacity service',exact:true});
-    await expect(node).toBeVisible();
-    try { await check(page,expect,node); }
+    try { await check(page,expect,app.url); }
     finally { expect(errors).toEqual([]); }
   } finally {
     await browser?.close();

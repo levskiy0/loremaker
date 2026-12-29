@@ -10,7 +10,26 @@ const worker = 'test/quality/mutations.cjs';
 const core = [worker,'core/project.cjs','prototype/folder.js','prototype/lore.js','prototype/starters.js','studio/home/library.ts'];
 const assets = ['core/preview.cjs','brand/LORE.png','sketches/atlas.png',
   ...['index.html','style.css','editor.css','vendor/force.min.js','world.js','board.js','preview.js',
-    'game.js','host.js','editor.js','sea.png','build/home.js','build/home.css'].map(name=>'prototype/'+name)];
+    'game.js','host.js','editor.js','sea.png'].map(name=>'prototype/'+name)];
+const bundle = ['prototype/build/home.js','prototype/build/home.css'];
+
+function studioFiles() {
+  return ['studio/home','studio/kit','studio/editor'].flatMap(dir=>
+    fs.readdirSync(path.join(project,dir),{withFileTypes:true})
+      .filter(entry=>entry.isFile() && /\.(tsx?|css)$/.test(entry.name))
+      .map(entry=>dir+'/'+entry.name));
+}
+
+// Use the Home entry and production settings from studio/home/build.mjs.
+// Both the unmodified control and its mutant must run the isolated sources.
+function buildHome(root) {
+  require('esbuild').buildSync({
+    absWorkingDir:root,nodePaths:[path.join(project,'node_modules')],
+    entryPoints:['studio/home/main.tsx'],outfile:'prototype/build/home.js',globalName:'LoreHome',
+    bundle:true,jsx:'automatic',format:'iife',target:'es2022',minify:true,legalComments:'eof',
+    define:{'process.env.NODE_ENV':'"production"'}
+  });
+}
 
 function execute(item, original) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(),'lore-mutation-'));
@@ -19,7 +38,8 @@ function execute(item, original) {
   const result = (status,detail,exitCode=null)=>({...entry,status,exitCode,detail});
   try {
     // Copy ordinary files into an empty tree, never edit a path in the checkout.
-    const files = item.browser ? [...core,...assets] : core;
+    const rebuild = item.browser && /\.tsx?$/.test(file);
+    const files = item.browser ? new Set([...core,...assets,...(rebuild?studioFiles():bundle)]) : new Set(core);
     for (const name of files) {
       const dest = path.join(root,name);
       fs.mkdirSync(path.dirname(dest),{recursive:true});
@@ -28,17 +48,19 @@ function execute(item, original) {
     const options = {cwd:root,encoding:'utf8',timeout:30000,killSignal:'SIGKILL',
       env:{...process.env,TMPDIR:root,TMP:root,TEMP:root,NODE_PATH:path.join(project,'node_modules')}};
     if (!original) {
-      if (!files.includes(file) || file===worker || !from || from===to) return result('invalid','Invalid target or edit');
+      if (!files.has(file) || file===worker || !from || from===to) return result('invalid','Invalid target or edit');
       const source = fs.readFileSync(path.join(root,file),'utf8');
       if (source.split(from).length!==2) return result('invalid','Expected one exact match');
       const changed = source.replace(from,()=>to);
-      try { require('esbuild').transformSync(changed,{loader:file.endsWith('.ts')?'ts':'js',sourcefile:file}); }
+      const loader = file.endsWith('.tsx')?'tsx':file.endsWith('.ts')?'ts':'js';
+      try { require('esbuild').transformSync(changed,{loader,sourcefile:file}); }
       catch (error) {
         if (error.errors?.length) return result('invalid',error.message);
         throw error;
       }
       fs.writeFileSync(path.join(root,file),changed);
     }
+    if (rebuild) buildHome(root);
     const child = spawnSync(process.execPath,[worker,id],{...options,
       timeout:original ? options.timeout : item.timeout ?? options.timeout});
     if (child.error) throw child.error;

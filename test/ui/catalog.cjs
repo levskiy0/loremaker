@@ -160,6 +160,8 @@ async function check(browser,url,width) {
     await expect(button('Decrease Integer')).toBeDisabled();
     await draft(decimal,'+2,5','Tab');
     await expect(decimal).toHaveValue('2.5');
+    await draft(decimal,'-','Escape');
+    await expect(decimal).toHaveValue('2.5');
     await draft(decimal,'-0.125');
     await button('Increase Decimal').click();
     await expect(decimal).toHaveValue('-0.025');
@@ -228,6 +230,17 @@ async function check(browser,url,width) {
     await page.keyboard.press('Escape');
     await link('Catalog').click();
     await expect(table).toBeVisible();
+    if (width===390) await button('Menu').click();
+    await link('Inspector').press('Enter');
+    const panel = page.locator('#drawer'), wiki = page.locator('#article');
+    await expect(panel.getByRole('heading',{name:'orders.user_id',exact:true})).toBeVisible();
+    await panel.getByRole('button',{name:'orders',exact:true}).press('Enter');
+    await draft(panel.getByRole('textbox',{name:'Type for orders.user_id'}),'INTEGER');
+    await button('Open in Wiki').press('Enter');
+    await expect(wiki.getByRole('textbox',{name:'Type for orders.user_id'})).toHaveValue('INTEGER');
+    await wiki.getByRole('button',{name:/^Open users\.id/}).press('Enter');
+    await expect(wiki.getByRole('heading',{name:'users.id',exact:true})).toBeVisible();
+    expect(await page.evaluate(async()=>[await indexedDB.databases(),localStorage.length,sessionStorage.length])).toEqual([[],0,0]);
     expect(errors).toEqual([]);
     console.log('Editable catalog, draft validation, selection, navigation and reset passed at '+width+' px');
   } finally {

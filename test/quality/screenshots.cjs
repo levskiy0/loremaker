@@ -66,7 +66,19 @@ async function journey(browser,url,width,record,probe) {
     expect(errors).toEqual([]);
     record(name+'-'+width,await page.screenshot({animations:'disabled',caret:'hide'}));
   }
+  async function grid(scope) {
+    await expect(role(scope,'table','columns')).toBeInViewport();
+    for (const box of [scope,scope.locator('.lk-grid-scroll')]) {
+      expect(await box.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+    }
+  }
   try {
+    await page.goto(url+'?kit');
+    const catalog = page.getByRole('main');
+    await expect(role(catalog,'spinbutton','Decimal')).toHaveValue('3.75');
+    await grid(catalog);
+    if (probe && width===390) await page.addStyleTag({content:'#table th { background: red !important }'});
+    await shot('catalog');
     await page.goto(url);
     await expect(page.getByText('No recent projects')).toBeVisible();
     await page.evaluate(()=>Promise.all(Array.from(document.querySelectorAll('.lh img, .lh image'),async el=>{
@@ -74,6 +86,16 @@ async function journey(browser,url,width,record,probe) {
       image.src = el.getAttribute('src') || el.getAttribute('href');
       await image.decode();
     })));
+    // Force one full Home repaint. Partial rasterization can round tile borders
+    // differently even after all artwork and system fonts have loaded.
+    await page.evaluate(async ()=>{
+      await document.fonts.ready;
+      const {style} = document.documentElement;
+      const visibility = style.visibility;
+      style.visibility = 'hidden';
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      style.visibility = visibility;
+    });
     await shot('home');
     await role(page,'button','Architecture').click();
     await page.getByLabel('Project name').fill('Reservations');
@@ -99,10 +121,12 @@ async function journey(browser,url,width,record,probe) {
     await text('Description').fill('Maximum wait for a response.');
     await combo('Value type').click();
     await role(drawer,'option','Number').click();
+    await expect(combo('Value type')).toBeFocused();
     await number('Minimum').fill('10');
     await number('Maximum').fill('5000');
     await number('Default').fill('300');
     await text('Unit').fill('ms');
+    await expect(text('Unit')).toBeFocused();
     await shot('fields');
     await save.click();
     await expect(button('Edit Timeout')).toBeFocused();
@@ -110,6 +134,7 @@ async function journey(browser,url,width,record,probe) {
     await expect(button('Edit category attributes')).toBeFocused();
     await combo('Parent').click();
     await role(drawer,'option','Booking API').click();
+    await expect(combo('Parent')).toBeFocused();
     await text('Tags').fill('core, internal');
     await text('Tags').press('Enter');
     await number('Timeout · ms').fill('250');
@@ -142,6 +167,42 @@ async function journey(browser,url,width,record,probe) {
     expect(await drawer.locator('.lk-body').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
     expect(await save.boundingBox()).toEqual(footer);
     await shot('history');
+    await page.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+    await role(page,'button','Home').click();
+
+    await role(page,'button','Database').click();
+    await page.getByLabel('Project name').fill('Orders');
+    await role(page,'button','Create project').click();
+    const panel = page.locator('#drawer'), article = page.locator('#article');
+    const query = page.locator('#query');
+    await query.fill('orders.user_id');
+    await query.press('Enter');
+    await page.locator('#details').click();
+    await expect(role(panel,'heading','orders.user_id')).toBeInViewport();
+    const relation = panel.getByRole('button',{name:/users\.id/});
+    await expect(relation).toContainText('Weight 3');
+    await expect(relation).toBeInViewport();
+    await shot('inspector');
+
+    await role(panel,'button','orders').click();
+    const column = scope=>role(scope.locator('[data-row="orders-user"]'),'textbox','Type for orders.user_id');
+    await expect(column(panel)).toHaveValue('BIGINT');
+    await panel.getByTitle('Details for orders.user_id').click();
+    await column(panel).fill('INTEGER');
+    await column(panel).press('Enter');
+    await expect(role(panel,'combobox','Reference for orders.user_id')).toHaveText('users.id');
+    await expect(role(panel,'button','Undo')).toBeEnabled();
+    await grid(panel);
+    await shot('compact');
+
+    await role(panel,'button','Open in Wiki').click();
+    await expect(role(article,'heading','orders')).toBeInViewport();
+    await expect(column(article)).toHaveValue('INTEGER');
+    if (width===390) await article.getByTitle('Details for orders.user_id').click();
+    await expect(role(article,'combobox','Reference for orders.user_id')).toHaveText('users.id');
+    await grid(article);
+    await shot('wiki');
   } finally {
     await page.close();
   }

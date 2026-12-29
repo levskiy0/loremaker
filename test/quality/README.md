@@ -19,7 +19,10 @@ npm run test:visual
 stops the mutation phase. The runner copies the necessary files into a new
 temporary directory per execution, applies exactly one edit there, checks syntax
 with the pinned esbuild and runs the same test in a child Node process. It removes
-that directory after each execution, including timeout and error paths.
+that directory after each execution, including timeout and error paths. For a
+browser mutation in TypeScript or TSX, esbuild rebuilds the Home entry in each
+temporary tree, including the original. Both runs use the same production
+settings and the checkout's dependencies.
 
 | Case | Production behavior under test |
 | --- | --- |
@@ -27,6 +30,8 @@ that directory after each execution, including timeout and error paths.
 | ownership | An existing category ID cannot own an entity. |
 | save | An obsolete revision cannot overwrite a newer project on disk. |
 | home | Page two of Home excludes the 50 newer records. |
+| decimal | Type `+2,5` in the catalog and press Tab. Cancel a new draft with Escape to recover the committed `2.5`. |
+| column | Change `orders.user_id` to `INTEGER` in the inspector, return Home, reload the browser and reopen the project. The Wiki must retain `INTEGER` on the original row. |
 | weight | Editing, saving and reopening a real relation keeps weight 5. |
 | hover | Hover highlights graph edges while the caption retains its bounds. |
 
@@ -39,8 +44,10 @@ command. A worker has 30 seconds by default.
 
 Extend `mutations.cjs` with a unique ID, source path, exact replacement pair,
 assertion description and executable check. Add any new source files to the
-copy list in `mutate.cjs`. Only the assertion for the intended behavioral
-difference should carry the description. Use `browser:true` for live UI cases.
+copy list in `mutate.cjs`. The browser rebuild already includes TS, TSX and
+CSS files directly inside `studio/home`, `studio/kit` and `studio/editor`. Only
+the assertion for the intended behavioral difference should carry the
+description. Use `browser:true` for live UI cases.
 `node --test test/quality.test.cjs` exercises the core cases and negative
 controls, including an equivalent edit that must survive and make the gate fail.
 
@@ -55,13 +62,20 @@ Chrome build for reproductions, or review a separate set for another platform.
 Each fresh context uses English (US), UTC, dark mode, reduced motion and device
 scale 1. Chrome uses software rendering and sRGB. Screenshots wait for images,
 fonts and layout and hide the text caret. The widths are 390, 1024 and 1440
-CSS pixels with height 844. Each journey starts on Home, creates an Architecture
-project, opens the graph, defines a numeric Timeout field, edits the Capacity
-service and reopens it with tags, a parent and a weighted relation. It also
-checks keyboard focus in the parent picker and scrolls to History while Save
-stays fixed.
+CSS pixels with height 844. After Home artwork loads, the test hides the document
+for two frames and restores its visibility before capture. This forces a full
+repaint of the rounded tile borders.
 
-`npm run test:visual` compares all 18 screenshots. The PNG comparison allows
+| Screenshots at each width | Journey |
+| --- | --- |
+| `catalog` | Open the in-memory catalog with the orders grid and numeric controls. |
+| `home`, `graph` | Start with an empty library and create an Architecture project. |
+| `fields`, `entity` | Define a numeric Timeout field. Reopen Capacity service with tags, a parent and a weighted relation. |
+| `picker`, `history` | Check keyboard focus in the parent picker. Scroll to History while Save stays fixed. |
+| `inspector` | Create a Database project and inspect the outgoing foreign key on `orders.user_id`. |
+| `compact`, `wiki` | Open the parent table and expand the row. Edit its SQL type and verify the same ID and reference in the Wiki. |
+
+`npm run test:visual` compares all 30 screenshots. The PNG comparison allows
 at most eight changed pixels per image, each differing by only one step per
 RGBA channel, to accommodate border rounding. A size change always fails.
 The report lives in `.cache/quality/visual/<platform>/report.json`. Mismatches
@@ -70,9 +84,10 @@ Pink pixels mark the differences. Use the current report to identify failures,
 since previous artifacts remain available.
 
 To prove detection, run `npm run test:visual -- --probe`. This command should
-exit 1. It changes the tag background only in the disposable desktop entity
-view, restores it before the picker opens and records the comparison under
-`.cache/quality/probe/<platform>/entity-1440/`.
+exit 1 with exactly two failing comparisons. It colors the narrow catalog's
+table header and the desktop entity's tags red. Navigation discards the header
+change and the test restores the tags before the picker opens. Check
+`catalog-390` and `entity-1440` under `.cache/quality/probe/<platform>/`.
 
 For an intentional visual change, inspect the differences first. Run the
 separate `npm run test:visual:update` command to write candidate images for the
