@@ -55,7 +55,7 @@ export function Property({field,origin,file,value,types,resolvedDefault}:{
       type==='reference'&&isRef(raw)&&raw.project===project&&raw.id!==project?
         <button className="li-ref" onClick={()=>workspace?.onSelect(raw.id)}>{raw.id}<ArrowUpRight size={14}/></button>:
         <span className="li-value">{formatValue(raw,field,types)}{raw!==undefined&&unit&&' '+unit}</span>}
-    <details className="la-origin"><summary>{origin} · {value?.explicit?'Override':value?.state==='valid'?'Default':'Unset'}</summary>
+    <details className="la-origin"><summary>{origin} · {value?.explicit?'Override':value?.state==='valid'||value?.state==='unresolved'?'Default':'Unset'}</summary>
       <code>{file} · {key}</code></details>
   </Field>;
 }

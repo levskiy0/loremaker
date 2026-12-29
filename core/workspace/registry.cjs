@@ -40,9 +40,8 @@ function createRegistry(primary, local = false, origin) {
     active = undefined;
     await previous?.session.close();
   }
-  function grant(entry, requested, document) {
+  function grant(entry, requested, document, scope = issued(entry.provider)) {
     if (entry.ambiguous) grant(entry.other, undefined, document);
-    const scope = issued(entry.provider);
     if (scope.roots[entry.project] !== entry.root || !scope.operations.includes('read') ||
         typeof scope.epoch === 'number' && scope.epoch < entry.epoch) fail('ACCESS_DENIED');
     entry.epoch = scope.epoch;
@@ -57,11 +56,25 @@ function createRegistry(primary, local = false, origin) {
     const ids = documents(read);
     if (!ids.length || document && ids !== '*' && !ids.includes(document)) fail('ACCESS_DENIED');
     // No raw headers, definitions, preview or commit on an attached root.
-    const target = compileScope({ ...read, operations: ['read'], roots: { [entry.project]: entry.root } });
+    const target = compileScope({ ...read, operations: ['read'], roots: { [entry.project]: entry.root },
+      allowedDocuments: { [entry.project]: ids } });
     const stamp = sha(JSON.stringify(target));
     if (entry.stamp && stamp !== entry.stamp) entry.cursors.clear();
     entry.stamp = stamp;
     return target;
+  }
+  // A host may revoke B, perform a read on C and restore B at the same
+  // epoch. Observe all affected grants when that change is first seen,
+  // without reopening any idle reader or retiring C's unchanged cursor.
+  function observe(provider, scope) {
+    for (const entry of entries.values()) {
+      if (entry.provider !== provider) continue;
+      if (!scope || scope.roots[primary] !== origin) entry.cursors.clear();
+      else {
+        try { grant(entry, undefined, undefined, scope); }
+        catch { entry.cursors.clear(); }
+      }
+    }
   }
   async function select(input, provider, expected) {
     if (closed) fail('CLOSED');
@@ -215,7 +228,7 @@ function createRegistry(primary, local = false, origin) {
     belongsTo: (root, project) => local && primary === project && origin === root,
     attach: (root, scope) => select(root, scope),
     relink: (project, root, scope) => select(root, scope, project),
-    resolve, detach, page, list, labels, close, release: () => enqueue(release),
+    resolve, detach, page, list, labels, observe, close, release: () => enqueue(release),
     subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); }
   };
 }

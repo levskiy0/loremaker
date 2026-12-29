@@ -129,8 +129,15 @@ async function connect(info, profile, options = {}, local = false) {
     // revoke permissions in place, even while work is in flight.
     if (!scope || raw !== scope && (!raw || Object.keys(scope).some(key => !isDeepStrictEqual(raw[key], scope[key])) ||
         Object.hasOwn(raw, 'allowedDocuments') !== Object.hasOwn(scope, 'allowedDocuments'))) {
-      const next = compileScope(raw);
-      if (scope && typeof next.epoch === 'number' && next.epoch < scope.epoch) fail('ACCESS_DENIED');
+      let next;
+      try {
+        next = compileScope(raw);
+        if (scope && typeof next.epoch === 'number' && next.epoch < scope.epoch) fail('ACCESS_DENIED');
+      } catch (error) {
+        registry.observe(profile);
+        throw error;
+      }
+      if (scope) registry.observe(profile, next);
       scope = next;
       owner = randomUUID();
       broad = scope.allowedCategories === '*' && scope.allowedFields === '*' && scope.audiences === '*' &&

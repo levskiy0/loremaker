@@ -138,7 +138,10 @@ test('a saved reference attribute opens the other project and invalid data stays
       const local=folder===root;
       const docs=[
         {kind:'project',id:local?'a':'b',name:local?'Origin':'Destination'},
-        {kind:'category',id:'items',name:'Items',attributes:local?[
+        ...(local?[{kind:'category',id:'base',name:'Base',attributes:[
+          {key:'home',name:'Home',type:'reference',target:'project',default:{project:'b',id:'b'}}
+        ]}]:[]),
+        {kind:'category',id:'items',name:'Items',...(local?{parent:'base'}:{}),attributes:local?[
           {key:'upstream',name:'Upstream',type:'reference'},
           {key:'legacy',name:'Legacy',type:'reference'}]:[]},
         {kind:'entity',id:'seat',name:local?'Local seat':'Remote seat',category:'items',
@@ -177,6 +180,10 @@ test('a saved reference attribute opens the other project and invalid data stays
         .toEqual({legacy:'seat',upstream:{project:'b',id:'seat'}});
       await click('Close inspector');
       await page.locator('[data-entity="seat"]').first().click();
+      await expect(page.getByText('Base · Default',{exact:true})).toBeVisible();
+      await click('b');
+      await expect(page.getByRole('dialog')).toContainText('Destination');
+      await click('Close');
       await click('b/seat');
       const drawer=page.getByRole('dialog');
       await expect(drawer).toContainText('External article');

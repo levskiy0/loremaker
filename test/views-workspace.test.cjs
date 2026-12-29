@@ -391,3 +391,30 @@ test('workspace totals count all authorized attachments on every page',async t=>
   assert.equal(last.total,2);
   assert.deepEqual(last.items.map(item=>item.ref.project),['c']);
 });
+
+test('same-epoch host revocation observed while reading C retires only B continuations', async t => {
+  const { roots, scope, opened, write } = fixture(t);
+  for (const project of ['b','c']) {
+    write(project,doc('entity','z',{category:'items',name:'Last '+project}));
+  }
+  const source = await openSession(roots.a,()=>scope,{workspace:[roots.b,roots.c]});
+  opened.push(source);
+  await source.ready();
+  const page = (project,cursor) => source.query({type:'workspacePage',project,limit:1,cursor});
+  const b = await page('b');
+  const c = await page('c');
+  assert.ok(b.next && c.next);
+  const folder = roots.b;
+  delete roots.b;
+  assert.equal((await page('c',c.next)).items[0].name,'Last c');
+  roots.b = folder;
+  await assert.rejects(page('b',b.next),/CURSOR_EXPIRED/);
+  assert.equal((await page('c',c.next)).items[0].name,'Last c');
+  const restored = await page('b');
+  assert.equal(restored.items[0].name,'Seat b');
+  scope.allowedDocuments = { a:'*', b:[], c:'*' };
+  assert.equal((await page('c',c.next)).items[0].name,'Last c');
+  delete scope.allowedDocuments;
+  await assert.rejects(page('b',restored.next),/CURSOR_EXPIRED/);
+  assert.equal((await page('c',c.next)).items[0].name,'Last c');
+});
