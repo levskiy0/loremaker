@@ -33,48 +33,79 @@ export function Field({ label, htmlFor, icon:Icon, error, children }:FieldProps)
   </div>;
 }
 
-export type Option = { id:string, name:string, color?:string };
-type ComboProps = {
-  label:string, options:Option[],
+export function DateInput({label,value,onChange,error,disabled,required,min,max}:{
+  label:string, value:string, onChange:(value:string)=>void, error?:string,
+  disabled?:boolean, required?:boolean, min?:string, max?:string
+}) {
+  const id = useId();
+  return <Field label={label} htmlFor={id} error={error}>
+    <input id={id} type="date" className="lk-input" value={value} required={required} disabled={disabled}
+      min={min} max={max} aria-invalid={!!error} aria-describedby={error?id+'-error':undefined}
+      onChange={event=>onChange(event.target.value)}/>
+  </Field>;
+}
+
+export type Option<T extends string = string> = { id:T, name:string, color?:string };
+type PickerProps<T extends string> = {
+  label:string, options:readonly Option<T>[],
+  open?:boolean, onOpenChange?:(open:boolean)=>void,
   placeholder?:string, disabled?:boolean, id?:string, initialFocus?:boolean
-} & (
-  | { multiple?:false, value:string, onChange:(value:string)=>void }
-  | { multiple:true, value:string[], onChange:(value:string[])=>void }
+};
+type Multiple<T extends string> = { value:readonly T[], onChange:(value:T[])=>void };
+type ComboProps<T extends string> = PickerProps<T> & (
+  | { multiple?:false, value:T, onChange:(value:T)=>void }
+  | { multiple:true } & Multiple<T>
 );
+
+export function MultiSelect<T extends string>(props:PickerProps<T> & Multiple<T>) {
+  return <Combobox {...props} multiple/>;
+}
 
 function Swatch({color}:{color?:string}) {
   return color ? <span className="lk-swatch" style={{backgroundColor:color}}/> : null;
 }
 
-export function Combobox(props:ComboProps) {
+export function Combobox<T extends string = string>(props:ComboProps<T>) {
   const {id,label,options,placeholder='Choose…',disabled,initialFocus} = props;
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open,setOpen] = useState(false);
+  const [localOpen,setLocalOpen] = useState(false);
+  const open = props.open ?? localOpen;
   const [search,setSearch] = useState('');
-  const [cursor,setCursor] = useState(0);
-  const isSelected = (id:string)=>props.multiple?props.value.includes(id):id===props.value;
+  const [requested,setCursor] = useState<number>();
+  const isSelected = (id:T)=>props.multiple?props.value.includes(id):id===props.value;
   const selected = options.find(item=>isSelected(item.id));
   const display = props.multiple?options.filter(item=>isSelected(item.id)).map(item=>item.name).join(', '):selected?.name;
   const query = search.trim().toLowerCase();
   const results = open ? options.filter(item=>item.name.toLowerCase().includes(query)) : [];
+  const start = selected ? options.indexOf(selected) : 0;
+  const cursor = Math.min(requested ?? start,Math.max(0,results.length-1));
   const offset = pageStart(cursor);
   const active = results[cursor] ? listId+'-'+cursor : undefined;
+  useLayoutEffect(()=>{
+    if (!open) {
+      setSearch('');
+      setCursor(undefined);
+    }
+  },[open]);
   useLayoutEffect(()=>{
     if (active) document.getElementById(active)?.scrollIntoView({block:'nearest'});
   },[active,search]);
   function toggle(next:boolean, text='') {
-    setOpen(next);
-    setSearch(text);
-    setCursor(text || !selected ? 0 : options.indexOf(selected));
+    if (props.open===undefined) setLocalOpen(next);
+    props.onOpenChange?.(next);
+    if (next) {
+      setSearch(text);
+      setCursor(text ? 0 : start);
+    }
   }
-  function choose(item:Option) {
+  function choose(item:Option<T>) {
     if (props.multiple) {
       props.onChange(isSelected(item.id)?props.value.filter(id=>id!==item.id):[...props.value,item.id]);
       return;
     }
     props.onChange(item.id);
-    setOpen(false);
+    toggle(false);
   }
   const picker = <Popover.Root open={open} onOpenChange={toggle}>
     <Popover.Trigger asChild>
@@ -110,7 +141,7 @@ export function Combobox(props:ComboProps) {
                 e.preventDefault();
                 if (results.length) setCursor((cursor+(e.key==='ArrowDown'?1:-1)+results.length)%results.length);
               } else if (e.key==='Tab') {
-                setOpen(false);
+                toggle(false);
                 trigger.current?.focus();
               }
             }}/>

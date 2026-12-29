@@ -132,7 +132,18 @@ export type Command = {name:string} & ({run:()=>void} | {items:Command[]});
 export function SplitButton({label,action,onClick,commands,disabled}:{
   label:string, action:ReactNode, onClick:()=>void, commands:Command[], disabled?:boolean
 }) {
-  const [open,setOpen] = useState(false);
+  return <div className="lk-group" role="group" aria-label={label}>
+    <Button variant="primary" disabled={disabled} onClick={onClick}>{action}</Button>
+    <Menu label={label} commands={commands} disabled={disabled} split/>
+  </div>;
+}
+
+export function Menu({label,commands,disabled,split,open:controlled,onOpenChange}:{
+  label:string, commands:Command[], disabled?:boolean, split?:boolean,
+  open?:boolean, onOpenChange?:(value:boolean)=>void
+}) {
+  const [localOpen,setLocalOpen] = useState(false);
+  const open = controlled ?? localOpen;
   const [trail,setTrail] = useState<number[]>([]);
   const ref = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -140,7 +151,7 @@ export function SplitButton({label,action,onClick,commands,disabled}:{
   let items = commands;
   for (const i of trail) {
     const command:Command = items[i];
-    if ('items' in command) items = command.items;
+    if (command && 'items' in command) items = command.items;
   }
   function move(index:number) {
     list.current?.querySelectorAll('button')[index]?.focus();
@@ -148,7 +159,8 @@ export function SplitButton({label,action,onClick,commands,disabled}:{
   function toggle(value:boolean,last=false) {
     cursor.current = last?commands.length-1:0;
     setTrail([]);
-    setOpen(value);
+    if (controlled===undefined) setLocalOpen(value);
+    onOpenChange?.(value);
   }
   function back() {
     cursor.current = trail[trail.length-1];
@@ -163,17 +175,21 @@ export function SplitButton({label,action,onClick,commands,disabled}:{
       command.run();
     }
   }
-  useLayoutEffect(()=>{if (open) move(cursor.current)},[open,trail]);
-  return <div className="lk-group" role="group" aria-label={label}>
-    <Button variant="primary" disabled={disabled} onClick={onClick}>{action}</Button>
-    <Popover.Root open={open} onOpenChange={toggle}>
+  useLayoutEffect(()=>{
+    if (open) move(cursor.current);
+    else if (trail.length) {
+      cursor.current = 0;
+      setTrail([]);
+    }
+  },[open,trail]);
+  return <Popover.Root open={open} onOpenChange={toggle}>
       <Popover.Trigger asChild>
-        <Button ref={ref} variant="primary" disabled={disabled} aria-haspopup="menu" aria-label={label} onKeyDown={e=>{
+        <Button ref={ref} variant={split?'primary':'secondary'} disabled={disabled} aria-haspopup="menu" aria-label={label} onKeyDown={e=>{
           if (e.key==='ArrowDown' || e.key==='ArrowUp') {
             e.preventDefault();
             toggle(true,e.key==='ArrowUp');
           }
-        }}><ChevronDown size={15}/></Button>
+        }}>{!split && label}<ChevronDown size={15}/></Button>
       </Popover.Trigger>
       <Popover.Portal container={ref.current?.closest('dialog')}>
         <Popover.Content ref={list} role="menu" aria-label={label} className="lk-kit lk-menu lk-commands"
@@ -197,8 +213,7 @@ export function SplitButton({label,action,onClick,commands,disabled}:{
           {!!trail.length && <Button role="menuitem" tabIndex={-1} onClick={back}><ArrowLeft size={15}/>Back</Button>}
         </Popover.Content>
       </Popover.Portal>
-    </Popover.Root>
-  </div>;
+    </Popover.Root>;
 }
 
 export function Toast({onDismiss,children}:{onDismiss:()=>void, children:ReactNode}) {

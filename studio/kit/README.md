@@ -1,5 +1,13 @@
 # LORE editor controls
 
+## Local Storybook
+
+Run `npm run kit:build` to build the standalone catalog in `dist/storybook`. Serve that folder with `npx vite preview --outDir dist/storybook --host 127.0.0.1` and open the local URL Vite prints. The build uses local assets with telemetry and update notifications disabled. Run `npm run test:ui` for the jsdom tests. Browser tests have separate commands.
+
+The **Catalog** story shares the editor examples below. **Default** opens the category picker in a dialog. In **Active**, open **Use template** with Enter, then press Right to enter the submenu. Escape returns to the parent command, then the trigger, then the page. **Relations** and **Legend** show controlled graph inputs. **Structured Data** uses the same CodeMirror editor as the API fields.
+
+## Home catalog
+
 Run `npm run home -- --no-open` and open the [interactive UI kit](http://localhost:4242/home/?kit). The same catalog opens at `?kit=overview`. Press Cmd K or Ctrl K to find a component. Enter opens the first match. The examples live in memory and never open the project library or a folder. **Reset examples** or a reload restores the initial controls.
 
 Edit the **orders** table with Enter to apply, Tab to continue and Escape to cancel. Select rows to remove them. **Undo** restores the previous data and selection. On narrow screens use the details button at the end of a row to edit its key, nullability, default and reference.
@@ -27,7 +35,9 @@ On phones and tablets, open **Menu** to search. Search also understands individu
 
 - [Grid](Grid.tsx) renders typed rows with stable IDs, selection and 50 rows per page. Supply columns with render functions. In compact mode the fields marked `detail` move to an expandable row. Selection, removal, addition and undo are optional callbacks. Return the new row ID from `onAdd` to focus its name.
 - [ColumnGrid](ColumnGrid.tsx) supplies database cells. Its host owns the rows, selection, targets and transaction history. Pass unavailable field names in `hidden`. `validateColumn` rejects blank and duplicate names. `onEdit(id, patch)` accepts a change synchronously or returns a message for the cell. The key and reference target ID can change independently.
-- [Combobox](Controls.tsx) accepts a single ID. Pass `multiple` with an array of stable IDs for searchable multiple selection. The caller owns the selection even while the menu stays open.
+- [Combobox](Controls.tsx) accepts a single string ID. Use `MultiSelect` or pass `multiple` with an array of stable IDs for searchable multiple selection. The caller owns the selection even while the menu stays open. Set `open` and `onOpenChange` to control dismissal.
+- [Dialog, Drawer and Menu](Overlays.tsx) take `open` and `onOpenChange`. Pass `title` to a dialog or drawer and mark the first editable control with `data-initial-focus`. A menu takes a `label` and the same `commands` as a split button.
+- [Collection](Collection.tsx) exports the existing grid and tree controls. `EdgeEditor` edits a relation type, target ID and weight. Pass extra edge fields as children. `GraphLegend` filters by visible category IDs. `Feedback` announces status changes and exposes error and forbidden states as alerts.
 - [RadioGroup](Inputs.tsx) uses the same native keyboard behavior for standard and `segmented` options. `AffixedInput` takes a prefix and suffix around a native input. Keep its accessible label and validation on the input.
 - [Tabs, Tree and Breadcrumb](Patterns.tsx) accept selected IDs and change callbacks. Tree also takes expanded IDs. Pair them with `Pager` for compact views. The default page size is 50 and the maximum is 100.
 - [SplitButton](Patterns.tsx) accepts a primary action and commands. Supply `run` for an action or `items` for a submenu. See [Examples](Examples.tsx) for tooltip buttons, popovers and toasts.

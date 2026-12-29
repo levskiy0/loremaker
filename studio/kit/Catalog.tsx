@@ -34,7 +34,7 @@ const orders:Column[] = [
   {id:'created',name:'created_at',sqlType:'timestamp',key:'',nullable:true,defaultValue:'now()',target:''}
 ];
 
-function useNarrow() {
+export function useNarrow() {
   const [narrow,setNarrow] = useState(()=>matchMedia('(max-width: 950px)').matches);
   useEffect(()=>{
     const query = matchMedia('(max-width: 950px)');
@@ -134,6 +134,15 @@ function Choices() {
       </div>
     </section>
   </div>;
+}
+
+// Storybook renders the same controls without the host navigation or project links.
+export function CatalogExamples({compact}:{compact:boolean}) {
+  return <>
+    <TableExample compact={compact}/>
+    <div className="lc-columns"><Fields/><Choices/></div>
+    <Examples/>
+  </>;
 }
 
 export function Catalog() {
@@ -258,9 +267,7 @@ export function Catalog() {
           }}><RotateCcw size={15}/>{!narrow && 'Reset examples'}</Button>
         </div>
         <div key={version}>
-          <TableExample compact={narrow}/>
-          <div className="lc-columns"><Fields/><Choices/></div>
-          <Examples/>
+          <CatalogExamples compact={narrow}/>
         </div>
       </div>
     </div>

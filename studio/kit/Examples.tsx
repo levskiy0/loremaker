@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import {
-  Archive, ArrowDownAZ, ArrowUpAZ, BadgeCheck, BellRing, CalendarDays, CircleAlert, FileText,
-  FolderTree, Inbox, Link2, ListChecks, LockKeyhole, MousePointerClick, PanelsTopLeft,
-  PanelRightOpen, Plus, RotateCcw, Tags, Timer, WifiOff
+  Archive, ArrowDownAZ, ArrowUpAZ, BellRing, CalendarDays, FileText, FolderTree, Link2,
+  MousePointerClick, PanelsTopLeft, PanelRightOpen, Plus, RotateCcw, Tags
 } from 'lucide-react';
-import { Button, ColorPicker, Combobox, Field, Pager, TagInput, Weight, type Option } from './Controls';
+import { Button, ColorPicker, Combobox, Field, MultiSelect, Pager, TagInput, Weight, type Option } from './Controls';
+import { Feedback, type FeedbackState } from './Collection';
 import { AffixedInput, RadioGroup } from './Inputs';
 import { Confirmation, Drawer, Modal } from './Overlays';
 import { Breadcrumb, InfoPopover, SplitButton, Tabs, Toast, TooltipButton, Tree, type Branch } from './Patterns';
@@ -15,7 +15,7 @@ export const patterns = [
   {id:'lc-buttons',component:Actions,name:'Buttons & menus',icon:MousePointerClick,keywords:'actions grouped icon split primary secondary ghost segmented disabled toolbar tooltip dropdown submenu nested'},
   {id:'lc-navigation',component:Navigation,name:'Navigation',icon:FolderTree,keywords:'tabs tree folders breadcrumb paging pager pagination links'},
   {id:'lc-overlays',component:Overlays,name:'Overlays',icon:PanelsTopLeft,keywords:'popover modal dialog confirmation confirm cancel drawer sheet'},
-  {id:'lc-feedback',component:Feedback,name:'Feedback',icon:BellRing,keywords:'toast notification status inline alert badge progress loading skeleton empty offline error stale forbidden'}
+  {id:'lc-feedback',component:FeedbackExample,name:'Feedback',icon:BellRing,keywords:'toast notification status inline alert badge progress loading skeleton empty offline error stale forbidden'}
 ];
 
 function Variants() {
@@ -66,7 +66,7 @@ function Pickers() {
   const [weight,setWeight] = useState('3');
   return <>
     <Field label="Reviewers" htmlFor="lc-reviewers">
-      <Combobox id="lc-reviewers" label="Reviewers" multiple options={reviewers} value={selected} onChange={setSelected}/>
+      <MultiSelect id="lc-reviewers" label="Reviewers" options={reviewers} value={selected} onChange={setSelected}/>
     </Field>
     <Field label="Tags" htmlFor="lc-tags">
       <TagInput id="lc-tags" value={tags} onChange={setTags}/>
@@ -196,24 +196,22 @@ function Overlays() {
   </div>;
 }
 
-const previews = {
-  Ready:{icon:BadgeCheck,text:'All three documents are available.'},
-  Loading:{icon:ListChecks,text:'Previewing a three-second load.'},
-  Empty:{icon:Inbox,text:'No documents match this filter.'},
-  Offline:{icon:WifiOff,text:'Only local documents are available.'},
-  Stale:{icon:Timer,text:'This snapshot has an older revision.'},
-  Forbidden:{icon:LockKeyhole,text:'You need permission to view this folder.'},
-  Error:{icon:CircleAlert,text:'The document has an invalid format.'}
+const previews:Record<FeedbackState,string> = {
+  Ready:'All three documents are available.',
+  Loading:'Previewing a three-second load.',
+  Empty:'No documents match this filter.',
+  Offline:'Only local documents are available.',
+  Stale:'This snapshot has an older revision.',
+  Forbidden:'You need permission to view this folder.',
+  Error:'The document has an invalid format.'
 };
-type State = keyof typeof previews;
-const states = Object.keys(previews).map(id=>({id,name:id}));
+const states = (Object.keys(previews) as FeedbackState[]).map(id=>({id,name:id}));
 
-function Feedback() {
-  const [state,setState] = useState<State>('Ready');
+function FeedbackExample() {
+  const [state,setState] = useState<FeedbackState>('Ready');
   const [progress,setProgress] = useState(0);
-  const [toast,setToast] = useState<State>();
+  const [toast,setToast] = useState<FeedbackState>();
   const trigger = useRef<HTMLButtonElement>(null);
-  const {icon:Icon,text} = previews[state];
   const loading = state==='Loading';
   useEffect(()=>{
     if (!loading) return;
@@ -228,18 +226,12 @@ function Feedback() {
   return <>
     <div className="lc-toolbar">
       <Combobox label="Preview state" options={states} value={state}
-        onChange={value=>{setProgress(0);setState(value as State)}}/>
+        onChange={value=>{setProgress(0);setState(value)}}/>
       <Button variant="secondary" ref={trigger} onClick={()=>setToast(state)}><BellRing size={15}/>Show toast</Button>
     </div>
-    <div className="lk-status" data-state={state} role={state==='Error' || state==='Forbidden'?'alert':'status'}>
-      <Icon size={17}/><span><strong>{state}</strong> · {text}</span>
-    </div>
-    {loading && <div className="lk-loading">
-      <progress aria-label="Loading preview" value={progress} max={100}/>
-      <div className="lk-skeleton" aria-hidden="true"/>
-    </div>}
+    <Feedback state={state} progress={progress} progressLabel="Loading preview">{previews[state]}</Feedback>
     {toast && <Toast onDismiss={()=>{setToast(undefined);trigger.current?.focus()}}>
-      <strong>{toast}</strong> · {previews[toast].text}
+      <strong>{toast}</strong> · {previews[toast]}
     </Toast>}
   </>;
 }

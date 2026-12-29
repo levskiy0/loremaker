@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, X, type LucideIcon } from 'lucide-react';
 import { Button } from './Controls';
+export { Menu, TooltipButton, Toast, type Command } from './Patterns';
 
 export type DrawerProps = {
   dirty?:boolean,
@@ -10,7 +11,18 @@ export type DrawerProps = {
   action?:string, error?:ReactNode, disabled?:boolean, children:ReactNode
 };
 
-export function Drawer({ title, icon:Icon, onClose, onBack, onSubmit, action, error, disabled, children, dirty }:DrawerProps) {
+// Existing editor drawers live in the host's dialog. Controlled studio drawers
+// own their top layer and return focus when the caller changes open to false.
+export function Drawer(props:DrawerProps | (Omit<DrawerProps,'onClose'> & OpenProps)) {
+  if (!('open' in props)) return <DrawerForm {...props}/>;
+  if (!props.open) return null;
+  const close = ()=>props.onOpenChange(false);
+  return <Modal label={props.title} sheet onClose={props.onBack ?? close}>
+    <DrawerForm {...props} onClose={close}/>
+  </Modal>;
+}
+
+function DrawerForm({ title, icon:Icon, onClose, onBack, onSubmit, action, error, disabled, children, dirty }:DrawerProps) {
   const form = useRef<HTMLFormElement>(null);
   useLayoutEffect(()=>{
     const dialog = form.current?.closest('dialog');
@@ -62,12 +74,48 @@ export function Modal({label,sheet,onClose,children}:{
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(()=>{
     const dialog = ref.current!;
+    const trigger = document.activeElement;
     dialog.showModal();
     dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
-    return ()=>dialog.close();
+    return ()=>{
+      dialog.close();
+      if (trigger instanceof HTMLElement && trigger.isConnected &&
+          (document.activeElement===document.body || dialog.contains(document.activeElement))) {
+        trigger.focus({preventScroll:true});
+      }
+    };
   },[]);
   return <dialog aria-label={label} ref={ref} className={sheet?'lk-sheet':'lk-kit lk-modal'}
-    onCancel={event=>{event.preventDefault();onClose()}}>{children}</dialog>;
+    onKeyDown={event=>{
+      // Nested Radix popovers consume Escape before it reaches their owner.
+      if (event.key!=='Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}
+    onCancel={event=>{
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
+    }}>{children}</dialog>;
+}
+
+type OpenProps = {open:boolean, onOpenChange:(open:boolean)=>void};
+export function Dialog({title,open,onOpenChange,children}:OpenProps & {
+  title:string, children:ReactNode
+}) {
+  if (!open) return null;
+  const close = ()=>onOpenChange(false);
+  return <Modal label={title} onClose={close}>
+    <div className="lk-dialog">
+      <header>
+        <h2>{title}</h2>
+        <Button variant="icon" aria-label="Close" onClick={close}><X size={18}/></Button>
+      </header>
+      {children}
+    </div>
+  </Modal>;
 }
 
 export function Confirmation({title,action,onCancel,onConfirm,children}:{
