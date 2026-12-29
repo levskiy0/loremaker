@@ -454,3 +454,14 @@ test('a sheet cannot reuse a shortcut ID even for a live or remote second destin
     }
   }
 });
+
+test('acknowledging multiple shortcuts does not waive a separate non-shortcut use in that sheet', async () => {
+  const target = doc('sheet', 'target');
+  const links = ['go', 'again'].map(id => ({ id, to: ref('target') }));
+  const from = doc('sheet', 'from', { links, selection: [ref('target')] });
+  const index = catalog([project, target, from], { target: [ref('from')] });
+  const diff = await previewPatch(index, 'r1', [{ ...remove('target'), acknowledgeBrokenShortcuts: true }]);
+  assert.equal(diff.blocking[0]?.code, 'REFERENCED');
+  assert.equal(diff.counts.brokenShortcuts, 2);
+  assert.throws(() => changesFor(diff));
+});

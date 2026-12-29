@@ -308,3 +308,56 @@ test('typed reference usages ignore text fields that happen to be named project 
     assert.deepEqual([...index.usages('text')], []);
   } finally { index.close(); }
 });
+
+for (const fts5 of [true, false]) {
+  test((fts5 ? 'FTS5' : 'postings') + ' preserve whole words across bounded UTF-8 sections', async t => {
+    const { cache, build, put } = fixture(t);
+    const bodies = {
+      simple: ' '.repeat(65533) + 'zeppelin',
+      unicode: '🚀' + ' '.repeat(65526) + 'дирижабль',
+      long: 'a'.repeat(65536 * 3) + 'suffix zeppelin'
+    };
+    put(project, category, ...Object.entries(bodies).map(([id, body]) => entity(id, { body })));
+    const built = await build(undefined, undefined, { fts5 });
+    assert.equal(built.complete, true, JSON.stringify(built.diagnostics));
+    assert.equal(built.fts5, fts5);
+    const index = openIndex(cache);
+    t.after(() => index.close());
+    const search = index.db.prepare(fts5
+      ? 'SELECT id,part FROM search WHERE search MATCH ? ORDER BY id'
+      : 'SELECT id,part FROM postings WHERE term=? ORDER BY id');
+    const hits = term => search.all(term).map(r => r.id);
+    assert.deepEqual(hits('zeppelin'), ['long', 'simple']);
+    assert.deepEqual(hits('дирижабль'), ['unicode']);
+    for (const fragment of ['zep', 'pelin', 'дир', 'ижабль', 'suffix']) assert.deepEqual(hits(fragment), []);
+    const chunks = index.db.prepare('SELECT text FROM chunks WHERE id=? ORDER BY part');
+    for (const [id, body] of Object.entries(bodies)) {
+      const sections = chunks.all(id).map(r => Buffer.from(r.text));
+      assert.ok(sections.every(bytes => bytes.length <= 65536));
+      assert.equal(sections.map(bytes => bytes.toString('utf8')).join(''), body);
+      const term = id === 'unicode' ? 'дирижабль' : 'zeppelin';
+      const { part } = search.all(term).find(hit => hit.id === id);
+      assert.ok(sections[part].toString('utf8').includes(term));
+    }
+  });
+}
+
+test('deleting a sheet counts every unchanged shortcut in preview, commit and rebuild', async t => {
+  const { root, cache, put, build } = fixture(t);
+  const target = doc('sheet', 'target');
+  const links = ['go', 'again'].map(id => ({ id, to: ref('target') }));
+  put(project, target, doc('sheet', 'from', { links }));
+  const first = await build();
+  const index = openIndex(cache);
+  t.after(() => index.close());
+  const diff = await previewPatch(index, first.revision, [
+    { op: 'remove', id: 'target', acknowledgeBrokenShortcuts: true }
+  ]);
+  assert.deepEqual(diff.blocking, []);
+  assert.equal(diff.counts.brokenShortcuts, 2);
+  const receipt = await commitPatch(root, diff);
+  const rebuilt = await build();
+  assert.equal(rebuilt.revision, receipt.revision);
+  assert.equal(rebuilt.reviewCounts.brokenShortcuts, 2);
+  assert.deepEqual(rebuilt.review, diff.review);
+});

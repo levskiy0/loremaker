@@ -253,15 +253,18 @@ function impacted(ctx, result) {
       ids.add(r.id);
       if (doc && r.field === undefined) continue;
       const source = get(r.id);
-      let shortcut = false;
-      if (old?.kind === 'sheet' && source.kind === 'sheet') {
+      if (old?.kind === 'sheet' && source.kind === 'sheet' && r.field === undefined) {
+        // A single reverse-index row may represent several shortcuts and
+        // ordinary references. Apply the acknowledgment to each use separately.
+        let matched = false;
         for (const use of references(source, catalog, view.projectId)) {
-          if (use.project !== view.projectId || use.id !== id) continue;
-          shortcut = use.shortcut;
-          if (!shortcut) break;
+          if (use.project !== view.projectId || use.id !== id || use.field !== undefined) continue;
+          matched = true;
+          checkUse(ctx, result, source, id, use.field, use.shortcut);
         }
+        if (matched) continue;
       }
-      checkUse(ctx, result, source, id, r.field, shortcut);
+      checkUse(ctx, result, source, id, r.field, false);
     }
   }
   return ids;

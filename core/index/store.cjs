@@ -254,10 +254,34 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true } 
 
 function* parts(body) {
   const bytes = Buffer.from(body);
-  for (let start = 0; start < bytes.length;) {
-    let end = Math.min(start + 65536, bytes.length);
+  const words = /[\p{L}\p{N}\p{M}\p{Co}]+/gu;
+  let word, offset = 0, start = 0;
+  function boundary(limit) {
+    let end = Math.min(offset + 65536, limit);
     while ((bytes[end] & 0xc0) === 0x80) end--;
-    yield bytes.subarray(start, end);
+    return end;
+  }
+  while (offset < bytes.length) {
+    const cut = boundary(bytes.length);
+    let end = body.length;
+    if (cut < bytes.length) {
+      // Advance a single Unicode word cursor. Prefer ending the section
+      // before a split word, keeping the search hit in its source section.
+      end = start + bytes.toString('utf8', offset, cut).length;
+      while (word !== null && (!word || words.lastIndex <= end)) word = words.exec(body);
+      if (word && word.index < end) end = word.index > start ? word.index : words.lastIndex;
+    }
+    // A word longer than 64 KiB still has one lexical entry. Only the
+    // article reader sees the continuation parts, each bounded in bytes.
+    const text = body.slice(start, end);
+    const limit = offset + Buffer.byteLength(text);
+    let searchable = text;
+    while (offset < limit) {
+      const next = boundary(limit);
+      yield { bytes: bytes.subarray(offset, next), searchable };
+      searchable = '';
+      offset = next;
+    }
     start = end;
   }
 }
@@ -320,9 +344,9 @@ function inputRows({ db, fts5 }, project) {
       }
       if (kind !== 'proposal') lexical(id, -1, name, row);
       let part = 0;
-      for (const bytes of parts(body)) {
+      for (const { bytes, searchable } of parts(body)) {
         const row = chunk.run(project, id, part, bytes);
-        if (kind !== 'proposal') lexical(id, part, bytes.toString('utf8'), row);
+        if (kind !== 'proposal' && searchable) lexical(id, part, searchable, row);
         part++;
       }
       return doc;
