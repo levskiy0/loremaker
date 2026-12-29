@@ -1,4 +1,4 @@
-const { compareDecimal, isDecimal, isId, isMap, resolve, validDefault, validateEntity } = require('./value.cjs');
+const { compareDecimal, isDecimal, isId, isMap, readBudget, resolve, validDefault, validateEntity } = require('./value.cjs');
 
 const primitives = new Set(['text', 'markdown', 'integer', 'number', 'decimal', 'boolean', 'url',
   'date', 'datetime', 'enum', 'reference', 'list', 'map', 'composite']);
@@ -91,6 +91,7 @@ function add(fields, field) {
 
 function compileSchema(definitions) {
   const docs = new Map();
+  const defaults = readBudget();
   let projectId;
   for (const doc of definitions) {
     if (!isId(doc.id)) fail('INVALID_ID', doc.id);
@@ -131,7 +132,7 @@ function compileSchema(definitions) {
     } else if (name === 'composite') {
       field.members = members(def.attributes, path, types, depth + 1);
     }
-    if (Object.hasOwn(def, 'default') && !validDefault(field)) fail('INVALID_DEFAULT', path);
+    if (Object.hasOwn(def, 'default') && !validDefault(field, defaults)) fail('INVALID_DEFAULT', path);
     return field;
   }
 

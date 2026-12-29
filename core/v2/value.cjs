@@ -37,12 +37,13 @@ function accepts(doc, targets, schema) {
 
 function lookup(ref, schema, catalog) {
   const local = schema.projectId ?? catalog.projectId;
-  if (local && ref.project !== local) return catalog.getRef?.(ref);
+  if (ref.project !== local) return catalog.getRef?.(ref);
   return catalog.get(ref.id);
 }
 
 function targetError(ref, targets, ctx) {
   if (!isRef(ref)) return 'INVALID_REFERENCE';
+  if (targets?.length && targets.every(t => t === 'project') && ref.project !== ref.id) return 'TARGET_TYPE';
   if (!ctx.catalog) return;
   const target = lookup(ref, ctx.schema, ctx.catalog);
   if (!target) return 'TARGET_MISSING';
@@ -72,13 +73,44 @@ function matches(field, value) {
   }
 }
 
+function encodePath(segments) {
+  return segments.map(key => key.replace(/[.\\]/g, '\\$&')).join('.');
+}
+
+function splitPath(path) {
+  if (Array.isArray(path)) return path.map(String);
+  const segments = [''];
+  for (let i = 0; i < path.length; i++) {
+    if (path[i] === '.') segments.push('');
+    else {
+      if (path[i] === '\\' && (path[i + 1] === '.' || path[i + 1] === '\\')) i++;
+      segments[segments.length - 1] += path[i];
+    }
+  }
+  return segments;
+}
+
 function issue(ctx, code, path) {
-  ctx.issues.push({ code, path });
+  ctx.issues.push({ code, path: Array.isArray(path) ? encodePath(path) : path });
+}
+
+// Share one counter across all roots of a read, including repeated named defaults.
+function readBudget() {
+  return { remaining: 128 * 1024 };
+}
+
+class ValueLimit extends Error {
+  constructor(path) {
+    super('VALUE_LIMIT: ' + encodePath(path));
+    this.code = 'VALUE_LIMIT';
+    this.path = path;
+  }
 }
 
 // One typed read for definition defaults, validation and user-facing resolution.
 // Descend into an optional composite only if an explicit value or default exists.
 function read(field, raw, ctx, path, depth, explicit, segments = []) {
+  if (--ctx.budget.remaining < 0) throw new ValueLimit(path);
   const present = raw !== absent;
   const result = { explicit: explicit && present, origin: ctx.origin };
   const value = present ? raw : own(field.def, 'default');
@@ -105,15 +137,15 @@ function read(field, raw, ctx, path, depth, explicit, segments = []) {
         (field.type === 'list' && !/^(0|[1-9]\d*)$/.test(key))) {
       return { ...result, explicit: false, state: 'unset' };
     }
-    return read(child, own(value, key), ctx, path + '.' + key, depth + 1, result.explicit, rest);
+    return read(child, own(value, key), ctx, [...path, key], depth + 1, result.explicit, rest);
   }
   const count = ctx.issues.length;
   let resolved = value;
   if (field.members) {
-    resolved = attributes(field.members, value, ctx, path + '.', depth + 1, result.explicit);
+    resolved = attributes(field.members, value, ctx, path, depth + 1, result.explicit);
   } else if (field.item) {
     const entries = Object.keys(value).map(key => {
-      const item = read(field.item, value[key], ctx, path + '.' + key, depth + 1, result.explicit);
+      const item = read(field.item, value[key], ctx, [...path, key], depth + 1, result.explicit);
       return [key, item.value];
     });
     resolved = Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
@@ -124,16 +156,16 @@ function read(field, raw, ctx, path, depth, explicit, segments = []) {
 
 function attributes(fields, values = {}, ctx, prefix, depth = 0, explicit = true) {
   if (!isMap(values)) {
-    issue(ctx, 'INVALID_ATTRIBUTES', prefix ? prefix.slice(0, -1) : 'attributes');
+    issue(ctx, 'INVALID_ATTRIBUTES', prefix.length ? prefix : 'attributes');
     return;
   }
   const entries = [];
   for (const key of Object.keys(values)) {
-    if (!fields.has(key)) issue(ctx, 'UNKNOWN_FIELD', prefix + key);
+    if (!fields.has(key)) issue(ctx, 'UNKNOWN_FIELD', [...prefix, key]);
   }
   for (const [key, field] of fields) {
-    const path = prefix + key;
-    const scope = ctx.entity && !prefix ? { ...ctx, origin: field.origin } : ctx;
+    const path = [...prefix, key];
+    const scope = ctx.entity && !prefix.length ? { ...ctx, origin: field.origin } : ctx;
     const result = read(field, own(values, key), scope, path, depth, explicit);
     if (result.state !== 'valid') continue;
     entries.push([key, result.value]);
@@ -144,16 +176,22 @@ function attributes(fields, values = {}, ctx, prefix, depth = 0, explicit = true
   return Object.fromEntries(entries);
 }
 
-function validDefault(field) {
-  return read(field, absent, { issues: [] }, '', 0, false).state === 'valid';
+function validDefault(field, budget) {
+  return read(field, absent, { issues: [], budget }, [field.path], 0, false).state === 'valid';
 }
 
-function resolve(entity, path, schema, { editor = false, catalog } = {}) {
-  const [key, ...rest] = Array.isArray(path) ? path.map(String) : path.split('.');
+function resolve(entity, path, schema, { editor = false, catalog } = {}, budget) {
+  const [key, ...rest] = splitPath(path);
   const field = schema.categories.get(entity.category)?.fields.get(key);
   if (!field) return { state: 'unset', explicit: false, origin: undefined };
-  const ctx = { schema, catalog, editor, issues: [], origin: field.origin };
-  return read(field, own(entity.attributes ?? {}, key), ctx, key, 0, true, rest);
+  const ctx = { schema, catalog, editor, issues: [], origin: field.origin, budget: budget ?? readBudget() };
+  const raw = own(entity.attributes ?? {}, key);
+  try {
+    return read(field, raw, ctx, [key], 0, true, rest);
+  } catch (error) {
+    if (!(error instanceof ValueLimit) || budget) throw error;
+    return { state: 'needs_review', explicit: raw !== absent, origin: field.origin };
+  }
 }
 
 function* branchUsages(category, catalog) {
@@ -165,14 +203,16 @@ function* branchUsages(category, catalog) {
   }
 }
 
-function duplicate({ schema, catalog, entity, origin }, field, path, value) {
-  const refs = catalog.uniqueCandidates?.(origin, path, value) ??
+function duplicate({ schema, catalog, entity, origin, budget }, field, path, value) {
+  // These candidates are local category members, independent of qualified reference resolution.
+  const local = schema.projectId ?? catalog.projectId;
+  const refs = catalog.uniqueCandidates?.(origin, encodePath(path), value) ??
     branchUsages(schema.categories.get(origin), catalog);
   for (const ref of refs) {
-    if (ref.id === entity.id) continue;
-    const doc = lookup(ref, schema, catalog);
+    if (ref.id === entity.id || (local && ref.project !== local)) continue;
+    const doc = catalog.get(ref.id);
     if (doc?.kind !== 'entity' || !accepts(doc, [origin], schema)) continue;
-    const other = resolve(doc, path, schema);
+    const other = resolve(doc, path, schema, {}, budget);
     if (other.state !== 'valid') continue;
     if (field.type === 'decimal' ? compareDecimal(value, other.value) === 0 : isDeepStrictEqual(value, other.value)) {
       return true;
@@ -204,17 +244,17 @@ function containment(entity, category, ctx) {
 }
 
 function closesCycle(entity, edge, ctx) {
+  const local = ctx.schema.projectId ?? ctx.catalog.projectId;
   const stack = [edge.target];
   const seen = new Set();
   while (stack.length) {
     const ref = stack.pop();
-    if (ref.id === entity.id && ref.project === (ctx.schema.projectId ?? ctx.catalog.projectId ?? edge.target.project)) {
-      return true;
-    }
+    if (ref.id === entity.id && ref.project === local) return true;
     const key = ref.project + '/' + ref.id;
     if (seen.has(key)) continue;
     seen.add(key);
     const target = lookup(ref, ctx.schema, ctx.catalog);
+    if (!local && target === entity) return true;
     if (!Array.isArray(target?.relations)) continue;
     for (const next of target.relations) {
       if (next?.type === edge.type && isRef(next.target)) stack.push(next.target);
@@ -245,19 +285,24 @@ function relations(entity, ctx) {
     const error = targetError(edge.target, def.target, ctx);
     if (error) issue(ctx, error, prefix + 'target');
     else if (def.acyclic && closesCycle(entity, edge, ctx)) issue(ctx, 'RELATION_CYCLE', prefix + 'target');
-    attributes(def.fields, edge.attributes, ctx, prefix + 'attributes.');
+    attributes(def.fields, edge.attributes, ctx, ['relations', String(index), 'attributes']);
   }
 }
 
 function validateEntity(entity, schema, catalog) {
   const category = schema.categories.get(entity.category);
   if (!category) return [{ code: 'UNKNOWN_CATEGORY', path: 'category' }];
-  const ctx = { schema, entity, catalog, issues: [] };
+  const ctx = { schema, entity, catalog, issues: [], budget: readBudget() };
   containment(entity, category, ctx);
   if (entity.order !== undefined && !Number.isFinite(entity.order)) issue(ctx, 'INVALID_ORDER', 'order');
-  attributes(category.fields, entity.attributes, ctx, '');
-  relations(entity, ctx);
+  try {
+    attributes(category.fields, entity.attributes, ctx, []);
+    relations(entity, ctx);
+  } catch (error) {
+    if (!(error instanceof ValueLimit)) throw error;
+    issue(ctx, error.code, error.path);
+  }
   return ctx.issues;
 }
 
-module.exports = { validateEntity, resolve, validDefault, compareDecimal, isDecimal, isMap, isId };
+module.exports = { validateEntity, resolve, validDefault, readBudget, compareDecimal, isDecimal, isMap, isId };

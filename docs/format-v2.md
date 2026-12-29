@@ -189,7 +189,12 @@ Compile definitions with `compileSchema` from `core/v2/schema.cjs`. Include
 the manifest to identify local targets. Pass a category ID to `fields`.
 Use `resolve(entity, 'selling_price.amount')` for a nested path,
 `'revisions.0.retail.amount'` for a list and map, or an array of segments
-for map keys containing dots. The result gives the defining category in
+for map keys containing dots. Issue paths and indexed lookup paths escape
+literal dots as `\.` and backslashes as `\\`. For example,
+`revisions.0.new\.list.amount` identifies the same field as
+`['revisions', 0, 'new.list', 'amount']`. Pass either form to `resolve`.
+
+The result gives the defining category in
 `origin`, an `explicit` flag and one of `valid`, `unset`, `missing_required`
 or `needs_review`. Only valid results carry a typed `value`. The host may
 pass `{editor: true}` after checking edit permission to inspect incompatible
@@ -199,9 +204,19 @@ pass `{editor: true}` after checking edit permission to inspect incompatible
 scoped catalog with `get(id)` for local documents, `children(id)` for directly
 owned entities and `usages(id)` for references to users of a definition,
 including direct category members. A catalog can provide `projectId` when
-the manifest is omitted. Without either ID the catalog is local only.
-Cross-project lookups use `getRef({project, id})` on the authorized catalog.
-An unavailable external target stays unresolved. An indexed catalog can
-supply `uniqueCandidates(categoryId, path, value)` returning candidate
-references in that branch. Otherwise validation checks category usages
-lazily, only for fields declaring uniqueness.
+the manifest is omitted. A reference uses `get(id)` only if its project
+matches that known local ID. For foreign or unknown project identities,
+the host must supply a scoped `getRef({project, id})` to resolve the target.
+Without a scoped result, the target stays unresolved.
+
+An indexed catalog can supply `uniqueCandidates(categoryId, path, value)`
+returning references to local branch members. Otherwise validation checks
+local category usages lazily, only for fields declaring uniqueness.
+
+Each compilation, validation or resolution allows up to 131,072 typed
+field and item reads, including repeated defaults and uniqueness checks.
+This bounds the work of expanding a small hierarchy of named definitions
+into many nested values. Compilation stops with `VALUE_LIMIT` when the
+budget is exhausted. Validation reports the same issue at the affected
+path. Resolution returns `needs_review` and withholds the partial result.
+A narrower path reads just the requested subtree and its ancestors.

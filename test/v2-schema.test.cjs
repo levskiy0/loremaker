@@ -266,3 +266,63 @@ test('collisions distinguish different locations even when the field key and own
   const f = field('key', 'text');
   assert.throws(() => compileSchema([category('c', [f, f])]), /c.*0.*key.*c.*1.*key/);
 });
+
+test('an unknown project identity requires a scoped reference lookup', () => {
+  const schema = compileSchema([category('users', [field('owner', 'reference')])]);
+  const local = entity('same-id', 'users');
+  const e = entity('item', 'users', { owner: ref(local.id, 'external') });
+  const localOnly = catalog(local);
+  assert.deepEqual(schema.validate(e, localOnly), [{ code: 'TARGET_MISSING', path: 'owner' }]);
+  assert.equal(schema.resolve(e, 'owner', { catalog: localOnly }).state, 'needs_review');
+  const scoped = { ...catalog(), getRef: r => r.project === 'external' && r.id === local.id ? local : undefined };
+  assert.deepEqual(schema.validate(e, scoped), []);
+  assert.deepEqual(schema.validate(e, { ...localOnly, projectId: 'external' }), []);
+  assert.equal(schema.validate(e, { ...localOnly, projectId: 'shop' })[0].code, 'TARGET_MISSING');
+});
+
+test('typed project targets must repeat the manifest ID even without a catalog', () => {
+  const home = field('home', 'reference', { target: 'project' });
+  const e = entity('user', 'users', { home: ref('other') });
+  assert.throws(() => compileSchema([category('users', [{ ...home, default: ref('other') }])]), /INVALID_DEFAULT/);
+  const schema = compileSchema([category('users', [{ ...home, default: ref('shop') }])]);
+  assert.equal(schema.resolve(e, 'home').state, 'needs_review');
+  assert.deepEqual(schema.resolve(entity('ok', 'users'), 'home').value, ref('shop'));
+});
+
+test('nested uniqueness and diagnostics preserve map keys with dots and backslashes', () => {
+  const info = doc('type', 'info', { attributes: [field('serial', 'text', { unique: true })] });
+  const schema = compileSchema([info, category('goods', [field('codes', 'map', { values: 'info' })])]);
+  const a = entity('a', 'goods', { codes: { 'new.list': { serial: 'ABC' } } });
+  const b = entity('b', 'goods', { codes: { 'new.list': { serial: 'ABC' } } });
+  const duplicate = [{ code: 'NOT_UNIQUE', path: 'codes.new\\.list.serial' }];
+  assert.deepEqual(schema.validate(b, catalog(a)), duplicate);
+  assert.deepEqual(schema.validate(b, { ...catalog(a), uniqueCandidates: (_, path) =>
+    path === 'codes.new\\.list.serial' ? [ref('a')] : [] }), duplicate);
+  assert.equal(schema.resolve(b, duplicate[0].path).value, 'ABC');
+  b.attributes.codes = { 'key\\.name': { serial: 1 } };
+  const issues = schema.validate(b, catalog(a));
+  assert.deepEqual(issues, [{ code: 'NEEDS_REVIEW', path: 'codes.key\\\\\\.name.serial' }]);
+  assert.equal(schema.resolve(b, issues[0].path, { editor: true }).raw, 1);
+});
+
+test('repeated named defaults share one work limit per compilation, validation and resolution', () => {
+  const types = Array.from({ length: 6 }, (_, i) => doc('type', 'group-' + i, {
+    attributes: Array.from({ length: 8 }, (_, k) =>
+      field('x' + k, i ? 'group-' + (i - 1) : 'text', { default: i ? {} : 'ok' }))
+  }));
+  assert.throws(() => compileSchema(types), /VALUE_LIMIT/);
+  const schema = compileSchema([...types.slice(0, 5), category('c', [field('rows', 'list', { items: 'group-4' })])]);
+  const e = entity('e', 'c', { rows: [{}, {}, {}, {}, {}] });
+  assert.equal(schema.validate(e, catalog())[0].code, 'VALUE_LIMIT');
+  assert.equal(schema.resolve(e, 'rows').state, 'needs_review');
+  assert.equal(schema.resolve(e, 'rows.0.x0.x0.x0.x0.x0').value, 'ok');
+});
+
+test('scoped external edges with matching local IDs do not imply a cycle', () => {
+  const schema = compileSchema([category('users'), doc('relation', 'depends', { acyclic: true })]);
+  const target = entity('same-id', 'users');
+  const source = entity('same-id', 'users', {}, {
+    relations: [{ id: 'out', type: 'depends', target: ref('same-id', 'external'), weight: 2 }]
+  });
+  assert.deepEqual(schema.validate(source, { ...catalog(source), getRef: () => target }), []);
+});
