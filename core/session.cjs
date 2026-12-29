@@ -14,6 +14,13 @@ const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { acquire } = require('./session-pool.cjs');
 const { createProposals } = require('./planning/proposals.cjs');
+const { createRuns } = require('./scenarios/run.cjs');
+const domains = [
+  require('./templates/apply.cjs'),
+  require('./scenarios/definition.cjs'),
+  require('./scenarios/run.cjs'),
+  require('./progression/tree.cjs')
+];
 
 const id = z.string().refine(isId);
 const ref = z.strictObject({ project: id, id });
@@ -65,7 +72,8 @@ const querySchema = z.discriminatedUnion('type', [
     ref, depth: z.int().min(1).max(3).optional(), direction: z.enum(['in', 'out', 'both']).optional(),
     minWeight: z.int().min(1).max(5).optional(), includeContainment: z.boolean().optional(),
     includeNavigation: z.boolean().optional(), cursor
-  })
+  }),
+  ...domains.flatMap(d => Object.entries(d.queries).map(([type, fields]) => variant(type, fields)))
 ]);
 const bodies = {
   preview: z.strictObject({ ops: z.array(z.unknown()).min(1).max(100), base: digest,
@@ -84,7 +92,8 @@ const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoc
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
   'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'FILTER_LIMIT', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
   'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT',
-  'FORBIDDEN', 'INVALID_OP', 'INVALID_PROPOSAL', 'INVALID_CITATION']);
+  'FORBIDDEN', 'INVALID_OP', 'INVALID_PROPOSAL', 'INVALID_CITATION',
+  ...domains.flatMap(d => d.codes)]);
 function checked(schema, value) {
   if (value && forbidden.some(key => Object.hasOwn(value, key))) fail('ACCESS_DENIED');
   const parsed = schema.safeParse(value);
@@ -148,6 +157,7 @@ async function connect(info, profile, options = {}, local = false) {
   if (options.registry && (!local || !options.registry.belongsTo(root, project))) fail('ACCESS_DENIED');
   const registry = options.registry ?? createRegistry(project, local, root);
   const listeners = new Set(), requests = new Map(), waits = new Set();
+  const runs = createRuns();
   let idleWatch, idleTimer;
   let closed, dormant, opening, scope, owner, broad, review, warmTimer, shared;
   function grant(operation = 'read', expected) {
@@ -322,6 +332,7 @@ async function connect(info, profile, options = {}, local = false) {
     if (cursors && (query.type === 'search' || query.type === 'section')) {
       query = { ...query, relay: { previous: query.cursor && cursors.get(query.cursor) } };
     }
+    query = runs.attach(query, token);
     let result;
     try {
       result = await shared.work({ query, owner: token, scope, signal, check, revision, paths }, write);
@@ -332,6 +343,7 @@ async function connect(info, profile, options = {}, local = false) {
     const current = check();
     if (write || query.type === 'warm') return result;
     if (result.revision !== revision) fail('INDEX_PENDING');
+    runs.keep(query, result, token);
     if (result.relay) {
       cursors.put(result.next, result.relay);
       delete result.relay;
