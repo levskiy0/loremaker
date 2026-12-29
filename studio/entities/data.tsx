@@ -13,7 +13,7 @@ export type Workspace={
   openWorkspace:(ref?:Ref)=>void,refreshWorkspace:()=>void,client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
   placementKey?:string,onSelect:(id?:string,view?:View,placementKey?:string)=>void,
   edit:(id:string,field?:string,placementKey?:string)=>void,addRelation:(id:string,placementKey?:string,target?:string)=>void,
-  create:(parent?:string,point?:Point,category?:string)=>void,createCategory:()=>void,editSchema:(kind:DefinitionKind,id?:string)=>void,
+  create:(parent?:string,point?:Point,category?:string)=>void,createCategory:()=>void,editSchema:(kind:DefinitionKind,id?:string,field?:string)=>void,
   layout:Layout,camera:Camera,trail:string[],
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,

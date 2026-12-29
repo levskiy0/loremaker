@@ -10,39 +10,47 @@ import {Editor,Reference} from './Fields';
 import {ordered,replaced,useAhead,useStaged,type Save} from './inline';
 import {useWorkspace} from './data';
 
-// The name is its own input. There is no separate form to open.
-export function NameEdit({value,save,open,buttonRef}:{value:string,save:Save,open?:number,buttonRef?:ReactRef<HTMLButtonElement>}){
+// The name is typed right in the heading. Nothing opens, moves or changes size.
+export function NameEdit({value,save,open,buttonRef}:{value:string,save:Save,open?:number,buttonRef?:ReactRef<HTMLElement>}){
   const [shown,run]=useAhead(value);
-  const [draft,edit]=useState<string>();
+  const [dirty,mark]=useState(false);
   const [error,warn]=useState('');
-  const started=useRef(value);
+  const started=useRef(value),field=useRef<HTMLDivElement>(null);
   const {hold,notice}=useWorkspace();
   const token=useRef({});
-  // The keyboard returns to the name it came from.
-  const returning=useRef(false);
-  const button=useRef<HTMLButtonElement>(null);
-  useEffect(()=>{if(draft===undefined&&returning.current){returning.current=false;button.current?.focus({preventScroll:true})}},[draft]);
-  const begin=(text=shown)=>{started.current=value;warn('');edit(text)};
-  useEffect(()=>{if(open)begin()},[open]);
-  const latest=useRef<{draft?:string,commit:(text:string,quiet?:boolean)=>void}>(null!);
-  function commit(text:string,quiet=false){
-    const next=text.trim();
+  // While it is being typed the text belongs to the person, not to the project.
+  const put=(text:string)=>{if(field.current&&field.current.textContent!==text)field.current.textContent=text};
+  useLayoutEffect(()=>{if(!dirty)put(shown)},[shown,dirty]);
+  useEffect(()=>{if(open&&field.current){field.current.focus({preventScroll:true});getSelection()?.selectAllChildren(field.current)}},[open]);
+  const typed=useRef<string>(undefined);
+  function commit(quiet=false){
+    const next=typed.current?.replace(/\s+/g,' ').trim();
+    if(next===undefined)return;
     hold(token.current,false);
-    if(!quiet)edit(undefined);
+    typed.current=undefined;
+    if(!quiet){warn('');mark(false);if(!next)put(shown)}
     if(!next||next===started.current)return;
     run(next,()=>save(doc=>replaced(doc,'name',started.current,next))).catch((e:Error)=>{
-      if(quiet)notice('Not saved. '+e.message);else{hold(token.current,true);edit(next);warn(e.message)}
+      if(quiet)notice('Not saved. '+e.message);else{typed.current=next;hold(token.current,true);mark(true);put(next);warn(e.message)}
     });
   }
-  latest.current={draft,commit};
-  // Selecting another record can remove the field before it loses focus.
-  useEffect(()=>()=>{const {draft,commit}=latest.current;if(draft!==undefined)commit(draft,true)},[]);
-  if(draft===undefined)return <h2 aria-label={shown}><button type="button" aria-label={'Rename '+shown} ref={node=>{button.current=node;if(typeof buttonRef==='function')buttonRef(node);else if(buttonRef)buttonRef.current=node}} className="ld-text" title="Click to rename" onClick={()=>begin()}>{shown}</button></h2>;
-  return <div className="ld-name"><input autoFocus aria-label="Entity name" className="le-name" value={draft} onFocus={e=>e.currentTarget.select()}
-    onChange={e=>{hold(token.current,true);edit(e.target.value)}} onBlur={()=>commit(draft)} onKeyDown={e=>{
-      if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();returning.current=true;e.currentTarget.blur()}
-      if(e.key==='Escape'){e.preventDefault();e.stopPropagation();returning.current=true;hold(token.current,false);latest.current.draft=undefined;edit(undefined)}
-    }}/>{error&&<p role="alert" className="lk-error">{error}</p>}</div>;
+  const latest=useRef(commit);
+  latest.current=commit;
+  // Selecting another record can remove the heading before it loses focus.
+  useEffect(()=>()=>latest.current(true),[]);
+  return <div className="ld-name"><h2 aria-label={shown}><div className="ld-text" contentEditable="plaintext-only" suppressContentEditableWarning role="textbox" aria-label="Entity name" aria-invalid={!!error||undefined} spellCheck={false}
+    ref={node=>{field.current=node;if(typeof buttonRef==='function')buttonRef(node);else if(buttonRef)buttonRef.current=node}}
+    onInput={e=>{if(typed.current===undefined)started.current=value;typed.current=e.currentTarget.textContent??'';hold(token.current,true);mark(true)}}
+    onPaste={e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain').replace(/\s+/g,' '))}}
+    onBlur={()=>commit()} onKeyDown={e=>{
+      if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();commit()}
+      if(e.key==='Escape'){
+        e.preventDefault();e.stopPropagation();
+        // The first press takes the typing back, the next one leaves the heading.
+        if(typed.current===undefined)e.currentTarget.blur();
+        else{typed.current=undefined;hold(token.current,false);warn('');mark(false);put(shown)}
+      }
+    }}/></h2>{error&&<p role="alert" className="lk-error">{error}</p>}</div>;
 }
 
 // The Markdown itself, for those who want it and for text the editor cannot keep.

@@ -400,9 +400,10 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         </div>:
         direct&&!complex&&(c.type==='boolean'||c.type==='key')?<Checkbox hideLabel label={label} disabled={locked}
           checked={value===true} mixed={value===undefined} onChange={next=>void commit(start(String(next)))}/>:
-        direct&&!complex&&pickable&&isReference(c)?<Reference initialOpen={choosing} onClose={closePicker} label={label} value={value as Ref|undefined} target={c.type==='relation'?data?.links?.target:field?.target}
+        direct&&!complex&&pickable&&isReference(c)?<Reference initialOpen={choosing} onClose={closePicker} label={label} value={typeof value==='string'?undefined:value as Ref|undefined} words={typeof value==='string'?value:undefined}
+          own={field?.open?{use:next=>{pick(undefined);if(!locked)void commit({...start(''),value:next})}}:undefined} target={c.type==='relation'?data?.links?.target:field?.target}
           onChange={next=>{pick(undefined);if(!locked)void commit({...start(''),value:next})}}/>:
-        direct&&!complex&&options&&pickable?<Combobox label={label} value={text(value)} options={options}
+        direct&&!complex&&options&&pickable?<Combobox label={label} value={text(value)} options={options} own={field?.open?{use:next=>{pick(undefined);if(!locked)void commit(start(next))}}:undefined}
           open={choosing||undefined} onOpenChange={open=>{if(!open&&choosing)closePicker()}}
           onChange={next=>{pick(undefined);if(!locked)void commit(start(next))}}/>:
         <span className="lr-value" title={display} data-entity={key==='name'?id:undefined}>{display}{draft&&key==='name'?' •':''}{key==='name'&&branch&&<small>{item.children}</small>}</span>}

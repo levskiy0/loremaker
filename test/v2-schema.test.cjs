@@ -390,3 +390,30 @@ test('only composite descriptors declare nested attributes', () => {
     assert.throws(() => compileSchema([category('goods', [field('rows', 'list', { items: label })])]), /INVALID_FIELD/);
   }
 });
+
+test('an open list accepts own words beside its options or records, a closed one does not', () => {
+  const make = open => compileSchema([shop, category('materials'), category('places'), category('swords', [
+    field('metal', 'reference', { target: 'materials', ...open }),
+    field('grade', 'enum', { options: ['fine', { key: 'raw', name: 'Raw' }], ...open }),
+    field('trims', 'list', { items: { type: 'reference', target: 'materials', ...open } })
+  ])]);
+  const files = catalog(entity('steel', 'materials'), entity('port', 'places'));
+  const check = (schema, attributes) => schema.validate(entity('sabre', 'swords', attributes), files);
+  const open = make({ open: true }), closed = make({});
+  const own = { metal: 'Meteorite', grade: 'blessed', trims: [ref('steel'), 'Bone'] };
+  assert.deepEqual(check(open, own), []);
+  assert.deepEqual(open.resolve(entity('sabre', 'swords', own), 'metal', { catalog: files }),
+    { state: 'valid', value: 'Meteorite', explicit: true, origin: 'swords' });
+  assert.deepEqual(check(closed, own).map(i => i.path), ['metal', 'grade', 'trims.1']);
+  assert.deepEqual(check(open, { metal: ref('steel'), grade: 'raw' }), []);
+  // Own words are words. A wrong record, a number or an empty text is still a mistake.
+  assert.deepEqual(check(open, { metal: ref('port') }), [{ code: 'TARGET_TYPE', path: 'metal' }]);
+  assert.equal(check(open, { metal: '  ' }).length, 1);
+  assert.equal(check(open, { metal: 5, grade: '' }).length, 2);
+  // A shared list decides for all its fields, and a field may decide for itself.
+  const shared = compileSchema([shop, doc('type', 'grades', { type: 'enum', options: ['fine'], open: true }),
+    category('swords', [field('a', 'grades'), field('b', 'grades', { open: false })])]);
+  assert.deepEqual(shared.validate(entity('sabre', 'swords', { a: 'odd', b: 'odd' }), files).map(i => i.path), ['b']);
+  assert.throws(() => make({ open: 'yes' }), /INVALID_FIELD/);
+  assert.throws(() => compileSchema([category('a', [field('n', 'integer', { open: true })])]), /INVALID_FIELD/);
+});

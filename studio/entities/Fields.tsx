@@ -1,4 +1,4 @@
-import {lazy,Suspense,useId,useState,type ReactNode} from 'react';
+import {lazy,Suspense,useId,useState,type ComponentProps,type ReactNode} from 'react';
 import {ArrowDown,ArrowUp,ArrowUpRight,Pin,Plus,RotateCcw,Trash2,X} from 'lucide-react';
 import {Group,fold} from '../kit/Group';
 import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart,type Option} from '../kit/Controls';
@@ -30,7 +30,9 @@ function initial(field:Descriptor):unknown{
   }
 }
 
-export function Reference({label,hint,value,onChange,exclude,target,names,resolved,initialOpen,onClose,placeholder,chip}:{
+export function Reference({label,hint,value,onChange,exclude,target,names,resolved,initialOpen,onClose,placeholder,chip,words,own}:{
+  // The person's own words in place of a record, and what may be done with new ones.
+  words?:string,own?:ComponentProps<typeof Combobox>['own'],
   // Shown as a chip inside a table cell. Another project is chosen elsewhere.
   chip?:{open?:()=>void,clear?:()=>void,elsewhere?:()=>void,muted?:boolean},
   placeholder?:string,
@@ -67,7 +69,7 @@ export function Reference({label,hint,value,onChange,exclude,target,names,resolv
   // The category tells equal names apart in words.
   const {faces}=useFaces(open&&local?found.map(item=>item.ref.id):[]);
   const qualified=useQualified(local?[...(open?found:[]),...(current?.data?.items??[])]:[]);
-  const options:Option[]=found.map(({ref,...item})=>({id:ref.id,name:local?qualified({ref,...item}):item.name??'Untitled',detail:local?faces.get(ref.id)?.categoryName:undefined}));
+  const options:Option[]=found.map(({ref,...item})=>({id:ref.id,name:local?qualified({ref,...item}):item.name??'Untitled',detail:local&&!(restrict&&targets.length===1)?faces.get(ref.id)?.categoryName:undefined}));
   const attribute=useRequest(!names&&value&&value.project!==project?{type:'workspaceLabels',refs:[value]}:undefined);
   const linked=resolved??attribute?.data?.items[0];
   const title=linked?.state==='ready'&&linked.ref.project===selected?
@@ -79,16 +81,16 @@ export function Reference({label,hint,value,onChange,exclude,target,names,resolv
   if(elsewhere)options.push({id:':elsewhere',name:'From another project…'});
   const id=useId();
   const display=value?.project===project?(value.id===project?'This project':names?.get(value.id)??(current?.data?.items[0]?qualified(current.data.items[0]):current?.data?'Missing record':'…')):
-    value?linked?.state==='ready'?linked.name??compactId(value.id):compactId(value.id):undefined;
+    value?linked?.state==='ready'?linked.name??compactId(value.id):compactId(value.id):words;
   const unavailable=list.error||list.data&&'state' in list.data&&list.data.state!=='ready';
   const switching=!!value&&selected!==value.project;
   const cancel=()=>{setBrowse(undefined);toggle(false);search('')};
   const status=unavailable?'Unavailable':!onlyProject&&!list.data?'Loading…':undefined;
   if(chip){
     const box=<Combobox label={label} placeholder={placeholder} value={value?.project===selected?value.id:''} options={options} open={open} onOpenChange={toggle}
-      onChange={id=>id===':elsewhere'?chip.elsewhere!():onChange({project:selected,id})} remote={{search,display,next:list.next,previous:list.previous,status}}/>;
-    return value?<span className="lk-tag lp-chip" data-default={chip.muted||undefined}>{box}
-      {chip.open&&<button type="button" aria-label={'Open '+display} title={'Open '+display} onClick={chip.open}><ArrowUpRight size={13}/></button>}
+      own={own} onChange={id=>id===':elsewhere'?chip.elsewhere!():onChange({project:selected,id})} remote={{search,display,next:list.next,previous:list.previous,status}}/>;
+    return value||words?<span className="lk-tag lp-chip" data-words={!value||undefined} data-default={chip.muted||undefined}>{box}
+      {value&&chip.open&&<button type="button" aria-label={'Open '+display} title={'Open '+display} onClick={chip.open}><ArrowUpRight size={13}/></button>}
       {chip.clear&&<button type="button" aria-label={'Remove '+display} title="Remove" onClick={chip.clear}><X size={13}/></button>}</span>:
       <span className="lp-chip" data-empty>{box}</span>;
   }
@@ -96,10 +98,10 @@ export function Reference({label,hint,value,onChange,exclude,target,names,resolv
     <div className="la-line lk-joined" >
       <Combobox id={id} label={label} placeholder={placeholder} initialFocus={switching} value={value?.project===selected?value.id:''}
         options={options} open={open} onOpenChange={toggle}
-        onChange={id=>{onChange({project:selected,id});setBrowse(undefined)}} remote={{search,
+        own={own} onChange={id=>{onChange({project:selected,id});setBrowse(undefined)}} remote={{search,
           display:switching?undefined:display,next:list.next,previous:list.previous,
           status}}/>
-      {value&&!switching&&<Button variant="icon" aria-label={'Clear '+label}
+      {(value||words)&&!switching&&<Button variant="icon" aria-label={'Clear '+label}
         onClick={()=>{onChange();setBrowse(undefined)}}><X size={14}/></Button>}
     </div>
   </Field>;
@@ -171,7 +173,7 @@ function Collection({field,value,change,types}:EditorProps) {
 export function resolveType(field:Descriptor,types:Record<string,Definition>):Descriptor{
   const named=types[field.type];
   return !isPrimitive(field.type)&&Object.hasOwn(types,field.type)?
-    {...field,type:named.options?'enum':'composite',attributes:named.attributes,options:named.options}:field;
+    {...field,type:named.options?'enum':'composite',attributes:named.attributes,options:named.options,open:field.open??named.open}:field;
 }
 type EditorProps={bare?:boolean,hint?:string,collectionItem?:boolean,label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
 // Under a table row the name is already there, so the value starts unfolded.
@@ -206,12 +208,12 @@ export function Editor(props:EditorProps) {
     {open&&<Collection {...props} bare={false} field={field}/>}
     {!value&&!props.bare&&<Button onClick={()=>change(initial(field))}>Set empty {type}</Button>}
   </Fold>;
-  if(type==='reference')return <Reference label={label} hint={hint} target={field.target} value={map(value)?value as Ref:undefined} onChange={change}/>;
+  if(type==='reference')return <Reference label={label} hint={hint} target={field.target} value={map(value)?value as Ref:undefined} words={text||undefined} own={field.open?{use:change}:undefined} onChange={change}/>;
   if(type==='boolean')return <Field label={label} hint={hint}>
     <RadioGroup segmented label={label} value={value===undefined?'':String(value)}
       options={[{id:'true',name:'Yes'},{id:'false',name:'No'}]} onChange={v=>change(v==='true')}/>
   </Field>;
-  if(type==='enum')return <Select label={label} hint={hint} value={text} onChange={change}
+  if(type==='enum')return <Select label={label} hint={hint} value={text} onChange={change} own={field.open?{use:change}:undefined}
     options={(field.options??[]).map(o=>({id:optionKey(o),name:optionName(o)}))}/>;
   if(type==='text'&&/\bjson\b/i.test(label)){
     return <Suspense fallback={<small>Loading JSON editor…</small>}>

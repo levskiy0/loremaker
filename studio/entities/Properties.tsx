@@ -10,6 +10,7 @@ import {useSchema} from '../schema/controls';
 import type {Ref} from '../host';
 import {ValueEdit} from './Direct';
 import {useWorkspace} from './data';
+import {listCategory,useChoices} from './choices';
 
 export const kinds={text:['Text',Type],number:['Numbers',Hash],check:['Yes / no',CheckSquare],choice:['Choices',CircleDot],
   date:['Dates',CalendarDays],link:['Links',Link2],list:['Lists',List]} as const;
@@ -40,6 +41,9 @@ export function readCell(raw:string,field:Pick<Attribute,'type'|'min'|'max'|'pre
 }
 
 type Item=EditField;
+// A record, or the person's own words in its place.
+type Link=Ref|string;
+const keyOfLink=(link:Link)=>typeof link==='string'?'“'+link:link.project+'/'+link.id;
 export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,lead,label:title='Properties'}:{
   // Rows that stand before the properties, in the same columns.
   lead?:ReactNode,label?:string,
@@ -50,6 +54,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
   const [changed,only]=useState(false);
   const [cell,edit]=useState<{key:string,raw:string,error?:string}>();
   const table=useRef<HTMLTableElement>(null);
+  const lists=useChoices();
   const {notice,undone,onSelect,openWorkspace}=useWorkspace(),{project}=useSchema();
   const [opened,open]=useState<string>();
   const [ahead,setAhead]=useState<Record<string,{value:unknown,over:string}>>({});
@@ -102,18 +107,22 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     }
   }
   // One link or a row of them, changed right where they stand.
-  const linksOf=(field:Attribute)=>field.type==='reference'?{target:field.target,many:false}:
-    field.type==='list'&&descriptor(field.items).type==='reference'?{target:descriptor(field.items).target,many:true}:undefined;
-  function chips({field,value}:Row,raw:unknown){
-    const {target,many}=linksOf(field)!,refs=(many?Array.isArray(raw)?raw:[]:raw===undefined?[]:[raw]) as Ref[];
-    const put=(next:Ref[])=>void save(field.key,many?next.length||field.required?next:undefined:next[0]);
-    const same=(a:Ref,b:Ref)=>a.id===b.id&&a.project===b.project;
+  const linksOf=(field:Attribute)=>field.type==='reference'?{target:field.target,many:false,open:field.open}:
+    field.type==='list'&&descriptor(field.items).type==='reference'?{target:descriptor(field.items).target,many:true,open:descriptor(field.items).open}:undefined;
+  function chips({item,field,value}:Row,raw:unknown){
+    const {target,many,open:free}=linksOf(field)!,refs=(many?Array.isArray(raw)?raw:[]:raw===undefined?[]:[raw]) as Link[];
+    const put=(next:Link[])=>void save(field.key,many?next.length||field.required?next:undefined:next[0]);
+    const same=(a:Link,b:Link)=>keyOfLink(a)===keyOfLink(b),into=listCategory(target);
+    // A new record of the list is made on the spot and chosen at once.
+    const own=(choose:(next:Link)=>void)=>({...free&&{use:choose},...into&&{add:(name:string)=>void lists.addRecord(into,name).then(choose,(e:Error)=>notice(e.message))},edit:()=>lists.setUp(item)});
+    const replace=(at:number)=>(next?:Link)=>{if(next)put(refs.map((old,i)=>i===at?next:old).filter((item,i,all)=>all.findIndex(other=>same(item,other))===i))};
+    const append=(next?:Link)=>{if(next&&!refs.some(ref=>same(ref,next)))put([...refs,next])};
     const elsewhere=()=>open(field.key),visit=(ref:Ref)=>ref.project===project?ref.id!==project&&onSelect(ref.id):openWorkspace(ref);
-    return <div className="lk-tags lp-links-cell">{refs.map((ref,at)=><Reference key={ref.project+'/'+ref.id} label={many?field.name+' '+(at+1):field.name} value={ref} target={target}
-        onChange={next=>{if(next)put(refs.map((old,i)=>i===at?next:old).filter((item,i,all)=>all.findIndex(other=>same(item,other))===i))}}
-        chip={{elsewhere,muted:!value?.explicit,open:()=>visit(ref),...value?.explicit&&(many||!field.required)&&{clear:()=>put(refs.filter((_,i)=>i!==at))}}}/>)}
+    return <div className="lk-tags lp-links-cell">{refs.map((ref,at)=><Reference key={keyOfLink(ref)} label={many?field.name+' '+(at+1):field.name} value={typeof ref==='string'?undefined:ref} words={typeof ref==='string'?ref:undefined} target={target}
+        own={own(replace(at))} onChange={replace(at)}
+        chip={{elsewhere,muted:!value?.explicit,open:()=>{if(typeof ref!=='string')visit(ref)},...value?.explicit&&(many||!field.required)&&{clear:()=>put(refs.filter((_,i)=>i!==at))}}}/>)}
       {(many||!refs.length)&&<Reference label={many?'Add to '+field.name:field.name} placeholder={many?'+ Add':'+ Choose'} target={target} chip={{elsewhere}}
-        onChange={next=>{if(next&&!refs.some(ref=>same(ref,next)))put([...refs,next])}}/>}</div>;
+        own={own(append)} onChange={append}/>}</div>;
   }
   function finish(field:Attribute,before:string,next?:string){
     if(!cell||cell.key!==field.key)return;
@@ -151,7 +160,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     }
     if(usable&&field.type==='boolean')return <Checkbox hideLabel label={name} checked={raw===true} mixed={raw===undefined} onChange={next=>void save(key,next)}/>;
     if(usable&&field.options)return <Combobox label={name} value={text} options={field.options.map(o=>({id:optionKey(o),name:optionName(o)}))}
-      onChange={next=>void save(key,next)}/>;
+      own={{...field.open&&{use:(next:string)=>void save(key,next)},add:next=>void lists.addOption(item,next).then(()=>save(key,next),(e:Error)=>notice(e.message)),edit:()=>lists.setUp(item)}} onChange={next=>void save(key,next)}/>;
     if(usable&&linksOf(field)&&opened!==key)return chips(row,raw);
     const shown=show(item,value);
     if(!usable)return shown;
@@ -176,7 +185,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
         const {field,item,value}=row,[label,Icon]=kinds[row.kind];
         const below=attributes.editable&&opened===field.key;
         return <Fragment key={field.key}><tr data-row={field.key} data-default={!value?.explicit||undefined}>
-          <th scope="row"><Icon size={14} aria-label={label}/><span>{field.name}</span></th>
+          <th scope="row"><Icon size={14} aria-label={label}/>{attributes.editable&&lists.available?<button type="button" className="lp-name" aria-label={'Set up '+field.name} title="Set up this field" onClick={()=>lists.setUp(item)}>{field.name}</button>:<span>{field.name}</span>}</th>
           <td>{control(row,index)}</td>
           {wide&&<><td><small>{single[row.kind]}</small></td><td><small title={'Defined in '+item.origin}>{value?.explicit?'Set here':value?.value!==undefined||value?.shared?'Default':'Empty'}</small></td></>}
           <td>{attributes.editable&&value?.state==='needs_review'&&<Button variant="icon" aria-label={'Change '+field.name} title="Change"

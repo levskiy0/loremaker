@@ -50,6 +50,8 @@ type PickerProps<T extends string> = {
   label:string, options:readonly Option<T>[],
   open?:boolean, onOpenChange?:(open:boolean)=>void,
   placeholder?:string, disabled?:boolean, id?:string, initialFocus?:boolean,
+  // What can be done with a text that is not in the list.
+  own?:{use?:(text:string)=>void,add?:(text:string)=>void,edit?:()=>void},
   remote?:{search:(text:string)=>void,previous?:()=>void,next?:()=>void,status?:string,display?:string}
 };
 type Multiple<T extends string> = { value:readonly T[], onChange:(value:T[])=>void };
@@ -88,9 +90,16 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
   const [requested,setCursor] = useState<number>();
   const isSelected = (id:T)=>props.multiple?props.value.includes(id):id===props.value;
   const selected = options.find(item=>isSelected(item.id));
-  const display = props.multiple?options.filter(item=>isSelected(item.id)).map(item=>item.name).join(', '):selected?.name;
+  const display = props.multiple?options.filter(item=>isSelected(item.id)).map(item=>item.name).join(', '):selected?.name??(props.own?.use&&props.value||undefined);
   const query = search.trim().toLowerCase();
-  const results = open ? props.remote ? options : options.filter(item=>item.name.toLowerCase().includes(query)) : [];
+  const found = open ? props.remote ? options : options.filter(item=>item.name.toLowerCase().includes(query)) : [];
+  const typed = search.trim(), extra:Option<T>[] = [];
+  if (open && typed && !found.some(item=>item.name.toLowerCase()===query)) {
+    if (props.own?.use) extra.push({id:':use' as T,name:'Use “'+typed+'”'});
+    if (props.own?.add) extra.push({id:':add' as T,name:'Add “'+typed+'” to the list'});
+  }
+  if (open && !typed && props.own?.edit) extra.push({id:':edit' as T,name:'Set up this list…'});
+  const results = extra.length ? [...found,...extra] : found;
   const start = selected ? options.indexOf(selected) : 0;
   const cursor = Math.min(requested ?? start,Math.max(0,results.length-1));
   const offset = pageStart(cursor);
@@ -116,6 +125,11 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
   }
   function choose(item:Option<T>) {
     if (item.disabled) return;
+    if (extra.includes(item)) {
+      toggle(false);
+      if (item.id===':use') props.own!.use!(typed); else if (item.id===':add') props.own!.add!(typed); else props.own!.edit!();
+      return;
+    }
     if (props.multiple) {
       props.onChange(isSelected(item.id)?props.value.filter(id=>id!==item.id):[...props.value,item.id]);
       return;
@@ -174,7 +188,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
             <div role="option" key={item.id} id={listId+'-'+(offset+i)}
               aria-label={item.detail?item.name:undefined} aria-description={item.detail}
               aria-disabled={item.disabled} aria-selected={isSelected(item.id)} aria-posinset={offset+i+1} aria-setsize={results.length}
-              data-active={offset+i===cursor} onPointerMove={()=>setCursor(offset+i)}
+              data-active={offset+i===cursor} data-extra={extra.includes(item)||undefined} onPointerMove={()=>setCursor(offset+i)}
               onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>
               <Swatch color={item.color}/><span>{item.name}{item.detail&&<small className="lk-option-detail">{item.detail}</small>}</span>
               {isSelected(item.id) && <Check size={16}/>}

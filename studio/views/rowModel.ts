@@ -7,7 +7,7 @@ export type TableView={id:string,name:string,category:string,source:'children'|'
 // A shared column (any) reads the same key from every category that has it.
 export type Binding=Column & {definition?:Attribute,any?:boolean};
 export type Change={ops:Operation[],undo:Operation[]};
-export type Cell={id:string,column:Binding,raw:string,base:string,error?:string,creating?:Entity,value?:Ref};
+export type Cell={id:string,column:Binding,raw:string,base:string,error?:string,creating?:Entity,value?:Ref|string};
 export type Paste={base:string,text:string,category:string,header?:boolean,mapping?:{layout:string,keys:string[]}};
 export type RowDraft={
   owner?:string,viewId?:string,category?:string,
@@ -71,6 +71,7 @@ function coerce(column:Binding,raw:string){
     default:{
       if(column.definition?.options){
         const option=column.definition.options.find(o=>optionKey(o)===value||optionName(o)===value);
+        if(!option&&column.definition.open)return value;
         if(!option)throw Error('Choose a listed option.');
         return optionKey(option);
       }
@@ -79,7 +80,7 @@ function coerce(column:Binding,raw:string){
   }
 }
 
-async function reference(client:SessionClient,project:string,base:string,text:string,rows:Entity[]){
+async function reference(client:SessionClient,project:string,base:string,text:string,rows:Entity[],open?:boolean):Promise<Ref|string|undefined>{
   if(!text)return;
   if(/^[a-z0-9][a-z0-9_-]{0,254}$/.test(text)){
     const result=await client.query({type:'page',ids:[text],fresh:true});
@@ -89,6 +90,7 @@ async function reference(client:SessionClient,project:string,base:string,text:st
   const result=await client.query({type:'page',exactName:text,limit:2,fresh:true});
   if(result.revision!==base)throw Error('STALE_BASE');
   const matches=[...result.items.map(row=>row.ref),...rows.filter(row=>row.name===text).map(row=>({project,id:row.id}))];
+  if(!matches.length&&open)return text;
   if(matches.length!==1)throw Error('Enter an entity ID or a unique name.');
   return matches[0];
 }
@@ -137,14 +139,15 @@ export async function pasteRows(client:SessionClient,project:string,base:string,
   const name=columns.findIndex(c=>c&&keyOf(c)==='name');
   if(name<0)throw Error('Map a column to Name.');
   const rows=cells.map(row=>({...newRow(category,parent),name:row[name]?.trim()??''}));
-  const refs=new Map<string,Promise<Ref|undefined>>();
+  const refs=new Map<string,Promise<Ref|string|undefined>>();
   for(const [i,row] of rows.entries()){
     for(const [j,column] of columns.entries()){
       if(!column)continue;
       const raw=cells[i][j]??'';
       try{
-        if(isReference(column)&&!refs.has(raw))refs.set(raw,reference(client,project,base,raw,rows));
-        const value=isReference(column)?await refs.get(raw):coerce(column,raw);
+        const open=!!column.definition?.open,known=open+raw;
+        if(isReference(column)&&!refs.has(known))refs.set(known,reference(client,project,base,raw,rows,open));
+        const value=isReference(column)?await refs.get(known):coerce(column,raw);
         Object.assign(row,setValue(row,column,value));
       }catch(e){throw Error('Row '+(i+(header?2:1))+' · '+column.label+' — '+(e as Error).message)}
     }

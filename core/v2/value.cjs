@@ -55,8 +55,12 @@ function targetError(ref, targets, ctx) {
       !accepts(target, targets, ctx.schema)) return 'TARGET_TYPE';
 }
 
+// An open list takes the person's own words beside what it offers.
+const ownWords = (field, value) => field.open === true && typeof value === 'string' && value.trim() !== '';
+
 function matches(field, value) {
   const { min, max, precision } = field.def;
+  if (ownWords(field, value)) return true;
   switch (field.type) {
     case 'text': case 'markdown': return typeof value === 'string';
     case 'boolean': return typeof value === 'boolean';
@@ -137,7 +141,7 @@ function read(field, raw, ctx, path, depth, explicit, segments = []) {
   }
   if (depth > 16) return invalid('DEPTH');
   if (!matches(field, value)) return invalid('NEEDS_REVIEW');
-  if (field.type === 'reference') {
+  if (field.type === 'reference' && isMap(value)) {
     if (result.explicit) ctx.onReference?.(value);
     const error = targetError(value, field.targets, ctx);
     // Only the editor may display an unresolved, structurally valid Ref.

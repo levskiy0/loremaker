@@ -22,7 +22,7 @@ test('a link is a chip: chosen in its cell, opened by the arrow, removed by the 
   await row('Head').getByRole('combobox',{name:'Head'}).click();
   // The list lies over the card. Nothing below the row moves and there is nothing to confirm.
   expect((await row('Head').boundingBox())!.height).toBe(height);
-  await expect(page.getByRole('option')).toHaveText([/^Ivar/,/^Mara/,/^Nera/],{useInnerText:true});
+  await expect(page.getByRole('option')).toHaveText([/^Ivar/,/^Mara/,/^Nera/,'Set up this list…'],{useInnerText:true});
   await page.getByRole('searchbox',{name:'Search Head'}).fill('Ner');
   await page.getByRole('option',{name:/^Nera/}).click();
   await expect(row('Head')).toContainText('Nera');

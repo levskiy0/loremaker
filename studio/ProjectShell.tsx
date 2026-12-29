@@ -23,7 +23,7 @@ import {Catalog} from './kit/Catalog';
 import {Workspace} from './Workspace';
 import {readDocument,type DefinitionKind,type Ref,type SessionClient,type Manifest,type Page} from './host';
 
-type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean,open?:{kind:DefinitionKind,id?:string}};
+type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean,open?:{kind:DefinitionKind,id?:string,field?:string}};
 const narrow=()=>typeof matchMedia!=='undefined'&&matchMedia('(max-width: 900px)').matches;
 const readSide=()=>{
   if(narrow())return false;
@@ -127,7 +127,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),editSchema:(kind:DefinitionKind,id?:string)=>edit('schema',{kind,id}),records:visible,search:openSearch,notice:setNotice};
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>edit('schema',{kind,id,field}),records:visible,search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;

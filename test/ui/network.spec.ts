@@ -128,7 +128,7 @@ test('a right drag pans, a stationary right click opens actions for that node',a
   await button(page,'Node 4').click({button:'right'});
   await expect(page.getByRole('menuitem',{name:'Add child'})).toBeVisible();
   await page.getByRole('menuitem',{name:'Rename'}).click();
-  await expect(page.getByLabel('Entity name',{exact:true})).toHaveValue('Node 4');
+  await expect(page.getByLabel('Entity name',{exact:true})).toHaveText('Node 4');
 });
 
 test('Connect opens a relation draft between the two nodes and writes nothing',async({fixture:{page,root}})=>{

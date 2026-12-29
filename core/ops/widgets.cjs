@@ -108,7 +108,7 @@ function widgetData(index, scope, input, { cursor, limit = 50 } = {}) {
       let found = owner.fields.get(first);
       for (const part of rest) found = found && childField(found, part);
       if (!found || !grant.attribute(first)) return unavailable('FIELD');
-      fields.set(key, { name: found.def.name ?? key, type: found.type, unit: found.def.unit, options: found.def.options, path: [first, ...rest] });
+      fields.set(key, { name: found.def.name ?? key, type: found.type, unit: found.def.unit, open: found.def.open, options: found.def.options, path: [first, ...rest] });
     }
     const type = key => fields.get(key).type;
     if ((['sum', 'trend'].includes(def.kind) && def.field && !numeric.has(type(def.field))) ||
@@ -156,7 +156,7 @@ function widgetData(index, scope, input, { cursor, limit = 50 } = {}) {
           const header = index.header(recordId);
           for (const key of referenced) {
             const value = fields.get(key).path.reduce((node, part) => node?.[part], header.attributes);
-            values[key] = isMap(value) && value.project === project ? target(value.id) : null;
+            values[key] = isMap(value) && value.project === project ? target(value.id) : typeof value === 'string' && fields.get(key).open ? value : null;
           }
         }
         records.push({ id: recordId, values });
@@ -176,7 +176,7 @@ function widgetData(index, scope, input, { cursor, limit = 50 } = {}) {
 
     function group(value, key) {
       if (value === undefined || value === null) return { key: null, label: null };
-      if (type(key) === 'reference') return { key: value.ref.id, label: value.name ?? value.ref.id };
+      if (type(key) === 'reference' && value.ref) return { key: value.ref.id, label: value.name ?? value.ref.id };
       if (key === 'category') return { key: value, label: index.header(value)?.name ?? value };
       return { key: value, label: described[key].options?.find(o => o.key === value)?.label ?? String(value) };
     }

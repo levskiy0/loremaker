@@ -246,3 +246,4 @@ dialog.lk-sheet::backdrop{background:#0709106b;backdrop-filter:none}
 .lk-number:has([aria-invalid=true]){box-shadow:inset 0 0 0 1.5px var(--lk-error)}
 .lk-kit .lk-number input[aria-invalid=true]:focus-visible{outline:2px solid var(--lk-focus);outline-offset:-2px}
 .lk-number .lk-icon{width:28px;min-height:28px;border-radius:5px;color:var(--lk-secondary);background:var(--lk-surface)}
+.lk-options [data-extra]{color:var(--lk-accent)}

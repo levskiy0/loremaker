@@ -4,6 +4,8 @@ export type EnumOption = string | {key:string,name?:string};
 export type Descriptor = {
   type:string, items?:Descriptor|string, values?:Descriptor|string, target?:string|string[],
   attributes?:Attribute[], options?:EnumOption[], required?:boolean, unique?:boolean,
+  // The person may type something that is not in the list.
+  open?:boolean,
   min?:number|string, max?:number|string, precision?:number, unit?:string, default?:unknown
 };
 export type Attribute = Descriptor & {name:string,key:string};

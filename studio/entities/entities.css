@@ -131,7 +131,8 @@
 .lk-kit .ld-text{display:block;width:calc(100% + 16px);margin-inline:-8px;padding:3px 8px;border-radius:var(--lk-radius);text-align:left;font:inherit;letter-spacing:inherit;color:inherit;cursor:text;white-space:normal;overflow-wrap:anywhere}
 .lk-kit .ld-text:hover{background:var(--lk-hover)}
 .li-identity>:is(h2,.ld-name){flex:1;min-width:0}
-.la-article .ld-name .le-name{font-size:32px}
+.lk-kit .ld-name .ld-text{white-space:pre-wrap;min-height:1.2em}
+.lk-kit .ld-name .ld-text:focus{outline:none;background:var(--lk-hover)}
 .lk-kit .ld-body{margin-top:9px;line-height:1.6;color:var(--lk-secondary)}
 .lk-kit .ld-body[data-empty],.lk-kit .ld-empty{color:var(--lk-muted)}
 .ld-article{margin-top:9px}
@@ -185,3 +186,5 @@
   .lp-frame[data-wide] :is(th,td):first-child:not([colspan]){position:sticky;left:0;z-index:2;width:min(150px,42cqw);padding-right:10px;background:var(--lk-workspace)}
   .lp-frame[data-wide] .lp-open .ld-value{position:sticky;left:0;width:100cqw}
 }
+.lk-kit .lp-name{padding:2px 6px;margin-left:-6px;border-radius:5px;font:inherit;color:inherit;text-align:left}
+.lp-name:hover{background:var(--lk-hover);color:var(--lk-text)}

@@ -84,3 +84,31 @@ test('on a phone the property table slides sideways and the names stay in sight'
   // Only the table slides, never the page.
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+
+test('the name is typed in the heading itself, which keeps its place, size and letters',async({fixture:{page,root}})=>{
+  const hero=make('entity','mara',{name:'Mara',category:'people'});
+  await put(root,[make('category','people',{name:'People'}),hero]);
+  await page.getByRole('treeitem',{name:'Mara'}).click();
+  const name=page.getByLabel('Entity name',{exact:true});
+  for(const [view,next] of [['Graph','Mara of the salt port'],['Wiki','Mara']]){
+    await page.getByRole('button',{name:view,exact:true}).click();
+    const look=()=>name.evaluate(node=>{const {x,y,height}=node.getBoundingClientRect(),{font,letterSpacing}=getComputedStyle(node);return [x,y,height,font,letterSpacing].join()});
+    const before=await look();
+    await name.click();
+    await expect(name).toBeFocused();
+    expect(await look()).toBe(before);
+    await name.fill(next);
+    await page.keyboard.press('Enter');
+    await expect.poll(async()=>(await stored(root,hero)).name).toBe(next);
+  }
+  // Pasted lines become one name, and an empty name is never saved.
+  await name.click();await page.keyboard.press('ControlOrMeta+a');
+  await name.evaluate(node=>{const data=new DataTransfer();data.setData('text/plain','Mara\nVey');node.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))});
+  await expect(name).toHaveText('Mara Vey');
+  await page.keyboard.press('Escape');
+  await expect(name).toHaveText('Mara');
+  await name.fill('');
+  await page.keyboard.press('Enter');
+  await expect(name).toHaveText('Mara');
+  expect((await stored(root,hero)).name).toBe('Mara');
+});

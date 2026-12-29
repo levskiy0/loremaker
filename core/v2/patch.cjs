@@ -325,6 +325,7 @@ function validateEntity(ctx, result, doc) {
 function checkDefaults(doc, ctx) {
   function check(def, value) {
     const type = typeof def === 'string' ? def : def.type;
+    if (type === 'reference' && def.open && typeof value === 'string') return;
     if (type === 'reference') {
       ctx.onReference?.(value);
       const target = def.target ?? 'entity';

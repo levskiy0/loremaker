@@ -25,7 +25,7 @@ function matches(type, value, decl) {
     case 'datetime': return datetime.safeParse(value).success;
     case 'reference': return isRef(value);
     case 'enum': return typeof value === 'string' &&
-      (!decl?.options || decl.options.some(o => (o?.key ?? o) === value));
+      (!decl?.options || decl.open || decl.options.some(o => (o?.key ?? o) === value));
     default: return textual.has(type) && typeof value === 'string';
   }
 }
@@ -46,7 +46,8 @@ function typed(decl, raw) {
     }
     if (typeof raw.unit === 'string' && raw.value !== undefined) ({ value, unit } = raw);
   }
-  const type = decl.type ?? infer(value);
+  // Own words in a list of records compare as words.
+  const type = decl.type === 'reference' && decl.open && typeof value === 'string' ? 'text' : decl.type ?? infer(value);
   if (value === undefined || value === null || !matches(type, value, decl)) return;
   return { value, type, unit };
 }

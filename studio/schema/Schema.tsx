@@ -6,7 +6,7 @@ import {readDocument,type DefinitionKind,type Operation,type Review,type Session
 import {SchemaContext,Navigation,Sheet,TextField,message,useDefinitions} from './controls';
 import {compactId,createDefinition,dependencies,groups,names,type Definition} from './model';
 import {CategoryEditor} from './CategoryEditor';
-import {TypeBuilder} from './TypeBuilder';
+import {OpenField,TypeBuilder} from './TypeBuilder';
 import {RelationEditor} from './RelationEditor';
 import {SchemaReview} from './SchemaReview';
 
@@ -37,7 +37,7 @@ function Directory({select,busy,error,diagram}:{diagram?:()=>void,select:(kind:D
 
 type Props={client:SessionClient,base:string,project:string,editable:boolean,create:boolean,
   // Opened on one definition, from the diagram.
-  open?:{kind:DefinitionKind,id?:string},diagram?:()=>void,close:()=>void,saved:(message:string)=>void};
+  open?:{kind:DefinitionKind,id?:string,field?:string},diagram?:()=>void,close:()=>void,saved:(message:string)=>void};
 type Preview={diff:Review,ops:Operation[],doc:Definition,offset:number};
 export function Schema({client,base,project,editable,create,open,diagram,close,saved}:Props) {
   const [draft,setDraft]=useState<Definition|undefined>(()=>create?createDefinition('category'):open&&!open.id?createDefinition(open.kind):undefined);
@@ -128,9 +128,9 @@ export function Schema({client,base,project,editable,create,open,diagram,close,s
     {!create&&!open&&<Sheet title="Schema" icon={Boxes} onClose={close} busy={busy}>
       <Directory select={select} diagram={diagram} busy={busy||!editable} error={draft?'':error}/>
     </Sheet>}
-    {draft&&(draft.kind==='type'?<TypeBuilder draft={draft} {...settings}/>:
+    <OpenField.Provider value={open?.field}>{draft&&(draft.kind==='type'?<TypeBuilder draft={draft} {...settings}/>:
       draft.kind==='relation'?<RelationEditor draft={draft} {...settings}/>:
-        <CategoryEditor category={draft} client={client} {...settings}/>)}
+        <CategoryEditor category={draft} client={client} {...settings}/>)}</OpenField.Provider>
     {preview&&<SchemaReview diff={preview.diff} summary={preview.doc.name} offset={preview.offset} busy={busy}
       onConfirm={()=>run(()=>commit(preview))} error={settings.error} onPage={paginate}
       onCancel={()=>{setPreview(undefined);setError('');restore(submit.current)}}/>}

@@ -116,10 +116,10 @@ test('one key across three views',async({fixture:studio})=>{
   await draft.fill('Unsaved');
   await write(root,{...updated,name:'From disk'});
   await expect(page.locator('.la-canvas').getByRole('button',{name:'From disk'})).toBeVisible();
-  await expect(draft).toHaveValue('Unsaved');
+  await expect(draft).toHaveText('Unsaved');
   await draft.press('Enter');
   await expect(page.getByRole('alert')).toContainText('changed somewhere else');
-  await expect(draft).toHaveValue('Unsaved');
+  await expect(draft).toHaveText('Unsaved');
   expect((await entities()).find(doc=>doc.id===original.id).name).toBe('From disk');
   await draft.press('Escape');
   await click('Open in Wiki');

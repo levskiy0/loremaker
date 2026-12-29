@@ -69,7 +69,8 @@ function constraints(def, type, path) {
   const { required, unique, precision, unit, min, max } = def;
   if ((required !== undefined && typeof required !== 'boolean') ||
       (unique !== undefined && typeof unique !== 'boolean') ||
-      (unit !== undefined && typeof unit !== 'string')) fail('INVALID_FIELD', path);
+      (unit !== undefined && typeof unit !== 'string') ||
+      (def.open !== undefined && (typeof def.open !== 'boolean' || !['enum', 'reference'].includes(type)))) fail('INVALID_FIELD', path);
   if (precision !== undefined && (type !== 'decimal' || !Number.isSafeInteger(precision) || precision < 0)) {
     fail('INVALID_PRECISION', path);
   }
@@ -118,6 +119,7 @@ function compileSchema(definitions) {
     if (!named && !primitives.has(name)) fail('UNKNOWN_TYPE', path + '.' + name);
     const field = named ? { ...named, def, path } : { def, type: name, path };
     constraints(def, field.type, path);
+    if (def.open !== undefined) field.open = def.open;
     if (name === 'enum') {
       const keys = new Set();
       for (const option of list(def.options, path)) {

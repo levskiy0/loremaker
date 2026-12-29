@@ -49,10 +49,10 @@ export function TextField({label,hint,value,onChange,initial,error,unit,stepper,
       unit?<div className="lk-affixed">{input}<span>{unit}</span></div>:input}
   </Field>;
 }
-export function Select({label,hint,value,options,onChange}:{label:string,hint?:string,value?:string,options:Option[],onChange:(id:string)=>void}){
+export function Select({label,hint,value,options,onChange,own}:{own?:ComponentProps<typeof Combobox>['own'],label:string,hint?:string,value?:string,options:Option[],onChange:(id:string)=>void}){
   const id=useId();
   return <Field label={label} hint={hint} htmlFor={id}>
-    <Combobox id={id} label={label} value={value??''} options={options} onChange={onChange}/>
+    <Combobox id={id} label={label} value={value??''} options={options} onChange={onChange} own={own}/>
   </Field>;
 }
 // Names identify definitions. A shortened ID only separates equal names.

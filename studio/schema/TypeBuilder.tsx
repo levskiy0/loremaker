@@ -10,6 +10,8 @@ import {templateFields,renderTemplate} from './template';
 
 // The value resolver checks uniqueness only for named members with a
 // category origin. Propagate relation scope through nested composites.
+// The field to open at once when its list is set up from a record.
+export const OpenField=createContext<string|undefined>(undefined);
 export const FieldScope=createContext<'category'|'relation'>('category');
 
 const choices=Object.entries(primitiveNames).map(([id,name])=>({id,name}));
@@ -76,6 +78,26 @@ function InlineType({onSave,...props}:EditorProps){
   return <SchemaContext.Provider value={context}><TypeBuilder {...props} inline onSave={apply}/></SchemaContext.Provider>;
 }
 
+const fillable=(type:string)=>['text','enum','reference'].includes(type);
+// The same choice in plain words: type anything, pick from a list, or both.
+function Filling({value,onChange}:{value:Descriptor,onChange:(next:Descriptor)=>void}){
+  const listed=value.type!=='text',way=!listed?'text':value.open?'both':'list';
+  const {items,values,attributes,default:_,...base}=value;
+  function fill(way:string){
+    if(way==='text'){const {options,target,open,...rest}=base;onChange({...rest,type:'text'})}
+    else onChange({...base,type:listed?value.type:'enum',open:way==='both'||undefined});
+  }
+  return <>
+    <Field label="Filled in"><RadioGroup segmented label="Filled in" value={way} onChange={fill}
+      options={[{id:'text',name:'Any text'},{id:'list',name:'From a list'},{id:'both',name:'List or own text'}]}/></Field>
+    {listed&&<Field label="The list"><RadioGroup segmented label="The list" value={value.type} onChange={type=>{
+      if(type===value.type)return;
+      const {options,target,...rest}=base;
+      onChange({...rest,type});
+    }} options={[{id:'enum',name:'Written here'},{id:'reference',name:'Records'}]}/></Field>}
+  </>;
+}
+
 function ValueEditor({value,onChange,label='Field type',depth=0}:{
   value:Descriptor,onChange:(next:Descriptor)=>void,label?:string,depth?:number
 }){
@@ -84,13 +106,14 @@ function ValueEditor({value,onChange,label='Field type',depth=0}:{
   const patch=(next:Partial<Descriptor>)=>onChange({...value,...next});
   const change=(type:string)=>{
     if(type===value.type)return;
-    const {items,values,attributes,options,target,precision,min,max,unit,default:initial,...common}=value;
+    const {items,values,attributes,options,open,target,precision,min,max,unit,default:initial,...common}=value;
     onChange({...common,type,...(type==='list'?{items:'text'}:type==='map'?{values:'text'}:{})});
   };
   const nested=value.type==='list'?'items':value.type==='map'?'values':undefined;
   const inline=staged.map(({id,name})=>({id,name}));
   return <>
     <DefinitionPicker kind="type" label={label} value={value.type} options={[...choices,...inline]} onChange={change}/>
+    {fillable(value.type)&&<Filling value={value} onChange={onChange}/>}
     <div className="ls-end"><Button onClick={()=>setCreating(createDefinition('type'))}><Plus size={15}/>New type</Button></div>
     {creating&&<InlineType draft={creating} onCancel={()=>setCreating(undefined)} onSave={doc=>{
       stage(doc);change(doc.id);setCreating(undefined);
@@ -120,9 +143,9 @@ function FieldForm({draft,onSave,onCancel,existing}:{draft:Attribute,onSave:(fie
       onChange={name=>setField({...field,name,key:keyEdited?field.key:keyFor(name)})}/>
     <TextField label="Field key" value={field.key} error={keyError} required readOnly={existing}
       onChange={key=>{setKeyEdited(true);setField({...field,key})}}/>
-    <SchemaContext.Provider value={context}>
+    <OpenField.Provider value={undefined}><SchemaContext.Provider value={context}>
       <ValueEditor value={field} onChange={next=>setField({...next,name:field.name,key:field.key})}/>
-    </SchemaContext.Provider>
+    </SchemaContext.Provider></OpenField.Provider>
   </Sheet>;
 }
 
@@ -141,7 +164,10 @@ export function Fields({fields=[],onChange,title='Fields',single=false,validatio
   fields?:Attribute[],title?:string,onChange:(fields:Attribute[])=>void,single?:boolean,validation?:boolean
 }){
   const scope=useContext(FieldScope);
+  const wanted=useContext(OpenField),at=fields.findIndex(field=>field.key===wanted);
   const [editing,setEditing]=useState<{index:number,draft:Attribute}>();
+  // The panel below has to stand before a second one opens over it.
+  useEffect(()=>{if(at>=0)setEditing({index:at,draft:fields[at]})},[]);
   const [start,setStart]=useState(0);
   const {staged}=useSchema();
   const offset=Math.min(start,pageStart(fields.length-1));
@@ -251,7 +277,8 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
         options={[{id:'composite',name:'Composite'},{id:'enum',name:'Enum'}]} onChange={type=>{
           if(type!==(enumeration?'enum':'composite'))update({type,attributes:undefined,options:undefined,display:undefined});
         }}/>
-      {enumeration?<EnumOptions value={doc.options} onChange={options=>update({options})}/>:
+      {enumeration?<><EnumOptions value={doc.options} onChange={options=>update({options})}/>
+        <Switch label="Allow own text" checked={!!doc.open} onChange={open=>update({open:open||undefined})}/></>:
         <Fields fields={doc.attributes} onChange={attributes=>update({attributes})}/>}
     </>}
     {tab==='Appearance'&&<>
