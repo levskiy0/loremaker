@@ -95,3 +95,58 @@ test('nested filters retain decimal drafts and cannot save incomplete numbers',a
   await expect(button('Nested values')).toBeVisible();
   expect(failures).toEqual([]);
 });
+
+test('typed labels and comparison choices survive member paging and filter edits',async({fixture})=>{
+  const {page,root}=fixture;
+  const incomplete:string[]=[];
+  page.on('request',request=>{
+    if(request.url().endsWith('/query')&&request.postDataJSON()?.view?.groupBy==='attributes.')incomplete.push(request.url());
+  });
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const field=(name:string)=>page.getByLabel(name,{exact:true});
+  const groupBy=page.getByRole('combobox',{name:'Group by',exact:true});
+  async function group(value:string){
+    await groupBy.click();
+    await page.getByRole('option',{name:value,exact:true}).click();
+  }
+  const values=['0','false',0,false,'0 (number)','false (boolean)','number:0','boolean:false','"0"','x','y','z'];
+  await expect(button('Create category')).toBeVisible();
+  for(const item of [
+    ...['text','number','boolean'].map(type=>({kind:'category',id:'type-'+type,name:type,
+      attributes:[{key:'value',name:'Value',type}]})),
+    ...values.map((value,i)=>({kind:'entity',id:'item-'+i,name:'Item '+i,attributes:{value},
+      category:'type-'+(typeof value==='string'?'text':typeof value),tags:i?['visible']:['visible','first']})),
+    {kind:'cohort',id:'all',name:'Universe',filter:{op:'tag',value:'visible'}},
+    {kind:'cohort',id:'first',name:'Example',filter:{op:'tag',value:'first'}}
+  ]){
+    const file=join(root,pathFor(item));
+    await mkdir(dirname(file),{recursive:true});
+    await writeFile(file,formatDoc({lore:2,...item,body:''}));
+  }
+  await expect(button('Item 0')).toBeVisible();
+  await button('Cohorts').click();
+  await button('Universe').click();
+  await group('Attribute');
+  await field('Group field').fill('attributes.');
+  await field('Group field').fill('attributes.value');
+  await expect.soft(page.getByText('0 · 1',{exact:true})).toBeVisible();
+  expect.soft(incomplete).toEqual([]);
+  await button('Next members').click();
+  await expect(button('Previous members')).toBeEnabled();
+  await expect(groupBy).toHaveText('Attribute');
+  await expect(field('Group field')).toHaveValue('attributes.value');
+  for(const value of values)await expect(page.getByText(JSON.stringify(value)+' · 1',{exact:true})).toBeVisible();
+  await group('Cohort');
+  await page.getByText('Compare cohorts',{exact:true}).click();
+  await button('Example').click();
+  await expect(page.getByText('Example · 1',{exact:true})).toBeVisible();
+  await button('Previous members').click();
+  await expect(button('Next members')).toBeEnabled();
+  await expect(groupBy).toHaveText('Cohort');
+  await expect(page.getByText('Example · 1',{exact:true})).toBeVisible();
+  await field('Tag').fill('');
+  await expect(button('Save cohort')).toBeDisabled();
+  await field('Tag').fill('first');
+  await expect(page.getByText('Universe · 1',{exact:true})).toBeVisible();
+  await expect(page.getByText('Example · 1',{exact:true})).toBeVisible();
+});

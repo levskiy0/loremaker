@@ -51,7 +51,10 @@ function resolveCohort(index, context, input) {
     if (!isId(input)) fail('INVALID_QUERY');
     if (!context.document(input)) fail('NOT_FOUND');
     doc = index.header(input);
-    if (doc.kind !== 'cohort') fail('NOT_FOUND');
+    // A document grant alone does not disclose a saved selection. Check
+    // even malformed definitions before validation can reveal their shape.
+    if (doc.kind !== 'cohort' || ['members', 'filter'].some(key =>
+        Object.hasOwn(doc, key) && !context.grant.field(key))) fail('NOT_FOUND');
   }
   validateCohort(doc);
   return doc;
@@ -78,7 +81,8 @@ function projection(context) {
     if (columns.has(key)) {
       if (!grant.field(key)) return 'NULL';
       const column = columns.get(key);
-      return compare ? compare(column, '0') : column;
+      if (compare) return compare(column, '0');
+      return key === 'order' ? column : `json_quote(${column})`;
     }
     const path = key.replace(/^attributes\./, '');
     if (!grant.attribute(splitPath(path)[0])) return 'NULL';
@@ -86,8 +90,10 @@ function projection(context) {
     const column = 'coalesce(f.text,f.number)';
     const boolean = "f.type='boolean'";
     if (compare) return 'EXISTS(SELECT 1 FROM facets f WHERE ' + where + ' AND ' + compare(column, boolean) + ')';
-    return `(SELECT CASE WHEN ${boolean} THEN iif(f.number,'true','false') ELSE ${column} END
-      FROM facets f WHERE ${where})`;
+    // Encode text and booleans as JSON scalars while retaining numbers
+    // as native SQLite doubles. Thus false, 0 and their text forms differ.
+    return `(SELECT CASE WHEN ${boolean} THEN iif(f.number,'true','false')
+      WHEN f.text IS NOT NULL THEN json_quote(f.text) ELSE f.number END FROM facets f WHERE ${where})`;
   }
 
   function predicate(q) {

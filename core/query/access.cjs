@@ -32,8 +32,9 @@ function allow(value) {
 // Keep built-in permissions distinct from same-named category attributes.
 // Existing unambiguous grants such as "sku" still authorize that attribute.
 // "attributes.name" permits just the category value, never a document title.
+// Likewise, "members" and "filter" refer to saved cohort metadata.
 const reserved = new Set(['id', 'kind', 'lore', 'project', 'name', 'body', 'tags', 'aliases', 'category',
-  'parent', 'order', 'icon', 'art', 'field', 'attributes', 'relations', 'links', 'audience', 'audiences']);
+  'parent', 'order', 'icon', 'art', 'field', 'attributes', 'relations', 'links', 'members', 'filter', 'audience', 'audiences']);
 function fieldRules(fields) {
   const allFields = fields === '*';
   const plain = allFields ? '*' : Object.freeze(fields.filter(key => !key.startsWith('attributes.')));

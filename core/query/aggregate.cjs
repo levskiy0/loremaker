@@ -90,8 +90,8 @@ function aggregate(index, scope, view) {
     for (const [id, , selected, ...values] of scan.rows(columns, null, explicit)) {
       if (++visited > scanLimit) return pending;
       if (!selected) continue;
-      const matches = cohorts ? groups.filter((_, i) => values[i])
-        : values[0] === null ? [] : [bucket(String(values[0]))];
+      const scalar = typeof values[0] === 'string' ? JSON.parse(values[0]) : values[0];
+      const matches = cohorts ? groups.filter((_, i) => values[i]) : scalar === null ? [] : [bucket(scalar)];
       if (!matches.length) continue;
       membership.set(id, matches);
       for (const group of matches) group.count++;
@@ -107,13 +107,19 @@ function aggregate(index, scope, view) {
       // each selected source exactly once, then fan out to bucket pairs.
       const table = graph ? 'temp.graph_edges' : 'edges';
       const permittedType = graph ? 'AND EXISTS(SELECT 1 FROM temp.graph_docs d WHERE d.id=e.type)' : '';
-      const sql = `WITH selected AS MATERIALIZED (SELECT value AS id FROM json_each(?))
-        SELECT e.source,e.target FROM selected s CROSS JOIN ${table} e ON e.project=? AND e.source=s.id
-        WHERE e.targetProject=? AND e.target IN (SELECT id FROM selected) ${permittedType} LIMIT 4001`;
-      let visits = 0;
+      // Count every permitted outgoing candidate against the walk budget,
+      // even when its target is outside the filter. Scoped edges already
+      // restrict both endpoints, and permittedType gates the definition.
+      const outgoing = graph ? 'graph_outgoing' : 'outgoing';
+      const sql = `SELECT e.source,e.target FROM json_each(?) s
+        CROSS JOIN ${table} e INDEXED BY ${outgoing} ON e.project=? AND e.source=s.value
+        WHERE e.targetProject=? ${permittedType} LIMIT 4001`;
+      let candidates = 0, visits = 0;
       for (const { source, target } of db.prepare(sql).iterate(JSON.stringify([...membership.keys()]), project, project)) {
-        if (++total > 4000) return pending;
+        if (++candidates > 4000) return pending;
         const from = membership.get(source), to = membership.get(target);
+        if (!to) continue;
+        total++;
         for (const group of new Set([...from, ...to])) group.edges++;
         for (const a of from) for (const b of to) {
           if (++visits > 100000) return pending;

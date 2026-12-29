@@ -148,22 +148,30 @@ function Directory({choose,exclude}:{choose:(ref:Ref)=>void,exclude?:string}){
   </>;
 }
 
-function Groups({cohort,name}:{cohort:Cohort,name:string}){
+function Groups({cohort,name,ready}:{cohort:Cohort,name:string,ready:boolean}){
   const [mode,setMode]=useState('category');
   const [field,setField]=useState('');
   const [compare,setCompare]=useState<string[]>([]);
+  const attribute=field.replace(/^attributes\./,'');
   const view:GroupView=mode==='cohort'?{groupBy:'cohort',cohorts:[cohort,...compare]}:
-    {groupBy:mode==='category'?mode:field?'attributes.'+field.replace(/^attributes\./,''):'',cohort};
-  const result=useRequest(view.groupBy?{type:'aggregate',view}:undefined);
+    {groupBy:mode==='category'?mode:attribute.trim()?'attributes.'+attribute:'',cohort};
+  const result=useRequest(ready&&view.groupBy?{type:'aggregate',view}:undefined);
   const names=useRequest(mode==='cohort'&&compare.length?{type:'definitions',kind:'cohort',ids:compare}:undefined);
-  const display=(id:string)=>mode!=='cohort'?id:id===cohort.id?name||'This cohort':
-    names?.data?.items.find(item=>item.ref.id===id)?.name??id;
   const data=result?.data;
+  const mixed=new Set(data?.buckets.map(group=>typeof group.id)).size>1;
+  function display(id:Scalar){
+    if(mode!=='cohort')return mixed?JSON.stringify(id):String(id);
+    if(id===cohort.id)return name||'This cohort';
+    return names?.data?.items.find(item=>item.ref.id===id)?.name??String(id);
+  }
   return <div className="ls-section">
     <h3>Relationships</h3>
     <Select label="Group by" options={options({category:'Category',attribute:'Attribute',cohort:'Cohort'})}
       value={mode} onChange={setMode}/>
-    {mode==='attribute'&&<TextField label="Group field" value={field} placeholder="region" onChange={setField}/>}
+    {mode==='attribute'&&<>
+      <TextField label="Group field" value={field} placeholder="region" onChange={setField}/>
+      {!view.groupBy&&<p role="status">Enter an attribute key to group members.</p>}
+    </>}
     {mode==='cohort'&&<>
       {compare.map(id=><Button key={id} onClick={()=>setCompare(compare.filter(key=>id!==key))}>
         {display(id)}<X size={14}/></Button>)}
@@ -174,7 +182,7 @@ function Groups({cohort,name}:{cohort:Cohort,name:string}){
     {result?.error&&<p role="alert">Grouping unavailable. Check the field or cohort.</p>}
     {data&&(data.pending?<p>Count pending. Narrow the filter to calculate relationships.</p>:<>
       <p>{data.total} distinct {data.total===1?'relationship':'relationships'} between grouped members.</p>
-      <ul>{data.buckets.map(b=><li key={b.id}>{display(b.id)} · {b.count}</li>)}</ul>
+      <ul>{data.buckets.map(b=><li key={JSON.stringify(b.id)}>{display(b.id)} · {b.count}</li>)}</ul>
       <ul>{data.pairs.map(p=><li key={JSON.stringify([p.source,p.target])}>{display(p.source)} → {display(p.target)} · {p.count}</li>)}</ul>
       {data.truncated&&<p>Some groups or connections are hidden. Narrow the filter to see more detail.</p>}
     </>)}
@@ -255,8 +263,8 @@ function CohortForm({client,onSelect,draft,back}:{draft:Draft,back:()=>void}&Pro
           onClick={()=>onSelect(ref.id)}><span>{name??ref.id}</span><ChevronRight size={14}/></Button>)}
         {!page.data.items.length&&page.next&&<p>No matches on this page. Continue to the next page.</p>}
         <More {...page} label="members"/>
-        <Groups cohort={cohort} name={name}/>
       </>}
+      <Groups cohort={cohort} name={name} ready={!!page.data}/>
     </div>
   </Sheet>;
 }

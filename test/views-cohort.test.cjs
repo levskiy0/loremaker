@@ -318,3 +318,94 @@ test('missing or stale overview data uses scoped SQL until the next full build',
     assert.equal(aggregate(index, { ...scope, epoch: 3 }, view).total, 0);
   } finally { writer.close(); }
 });
+
+test('saved cohort fields need their own grants before validation, selection and comparison', async t => {
+  const { index, scope } = await fixture(t, server('s'),
+    { kind: 'category', id: 'metadata', attributes: [
+      { key: 'filter', name: 'Filter', type: 'text' }, { key: 'members', name: 'Members', type: 'text' }
+    ] },
+    { kind: 'entity', id: 'custom', category: 'metadata', attributes: { filter: 'hidden', members: 'hidden' } },
+    { kind: 'cohort', id: 'list', members: [ref('s'), ref('a')] },
+    { kind: 'cohort', id: 'query', filter: europe },
+    { kind: 'cohort', id: 'invalid-list', members: false },
+    { kind: 'cohort', id: 'invalid-query', filter: {} });
+  const read = (...fields) => ({ ...scope, allowedFields: ['category', 'relations', 'name', 'region', ...fields] });
+  const team = { id: 'teams', members: [ref('a')] };
+  for (const [id, field, other, inline, expected] of [
+    ['list', 'members', 'filter', { members: [ref('s'), ref('a')] }, ['a', 's']],
+    ['query', 'filter', 'members', { filter: europe }, ['s']]
+  ]) {
+    const custom = 'attributes.' + field;
+    const allowed = read(field), denied = read(other, custom);
+    const privateValue = { filter: eq(custom, 'hidden') };
+    assert.deepEqual(ids(members(index, allowed, privateValue)), []);
+    assert.deepEqual(aggregate(index, allowed, { groupBy: custom }).buckets, []);
+    for (const grant of [scope, denied]) {
+      assert.deepEqual(ids(members(index, grant, privateValue)), ['custom']);
+      assert.equal(aggregate(index, grant, { groupBy: custom }).buckets[0].id, 'hidden');
+    }
+    assert.deepEqual(ids(members(index, scope, id)), expected);
+    const view = { groupBy: 'category', cohort: id };
+    const comparison = { groupBy: 'cohort', cohorts: [id, team] };
+    assert.deepEqual(ids(members(index, allowed, id)), expected);
+    assert.equal(aggregate(index, allowed, view).total, id === 'list' ? 1 : 0);
+    assert.equal(aggregate(index, allowed, comparison).total, 1);
+    for (const saved of [id, 'invalid-' + id]) {
+      assert.throws(() => members(index, denied, saved), /NOT_FOUND/);
+      assert.throws(() => aggregate(index, denied, { ...view, cohort: saved }), /NOT_FOUND/);
+      assert.throws(() => aggregate(index, denied, { ...comparison, cohorts: [saved, team] }), /NOT_FOUND/);
+    }
+    assert.throws(() => members(index, allowed, 'invalid-' + id), /INVALID_QUERY/);
+    assert.deepEqual(ids(members(index, denied, inline)), expected);
+    assert.equal(aggregate(index, denied, { ...comparison, cohorts: [{ id, ...inline }, team] }).total, 1);
+    assert.deepEqual(ids(members(index, allowed, id)), expected);
+  }
+});
+
+test('typed scalar groups and directed pairs keep numeric, boolean and textual identities distinct', async t => {
+  const values = ['0', 'false', 0, false, '0 (number)', 'false (boolean)', 'number:0', 'boolean:false', '"0"'];
+  const docs = ['text', 'number', 'boolean'].map(type => ({
+    kind: 'category', id: 'type-' + type, attributes: [{ name: 'Value', key: 'value', type }]
+  }));
+  const rows = values.map((value, i) => ({
+    kind: 'entity', category: 'type-' + (typeof value === 'string' ? 'text' : typeof value),
+    id: 'v' + i, attributes: { value },
+    relations: [{ id: 'edge', type: 'owner', target: ref('v' + ((i + 1) % values.length)), weight: 3 }]
+  }));
+  const { index, scope } = await fixture(t, ...docs, ...rows);
+  for (const grant of [scope, { ...scope, allowedFields: ['value', 'relations'] }]) {
+    const view = { groupBy: 'attributes.value' };
+    const result = aggregate(index, grant, view);
+    assert.deepEqual(result.buckets.map(b => b.id), values);
+    assert.equal(result.buckets.every(b => b.count === 1 && b.edges === 2), true);
+    assert.equal(result.total, 9);
+    assert.deepEqual(result.pairs.map(p => [p.source, p.target, p.count]), values.map((id, i) =>
+      [id, values[(i + 1) % values.length], 1]));
+    assert.deepEqual(aggregate(index, grant, view), result);
+  }
+});
+
+test('dynamic aggregation budgets outgoing candidates before testing selected targets and after authorization', async t => {
+  const sources = Array.from({ length: 8 }, (_, i) => server('s' + i, {}, 'a', {
+    relations: Array.from({ length: 500 }, (_, j) => ({ id: 'edge-' + j, type: 'owner', target: ref('b'), weight: 2 }))
+  }));
+  const extra = server('extra', {}, 'a', {
+    relations: [{ id: 'loop', type: 'owner', target: ref('extra'), weight: 1 }]
+  });
+  const { index, scope } = await fixture(t, ...sources, extra);
+  const view = { groupBy: 'category', filter: eq('category', 'server') };
+  const grants = { ...scope, allowedFields: ['category', 'relations'] };
+  for (const grant of [scope, grants]) {
+    const over = aggregate(index, grant, view);
+    assert.deepEqual([over.pending, over.total, over.pairs, over.buckets], [true, null, [], []]);
+    const exact = aggregate(index, grant, { groupBy: 'category', cohort: { members: sources.map(s => ref(s.id)) } });
+    assert.deepEqual([exact.pending, exact.total], [false, 0]);
+  }
+  const small = aggregate(index, { ...grants, audiences: ['public'] }, view);
+  assert.deepEqual([small.pending, small.total, small.pairs], [false, 1, [{ source: 'server', target: 'server', count: 1 }]]);
+  const hiddenType = aggregate(index, { ...grants, allowedDocuments: {
+    p: [...sources.map(s => s.id), 'b', 'extra']
+  } }, view);
+  assert.deepEqual([hiddenType.pending, hiddenType.total], [false, 0]);
+  assert.equal(aggregate(index, scope, { groupBy: 'category' }).total, 4001);
+});
