@@ -122,10 +122,15 @@ test('an external revision pauses the staged appearance and preserves coordinate
   if(host==='browser'){
     await page.addInitScript(()=>{
       const send=window.fetch;
-      window.fetch=(url,init)=>{
+      let resume:Promise<void>|undefined;
+      window.fetch=async(url,init)=>{
         if(url!=='/api/v2/events')return send(url,init);
+        if(resume)await resume;
         const stop=new AbortController();
-        window.addEventListener('disconnect',()=>stop.abort(),{once:true});
+        window.addEventListener('disconnect',()=>{
+          resume=new Promise(resolve=>window.addEventListener('resume',()=>resolve(),{once:true}));
+          stop.abort();
+        },{once:true});
         return send(url,{...init,signal:AbortSignal.any([stop.signal,init!.signal!])});
       };
     });
@@ -146,6 +151,12 @@ test('an external revision pauses the staged appearance and preserves coordinate
     await expect(button('Retry')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(x).toHaveCount(0);
+    await button('Commands').click();
+    await page.getByRole('option',{name:'UI kit'}).click();
+    const back=page.getByRole('link',{name:'Back to project'});
+    await expect(back).toBeVisible();
+    await page.evaluate(()=>window.dispatchEvent(new Event('resume')));
+    await back.click();
     await expect(button('Retry')).toHaveCount(0,{timeout:8000});
     await expect(x).toHaveValue('-17.25');
   }
@@ -275,4 +286,41 @@ test('a compact round preview omits the resting caption',async({fixture:{page,ro
   await expect(caption).toBeHidden();
   await button('Reset placement').click();
   await expect(caption).toBeVisible();
+});
+
+test('deleting a derived node releases its own dragged point and preserves a colliding explicit placement',async({fixture:{page,root}})=>{
+  const path=join(root,'project.md');
+  const project=parseDoc('project.md',await readFile(path));
+  const explicit={id:'d-'+project.id.length+'-'+project.id+'-lamp',ref:{project:project.id,id:'second'}};
+  const lamp={kind:'entity',id:'lamp',category:'tools',name:'Lamp',order:0};
+  await seed(root,[{kind:'category',id:'tools',name:'Tools'},lamp,
+    {kind:'entity',id:'second',category:'tools',name:'Second',order:1}]);
+  const updated=formatDoc({...project,graph:{view:{mode:'graph',layout:'manual'},placements:[explicit]}});
+  await writeFile(path,updated);
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const first=button('Lamp'),second=button('Second');
+  await expect(second).toHaveAttribute('data-placement-key',JSON.stringify([project.id,explicit.id]));
+  const drag=async(name:string)=>{
+    const box=(await button(name).boundingBox())!;
+    const x=box.x+box.width/2,y=box.y+box.height/2;
+    await page.mouse.move(x,y);
+    await page.mouse.down();
+    await page.mouse.move(x+60,y+35,{steps:4});
+    await page.mouse.up();
+  };
+  await expect(first).toHaveCSS('left','0px');
+  await drag('Lamp');
+  await expect(first).toHaveCSS('left','60px');
+  await drag('Second');
+  const point=await second.evaluate(node=>node.style.left);
+  await first.press('Enter');
+  await button('Delete').click();
+  await button('Delete entity').click();
+  await expect(page.getByText('Entity deleted')).toBeVisible();
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveCSS('left',point);
+  expect(await readFile(path)).toEqual(updated);
+  await seed(root,[lamp]);
+  await expect(first).toHaveCSS('left','0px');
+  await expect(second).toHaveCSS('left',point);
 });

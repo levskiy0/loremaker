@@ -220,13 +220,13 @@ function settings(data:unknown):GraphSettings|undefined{
   return graph;
 }
 
-export function GraphProvider({client,checking,disconnected,children}:{
-  client:SessionClient,checking:boolean,disconnected:boolean,children:ReactNode
+export function GraphProvider({client,active,checking,disconnected,children}:{
+  client:SessionClient,active:boolean,checking:boolean,disconnected:boolean,children:ReactNode
 }){
   const {base,editable,project}=useSchema();
-  const {view,notice,place,positions}=useWorkspace();
+  const {notice,place,positions}=useWorkspace();
   const [editor,setEditor]=useState<Target & {graph:GraphSettings,base:string}>();
-  const enabled=!disconnected&&editable&&view==='Graph';
+  const enabled=active&&!disconnected&&editable;
   const header=useRequest(enabled?{type:'get',ref:{project,id:project}}:undefined)?.data?.header;
   const graph=useMemo(()=>header?.kind==='project'?settings(header.graph):undefined,[header]);
   const writable=useRef(false);
@@ -236,9 +236,9 @@ export function GraphProvider({client,checking,disconnected,children}:{
     writable.current=current;
     return ()=>{writable.current=false};
   },[current]);
-  // Keep draft state off the DOM while disconnected. A fresh manifest
-  // must verify the same project and editing grant before remounting the form.
-  const retain=view==='Graph'&&(disconnected||checking||sameProject&&editable);
+  // Navigation can hide the form while reconnecting. Keep the draft in
+  // memory until a fresh manifest verifies the project and editing grant.
+  const retain=disconnected||checking||(sameProject&&editable);
   useEffect(()=>{if(!retain)setEditor(undefined)},[retain]);
   async function save(next:GraphSettings){
     if(!editor||!writable.current)throw Error('STALE_BASE');
@@ -254,7 +254,7 @@ export function GraphProvider({client,checking,disconnected,children}:{
   return <GraphContext.Provider value={{graph:graph??empty,open:graph?target=>setEditor({...target,graph,base}):undefined}}>
     {children}
     {retain&&editor&&<ViewEditor {...editor} client={client} point={positions.get(placementKey(project,editor.placement.id))}
-      hidden={disconnected||!sameProject} disabled={!current} onSave={save} onClose={()=>setEditor(undefined)}/>}
+      hidden={!active||disconnected||!sameProject} disabled={!current} onSave={save} onClose={()=>setEditor(undefined)}/>}
   </GraphContext.Provider>;
 }
 

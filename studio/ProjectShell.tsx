@@ -276,15 +276,17 @@ export function ProjectShell({client}:{client:SessionClient}){
     });
     return ()=>{off?.();window.removeEventListener('keydown',key)};
   });
-  if(catalog)return <Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>;
   const create=editable&&<Button variant="primary" onClick={()=>edit('category')}><FolderPlus size={17}/>Create category</Button>;
   const open=desktop&&<Button variant="secondary" onClick={()=>launch(desktop.open)}><FolderOpen size={17}/>Open project</Button>;
   const failed=error||manifest?.state==='degraded'||manifest?.state==='cancelled';
-  return <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
+  return <>
+    {catalog&&<Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>}
+    <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>
     <WorkspaceContext.Provider value={workspace}>
-      <GraphProvider client={board.guarded} disconnected={disconnected} checking={!!manifest&&(manifest.stale||!manifest.complete)}>
-      <main className="lk-kit ls-shell" data-view={view} data-inspect={!!selection&&view!=='Wiki'}>
+      <GraphProvider client={board.guarded} active={!catalog&&view==='Graph'} disconnected={disconnected}
+        checking={!!manifest&&(manifest.stale||!manifest.complete)}>
+      {!catalog&&<main className="lk-kit ls-shell" data-view={view} data-inspect={!!selection&&view!=='Wiki'}>
         <div className="la-main">
           <header className="ls-toolbar">
             <div className="ls-dock">
@@ -361,8 +363,9 @@ export function ProjectShell({client}:{client:SessionClient}){
             editable={editable} close={()=>setEditor(undefined)}
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}
         {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}
-      </main>
+      </main>}
       </GraphProvider>
     </WorkspaceContext.Provider>
-  </SchemaContext.Provider>;
+    </SchemaContext.Provider>
+  </>;
 }

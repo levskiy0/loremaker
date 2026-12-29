@@ -24,7 +24,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const writable=useRef(editable);
   writable.current=editable;
   const ref=(id:string):Ref=>({project,id});
-  const derivedKey=(id:string)=>placementKey(project,derivedPlacement(ref(id)).id);
+  const derivedKey=(id:string,reserved?:Set<string>)=>placementKey(project,derivedPlacement(ref(id),reserved).id);
   const current=selection?drafts.read(ref(selection)):undefined;
   const dirty=drafts.all.some(modified);
   const modalDirty=useRef(false);
@@ -155,16 +155,19 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         const {header,revision}=await client.query({type:'get',ref:target,fresh:true});
         if(revision!==base||header?.kind!=='project')throw Error('STALE_BASE');
         const graph=header.graph as {placements?:Placement[]}|undefined;
-        if(Array.isArray(graph?.placements)){
-          const placements=graph.placements.filter(p=>{
-            if(p?.ref?.project!==project||p.ref.id!==selection)return true;
-            removedKeys.push(placementKey(project,p.id));
-            return false;
-          });
-          if(placements.length!==graph.placements.length){
-            const doc=await readDocument(client,target,base);
-            ops.push({op:'put',doc:{...doc,graph:{...graph,placements}}});
-          }
+        const original=Array.isArray(graph?.placements)?graph.placements:[];
+        const placements=original.filter(p=>{
+          if(p?.ref?.project!==project||p.ref.id!==selection)return true;
+          removedKeys.push(placementKey(project,p.id));
+          return false;
+        });
+        if(removedKeys.length){
+          const doc=await readDocument(client,target,base);
+          ops.push({op:'put',doc:{...doc,graph:{...graph,placements}}});
+        }else{
+          // Match the projection's collision handling before dropping a
+          // derived point. An explicit occurrence can own its usual ID.
+          removedKeys.push(derivedKey(selection,new Set(original.map(p=>p?.id))));
         }
       }else if(change){
         const doc=documentForSave(change);
@@ -190,7 +193,6 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       if(ops.length===1&&!remove)drafts.committed(ref(selection),review.base,receipt.revision);
       else drafts.drop(ref(selection));
       if(remove){
-        removedKeys.push(derivedKey(selection));
         setPositions(old=>{
           const next=new Map(old);
           for(const key of removedKeys)next.delete(key);

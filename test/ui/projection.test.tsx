@@ -184,16 +184,22 @@ test('temporary verification preserves the staged editor but revoked access tear
     expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
     await act(async()=>publish({...manifest,state:'offline',complete:false,revision:null}));
     expect(screen.queryByLabelText('X')).toBeNull();
+    for(const name of ['Wiki','Table','Back','Graph']){
+      await user.click(screen.getByRole('button',{name}));
+      expect(screen.queryByLabelText('X')).toBeNull();
+    }
     await change({editable:false,complete:false,stale:true});
     expect(screen.queryByLabelText('X')).toBeNull();
     await change({});
     expect(screen.getByLabelText('X')).toHaveValue(17);
     expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
     await act(async()=>publish({...manifest,state:'offline',complete:false,revision:null}));
+    await user.click(screen.getByRole('button',{name:'Wiki'}));
     await change({editable:false});
     expect(screen.queryByRole('dialog',{name:'Graph appearance'})).toBeNull();
     expect(screen.queryByText('Private tools')).toBeNull();
     await change({});
+    await user.click(screen.getByRole('button',{name:'Graph'}));
     expect(screen.queryByLabelText('X')).toBeNull();
   }finally{instance.unmount();client.close();vi.unstubAllGlobals()}
 });
