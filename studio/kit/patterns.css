@@ -28,6 +28,7 @@
 .lk-kit.lk-commands{width:min(196px,calc(100vw - 22px));padding:5px;overflow:auto}
 .lk-commands .lk-button{justify-content:space-between;font-weight:450}
 .lk-commands .lk-button:focus{outline:none;background:#a6b2ff21;color:white}
+.lk-commands .lk-button:focus-visible{outline:2px solid var(--lk-focus);outline-offset:-2px}
 .lk-kit.lk-info{padding:14px 44px 14px 15px;gap:6px;overflow:auto;overflow-wrap:anywhere;font-size:var(--lk-small)}
 .lk-info>.lk-icon{position:absolute;top:6px;right:6px}
 .lk-info>div{color:var(--lk-secondary)}

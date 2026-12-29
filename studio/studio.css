@@ -1,3 +1,5 @@
+/* These tokens also reach fields in dialogs portalled outside the shell. */
+:root{--lk-field-border:#767f94;--lk-field-hover:#8893ae}
 body{margin:0;background:#171920}
 dialog{padding:0}
 dialog::backdrop{background:#07091080}
@@ -19,6 +21,10 @@ dialog::backdrop{background:#07091080}
 .ls-name svg{color:var(--lk-muted)}
 .ls-modes{border-left:1px solid var(--lk-border);padding-left:8px;gap:3px}
 .ls-shell button[aria-pressed=true],.ls-commands [aria-selected=true]{background:#323c66;color:#cadaff}
+.ls-modes .lk-button[aria-pressed=true]{box-shadow:inset 0 -2px var(--lk-accent)}
+.lk-search:focus-within + .lk-options [data-active=true]:not([aria-disabled=true]),
+.lk-input:focus + .ls-commands [aria-selected=true]{outline:2px solid var(--lk-focus);outline-offset:-2px}
+.lk-options [data-active=true] .lk-option-detail{color:var(--lk-secondary)}
 .ls-tools{flex:none}
 .ls-search{position:relative;color:var(--lk-muted);padding-left:8px}
 .ls-search input{width:150px;padding:5px}
@@ -29,6 +35,7 @@ dialog::backdrop{background:#07091080}
 .ls-symbol svg.lucide{stroke-width:1.5}
 .ls-actions{gap:12px;flex-wrap:wrap;justify-content:center}
 .ls-actions .lk-button{min-height:38px;padding-inline:16px}
+.ls-empty .ls-actions .lk-primary{color:white}
 .ls-empty .lk-status{margin:0 0 16px}
 .ls-commands{display:grid;gap:3px;margin-top:10px}
 .ls-commands .lk-button{justify-content:flex-start}

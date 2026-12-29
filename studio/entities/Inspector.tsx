@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Camera,Pencil,Redo2,Shapes,Undo2,X} from 'lucide-react';
 import {Button,Field,TagInput} from '../kit/Controls';
 import {Confirmation} from '../kit/Overlays';
@@ -98,7 +98,21 @@ export function Inspector({refId,full=false}:{refId:string,client:SessionClient,
   const {drafts}=useWorkspace();
   const {project,editable}=useSchema();
   const draft=editable?drafts.read({project,id:refId}):undefined;
-  const content=draft?<Editor draft={draft} full={full}/>:<Presentation refId={refId} full={full}/>;
+  // The returned article loads asynchronously. Only restore the same entity
+  // and never take focus from a control the user reached in the meantime.
+  const key=project+'/'+refId;
+  const editing=useRef<string|undefined>(undefined);
+  useLayoutEffect(()=>{
+    // Publication can temporarily suspend editing before the receipt arrives.
+    if(draft)editing.current=key;
+    else if(editing.current!==key)editing.current=undefined;
+  },[draft,key]);
+  const restore=useCallback((button:HTMLButtonElement|null)=>{
+    if(!button||editing.current!==key)return;
+    editing.current=undefined;
+    if(document.activeElement===document.body)button.focus({preventScroll:true});
+  },[key]);
+  const content=draft?<Editor draft={draft} full={full}/>:<Presentation refId={refId} full={full} editRef={restore}/>;
   return full?<article className="li-inspector la-wiki" key={refId}>{content}</article>:
     <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId}>{content}</aside>;
 }

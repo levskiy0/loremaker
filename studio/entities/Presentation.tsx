@@ -1,4 +1,4 @@
-import {useState,type ReactNode} from 'react';
+import {useState,type ReactNode,type Ref as ReactRef} from 'react';
 import {ArrowDownLeft,ArrowUpRight,BookOpen,Camera,ChartNoAxesColumnIncreasing,CheckSquare,ChevronRight,
   CornerLeftUp,Hash,Layers3,Link2,List,LocateFixed,Pencil,Plus,Rows3,Shapes,Tags,Trash2,Type,X} from 'lucide-react';
 import {TableViews} from '../views/TableViews';
@@ -175,7 +175,8 @@ export function Cap({category,face,children}:{category:string,face?:Face,childre
     <strong>{category}</strong>{children}</header>;
 }
 
-export function Identity({name,face,category,body,more,editable,doc,full,edit,showWiki,locate,copy}:{
+export function Identity({name,face,category,body,more,editable,doc,full,edit,editRef,showWiki,locate,copy}:{
+  editRef?:ReactRef<HTMLButtonElement>,
   name:string,face?:Face,category:string,body?:string,more?:boolean,editable:boolean,doc?:Entity,full?:boolean,
   edit:(focus?:string)=>void,showWiki:()=>void,locate:()=>void,copy:()=>void
 }){
@@ -189,7 +190,7 @@ export function Identity({name,face,category,body,more,editable,doc,full,edit,sh
     </div>
     {!full&&body&&<p>{body.slice(0,220).split(/\r?\n\s*\r?\n/)[0]}{body.length>220||more?'…':''}</p>}
     <div className="li-actions">
-      {editable&&<Button variant="primary" onClick={()=>edit()}><Pencil size={15}/>Edit</Button>}
+      {editable&&<Button ref={editRef} variant="primary" onClick={()=>edit()}><Pencil size={15}/>Edit</Button>}
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
       {editable&&<Button onClick={()=>edit('appearance')}><Shapes size={16}/>Appearance</Button>}
       <Button onClick={()=>locate()}><LocateFixed size={15}/>Locate in graph</Button>
@@ -200,7 +201,9 @@ export function Identity({name,face,category,body,more,editable,doc,full,edit,sh
 
 // Single resolver for either density. Keep the slot adjacent to the same
 // source and selection so a domain presentation can mount a shared grid.
-export function Presentation({refId,full=false,children}:{refId:string,full?:boolean,children?:ReactNode}){
+export function Presentation({refId,full=false,children,editRef}:{
+  refId:string,full?:boolean,children?:ReactNode,editRef?:ReactRef<HTMLButtonElement>
+}){
   const {project,editable}=useSchema();
   const {edit,onSelect,create,remove,search,notice,busy,error,focus}=useWorkspace();
   const [confirm,setConfirm]=useState(false);
@@ -234,7 +237,7 @@ export function Presentation({refId,full=false,children}:{refId:string,full?:boo
     <div className={full?'la-article':'lk-body'}>
       {full&&<Breadcrumb path={[...(parent?[{id:parent.ref.id,name:parent.name??parent.ref.id}]:[]),{id:refId,name}]}
         onChange={id=>onSelect(id)}/>}
-      <Identity name={name} face={face} category={category} body={body} more={!!section.next}
+      <Identity name={name} face={face} category={category} body={body} more={!!section.next} editRef={editRef}
         editable={editable} doc={doc} full={full} edit={focus=>edit(refId,focus)}
         showWiki={()=>onSelect(refId,'Wiki')} locate={()=>onSelect(refId,'Graph')} copy={copy}/>
       {!full&&<GraphAppearance item={item} face={face} count={rows.data?.total??rows.data?.items.length}/>}
