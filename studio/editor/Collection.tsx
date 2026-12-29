@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowDown, ArrowUp, ArrowUpRight, ClipboardPaste, Columns3, Copy, FolderPlus,
   Link2, Plus, Table2, Trash2, Unlink, X
@@ -8,7 +8,7 @@ import { Checkbox } from '../kit/Inputs';
 import { Grid, TextCell } from '../kit/Grid';
 import { Confirmation } from '../kit/Overlays';
 import {
-  addRows, ancestry, attrKey, available, builtins, choices, editCell, editors,
+  addRows, ancestry, attrKey, available, builtins, choices, discardRow, editCell, editors,
   newField, parseRows, rowsFor, types, uid, type Column, type Entity, type Project, type View
 } from './collectionModel';
 import './collection.css';
@@ -81,6 +81,7 @@ function ColumnSettings({p,v,change,create}:{
         onChange={key=>change([...v.columns,extra.find(c=>c.key===key)!])}/>
       {v.group && <>
         <input className="lk-input" placeholder="New attribute name" aria-label="New attribute name"
+          data-draft={!!name || type!=='text' || undefined}
           value={name} onChange={e=>setName(e.target.value)}/>
         <Combobox label="New attribute type" options={options(types)} value={type} onChange={setType}/>
         <Button variant="secondary" disabled={!name.trim()} onClick={()=>{if (create(name,type)) {setName('');setType('text')}}}>
@@ -107,6 +108,9 @@ function PasteRows({p,v,text,setText,commit,cancel}:{
     (hasHeader ? match(rows[0][i])?.key : width===1?'name':v.columns[i]?.key) ?? '');
   const options = [...v.columns.map(c=>({id:c.key,name:c.label})),{id:'skip',name:'Skip'}];
   const [issue,setIssue] = useState('');
+  // Corrections to row values shouldn't reset a hand-picked mapping.
+  const layout = JSON.stringify([v.group,v.columns,width,hasHeader ? rows[0] : null]);
+  useLayoutEffect(()=>{map({});setIssue('')},[layout]);
   function add() {
     try { commit(addRows(p,v,data,keys,hasHeader)) } catch (e) { setIssue(message(e)) }
   }
@@ -114,9 +118,9 @@ function PasteRows({p,v,text,setText,commit,cancel}:{
     <label htmlFor="lc-data">Paste one name per line or tab-separated cells from Excel. Each row creates a new entity.</label>
     <textarea id="lc-data" className="lk-input" aria-label="Pasted rows" rows={4} autoFocus spellCheck={false}
       placeholder={'Name\tDescription\nAda\tDesigner\nLin\tEngineer'} value={text}
-      onChange={e=>{setText(e.target.value);map({});setIssue('')}}/>
+      onChange={e=>{setText(e.target.value);setIssue('')}}/>
     <div className="lc-subtitle">
-      <Checkbox label="First row contains headers" checked={hasHeader} onChange={v=>{setHeader(v);map({});setIssue('')}}/>
+      <Checkbox label="First row contains headers" checked={hasHeader} onChange={setHeader}/>
       <span>{data.length} new {data.length===1?'row':'rows'}{data.length>5?' · showing the first 5':''}</span>
     </div>
     {!!width && <div className="lc-preview">
@@ -142,7 +146,10 @@ function PasteRows({p,v,text,setText,commit,cancel}:{
 }
 
 export function Collection({project,owner,validate,onSave,onClose}:CollectionProps) {
-  const [p,setProject] = useState(()=>initial(project,owner));
+  const [initialProject] = useState(()=>initial(project,owner));
+  const [p,setProject] = useState(initialProject);
+  const [existing] = useState(()=>new Set(project.objects.map(o=>o.id)));
+  const layouts = useRef(new Map<string,Column[]>());
   const all = p.views ?? [];
   const views = all.filter(v=>v.owner===owner);
   const [id,select] = useState(views[0]?.id);
@@ -153,14 +160,36 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
   const [groupName,addCategory] = useState<string|undefined>(p.groups.length?undefined:'');
   const [link,linkExisting] = useState(false);
   const [removing,remove] = useState(false);
+  const [discarding,discard] = useState(false);
+  const [editing,setEditing] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const categories = p.groups.map(g=>({id:g.id,name:ancestry(p,g.id).map(a=>a.name).join(' › '),color:g.color}));
   const references = targets(p.objects);
   const rows = v ? rowsFor(p,v) : [];
   const fields = new Map(p.fields.map(f=>[attrKey(f),f]));
   const values = new Map(p.values.map(a=>[a.owner+'/'+a.key,a.value]));
-  const changed = p.objects!==project.objects || p.values!==project.values || p.links!==project.links;
+  const dirty = p!==initialProject || !!paste || !!groupName || editing;
   const name = p.objects.find(o=>o.id===owner)?.name ?? p.title;
+
+  // Kit cells hold their text until Enter or blur. Mirror unfinished edits
+  // to the root as well, so reload protection works before the first commit.
+  useLayoutEffect(()=>{
+    const el = root.current!;
+    const observer = new MutationObserver(()=>setEditing(!!el.querySelector('[data-draft]')));
+    observer.observe(el,{subtree:true,childList:true,attributes:true,attributeFilter:['data-draft']});
+    return ()=>observer.disconnect();
+  },[]);
+  useLayoutEffect(()=>{
+    const dialog = root.current?.closest('dialog');
+    if (!dialog || !dirty) return;
+    const cancel = (event:Event)=>{
+      if (event.target!==dialog) return;
+      event.preventDefault();
+      discard(true);
+    };
+    dialog.addEventListener('cancel',cancel);
+    return ()=>dialog.removeEventListener('cancel',cancel);
+  },[dirty]);
 
   function attempt(action:()=>void) {
     warn('');
@@ -174,8 +203,15 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
     apply({...next,views:all.map(item=>item.id===v.id?{...v,...patch}:item)});
   }
   function changeGroup(group:string,next=p) {
+    // Keep shared columns live across categories. Restore only columns that
+    // were unavailable in the previous category, in their original order.
+    layouts.current.set(v.id+'/'+v.group,v.columns);
+    const prior = layouts.current.get(v.id+'/'+group) ?? [];
+    const visible = new Set(available(p,v.group).map(f=>f.key));
     const fields = available(next,group);
-    update({group,columns:v.columns.filter(c=>fields.some(f=>f.key===c.key))},next);
+    const columns = v.columns.filter(c=>fields.some(f=>f.key===c.key));
+    prior.forEach((c,i)=>{if (!visible.has(c.key)) columns.splice(i,0,c)});
+    update({group,columns},next);
   }
   function switchView(id:string) {
     select(id);warn('');configure(false);setPaste(undefined);linkExisting(false);
@@ -220,6 +256,14 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
       return next.objects.at(-1)!.id;
     } catch (e) { warn(message(e)) }
   }
+  function discardNewRow(id:string) {
+    attempt(()=>{
+      const next = discardRow(project,p,id);
+      validate(next);
+      apply(next);
+      requestAnimationFrame(()=>root.current?.querySelector<HTMLElement>('.lk-grid-bar .lk-primary')?.focus());
+    });
+  }
   function cell(row:Entity,c:Column) {
     const f = fields.get(c.key);
     const value = f ? values.get(row.id+'/'+f.key) ?? f.initial :
@@ -239,10 +283,15 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
     // intact even when only one character of a multiline value is edited.
     const editor = c.type==='text' && /[\r\n]/.test(value) ?
       <textarea className="lk-input lc-multiline" aria-label={label} defaultValue={value} rows={2}
-        onBlur={e=>{if (e.target.value!==value) change(e.target.value)}}
+        onInput={e=>e.currentTarget.toggleAttribute('data-draft',e.currentTarget.value!==value)}
+        onBlur={e=>{
+          e.currentTarget.removeAttribute('data-draft');
+          if (e.target.value!==value) change(e.target.value);
+        }}
         onKeyDown={e=>{
           if (e.key==='Escape' && e.currentTarget.value!==value) {
             e.preventDefault();e.stopPropagation();e.currentTarget.value=value;
+            e.currentTarget.removeAttribute('data-draft');
           }
         }}/> :
       <TextCell label={label} value={value} placeholder={c.type==='date'?'YYYY-MM-DD':'—'} commit={edit}/>;
@@ -253,6 +302,8 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
       </Button>
       {editor}
       {!v.group && <small>{p.groups.find(g=>g.id===row.group)?.name}</small>}
+      {!existing.has(row.id) && <Button variant="icon" data-discard-row={row.id} title="Discard new row"
+        aria-label={'Discard row '+row.name} onClick={()=>discardNewRow(row.id)}><Trash2 size={14}/></Button>}
     </div>;
   }
   function rowActions(row:Entity) {
@@ -275,16 +326,18 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
   const candidates = v?.source==='related' ?
     p.objects.filter(o=>o.id!==owner && (!v.group || o.group===v.group) && !visible.has(o)) : [];
   const busy = paste!==undefined || groupName!==undefined;
-  return <div className="lk-kit lc-root" ref={root} onClickCapture={e=>{
+  return <div className="lk-kit lc-root" ref={root} data-draft={dirty||undefined} onClickCapture={e=>{
     // A failed blur in the kit grid leaves a draft. Keep it reachable until
     // corrected or cancelled, even when a view switch would unmount the cell.
     const bad = root.current?.querySelector<HTMLInputElement>('.lk-grid input[aria-invalid=true]');
-    if (bad && e.target!==bad && !(e.target as HTMLElement).closest('[data-close]')) {
+    const target = e.target as HTMLElement;
+    if (bad && target!==bad && !target.closest('[data-close],.lk-modal') &&
+        target.closest('[data-discard-row]')?.getAttribute('data-discard-row')!==bad.closest('tr')?.dataset.row) {
       e.stopPropagation();e.preventDefault();bad.focus();
     }
   }}>
     <header><Table2 size={18}/><h2 id="dialogTitle">Table views</h2><span>{name}</span>
-      <Button variant="icon" aria-label="Close" data-close onClick={onClose}><X size={18}/></Button>
+      <Button variant="icon" aria-label="Close" data-close onClick={()=>dirty?discard(true):onClose()}><X size={18}/></Button>
     </header>
     <div className="lc-body">
       <div className="lc-views">
@@ -343,10 +396,12 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
       </> : <div className="lk-empty">No table views. Create a view or save to finish.</div>}
     </div>
     {error && <div role="alert" className="lk-warning">{error}</div>}
-    <footer><span>{changed?'Save applies all row and view changes.':'Changes apply when you save.'}</span>
+    <footer><span>{dirty?'Save applies all row and view changes.':'Changes apply when you save.'}</span>
       <Button data-close onClick={onClose}>Cancel</Button>
       <Button variant="primary" disabled={busy} onClick={()=>save()}>Save</Button>
     </footer>
+    {discarding && <Confirmation title="Discard table changes?" action="Discard changes" onCancel={()=>discard(false)}
+      onConfirm={onClose}><p>Unsaved rows, views and category changes will be lost.</p></Confirmation>}
     {removing && <Confirmation title="Delete view?" action="Delete view" onCancel={()=>remove(false)} onConfirm={()=>{
       apply({...p,views:all.filter(a=>a.id!==v.id)});
       switchView(views.find(a=>a.id!==v.id)?.id ?? '');

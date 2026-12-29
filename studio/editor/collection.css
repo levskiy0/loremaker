@@ -50,7 +50,7 @@ dialog.lk-collection-dialog {
 .lc-root .lk-grid .lk-grid-bar strong{overflow-wrap:anywhere;font-size:14px}
 .lc-root .lk-grid table{min-width:100%;width:100%;table-layout:auto}
 .lc-root .lk-grid th[data-field]{width:auto;min-width:165px}
-.lc-root .lk-grid th[data-field=name]{padding-left:43px;min-width:215px}
+.lc-root .lk-grid th[data-field=name]{padding-left:43px;min-width:312px}
 .lc-root .lk-grid td[data-field]{max-width:0}
 .lc-root .lk-grid .lk-expand{min-width:40px}
 .lc-root .lk-grid .lk-grid-scroll{max-height:48dvh;scroll-padding-top:38px}
@@ -59,6 +59,8 @@ dialog.lk-collection-dialog {
 .lc-root .lk-grid input[type=text]:focus{outline:none}
 .lc-name{gap:0}
 .lc-name .lk-button{width:28px}
+.lc-root .lc-name [data-discard-row]{color:var(--lk-muted)}
+.lc-root .lc-name [data-discard-row]:hover{color:var(--lk-error)}
 .lc-links{flex-wrap:wrap;padding:6px}
 .lc-links .lk-button{max-width:100%;overflow-wrap:anywhere}
 .lc-paste textarea{font:13px/1.5 ui-monospace,monospace;tab-size:12;white-space:pre}
@@ -80,7 +82,7 @@ dialog.lk-collection-dialog {
   .lc-group{flex-wrap:wrap}
   .lc-root .lk-button,.lc-root .lk-combo,.lc-root .lk-input,.lc-root .lk-grid input[type=text]{min-height:38px}
   .lc-root .lk-icon,.lc-name .lk-button{width:36px}
-  .lc-root .lk-grid th[data-field=name]{padding-left:50px}
+  .lc-root .lk-grid th[data-field=name]{padding-left:50px;min-width:240px}
   .lc-column-add .lk-button{font-size:12px;padding-inline:4px}
   .lc-root .lc-tools .lk-button{padding-inline:7px}
 }

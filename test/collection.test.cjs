@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Lore = require('../prototype/lore.js');
 const Starters = require('../prototype/starters.js');
-const {addRows,attrKey,available,editCell,newField,parseRows,rowsFor} = require('../studio/editor/collectionModel.ts');
+const {addRows,attrKey,available,discardRow,editCell,newField,parseRows,rowsFor} = require('../studio/editor/collectionModel.ts');
 
 test('Spreadsheet paste preserves empty cells, Unicode, quoted tabs, quotes and line breaks',()=>{
   assert.deepEqual(parseRows('\uFEFF林\r\n\nAda\n'),[['林'],['Ada']]);
@@ -71,4 +71,45 @@ test('Rejecting any typed input leaves records, links, custom metadata and view 
   assert.deepEqual(p,original);
   p.objects.push({...p.objects[0],id:'other-tess'});
   assert.throws(()=>addRows(p,v,[good],keys),/unique name/);
+});
+
+test('Batch references resolve later rows, earlier rows and existing IDs but reject ambiguity anywhere',()=>{
+  const p = Starters.create('Staff','story');
+  const ref = newField('characters','Manager','reference');
+  p.fields.push(ref);
+  const view = {source:'related',owner:'depot',group:'characters',columns:available(p,'characters')};
+  const keys = [attrKey(ref),'name'];
+  const next = addRows(p,view,[['Lin','Ada'],['Ada','Lin'],['tess','Kai']],keys);
+  const [ada,lin,kai] = next.objects.slice(-3);
+  assert.equal(Lore.get(next,ada,ref),lin.id);
+  assert.equal(Lore.get(next,lin,ref),ada.id);
+  assert.equal(Lore.get(next,kai,ref),'tess');
+  Lore.validate(next);
+  const before = structuredClone(p);
+  for (const input of [
+    [['','Lin'],['Lin','Ada'],['','Lin']],
+    [['Tess','Ada'],['','Tess']],
+  ]) {
+    assert.throws(()=>addRows(p,view,input,keys),/unique name/);
+    assert.deepEqual(p,before);
+  }
+});
+
+test('Discard only a new row, preserving other edits and protecting rows referenced elsewhere',()=>{
+  const p = Starters.create('Staff','story');
+  const ref = newField('characters','Manager','reference');
+  p.fields.push(ref);
+  const columns = available(p,'characters');
+  const view = {source:'related',owner:'depot',group:'characters',columns};
+  const next = addRows(p,view,[['Lin','Tess'],['Ada','Lin']],['name',attrKey(ref)]);
+  const [lin,ada] = next.objects.slice(-2);
+  assert.throws(()=>discardRow(p,next,'tess'),/Only new rows/);
+  assert.throws(()=>discardRow(p,next,lin.id),/Manager.*Ada/);
+  const updated = editCell(next,ada,columns.find(c=>c.key===attrKey(ref)),'tess');
+  const result = discardRow(p,updated,lin.id);
+  assert.deepEqual(result.objects,[...p.objects,ada]);
+  assert.deepEqual(result.values,[{owner:ada.id,key:ref.key,value:'tess'}]);
+  assert.deepEqual(result.links,[...p.links,{from:'depot',to:ada.id,verb:'related to',weight:'2'}]);
+  assert.equal(next.objects.length,p.objects.length+2);
+  Lore.validate(result);
 });

@@ -126,27 +126,46 @@ export function editCell(p:Project,row:Entity,c:Column,raw:string):Project {
   write(next,edited,c,raw);
   return next;
 }
+export function discardRow(original:Project,p:Project,id:string):Project {
+  if (original.objects.some(o=>o.id===id)) throw Error('Only new rows can be discarded.');
+  const child = p.objects.find(o=>o.parent===id);
+  if (child) throw Error('Remove the parent of “'+child.name+'” first.');
+  for (const v of p.values) {
+    if (v.value!==id || v.owner===id) continue;
+    const owner = p.objects.find(o=>o.id===v.owner);
+    if (!owner) continue;
+    const groups = ancestry(p,owner.group);
+    const ref = p.fields.find(f=>f.key===v.key && f.type==='ссылка' && groups.some(g=>g.id===f.group));
+    if (ref) throw Error('Clear “'+ref.name+'” on “'+owner.name+'” before discarding this row.');
+  }
+  return {...p,objects:p.objects.filter(o=>o.id!==id),values:p.values.filter(v=>v.owner!==id),
+    links:p.links.filter(l=>l.from!==id && l.to!==id)};
+}
 export function addRows(p:Project,v:View,rows:string[][],keys:string[],header=false):Project {
   if (!v.group) throw Error('Choose a category for the new rows.');
   if (!rows.length) throw Error('Paste at least one row.');
   if (p.objects.length+rows.length>1500) throw Error('The project can hold up to 1,500 entities.');
   if (keys.some(k=>!k) || rows.some(row=>row.length>keys.length)) throw Error('Map each column or choose Skip.');
-  if (!keys.includes('name')) throw Error('Map a column to the entity name.');
+  const nameIndex = keys.indexOf('name');
+  if (nameIndex===-1) throw Error('Map a column to the entity name.');
   const used = keys.filter(k=>k!=='skip');
   if (new Set(used).size!==used.length) throw Error('Map each field only once.');
   const columns = keys.map(key=>v.columns.find(c=>c.key===key));
-  const next = {...p,objects:p.objects.slice(),values:p.values.slice(),links:p.links.slice()};
-  rows.forEach((cells,i)=>{
-    const row:Entity = {id:uid('item'),name:'',group:v.group,description:'',tags:'',history:'',art:''};
+  // Resolve references against the complete batch so neither a forward
+  // reference nor a duplicate name depends on input order.
+  const additions:Entity[] = rows.map(cells=>({
+    id:uid('item'),name:(cells[nameIndex] ?? '').trim(),group:v.group,description:'',tags:'',history:'',art:''
+  }));
+  const next = {...p,objects:[...p.objects,...additions],values:p.values.slice(),links:p.links.slice()};
+  additions.forEach((row,i)=>{
     columns.forEach((column,j)=>{
       if (keys[j]==='skip') return;
       if (!column) throw Error('Choose a current column.');
-      try { write(next,row,column,cells[j] ?? '',true) }
+      try { write(next,row,column,rows[i][j] ?? '',true) }
       catch (error) { throw Error('Row '+(i+(header?2:1))+' · '+column.label+' — '+(error as Error).message) }
     });
     if (v.source==='children') row.parent=v.owner;
     if (v.source==='related') next.links.push({from:v.owner,to:row.id,verb:'related to',weight:'2'});
-    next.objects.push(row);
   });
   return next;
 }
