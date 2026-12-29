@@ -28,8 +28,10 @@ export function Picture({art,symbol}:{art?:unknown,symbol?:unknown}){
     } as CSSProperties}/>:<Box size={21}/>;
 }
 export function Glyph({face,doc}:{face?:Face,doc?:Partial<Entity>}){
+  // The face already falls back to the category's symbol.
+  const own=doc&&(doc.art!==undefined||doc.symbol!==undefined)?doc:undefined;
   return <span className="li-glyph" style={{'--li-color':tint(face?.category,face?.color)} as CSSProperties}>
-    <Picture art={doc?doc.art:face?.art} symbol={doc?doc.symbol:face?.symbol}/>
+    <Picture art={own?own.art:face?.art} symbol={own?own.symbol:face?.symbol}/>
   </span>;
 }
 export function PicturePicker({face,doc,change,shape}:{

@@ -11,7 +11,7 @@ const reference = z.strictObject({ project: documentId, id: documentId });
 const query = z.strictObject({
   category: id.optional(), parent: id.nullable().optional(), seek: id.optional(),
   related: id.optional(), exactName: z.string().max(4096).optional(),
-  descending: z.boolean().optional(), ordered: z.boolean().optional(),
+  descending: z.boolean().optional(), ordered: z.boolean().optional(), children: z.boolean().optional(),
   ids: z.array(id).max(scanLimit).refine(ids => new Set(ids).size === ids.length).optional(),
   limit: z.int().positive().default(50), cursor: z.string().max(128).nullable().optional()
 });
@@ -120,6 +120,40 @@ function* candidates(context, q, after, anchor) {
   }
 }
 
+// The structural rows this grant can read, straight from a covering index.
+function structure(context) {
+  const { db, project, grant } = context;
+  if (grant.direct) {
+    const rows = [...new Set(grant.documents)].map(context.entity).filter(Boolean);
+    return {
+      children: id => rows.filter(row => row.parent === id).length,
+      roots: () => [...Map.groupBy(rows.filter(row => row.parent === null), row => row.category)]
+        .map(([category, list]) => ({ category, total: list.length }))
+    };
+  }
+  const source = context.scoped ? 'temp.permitted INDEXED BY scoped_children WHERE '
+    : 'entities INDEXED BY children WHERE project=? AND ';
+  const args = context.scoped ? [] : [project];
+  const count = db.prepare('SELECT count(*) AS total FROM ' + source + 'parent=?');
+  return {
+    children: id => count.get(...args, id).total,
+    roots: () => db.prepare('SELECT category,count(*) AS total FROM ' + source + 'parent IS NULL GROUP BY category').all(...args)
+      .map(({ category, total }) => ({ category, total }))
+  };
+}
+
+// Folders are the categories of records that start a branch. A record inside
+// another one appears under its parent and never twice.
+function folders(index, scope) {
+  return readScope(index, scope, context => {
+    const { grant, revision } = context;
+    const readable = grant.categories.length && grant.field('category') && grant.field('parent');
+    const items = readable ? structure(context).roots().filter(row => grant.category(row.category)) : [];
+    items.sort((a, b) => a.category < b.category ? -1 : 1);
+    return { items, next: null, revision, complete: true };
+  }, null, true);
+}
+
 function page(index, scope, input = {}) {
   if (Array.isArray(input?.ids) && input.ids.length > scanLimit) fail('INVALID_QUERY');
   const parsed = query.safeParse(input);
@@ -140,6 +174,7 @@ function page(index, scope, input = {}) {
     if (q.seek && !matches(anchor, q)) return empty;
     const limit = Math.min(100, q.limit);
     const summary = projectSummary(context);
+    const inside = q.children && grant.field('parent') && structure(context).children;
     const items = [];
     let visited = 0, found = 0, bytes = 0;
     let last, more = false, truncated = false;
@@ -151,6 +186,7 @@ function page(index, scope, input = {}) {
         if (!more) {
           const item = summary(row);
           if (q.ordered && grant.field('order')) item.order = row.position;
+          if (inside) item.children = inside(row.id);
           bytes += Buffer.byteLength(JSON.stringify(item));
           if (items.length && bytes > 1024 * 1024) more = true;
           else items.push(item);
@@ -248,4 +284,4 @@ function section(index, scope, ref, offset = 0, relay) {
   }, cursor);
 }
 
-module.exports = { page, section, summaries, locateChild, rowLinks };
+module.exports = { page, folders, section, summaries, locateChild, rowLinks };

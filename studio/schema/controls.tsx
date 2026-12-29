@@ -56,7 +56,7 @@ export function Select({label,hint,value,options,onChange}:{label:string,hint?:s
   </Field>;
 }
 // Names identify definitions. A shortened ID only separates equal names.
-const named=(items:Page['items'])=>items.map(({name,ref})=>({id:ref.id,name:name??ref.id,
+const named=(items:Page['items'])=>items.map(({name,ref})=>({id:ref.id,name:name??'Untitled',
   detail:name&&items.filter(item=>item.name===name).length>1?compactId(ref.id):undefined}));
 export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
   const {client,base,editable}=useSchema();
@@ -101,7 +101,7 @@ export function useNames(kind:DefinitionKind,ids:string[]){
     if(!ids.length||!client||!editable)return;
     const abort=new AbortController();
     client.query({type:'definitions',kind,ids},abort.signal).then(result=>{
-      if(!abort.signal.aborted&&result.revision===base)setNames(new Map(result.items.map(item=>[item.ref.id,item.name??item.ref.id])));
+      if(!abort.signal.aborted&&result.revision===base)setNames(new Map(result.items.map(item=>[item.ref.id,item.name??'Untitled'])));
     },()=>{ /* Stable IDs remain visible when names are unavailable. */ });
     return ()=>abort.abort();
   },[client,base,editable,kind,query]);
@@ -116,7 +116,7 @@ export function DefinitionPicker({label,kind,value,onChange,options=[],exclude,p
   const selected=asList(value);
   const names=useNames(kind,selected.filter(id=>id&&!options.some(item=>item.id===id)));
   const local=remote.previous?[]:options.filter(item=>item.name.toLowerCase().includes(remote.text.toLowerCase().trim()));
-  const display=selected.slice(0,50).map(id=>options.find(o=>o.id===id)?.name??names.get(id)??id).join(', ')+(selected.length>50?'…':'');
+  const display=selected.slice(0,50).map(id=>options.find(o=>o.id===id)?.name??names.get(id)??'…').join(', ')+(selected.length>50?'…':'');
   const common={id,label,placeholder,open,onOpenChange:setOpen,remote:{...remote,display},
     options:[...local,...named(remote.items.filter(item=>item.ref.id!==exclude))]};
   return <Field label={label} htmlFor={id}>

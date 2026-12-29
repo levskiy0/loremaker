@@ -1,6 +1,8 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Camera,Pencil,Redo2,Shapes,Undo2,X} from 'lucide-react';
 import {Button,Field,TagInput} from '../kit/Controls';
+import {Resizer,useWidth} from '../kit/Resizer';
+import {Group} from '../kit/Group';
 import {Confirmation} from '../kit/Overlays';
 import {DefinitionPicker,TextField,useSchema} from '../schema/controls';
 import type {SessionClient} from '../host';
@@ -52,8 +54,8 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
           </button>
           <input aria-label="Entity name" data-initial-focus required className="le-name" value={doc.name??''}
             onChange={e=>change({name:e.target.value})} placeholder="Entity name"/>
+          <Button variant="icon" aria-label="Appearance" title="Appearance" aria-expanded={appearance} onClick={()=>toggle(!appearance)}><Shapes size={17}/></Button>
         </div>
-        <Button className="le-customize" aria-expanded={appearance} onClick={()=>toggle(!appearance)}><Shapes size={15}/>Appearance</Button>
         {appearance&&<PicturePicker doc={doc} face={face} change={change} shape={draft.patch.categoryShape}/>}
       </div>
       <div className="le-properties">
@@ -65,11 +67,11 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
         <Field label="Tags"><TagInput value={doc.tags??[]} pending={draft.tagDraft??''}
           onDraft={text=>drafts.setTagDraft(ref,text)} onChange={tags=>change({tags})}/></Field>
       </div>
-      {!!schema.data?.items.length&&<section className="li-section"><div className="le-heading"><h3>Properties</h3></div>
+      {!!schema.data?.items.length&&<Group id="edit/properties" title="Properties" open={!!focus&&!focus.startsWith('relation:')&&focus!=='appearance'}>
         <Fields schema={schema.data} id={ref.id} values={doc.attributes} original={original?.attributes} focus={focus}
           onChange={attributes=>change({attributes})}/>
         <More {...schema} label="properties"/>
-      </section>}
+      </Group>}
       {schema.error&&<p role="alert">Properties unavailable. Check your project revision.</p>}
       <Relations key={focus?.startsWith('relation:')?focus:undefined} source={original?.id}
         original={original?.relations} focus={focus} edges={doc.relations??[]} onChange={relations=>change({relations})}/>
@@ -113,6 +115,8 @@ export function Inspector({refId,full=false}:{refId:string,client:SessionClient,
     if(document.activeElement===document.body)button.focus({preventScroll:true});
   },[key]);
   const content=draft?<Editor draft={draft} full={full}/>:<Presentation refId={refId} full={full} editRef={restore}/>;
+  const frame=useRef<HTMLElement>(null),size=useWidth('inspector');
   return full?<article className="li-inspector la-wiki" key={refId}>{content}</article>:
-    <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId}>{content}</aside>;
+    <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId} ref={frame} style={size.style}>
+      <Resizer target={frame} {...size}/>{content}</aside>;
 }

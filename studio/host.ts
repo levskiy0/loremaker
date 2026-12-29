@@ -7,7 +7,7 @@ export type Ref = {project:string,id:string};
 export type Resolved = {state:'ready',ref:Ref,kind:'entity'|'project'|'sheet',name?:string,projectName?:string,body?:string,next?:string|null} |
   {state:'ambiguous'|'denied'|'unavailable',reason?:'missing'|'unsupported'};
 export type Attachment = {ref:Ref,state:'ready'|'ambiguous'};
-export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,order?:number,tags?:string[],icon?:string|null};
+export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,order?:number,children?:number,tags?:string[],icon?:string|null};
 export type Scalar = string|number|boolean;
 export type Predicate =
   {op:'all'|'any'|'none',clauses:Predicate[]} |
@@ -27,7 +27,7 @@ export type DefinitionKind = 'category'|'type'|'relation'|'field';
 export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review'|'unresolved',explicit:boolean,shared?:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
 export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,resolvedDefault?:unknown,values:Record<string,Value>};
 export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,parentShape?:Shape,ownShape?:Shape,
-  color?:string,art?:number,symbol?:string,renderer?:string,children?:string,zoomDetail?:string};
+  color?:string,art?:number,symbol?:string,presentation?:Record<string,unknown>,renderer?:string,children?:string,zoomDetail?:string};
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
@@ -44,7 +44,8 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   ({type:'definitions',kind:DefinitionKind|'cohort',text?:string,ids?:string[],limit?:number} & Cursor) |
   {type:'rowLinks',parents:string[]} | {type:'links',ids:string[]} |
   {type:'locateChild',ref:Ref,category?:string,ordered?:boolean,descending?:boolean} |
-  ({type:'page',related?:string,exactName?:string,ordered?:boolean,descending?:boolean,category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
+  {type:'folders'} |
+  ({type:'page',children?:boolean,related?:string,exactName?:string,ordered?:boolean,descending?:boolean,category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
   ({type:'search',targets?:string[],text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
   {type:'context',text:string,filters?:Record<string,unknown>,asOf?:string,receiver?:string,maxTokens?:number} |
   {type:'get',ref:Ref} |
@@ -70,6 +71,7 @@ type Responses = {
   workspaceLabels:Result & {items:Resolved[]},
   workspaceResolve:Result & {resolved:Resolved,next:string|null},workspacePage:Page & {state:Resolved['state']},
   editFields:Page<EditField> & {links?:{target?:string[],rows:Record<string,{target?:Ref,locked?:boolean}>},types:Record<string,Definition>,name:string,target?:string[],start:number}, faces:Page<Face>,
+  folders:Result & {items:{category:string,total:number}[],next:null,complete:boolean},
   manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
   get:Result & {item:Summary & {kind:string},header?:Header,file?:string}, section:Omit<Page<string>,'total'>,
@@ -129,6 +131,7 @@ function validate(query:Query,id:string,value:unknown) {
   }
   check(digest(value.revision));
   if(query.type==='locateChild')check(typeof value.parent==='string'&&Number.isFinite(value.order)&&typeof value.cursor==='string');
+  else if(query.type==='folders')check(Array.isArray(value.items)&&value.items.every(item=>record(item)&&typeof item.category==='string'&&Number.isInteger(item.total)));
   else if(query.type==='workspaceResolve')check(resolved(value.resolved,query.ref));
   else if(query.type==='workspaceLabels')check(Array.isArray(value.items)&&value.items.length===query.refs.length&&
     value.items.every((item,i)=>resolved(item,query.refs[i])));

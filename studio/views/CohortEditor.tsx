@@ -125,7 +125,7 @@ function StaticMembers({selected,change}:{selected:Ref[],change:(selection:Ref[]
     {page.error&&<p role="alert">Could not load entities. <Button onClick={page.retry}>Retry</Button></p>}
     <ul>{page.data?.items.map(({name,ref})=>{
       const match=(item:Ref)=>item.id===ref.id&&item.project===ref.project;
-      return <li key={ref.id}><Checkbox label={name??ref.id} checked={selected.some(match)}
+      return <li key={ref.id}><Checkbox label={name??'Untitled'} checked={selected.some(match)}
         onChange={checked=>change(checked?[...selected,ref]:selected.filter(item=>!match(item)))}/></li>;
     })}</ul>
     {page.data&&!page.data.items.length&&<p>No entities on this page.</p>}
@@ -258,9 +258,9 @@ function CohortForm({client,onSelect,draft,back}:{draft:Draft,back:()=>void}&Pro
         {page.data.filter&&<details><summary>Effective filter</summary>
           <pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(page.data.filter,null,2)}</pre>
         </details>}
-        {page.data.items.map(({ref,name})=><Button key={ref.id} className="ls-expand" aria-label={name??ref.id}
+        {page.data.items.map(({ref,name})=><Button key={ref.id} className="ls-expand" aria-label={name??'Untitled'}
           disabled={dirty} title={dirty?'Save your changes before inspecting a member.':undefined}
-          onClick={()=>onSelect(ref.id)}><span>{name??ref.id}</span><ChevronRight size={14}/></Button>)}
+          onClick={()=>onSelect(ref.id)}><span>{name??'Untitled'}</span><ChevronRight size={14}/></Button>)}
         {!page.data.items.length&&page.next&&<p>No matches on this page. Continue to the next page.</p>}
         <More {...page} label="members"/>
       </>}

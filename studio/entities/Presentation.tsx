@@ -6,12 +6,19 @@ import {GraphAppearance} from '../views/ViewEditor';
 import {address,compactId,projectLabels,targetLabel} from '../Workspace';
 import {Button,Field,Pager,pageSize} from '../kit/Controls';
 import {Breadcrumb} from '../kit/Patterns';
+import {Group} from '../kit/Group';
 import {Confirmation,TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
 import {renderTemplate,templateFields} from '../schema/template';
 import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
 import type {Face,Graph,Ref,Summary,Value} from '../host';
-import {More,useFaces,useFields,recordId,useLabels,useRequest,useWindow,useWorkspace} from './data';
+import {More,useFaces,useFields,recordId,useKept,useLabels,useQualified,useSteady,useRequest,useWindow,useWorkspace} from './data';
+import {boundKeys,layoutOf,rowsOf} from '../presentations/model';
+import {EndpointList,LayoutPage} from '../presentations/Pages';
+import {useAttributes} from '../presentations/data';
+import {RecordGrid} from '../presentations/RecordGrid';
+import {recordColumns} from '../presentations/lists';
+import {PropertyTable,kindOf,kinds} from './Properties';
 import {resolveType} from './Fields';
 import {Glyph,tint} from './Picture';
 import type {Entity} from './Drafts';
@@ -37,24 +44,26 @@ export function formatValue(value:unknown,field?:Attribute,types:Record<string,D
       if(text)return text;
     }
   }
+  if(Array.isArray(value)&&value.every(item=>typeof item!=='object'))return value.length?value.join(', '):'None';
   return typeof value==='object'?JSON.stringify(value):value===''?'“”':String(value);
 }
 
 export function Property({field,origin,file,value,types,resolvedDefault}:{
   field:Attribute,origin:string,file:string,value?:Value,types:Record<string,Definition>,resolvedDefault?:unknown
 }){
-  const {project}=useSchema();
-  const {key,name,type,unit}=field;
-  const icon=type==='boolean'?CheckSquare:type==='reference'?Link2:['integer','decimal','number'].includes(type)?
-    Hash:['enum','list','map'].includes(type)?List:Type;
-  const raw=value?.shared?resolvedDefault??field.default:value?.value;
+  const [,Icon]=kinds[kindOf(resolveType(field,types).type)];
   const state=value?.explicit?'Override':value?.state==='valid'||value?.state==='unresolved'?'Default':'Unset';
-  return <Field label={name} icon={icon} hint={origin+' · '+state+' · '+file+' · '+key}>
-    {value?.state==='needs_review'?<div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>:
-      value?.state==='missing_required'?<span className="lk-error">Required value missing</span>:
-      type==='reference'&&isRef(raw)&&raw.id!==project?<Target target={raw}/>:
-        <span className="li-value" data-empty={raw===undefined||undefined}>{type==='reference'&&isRef(raw)?'This project':typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&unit&&' '+unit}</span>}
-  </Field>;
+  return <Field label={field.name} icon={Icon} hint={origin+' · '+state+' · '+file+' · '+field.key}>
+    <PropertyValue field={field} value={value} types={types} resolvedDefault={resolvedDefault}/></Field>;
+}
+function PropertyValue({field,value,types,resolvedDefault}:{field:Attribute,value?:Value,types:Record<string,Definition>,resolvedDefault?:unknown}){
+  const {project}=useSchema();
+  const raw=value?.shared?resolvedDefault??field.default:value?.value;
+  if(value?.state==='needs_review')return <div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>;
+  if(value?.state==='missing_required')return <span className="lk-error">Required value missing</span>;
+  if(field.type==='reference'&&isRef(raw))return raw.id===project?<span className="li-value">This project</span>:<Target target={raw}/>;
+  return <span className="li-value" data-empty={raw===undefined||undefined}>
+    {typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&field.unit&&' '+field.unit}</span>;
 }
 
 function Named({id}:{id:string}){return <>{useLabels([id])(id)??compactId(id)}</>}
@@ -71,10 +80,7 @@ function Related({title,children,count,incoming}:{
   title:string,children:ReactNode,count:number,incoming?:boolean
 }){
   const Icon=title==='Children'?Rows3:incoming?ArrowDownLeft:ArrowUpRight;
-  return <section className="li-section" aria-label={title}>
-    <div className="le-heading"><Icon size={16}/><h3>{title}</h3><span>{count}</span></div>
-    {children}
-  </section>;
+  return <Group id={title==='Children'?'children':incoming?'incoming':'outgoing'} title={title} count={count} icon={<Icon size={16}/>}>{children}</Group>;
 }
 function LinkedRelations({doc}:{doc:Entity}){
   const {openWorkspace}=useWorkspace();
@@ -113,7 +119,9 @@ function RelationList({graph,id,incoming,doc,full}:{graph:Graph,id:string,incomi
   const entries=edges.slice(offset,offset+pageSize);
   const labels=useNames('relation',entries.flatMap(edge=>edge.type?[edge.type]:[]));
   const nodes=new Map(graph.nodes.map(item=>[item.ref.id,item]));
-  const {faces}=useFaces(entries.map(edge=>(incoming?edge.source:edge.target).id));
+  const ends=entries.map(edge=>(incoming?edge.source:edge.target).id);
+  const {faces}=useFaces(ends);
+  const qualified=useQualified(ends.flatMap(end=>nodes.get(end)??[]));
   if(!edges.length)return null;
   const title=incoming?'Incoming relations':'Outgoing relations';
   return <Related title={title} count={edges.length} incoming={incoming}>
@@ -127,8 +135,8 @@ function RelationList({graph,id,incoming,doc,full}:{graph:Graph,id:string,incomi
       const type=edge.type?labels.get(edge.type)??'Relation':'Relation';
       return <div key={edge.source.id+'/'+edge.id}>
         <Button className="li-row" disabled={other.id===project} onClick={()=>onSelect(other.id)}>
-          <Glyph face={faces.get(other.id)}/><span className="li-target">{nodes.get(other.id)?.name??other.id}
-            <span title={type}>{words||edge.note||type}</span>
+          <Glyph face={faces.get(other.id)}/><span className="li-target">{nodes.has(other.id)?qualified(nodes.get(other.id)!):'…'}
+            <span title={type}>{/^relation$/i.test(type)?words||edge.note||type:[type,words||edge.note].filter(Boolean).join(' · ')}</span>
           </span>
           <span className="li-weight"><ChartNoAxesColumnIncreasing size={14}/><span className="lk-hidden">Weight </span>{edge.weight}</span>
           <ChevronRight size={14}/>
@@ -166,15 +174,14 @@ export function Markdown({source}:{source:string}){
     }else if(line.trim())lines.push(line);else flush();
   }
   flush();
-  return <section className="li-section la-prose">
-    <div className="le-heading"><BookOpen size={15}/><h3>Article</h3>
-      <Button aria-pressed={raw} onClick={()=>toggle(!raw)}>{raw?'Preview':'Source'}</Button></div>
+  return <Group id="article" title="Article" className="li-section la-prose" icon={<BookOpen size={15}/>}
+    action={<Button aria-pressed={raw} onClick={()=>toggle(!raw)}>{raw?'Preview':'Source'}</Button>}>
     {raw?<pre>{source}</pre>:<>
       {headings.length>1&&<nav aria-label="Contents">{headings.map(({text,id})=>
         <a key={id} href={'#'+id} onClick={event=>{event.preventDefault();document.getElementById(id)?.focus()}}>{text}</a>)}</nav>}
       {blocks.length?blocks:<p>No article yet.</p>}
     </>}
-  </section>;
+  </Group>;
 }
 
 export function Cap({category,face,children}:{category:string,face?:Face,children?:ReactNode}){
@@ -195,7 +202,7 @@ export function Identity({name,face,category,body,more,editable,doc,full,edit,ed
       </button>
       <h2>{name}</h2>
     </div>
-    {!full&&body&&<p>{body.slice(0,220).split(/\r?\n\s*\r?\n/)[0]}{body.length>220||more?'…':''}</p>}
+    {!full&&body&&<p>{inline(body.slice(0,220).split(/\r?\n\s*\r?\n/)[0])}{body.length>220||more?'…':''}</p>}
     <div className="li-actions">
       {editable&&<Button ref={editRef} variant="primary" onClick={()=>edit()}><Pencil size={15}/>Edit</Button>}
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
@@ -209,26 +216,48 @@ export function Identity({name,face,category,body,more,editable,doc,full,edit,ed
   </div>;
 }
 
-// Single resolver for either density. Keep the slot adjacent to the same
-// source and selection so a domain presentation can mount a shared grid.
-export function Presentation({refId,full=false,children,editRef}:{
-  refId:string,full?:boolean,children?:ReactNode,editRef?:ReactRef<HTMLButtonElement>
+// Single resolver for either density. The category's layout decides what
+// leads the page. Anything it does not bind stays in the property list.
+export function Presentation({refId,full=false,editRef}:{
+  refId:string,full?:boolean,editRef?:ReactRef<HTMLButtonElement>
 }){
   const {project,editable}=useSchema();
   const {edit,onSelect,create,remove,search,notice,busy,error,focus}=useWorkspace();
   const [confirm,setConfirm]=useState(false);
   const ref={project,id:refId};
+  const steady=useSteady(editable);
+  const scope=JSON.stringify([project,refId,steady]);
   const result=useRequest({type:'get',ref});
-  const item=result?.data?.item;
-  const doc=result?.data?.header as Entity|undefined;
-  const face=useFaces([refId]).faces.get(refId);
-  const schema=useFields(item?.category,[refId],false,focus);
-  const section=useWindow({type:'section',ref});
-  const links=useWindow({type:'neighbors',ref,depth:1});
-  const rows=useWindow({type:'page',parent:refId});
+  const kept=useKept(result?.data,scope,result?.error);
+  const item=kept?.item;
+  const doc=kept?.header as Entity|undefined;
+  const face=useKept(useFaces([refId]).faces.get(refId),scope);
+  const fields=useFields(item?.category,[refId],false,focus);
+  const schema={...fields,data:useKept(fields.data,scope+item?.category,fields.error)};
+  const article=useWindow({type:'section',ref});
+  const section={...article,data:useKept(article.data,scope,article.error)};
+  const near=useWindow({type:'neighbors',ref,depth:1});
+  const links={...near,data:useKept(near.data,scope,near.error)};
+  const below=useWindow({type:'page',parent:refId,ordered:true});
+  const rows={...below,data:useKept(below.data,scope,below.error)};
+  const layout=layoutOf(face);
+  const children=rows.data?.items??[];
+  const childFaces=useFaces(children.slice(0,100).map(row=>row.ref.id)).faces;
+  // Methods read as routes. Everything else keeps the shared child table.
+  const methods=new Map<string,Summary[]>();
+  for(const row of children){
+    if(row.category&&layoutOf(childFaces.get(row.ref.id)).kind==='endpoint')methods.set(row.category,[...methods.get(row.category)??[],row]);
+  }
+  const listed=useKept(methods.size?methods:undefined,scope)??methods;
+  const routes=[...listed.values()].reduce((n,list)=>n+list.length,0);
+  const leaf=['column','endpoint','document'].includes(layout.kind)&&!children.length;
+  const plain=!leaf&&layout.kind!=='process'&&(children.length>routes||!!rows.next||!routes);
+  const shown=new Set(boundKeys(layout));
+  const properties=schema.data?.items.filter(({field})=>!shown.has(field.key)&&!recordColumns(field,schema.data!.types))??[];
+  const attributes=useAttributes(refId);
   const parent=useRequest(item?.parent?{type:'page',ids:[item.parent]}:undefined)?.data?.items[0];
   const [tagPage,setTagPage]=useState(0);
-  const name=item?.name??refId;
+  const name=item?.name??'Untitled';
   const category=face?.categoryName??item?.category??'Entity';
   const body=section.data?.items.join('');
   const close=()=>onSelect();
@@ -239,42 +268,56 @@ export function Presentation({refId,full=false,children,editRef}:{
     try{await navigator.clipboard.writeText(link);notice('Link copied')}catch{notice(link)}
   }
   async function copySource(){
-    const file=result?.data?.file??'';
+    const file=kept?.file??'';
     try{await navigator.clipboard.writeText(file);notice('Source path copied')}catch{notice(file)}
   }
+  const table=!plain?null:editable&&doc?<TableViews doc={doc} full={full} hasRows={!!rows.data?.items.length} layout={layout}/>:!!rows.data?.items.length&&<Related title="Children" count={rows.data.total??rows.data.items.length}>
+    {rows.data.items.map(row=><Button key={row.ref.id} className="li-row" onClick={()=>visit(row)}>
+      <span className="li-target">{row.name??'Untitled'}</span>
+      <ChevronRight size={14}/></Button>)}
+    <More {...rows} label="children"/>
+      </Related>;
   if(!item)return <div className="lk-body"><p>{result?.error?'Entity unavailable.':'Opening entity…'}</p>
     <Button onClick={close}>Close inspector</Button></div>;
   return <>
     {!full&&<Cap category={category} face={face}>
       <Button variant="icon" aria-label="Close inspector" title="Close inspector" onClick={close}><X size={18}/></Button>
     </Cap>}
-    <div className={full?'la-article':'lk-body'}>
-      {full&&<Breadcrumb path={[...(parent?[{id:parent.ref.id,name:parent.name??parent.ref.id}]:[]),{id:refId,name}]}
+    <div className={full?'la-article':'lk-body'} data-wide={layout.kind==='endpoint'||layout.kind==='table'||undefined}>
+      {full&&parent&&<Breadcrumb path={[{id:parent.ref.id,name:parent.name??'Untitled'},{id:refId,name}]}
         onChange={id=>onSelect(id)}/>}
       <Identity name={name} face={face} category={category} body={body} more={!!section.next} editRef={editRef}
         editable={editable} doc={doc} full={full} edit={focus=>edit(refId,focus)}
         showWiki={()=>onSelect(refId,'Wiki')} locate={()=>onSelect(refId,'Graph')} copy={copy}
-        file={result.data?.file} copySource={copySource}/>
+        file={kept?.file} copySource={copySource}/>
       {!full&&<GraphAppearance item={item} face={face} count={rows.data?.total??rows.data?.items.length}/>}
-      {children}
+      {full&&!!body&&<><Markdown source={body}/><More {...section} label="article section"/></>}
+      {layout.kind!=='article'&&layout.kind!=='table'&&<LayoutPage refId={refId} category={item.category} layout={layout} full={full}/>}
       <div className="le-properties">
-        {parent&&<Field label="Parent" icon={CornerLeftUp}><button className="li-ref" onClick={()=>visit(parent)}>{parent.name??parent.ref.id}<ArrowUpRight size={14}/></button></Field>}
+        {parent&&!full&&<Field label="Parent" icon={CornerLeftUp}><button className="li-ref" onClick={()=>visit(parent)}>{parent.name??'Untitled'}<ArrowUpRight size={14}/></button></Field>}
         {!!tags.length&&<Field label="Tags" icon={Tags}>
           <div className="li-tags">{tags.slice(tagPage,tagPage+pageSize).map(tag=>
             <button className="lk-tag" key={tag} onClick={()=>search(tag)}>#{tag}</button>)}</div>
           <Pager offset={tagPage} total={tags.length} onChange={setTagPage}/>
         </Field>}
-        {schema.data?.items.map(item=><Property {...item} key={item.field.key} types={schema.data!.types} value={item.values[refId]}/>)}
+      </div>
+      {(!!properties.length||schema.error||schema.next||schema.previous)&&<Group id="properties" title="Properties" count={properties.length||undefined}>
+        {!!properties.length&&<PropertyTable items={properties} refId={refId} types={schema.data!.types} attributes={attributes} wide={full}
+          open={key=>edit(refId,key)} show={(item,value)=><PropertyValue {...item} types={schema.data!.types} value={value}/>}/>}
         {schema.error&&<p role="alert">Properties unavailable. Try again after the project refreshes.</p>}
         <More {...schema} label="properties"/>
-      </div>
-      {full&&body!==undefined&&<><Markdown source={body}/><More {...section} label="article section"/></>}
-      {editable&&doc?<TableViews doc={doc} full={full} hasRows={!!rows.data?.items.length}/>:!!rows.data?.items.length&&<Related title="Children" count={rows.data.total??rows.data.items.length}>
-        {rows.data.items.map(row=><Button key={row.ref.id} className="li-row" onClick={()=>visit(row)}>
-          <span className="li-target">{row.name??row.ref.id}</span>
-          <ChevronRight size={14}/></Button>)}
-        <More {...rows} label="children"/>
-      </Related>}
+      </Group>}
+      {schema.data?.items.map(({field,values})=>{
+        const columns=shown.has(field.key)?undefined:recordColumns(field,schema.data!.types);
+        const value=values[refId];
+        if(!columns||value?.state==='needs_review')return null;
+        return <Group key={field.key} id={'field/'+field.key} title={field.name} icon={<List size={16}/>}>
+          <RecordGrid label={field.name} noun="row" columns={columns} rows={rowsOf(value?.value)} editable={attributes.editable} compact={!full}
+            onChange={next=>attributes.set(field.key,next)}/></Group>;
+      })}
+      {layout.kind==='table'&&table}
+      {[...listed].map(([category,items])=><EndpointList key={category} category={category} items={items} layout={layoutOf(childFaces.get(items[0].ref.id))}/>)}
+      {layout.kind!=='table'&&table}
       {doc&&<LinkedRelations doc={doc}/>}
       {links.data&&<>
         <RelationList graph={links.data} id={refId} doc={doc} full={full}/>

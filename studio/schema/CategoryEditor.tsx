@@ -4,6 +4,7 @@ import {Button} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import type {FieldSummary,Page,SessionClient} from '../host';
 import {CategoryAppearance} from '../views/ViewEditor';
+import {ReadingLayout} from './ReadingLayout';
 import {DefinitionPicker,Navigation,Sheet,TextField,message,useSchema} from './controls';
 import {Fields,type EditorProps} from './TypeBuilder';
 import {asList,isPrimitive,names,primitiveNames,type Attribute,type Definition} from './model';
@@ -24,9 +25,8 @@ function Origin({source,close}:{source:FieldSummary,close:()=>void}){
   },[client,source,base]);
   const field=doc?.key?doc:doc?.attributes?.find(item=>item.key===source.key);
   return <Sheet title="Definition origin" icon={FolderTree} onClose={close} error={error}>
-    {doc&&<TextField label={names[doc.kind]+' name'} value={doc.name??doc.id} readOnly onChange={()=>{}}/>}
-    <small>{source.ref.id}</small>
-    <h3>{source.name}</h3><p>{source.key} · {isPrimitive(source.type)?primitiveNames[source.type]:source.type}</p>
+    {doc&&<TextField label={names[doc.kind]+' name'} value={doc.name??'Untitled'} readOnly onChange={()=>{}}/>}
+    <h3>{source.name}</h3><p>{isPrimitive(source.type)?primitiveNames[source.type]:source.type}</p>
     {field?.required&&<p>Required</p>}
     {field?.default!==undefined&&<p>Default · {JSON.stringify(field.default)}</p>}
     <Button variant="secondary" onClick={close}>Back</Button>
@@ -55,7 +55,7 @@ function Inherited({parent,bundles}:{parent?:string,bundles?:string[]}){
     {error?<p role="alert">{error}</p>:!page?<p>Reading definitions…</p>:
       !page.items.length&&!page.next?<p>No inherited fields.</p>:page.items.map((item,index)=>
         <Button className="ls-expand" key={index} aria-label={item.name+' from '+item.origin} onClick={()=>setSource(item)}>
-          <span>{item.name}<small>From {item.origin} · {item.key}</small></span><ArrowUpRight size={15}/>
+          <span>{item.name}<small>From {item.origin}</small></span><ArrowUpRight size={15}/>
         </Button>)}
     <Navigation previous={cursor?()=>setStack(stack.slice(0,-1)):undefined}
       next={page?.next?()=>setStack([...stack,page.next]):undefined}/>
@@ -68,7 +68,7 @@ export function CategoryEditor({category,onSave,onCancel=()=>{},isNew,busy,error
   const [doc,setDoc]=useState(category);
   const {editable}=useSchema();
   const bundle=doc.kind==='field';
-  const simple=isNew&&!bundle&&!doc.parent&&!doc.bundles?.length&&!doc.attributes?.length&&doc.allowedChildren===undefined&&!doc.renderer;
+  const simple=isNew&&!bundle&&!doc.parent&&!doc.bundles?.length&&!doc.attributes?.length&&doc.allowedChildren===undefined&&!doc.renderer&&!doc.presentation;
   const patch=(change:Partial<Definition>)=>setDoc({...doc,...change});
   const title=bundle?'bundle':'category';
   const single=bundle&&doc.key!==undefined;
@@ -88,6 +88,7 @@ export function CategoryEditor({category,onSave,onCancel=()=>{},isNew,busy,error
       <DefinitionPicker kind="field" multiple label="Bundles" exclude={doc.id} value={doc.bundles??[]}
         placeholder="Attach a bundle" onChange={bundles=>patch({bundles:bundles.length?bundles:undefined})}/>
     </section>
+    {!bundle&&<ReadingLayout doc={doc} patch={patch}/>}
     {!bundle&&<section className="ls-section">
       <h3>Child entities</h3>
       <Switch label="Restrict child categories" checked={doc.allowedChildren!==undefined}

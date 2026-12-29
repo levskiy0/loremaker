@@ -121,11 +121,11 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       return next;
     });
   }
-  function create(parent?:string,point?:Point){
+  function create(parent?:string,point?:Point,category=''){
     if(!editable||!base||busy)return;
     const id='ent-'+crypto.randomUUID();
     try{
-      drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category:'',body:'',parent});
+      drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category,body:'',parent});
       if(point)place(derivedKey(id),point);
       navigate({view,selection:id});
     }catch(e){notice((e as Error).message)}
@@ -229,7 +229,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         const previous=changes.current.at(-1);
         if(previous)previous.base=receipt.revision;
       }
-      notice(build?'Table saved':'Row change undone');
+      notice(build?'Saved':'Row change undone');
       return receipt.revision;
     }catch(error){
       if(removing){setRemoval(undefined);move(position)}

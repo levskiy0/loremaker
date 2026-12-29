@@ -151,7 +151,7 @@ test('an external revision pauses the staged appearance and preserves coordinate
     await expect(button('Retry')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(x).toHaveCount(0);
-    await button('Commands').click();
+    await button('Search and commands').click();
     await page.getByRole('option',{name:'UI kit'}).click();
     const back=page.getByRole('link',{name:'Back to project'});
     await expect(back).toBeVisible();

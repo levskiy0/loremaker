@@ -39,9 +39,9 @@ export class Camera extends Signal{
   }
 }
 
-export type Item={key:string,r:number,pad:number,drop:number,fixed?:Point};
+export type Item={key:string,r:number,pad:number,drop:number,group:number,fixed?:Point};
 export type Input={signature:string,topology:string,items:Item[],links:Link[],focus:number,
-  manual?:(index:number)=>Point,still:boolean,aspect:number};
+  manual?:(index:number)=>Point,still:boolean,aspect:number,spacing?:number};
 
 // Session coordinates of one board. The worker owns the physics, this class
 // owns the last positions, so a changed view or a pan never restarts it.
@@ -59,8 +59,9 @@ export class Layout extends Signal{
   private fixed=new Set<string>();
   private frame?:Frame;
   private request=0;
+  private focus=-1;
 
-  sync({signature,topology,items,links,focus,manual,still,aspect}:Input){
+  sync({signature,topology,items,links,focus,manual,still,aspect,spacing=1}:Input){
     if(signature===this.signature)return;
     const same=topology===this.topology;
     this.signature=signature;this.topology=topology;this.items=items;this.still=still;
@@ -85,7 +86,9 @@ export class Layout extends Signal{
       // A new node grows out of a neighbor that is already on the board.
       const near=known?linked.get(i)?.find(n=>!fresh.has(items[n])):undefined;
       const origin=near===undefined?undefined:this.points.get(items[near].key);
-      const angle=i*2.39996,distance=origin?34:i===focus?0:46*Math.sqrt(i+1);
+      // Everything else starts on its group's side of the board.
+      const angle=origin||item.group<0?i*2.39996:item.group*2.39996+i%7*.13;
+      const distance=origin?34:i===focus?0:item.group<0?46*Math.sqrt(i+1):220+i%5*40;
       this.points.set(item.key,{x:(origin?.x??0)+Math.cos(angle)*distance,y:(origin?.y??0)+Math.sin(angle)*distance});
     });
     const free=items.length-this.fixed.size;
@@ -105,9 +108,10 @@ export class Layout extends Signal{
     }
     this.runs++;
     this.settled=false;
-    const cold=known<items.length/2;
-    this.post({type:'start',epoch:this.epoch,links,focus,still,aspect,alpha:cold?1:same?.2:.43,lead:cold?45:0,
-      bodies:items.map(({key,fixed,r,pad,drop})=>({...this.points.get(key)!,r,pad,drop,fixed:!!fixed}))});
+    const cold=known<items.length/2,turned=focus!==this.focus&&!same;
+    this.focus=focus;
+    this.post({type:'start',epoch:this.epoch,links,focus,still,aspect,spacing,alpha:cold?1:same?.2:turned?.75:.43,lead:cold?45:0,
+      bodies:items.map(({key,fixed,r,pad,drop,group})=>({...this.points.get(key)!,r,pad,drop,group,fixed:!!fixed}))});
     this.emit();
   }
   private post(command:Command){this.worker?.postMessage(command)}

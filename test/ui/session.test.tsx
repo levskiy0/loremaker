@@ -113,7 +113,7 @@ async function renderWorkspace(writes?:{preview:()=>Promise<unknown>,commit:()=>
         if(type==='manifest')return {...state(),editable,requestId};
         if(type==='get')return {requestId,revision,stale:false,item:{kind:'project',ref:{project:'a',id:'a'}},
           header:{lore:2,kind:'project',id:'a',name:'Project'}};
-        if(type==='section')return {requestId,revision,stale:false,complete:true,next:null,items:[]};
+        if(type==='section'||type==='folders')return {requestId,revision,stale:false,complete:true,next:null,items:[]};
         return {requestId,revision,stale:false,complete:type!=='search',truncated:type==='search',next:null,
           items:[{ref:{project:'a',id:'item'},name:'Apple'}]};
       }
@@ -130,25 +130,28 @@ async function renderWorkspace(writes?:{preview:()=>Promise<unknown>,commit:()=>
 
 it('removing the selected command cannot dispatch another action on Enter',async()=>{
   const setAccess=await renderWorkspace();
-  fireEvent.click(screen.getByRole('button',{name:'Commands'}));
-  const input=screen.getByRole('searchbox',{name:'Find commands'});
+  fireEvent.click(screen.getByRole('button',{name:'Search and commands'}));
+  const input=screen.getByRole('combobox',{name:'Search records and commands'});
   const key=(key:string)=>fireEvent.keyDown(input,{key});
-  key('ArrowDown');
-  expect(screen.getByRole('option',{selected:true})).toHaveTextContent('Rename project');
+  const reach=(name:string)=>{
+    for(let i=0;i<20&&!screen.queryByRole('option',{selected:true})?.textContent?.includes(name);i++)key('ArrowDown');
+    expect(screen.getByRole('option',{selected:true})).toHaveTextContent(name);
+  };
+  reach('Rename project');
   await setAccess(false);
   expect(screen.queryByRole('option',{name:'Rename project'})).toBeNull();
   key('Enter');
-  expect(screen.getByRole('dialog',{name:'Commands'})).toBeVisible();
+  expect(screen.getByRole('dialog',{name:'Go to'})).toBeVisible();
   expect(screen.queryByRole('option',{selected:true})).toBeNull();
-  key('ArrowDown');
-  expect(screen.getByRole('option',{selected:true})).toHaveTextContent('Open project');
+  reach('Open project');
   await setAccess(true);
   expect(screen.getByRole('option',{selected:true})).toHaveTextContent('Open project');
 });
 
 it('marks the end of a bounded search as incomplete',async()=>{
   await renderWorkspace();
-  const input=screen.getByRole('searchbox',{name:'Search entities'});
+  fireEvent.click(screen.getByRole('button',{name:'Search and commands'}));
+  const input=screen.getByRole('combobox',{name:'Search records and commands'});
   fireEvent.change(input,{target:{value:'a'}});
   expect(await screen.findByRole('status')).toHaveTextContent(/narrow your search/i);
   fireEvent.change(input,{target:{value:''}});
@@ -289,17 +292,17 @@ it('mixed relations share target reads, bound type queries and allow retry witho
 
 it.each(['offline','BUSY'])('keeps the rename through %s but waits for a confirmed grant',async failure=>{
   const setAccess=await renderWorkspace();
-  const rename=screen.getByRole('button',{name:'Rename project'});
-  fireEvent.click(rename);
+  const rename=()=>screen.getByRole('button',{name:'Rename project'});
+  fireEvent.click(rename());
   fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Draft title'}});
   await setAccess(true,false,failure);
-  expect(rename).toBeDisabled();
+  expect(rename()).toBeDisabled();
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByText('Apple')).toBeNull();
   expect(screen.getByRole('button',{name:'Retry'})).toBeVisible();
   await setAccess(false,true);
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(rename).toBeDisabled();
+  expect(rename()).toBeDisabled();
   await setAccess(true);
   expect(screen.getByLabelText('Project name')).toHaveValue('Draft title');
   expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
@@ -307,13 +310,13 @@ it.each(['offline','BUSY'])('keeps the rename through %s but waits for a confirm
 
 it.each(['forbidden','ACCESS_DENIED','reader'])('revoked access (%s) never restores private forms on reconnect',async reason=>{
   const setAccess=await renderWorkspace();
-  const rename=screen.getByRole('button',{name:'Rename project'});
-  fireEvent.click(rename);
+  const rename=()=>screen.getByRole('button',{name:'Rename project'});
+  fireEvent.click(rename());
   fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Private title'}});
   await setAccess(true,false,'offline');
   await setAccess(false,false,reason==='reader'?'':reason);
   expect(screen.queryByLabelText('Project name')).toBeNull();
-  expect(rename).toBeDisabled();
+  expect(rename()).toBeDisabled();
   await setAccess(true);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -323,7 +326,7 @@ it.each([['Rename project','Project name'],['Create category','Category name']])
     let finish:((value:unknown)=>void)|undefined;
     const commit=vi.fn(async()=>({revision:'c'.repeat(64)}));
     const setAccess=await renderWorkspace({preview:()=>new Promise(resolve=>{finish=resolve}),commit});
-    fireEvent.click(screen.getByRole('button',{name:'Commands'}));
+    fireEvent.click(screen.getByRole('button',{name:'Search and commands'}));
     fireEvent.click(screen.getByRole('option',{name:action}));
     fireEvent.change(screen.getByLabelText(label),{target:{value:'Unsaved'}});
     fireEvent.click(screen.getByRole('button',{name:'Save'}));

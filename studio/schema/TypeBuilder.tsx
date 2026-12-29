@@ -213,7 +213,7 @@ function Usages({id,isNew}:{id:string,isNew:boolean}){
   if(!result)return <p role="status">Loading usages…</p>;
   const nodes=result.nodes.filter(row=>row.ref.id!==id);
   return <>
-    {nodes.slice(offset,offset+pageSize).map(row=><p key={row.ref.id}>{row.name??row.ref.id}</p>)}
+    {nodes.slice(offset,offset+pageSize).map(row=><p key={row.ref.id}>{row.name??'Untitled'}</p>)}
     {!nodes.length&&result.complete&&<p>No saved usages.</p>}
     {!result.complete&&!result.next&&<p role="status">Only part of the usage list is available.</p>}
     <Pager offset={offset} total={nodes.length} onChange={setOffset}/>

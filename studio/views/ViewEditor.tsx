@@ -174,12 +174,12 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
   return <Sheet title="Graph appearance" icon={LayoutPanelTop} action={busy?'Saving…':'Save'}
     dirty={dirty} busy={busy} disabled={busy||disabled||!dirty||invalid} onSubmit={save} onClose={onClose}
     error={disabled?'The project changed. Reopen to use the latest version.':error}>
-    <h3>{item.name??item.ref.id}</h3>
+    <h3>{item.name??'Untitled'}</h3>
     <RadioGroup label="Apply to" segmented options={[{id:'placement',name:'Placement'},
       {id:'view',name:'View rule',disabled:!category}]} value={scope} onChange={setScope}/>
     <p>{occurrence?'Only this placement in this graph.':'All '+(face?.categoryName??item.category)+' in this graph. Placement overrides take priority.'}</p>
     {placementChanged&&ruleChanged&&<p role="status">Saving changes to both the placement and the view rule.</p>}
-    <Preview appearance={preview} name={item.name??item.ref.id} face={face} count={count}/>
+    <Preview appearance={preview} name={item.name??'Untitled'} face={face} count={count}/>
     <StyleFields style={style} view={view} patch={patch}/>
     {occurrence&&<section className="ls-section">
       <Switch label="Fixed position" checked={fixed} onChange={next=>{

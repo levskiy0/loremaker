@@ -33,7 +33,7 @@
 .li-value{font-size:14px;line-height:1.5;color:var(--lk-text);white-space:pre-wrap;font-variant-numeric:tabular-nums}
 .li-value[data-empty]{color:var(--lk-muted)}
 .li-actions>span{display:flex;gap:2px;margin-left:auto}
-.li-section{border-top:1px solid var(--lk-divider);padding-block:18px}
+.li-section{border-top:1px solid var(--lk-divider);padding-block:var(--lk-section)}
 .li-inspector .le-intro+.li-section{border-top:0}
 .li-section .le-heading{margin-bottom:8px}
 .li-section .li-row{

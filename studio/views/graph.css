@@ -16,7 +16,7 @@
 .la-edges [data-family=containment] line{stroke-dasharray:2 5}
 .la-edges text{text-anchor:middle;dominant-baseline:central;fill:#aab6cb;stroke:var(--lk-workspace);stroke-width:7px;stroke-linejoin:round;paint-order:stroke;
   font-size:calc(12px*var(--text,1));font-weight:560}
-.la-rail,.la-zoom,.la-scope{position:absolute;z-index:1;display:flex;align-items:center;background:#242730;border:1px solid #383c46;padding:5px;gap:3px;border-radius:11px;box-shadow:0 3px 12px #0003,0 1px 3px #0002}
+.la-rail,.la-zoom{position:absolute;z-index:1;display:flex;align-items:center;background:#242730;border:1px solid #383c46;padding:5px;gap:3px;border-radius:11px;box-shadow:0 3px 12px #0003,0 1px 3px #0002}
 .la-rail{flex-direction:column;left:16px;top:50%;transform:translateY(-50%)}
 .la-rail .lk-icon{width:38px;min-height:38px;color:#ccd0da}
 .la-rail i{height:1px;width:24px;margin:3px 0;background:#41454f}
@@ -27,10 +27,7 @@
 .la-zoom .lk-button{min-height:36px;color:#ccd0da}
 .la-zoom>.lk-button:not(.lk-icon){width:54px;padding:0;font-variant-numeric:tabular-nums}
 .la-zoom i{width:1px;height:22px;margin:0 3px;background:#41454f}
-.la-scope{left:16px;bottom:16px}
-.la-scope .lk-button{min-height:36px;color:#dfe3ec}
-.la-scope b{padding:3px 7px;border-radius:6px;background:#333743;font-weight:570;font-size:12px;font-variant-numeric:tabular-nums}
-.la-stats{position:absolute;display:flex;gap:8px;align-items:center;bottom:30px;left:232px;color:#9fa7b8;font-size:13px;pointer-events:none}
+.la-stats{position:absolute;display:flex;gap:8px;align-items:center;bottom:28px;left:24px;color:#9fa7b8;font-size:13px;pointer-events:none}
 .la-stats .lk-button{pointer-events:auto}
 .la-clear{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%)}
 .la-fly{padding:12px;gap:8px}
@@ -40,6 +37,7 @@
 .la-list-row small{color:var(--lk-secondary)}
 .la-node-list .la-frame{width:32px;height:32px}
 .la-world .la-node{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;border-radius:50%;touch-action:none;cursor:grab}
+.la-world .la-node{grid-template:minmax(0,1fr)/minmax(0,1fr)}
 .la-world .la-node:active{cursor:grabbing}
 .ls-shell .la-world .la-node[aria-pressed=true],.la-world .la-node:hover{background:none}
 .la-world .la-node[data-dot]::before{content:"";position:absolute;inset:-9px;border-radius:50%}
@@ -72,14 +70,12 @@
 .ln-preview>[data-shape]{clip-path:var(--cut)}
 .lk-kit .portrait{display:block;width:100%;height:100%;background:url('../../sketches/atlas.png') var(--x) var(--y)/400% 200% no-repeat}
 .lk-kit .portrait.more{background-image:url('../../prototype/sea.png');background-size:400% 400%}
-@container main (max-width:735px){
+@container main (max-width:640px){
   .la-rail{left:8px;top:46%;padding:4px}
-  .la-zoom,.la-scope{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 62px)}
+  .la-zoom{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 62px)}
   .la-zoom{right:8px}
   .la-zoom>:not(:last-child){display:none}
-  .la-scope{left:8px}
-  .la-scope :is(span,.lucide-chevron-up){display:none}
-  .la-stats{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 78px);left:130px;font-size:12px}
+  .la-stats{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 78px);left:16px;font-size:12px}
   .la-node-list{inset:62px 8px 130px 62px}
 }
 .lv-preview [data-detail=compact]:not(:hover,:focus-visible,[aria-pressed=true]) .la-caption{display:none}
@@ -102,7 +98,37 @@
 .lv-sources strong{font-size:13px;font-weight:550}
 .lv-preview .lv-warning,.lv-summary .lv-warning{color:#efbd83}
 .lv-coordinates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.lv-summary{padding-bottom:14px;border-bottom:1px solid var(--lk-divider)}
-.lv-summary .lk-button{width:100%;padding:0;justify-content:flex-start}
+.lv-summary{padding-block:8px;border-bottom:1px solid var(--lk-divider)}
+.lv-summary .lk-button{width:calc(100% + 16px);margin-inline:-8px;padding:0 8px;min-height:36px;justify-content:flex-start}
 .lv-summary .lk-button svg:last-child{margin-left:auto}
 .lv-summary small{display:block;line-height:1.5}
+
+.la-edges [data-zone] path{fill:var(--tint);stroke:var(--tint);stroke-width:26;stroke-linejoin:round;opacity:.065}
+.la-edges [data-zone] text{fill:color-mix(in srgb,var(--tint) 72%,var(--lk-secondary));font-weight:620;letter-spacing:.01em}
+.la-look{width:270px;padding:10px 12px 12px!important}
+.la-look small{display:block;margin:10px 0 5px;color:var(--lk-muted);font-size:12px}
+.la-look .lk-segmented{width:100%}
+.la-look .lk-segmented label{flex:1;justify-content:center;padding-inline:6px}
+.la-look .lk-switch{width:100%;flex-direction:row-reverse;justify-content:space-between;margin-top:6px}
+.lk-menu.la-fly:has(.lf-box){width:min(344px,calc(100vw - 16px));max-width:none}
+.lf-box{display:grid;gap:8px}
+.lf-box header{display:flex;align-items:center;justify-content:space-between;min-height:28px}
+.lf-box header .lk-button{min-height:28px;color:var(--lk-accent)}
+.lf-box ul{list-style:none;margin:0;padding:0}
+.lf-box p{margin:6px 4px;color:var(--lk-muted)}
+.lf-find{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:var(--lk-radius);background:#16181f;box-shadow:inset 0 0 0 1px var(--lk-border);color:var(--lk-muted)}
+.lf-find:focus-within{box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
+.lk-kit .lf-find input{flex:1;outline:none;color:var(--lk-text)}
+.lf-tree{max-height:min(46dvh,420px);overflow:auto;margin-inline:-6px!important;overscroll-behavior:contain}
+.lf-row{display:flex;align-items:center;gap:4px;min-height:32px;padding-right:8px;border-radius:7px}
+.lf-row:hover,.lf-record:hover{background:var(--lk-hover)}
+.lf-row>button:first-child{display:grid;place-items:center;flex:none;width:24px;height:28px;color:var(--lk-muted)}
+.lf-row .lk-toggle{flex:1;min-width:0}
+.lf-row>i{width:9px;height:9px;border-radius:50%;flex:none}
+.lf-row>small{min-width:22px;text-align:right;color:var(--lk-muted);font-variant-numeric:tabular-nums}
+.lk-kit .lf-only{padding:2px 8px;font-size:12px;color:var(--lk-accent);opacity:0}
+.lf-row:is(:hover,:focus-within) .lf-only{opacity:1}
+.lk-kit .lf-record{display:block;width:100%;min-height:28px;text-align:left;font-size:13px;color:var(--lk-secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(hover:none){.lf-row{min-height:42px}.lk-kit .lf-record{min-height:40px}.lk-kit .lf-only{opacity:1}}
+/* The structure panel already filters by category. */
+.ls-shell:has(.lb-side) .la-scope{display:none}

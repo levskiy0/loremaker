@@ -2,10 +2,10 @@ import {forceCollide,forceLink,forceManyBody,forceSimulation,forceX,forceY,
   type SimulationLinkDatum,type SimulationNodeDatum} from 'd3-force';
 
 // `drop` moves the center of a tall body (an expanded table) below its header.
-export type Body={x:number,y:number,r:number,pad:number,drop:number,fixed:boolean};
+export type Body={x:number,y:number,r:number,pad:number,drop:number,fixed:boolean,group:number};
 export type Link={source:number,target:number,weight:number};
 export type Command=
-  {type:'start',epoch:number,bodies:Body[],links:Link[],focus:number,alpha:number,lead:number,still:boolean,aspect:number}|
+  {type:'start',epoch:number,bodies:Body[],links:Link[],focus:number,alpha:number,lead:number,still:boolean,aspect:number,spacing:number}|
   {type:'drag',epoch:number,index:number,x:number,y:number}|{type:'release',epoch:number}|
   {type:'pause'}|{type:'resume'}|{type:'stop'};
 export type Frame={epoch:number,positions:Float32Array,settled:boolean};
@@ -50,7 +50,35 @@ function clearance(springs:Spring[],focus:Particle|undefined){
     }
   };
 }
-function start({bodies,links,focus,alpha,lead,still,aspect,...next}:Extract<Command,{type:'start'}>){
+// Members of one category stay together, and each category keeps its own area.
+// The packed size of a group is steadier than its momentary outline.
+function territories(center:Particle|undefined,spacing:number){
+  const groups=new Map<number,Particle[]>();
+  for(const p of particles)if(p!==center&&p.group>=0)groups.set(p.group,[...groups.get(p.group)??[],p]);
+  const areas=[...groups.values()].map(members=>({members,x:0,y:0,
+    r:members.length===1?members[0].pad+8:Math.sqrt(members.reduce((sum,p)=>sum+(p.pad+15*spacing)**2,0))*1.16}));
+  return (alpha:number)=>{
+    for(const area of areas){
+      area.x=area.members.reduce((sum,p)=>sum+p.x,0)/area.members.length;
+      area.y=area.members.reduce((sum,p)=>sum+p.y,0)/area.members.length;
+      if(area.members.length>1)for(const p of area.members){p.vx+=(area.x-p.x)*.3*alpha;p.vy+=(area.y-p.y)*.3*alpha}
+    }
+    const move=(area:typeof areas[number],x:number,y:number)=>{for(const p of area.members){p.vx+=x;p.vy+=y}};
+    const force=.55*Math.sqrt(alpha);
+    areas.forEach((a,i)=>{
+      for(const b of areas.slice(i+1)){
+        const x=b.x-a.x||1e-3*(i+1),y=b.y-a.y||1e-3,d=Math.hypot(x,y),overlap=a.r+b.r+34*spacing-d;
+        if(overlap<=0)continue;
+        const share=b.r*b.r/(a.r*a.r+b.r*b.r),push=overlap*force;
+        move(a,-x/d*push*share,-y/d*push*share);move(b,x/d*push*(1-share),y/d*push*(1-share));
+      }
+      if(!center)return;
+      const x=a.x-center.x||1e-3,y=a.y-center.y||1e-3*(i+1),d=Math.hypot(x,y),overlap=a.r+center.pad+58*spacing-d;
+      if(overlap>0)move(a,x/d*overlap*force,y/d*overlap*force);
+    });
+  };
+}
+function start({bodies,links,focus,alpha,lead,still,aspect,spacing,...next}:Extract<Command,{type:'start'}>){
   halt();
   epoch=next.epoch;dragging=false;done=false;
   particles=bodies.map((body,index)=>{
@@ -58,17 +86,19 @@ function start({bodies,links,focus,alpha,lead,still,aspect,...next}:Extract<Comm
     return {...body,y,vx:0,vy:0,degree:0,index,...body.fixed&&{fx:body.x,fy:y}};
   });
   for(const {source,target} of links){particles[source].degree++;particles[target].degree++}
-  const center=particles[focus];
+  const center=particles[focus],grouped=bodies.some(body=>body.group>=0);
   const springs=links.map(link=>({...link})) as unknown as Spring[];
   simulation=forceSimulation(particles).stop()
     .force('links',forceLink<Particle,Spring>(springs)
-      .distance(({source:a,target:b})=>(a===center||b===center?122:74)+a.pad+b.pad)
-      .strength(({weight})=>weight===1?.14:.4))
-    .force('repel',forceManyBody<Particle>().strength(p=>-330-p.degree*20-p.r*3).distanceMax(900))
+      .distance(({source:a,target:b})=>(a===center||b===center?122:74)*spacing+a.pad+b.pad)
+      // Links between groups bend, or they would pull every area into one heap.
+      .strength(({source:a,target:b,weight})=>a.group===b.group?weight===1?.14:.4:a===center||b===center?.07:.025))
+    .force('repel',forceManyBody<Particle>().strength(p=>(grouped?-190-p.degree*6-p.r*3:-330-p.degree*20-p.r*3)*spacing).distanceMax(grouped?520:900))
     .force('x',forceX<Particle>().strength(p=>p===center?.26:(p.degree?.036:.075)/aspect))
     .force('y',forceY<Particle>().strength(p=>p===center?.26:(p.degree?.044:.09)*aspect))
+    .force('territories',territories(center,spacing))
     .force('clearance',clearance(springs,center))
-    .force('collide',forceCollide<Particle>(p=>p.pad+12).iterations(3))
+    .force('collide',forceCollide<Particle>(p=>p.pad+12*spacing).iterations(3))
     .velocityDecay(.45).alphaDecay(.042).alphaMin(.01).alpha(alpha);
   if(still){
     while(simulation.alpha()>=simulation.alphaMin())simulation.tick();

@@ -46,3 +46,28 @@
 .lr-config{display:grid;grid-template-columns:minmax(0,1fr) minmax(72px,1fr) repeat(3,26px);gap:4px;align-items:center}
 .lr-config small{grid-column:1/-1;overflow-wrap:anywhere}
 .lr-config select{background:var(--lk-workspace);color:var(--lk-text)}
+
+.lr-grid[data-narrow=false] table :is(th,td):first-child{min-width:170px;max-width:260px}
+.lr-grid[data-narrow=false] th[data-type=sql]{min-width:176px}
+.lr-grid[data-narrow=false] th[data-type=relation]{min-width:210px}
+.lr-grid[data-narrow=false] th:is([data-type=key],[data-type=boolean]){min-width:84px}
+.lr-grid [role=gridcell] .lk-field{min-height:0}
+.lr-grid [role=gridcell] .lk-combo{min-height:30px;padding-block:3px}
+.lr-arrange{display:flex;gap:2px;padding:3px;border-radius:9px;background:#15171e;margin-right:4px}
+.ls-shell .lr-arrange .lk-button[aria-pressed=true]{background:#39476f;color:white}
+.lr-lead{display:inline-flex;align-items:center;vertical-align:middle;gap:4px;margin-right:8px}
+.lr-lead>i{width:24px}
+.lr-grid .lr-lead .lk-icon{width:24px;min-height:24px}
+.lr-lead .li-glyph{width:22px;height:22px;border-radius:6px}
+.lr-lead .li-glyph .icon,.lr-lead .li-glyph svg{width:13px;height:13px}
+.lr-value small,.lr-folder small{margin-left:8px;color:var(--lk-muted);font-size:12px;font-weight:400}
+.lr-folder{background:#ffffff06}
+.lr-grid table .lr-folder td{max-width:none;padding:0 4px}
+.lr-folder td>div{display:flex;align-items:center}
+.lr-folder .lk-button:first-child{gap:8px;padding:0 8px 0 5px;color:var(--lk-text);font-size:14px}
+.lr-folder svg{color:var(--lk-muted)}
+.lr-folder .lk-button:first-child svg:nth-child(2){color:var(--lk-accent)}
+.lr-hint{opacity:0}
+tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
+@media(hover:none){.lr-hint{opacity:1}}
+.la-table table :is(td,th).lr-actions{width:88px;min-width:88px}

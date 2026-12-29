@@ -1,0 +1,30 @@
+.lp-grid{min-width:0;font-size:13px}
+.lp-grid [role=grid]{border:1px solid var(--lk-divider);border-radius:10px;overflow:hidden;background:var(--lk-workspace)}
+.lp-grid [role=row]{display:grid;grid-template-columns:var(--lp-columns);align-items:stretch;min-height:34px;position:relative}
+.lp-grid .lp-row{border-top:1px solid var(--lk-divider)}
+.lp-grid .lp-row:hover{background:#ffffff06}
+.lp-grid .lp-head{min-height:30px;background:var(--lk-surface);color:var(--lk-muted);font-size:12px}
+.lp-grid .lp-head>span{padding:6px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lp-grid [data-align=end]{text-align:right;font-variant-numeric:tabular-nums}
+.lp-grid [role=gridcell]{padding:7px 10px;min-width:0;overflow-wrap:anywhere;border-radius:5px;color:var(--lk-secondary);cursor:default}
+.lp-grid [role=gridcell][tabindex]{cursor:text}
+.lp-grid [data-type=boolean][tabindex],.lp-grid [data-type=enum][tabindex]{cursor:pointer}
+.lp-grid [role=gridcell]:first-child{color:var(--lk-text)}
+.lp-grid [role=gridcell]:focus-visible{outline:2px solid var(--lk-focus);outline-offset:-2px}
+.lp-grid [data-below]{grid-column:1/-1;padding-top:0;margin-top:-3px;color:var(--lk-muted);line-height:1.4}
+.lp-grid [data-below][data-empty] .lp-blank{opacity:0}
+.lp-grid .lp-row:is(:hover,:focus-within) [data-below][data-empty] .lp-blank{opacity:.75}
+.lp-grid [data-below][data-empty]{height:0;padding-block:0;margin:0;overflow:hidden}
+.lp-grid .lp-row:is(:hover,:focus-within) [data-below][data-empty]{height:auto;padding-bottom:7px;margin-top:-3px}
+.lp-grid[data-compact] .lp-actions{grid-column:-2/-1;grid-row:1}
+.lp-grid .lp-actions{padding:2px;display:grid;place-items:center;opacity:0}
+.lp-grid .lp-row:is(:hover,:focus-within) .lp-actions,.lp-actions:has([aria-expanded=true]){opacity:1}
+.lp-grid .lp-actions .lk-button{width:26px;min-height:26px}
+.lp-grid [data-editing]{padding:3px 4px;overflow:visible;z-index:1}
+.lk-kit .lp-grid [data-editing] input{width:100%;min-height:28px;padding:4px 7px;background:#16181f;box-shadow:inset 0 0 0 1.5px var(--lk-focus);outline:none;border-radius:5px}
+.lp-grid [data-editing] .lk-combo{min-height:28px;padding:3px 7px;font-size:13px}
+.lp-grid[data-saving]{opacity:.75}
+.lp-grid code{font:12.5px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace}
+.lp-blank{color:var(--lk-muted)}
+.lk-kit .lp-add{margin-top:4px;color:var(--lk-muted);padding-inline:8px}
+@media(hover:none){.lp-grid .lp-actions{opacity:1}}

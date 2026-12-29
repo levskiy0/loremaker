@@ -1,28 +1,42 @@
-.la-inspector{flex:none;width:min(var(--lk-drawer-width),48vw);border-left:1px solid var(--lk-border);box-shadow:-10px 0 36px #0002}
-.la-editor header small,.la-origin,.la-hint,.li-inspector small,.la-table small,.la-tree small{color:var(--lk-muted);font-size:12px}
-.la-editor header small{color:#ffca88}
+.la-inspector{position:relative;flex:none;width:min(var(--panel-width),48vw);border-left:1px solid var(--lk-border);box-shadow:-10px 0 36px #0002}
+.la-editor header small,.la-origin,.la-hint,.li-inspector small,.la-table small,.la-editor header small{color:#ffca88}
 .la-editor header,.la-inspector>header{min-height:56px}
 .la-editor footer{border-top:1px solid var(--lk-divider)}
 .la-editor .le-name{width:100%;min-width:0}
 .la-editor .le-name::placeholder{color:var(--lk-secondary)}
 .la-editor{--lk-row:38px}
-.la-editor .lk-field{padding-block:2px;gap:10px;grid-template-columns:minmax(0,30%) minmax(0,1fr)}
+.la-editor .lk-body{container:form / inline-size}
+/* Every control in the form starts on one vertical line, also inside a card. */
+.la-editor .lk-body>*{--le-line:clamp(96px,30cqw,190px)}
+.la-editor .le-relation{--le-line:calc(clamp(96px,30cqw,190px) - 9px)}
+.la-editor .lk-field{padding-block:2px;gap:10px;grid-template-columns:var(--le-line) minmax(0,1fr)}
+.la-editor .le-relation .le-weights{display:grid;grid-template-columns:var(--le-line) minmax(0,1fr) auto;gap:10px}
+.la-editor .lk-tags{padding-inline:10px;background:#16181f;box-shadow:inset 0 0 0 1px var(--lk-border)}
 .la-editor .lk-field:has(textarea){align-items:start}
 .la-editor .lk-field:has(textarea) .lk-label{padding-top:7px}
-.la-editor .le-intro{padding:14px 0 10px}
-.la-editor .le-properties{padding:8px 0}
+.la-editor .le-properties{padding:var(--lk-section) 0}
+/* One rhythm for the card and the form: every block keeps the same space
+   above and below its content, whatever the block holds. */
+:is(.la-inspector,.la-editor) .le-intro{padding-block:var(--lk-section)}
+.la-inspector{--lk-row:32px}
+.la-inspector .le-properties{padding-block:var(--lk-section)}
+.la-inspector .le-properties:empty{display:none}
+.la-inspector :is(.le-properties,.li-section) .lk-field{padding-block:2px}
+.la-inspector .le-properties>.lk-field+.lk-field{border-top:0}
+.la-inspector .le-properties+.li-section{border-top:1px solid var(--lk-divider)}
+.la-inspector .li-actions{margin-top:var(--lk-section)}
 .la-editor .le-properties>.lk-field+.lk-field{border-top:0}
 .lk-kit.la-editor .le-name{font-size:21px}
-.la-editor .le-customize{margin-top:4px}
-.la-editor .li-section{padding-block:12px}
+.la-editor .li-identity .le-name{flex:1}
 .la-editor .li-section .le-heading{margin-bottom:4px}
 .la-editor .lk-segmented{width:fit-content}
-.la-attribute{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:2px}
-.la-attribute>:not(.la-inherit){grid-column:1;min-width:0}
-.lk-kit .la-inherit{grid-column:2;grid-row:1;width:26px;min-height:30px;margin-right:-10px;opacity:0;transition:opacity .12s}
+/* The reset button sits at the end of the label, so every control shares the
+   same left and right edge. */
+.la-attribute{position:relative}
+.lk-kit .la-inherit{position:absolute;top:4px;left:calc(var(--le-line) - 26px);width:26px;min-height:30px;opacity:0;transition:opacity .12s}
+.la-attribute:has(>.la-inherit) .lk-field>.lk-label{padding-right:26px}
 .la-attribute:is(:hover,:focus-within)>.la-inherit,.la-inherit[data-own]{opacity:1}
 @media(hover:none){.lk-kit .la-inherit{opacity:1}}
-.la-attribute:not(:has(>.la-inherit)){padding-right:18px}
 .la-member{padding:4px 0}
 .la-nested{padding:7px 0 7px 12px;border-left:1px solid var(--lk-border)}
 .la-nested summary,.la-origin summary{cursor:pointer}
@@ -34,7 +48,7 @@
 .la-origin>.la-line{justify-content:space-between}
 .la-editor .lk-field:has(.lj-editor){display:block}
 .la-editor .lk-field:has(.lj-editor) .lk-label{margin-bottom:6px}
-.la-source{padding:16px 0}
+.la-source{padding:var(--lk-section) 0}
 .la-source .le-heading{margin-bottom:10px}
 .la-prose :is(pre,p){white-space:pre-wrap;overflow-wrap:anywhere}
 .la-prose pre{border-radius:9px;padding:15px;background:var(--lk-workspace)}
@@ -44,21 +58,17 @@
 .la-prose .le-heading h3{margin:0}
 .la-inspector .li-actions{gap:7px}
 .la-inspector .li-actions .lk-button{padding-inline:10px}
-.la-library{display:grid;grid-template-columns:minmax(185px,21%) minmax(0,1fr);min-height:0;flex:1;border-top:1px solid var(--lk-divider)}
-.la-tree{overflow:auto;background:var(--lk-panel);border-right:1px solid var(--lk-divider);padding:12px 16px}
-.la-tree h3{font-size:14px;margin:6px 0 14px}
-.la-tree [role=treeitem]{text-align:left;flex:1;justify-content:flex-start;padding:3px 6px;overflow-wrap:anywhere}
-.la-tree [aria-selected=true]{background:var(--lk-surface);color:var(--lk-accent)}
-.la-tree .la-line{gap:0}
-.la-tree [role=group]>small{display:block;padding-left:44px}
+.la-library{display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);min-height:0;flex:1;border-top:1px solid var(--lk-divider)}
 .la-wiki{min-height:0;overflow:auto}
 .la-wiki .la-editor{height:100%}
 .la-wiki .la-editor>:is(header,.lk-body,footer){padding-inline:max(var(--lk-gutter),(100% - 770px)/2)}
 .la-article{max-width:830px;margin:auto;padding:24px clamp(18px,4vw,50px)}
+.la-article[data-wide]{max-width:1240px}
+.la-article[data-wide]>:is(.le-properties,.la-prose){max-width:760px}
+.la-article .le-properties:empty{display:none}
 .la-article h2{font-size:32px}
 .la-article .li-identity{margin-top:10px}
 .la-article .le-intro{padding-top:12px}
-.lk-kit .la-show-tree{display:none}
 .la-table{display:flex;flex-direction:column;margin:0 16px 16px;min-height:0}
 .la-table>.la-line{flex-wrap:wrap;justify-content:space-between;gap:12px;padding:12px}
 .la-table .lk-field{grid-template-columns:auto minmax(0,1fr);width:min(280px,100%)}
@@ -73,8 +83,26 @@
 .la-table tr:hover{background:var(--lk-hover)}
 .la-table>small{padding:10px}
 @media(max-width:700px){
-  .la-library{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
-  .lk-kit .la-show-tree{display:flex;width:fit-content}
-  .la-tree[data-open=false],.la-tree[data-open=true]+*{display:none}
-  .la-table{margin-inline:8px}
+    .la-table{margin-inline:8px}
 }
+.le-weights .lk-weight{justify-self:start}
+.lp-kinds{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 10px}
+.lp-kinds .lk-button{min-height:26px;padding:0 9px;font-size:12px;gap:5px;border-radius:99px;background:#ffffff0a}
+.lp-kinds small{color:var(--lk-muted);font-variant-numeric:tabular-nums}
+.lp-props{width:100%;border-collapse:collapse;table-layout:fixed;font-size:13px}
+.lp-props thead th{height:28px;font-size:12px;font-weight:460;color:var(--lk-muted);text-align:left;padding:0 8px}
+.lp-props :is(tbody th,td){height:34px;padding:0 8px;border-top:1px solid var(--lk-divider);text-align:left;font-weight:460;overflow-wrap:anywhere}
+.lp-props :is(th,td):first-child{width:38%;padding-left:0;color:var(--lk-secondary)}
+.lp-props :is(th,td):last-child{width:34px;padding:0}
+.lp-props tbody th>svg{margin-right:9px;vertical-align:-2px;color:var(--lk-muted)}
+.lp-props td:nth-child(2){padding:2px 0}
+.lp-props td:nth-child(2)>:not(.lp-cell,.lk-input,.lk-combo){margin-left:8px}
+.lk-kit .lp-props :is(.lp-cell,.lk-input,.lk-combo){width:100%;min-height:30px;padding:4px 8px;text-align:left;font-size:13px}
+.lk-kit .lp-props .lk-combo:not(:hover,:focus,[aria-expanded=true]){box-shadow:none;background:none}
+.lp-props .lp-cell:hover{background:var(--lk-hover)}
+.lp-props [data-default] .li-value{color:var(--lk-secondary)}
+.lp-props td small{color:var(--lk-muted)}
+.lp-props .li-value{font-size:13px}
+.lp-props td:last-child .lk-button{opacity:0;width:28px;min-height:28px}
+.lp-props tr:is(:hover,:focus-within) td:last-child .lk-button{opacity:1}
+@media(hover:none){.lp-props td:last-child .lk-button{opacity:1}}

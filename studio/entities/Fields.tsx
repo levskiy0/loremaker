@@ -1,5 +1,6 @@
 import {lazy,Suspense,useId,useState} from 'react';
 import {ArrowDown,ArrowUp,ArrowUpRight,Pin,Plus,RotateCcw,Trash2,X} from 'lucide-react';
+import {Group,fold} from '../kit/Group';
 import {Button,Combobox,Field,Pager,Weight,pageSize,pageStart,type Option} from '../kit/Controls';
 import {RadioGroup} from '../kit/Inputs';
 import {Dialog,TooltipButton} from '../kit/Overlays';
@@ -7,7 +8,7 @@ import {DefinitionPicker,Select,TextField,useSchema} from '../schema/controls';
 import {asList,descriptor,isPrimitive,optionKey,optionName,type Descriptor,type Definition} from '../schema/model';
 import {address,compactId,projectLabels} from '../Workspace';
 import type {Ref,Resolved,ResponseFor} from '../host';
-import {More,useFaces,useFields,useRequest,useWindow} from './data';
+import {More,useFaces,useFields,useQualified,useRequest,useWindow} from './data';
 import {newEdge,pendingNumber,type Attributes,type Edge} from './Drafts';
 
 const Structured=lazy(()=>import('./Structured'));
@@ -60,7 +61,8 @@ export function Reference({label,hint,value,onChange,exclude,target,names,resolv
   const found=(list.data?.items??[]).filter(item=>!local||item.ref.id!==exclude);
   // The category tells equal names apart in words.
   const {faces}=useFaces(open&&local?found.map(item=>item.ref.id):[]);
-  const options:Option[]=found.map(({ref,name})=>({id:ref.id,name:name??ref.id,detail:local?faces.get(ref.id)?.categoryName:undefined}));
+  const qualified=useQualified(local?[...(open?found:[]),...(current?.data?.items??[])]:[]);
+  const options:Option[]=found.map(({ref,...item})=>({id:ref.id,name:local?qualified({ref,...item}):item.name??'Untitled',detail:local?faces.get(ref.id)?.categoryName:undefined}));
   const attribute=useRequest(!names&&value&&value.project!==project?{type:'workspaceLabels',refs:[value]}:undefined);
   const linked=resolved??attribute?.data?.items[0];
   const title=linked?.state==='ready'&&linked.ref.project===selected?
@@ -69,7 +71,7 @@ export function Reference({label,hint,value,onChange,exclude,target,names,resolv
   if(allowProject&&!list.previous&&projectLabel.toLowerCase().includes(text.toLowerCase()))
     options.unshift({id:selected,name:projectLabel});
   const id=useId();
-  const display=value?.project===project?(value.id===project?'This project':names?.get(value.id)??current?.data?.items[0]?.name??value.id):
+  const display=value?.project===project?(value.id===project?'This project':names?.get(value.id)??(current?.data?.items[0]?qualified(current.data.items[0]):current?.data?'Missing record':'…')):
     value?linked?.state==='ready'?linked.name??compactId(value.id):compactId(value.id):undefined;
   const unavailable=list.error||list.data&&'state' in list.data&&list.data.state!=='ready';
   const switching=!!value&&selected!==value.project;
@@ -262,7 +264,7 @@ function LinkEditor({edge,source,ids,names,resolved,original,focused,update,remo
     <DefinitionPicker label="Relation type" kind="relation" value={edge.type} options={choices} exclude={edge.type}
       onChange={id=>{if(id!==edge.type)update({...edge,type:id})}}/>
     <Reference label="Target" value={edge.target} names={names} resolved={resolved} target={schema.data?.target??['entity','project']} onChange={target=>update({...edge,target})}/>
-    <div className="le-line">
+    <div className="le-line le-weights">
       <span aria-hidden="true">Weight</span><Weight value={String(edge.weight)} onChange={n=>update({...edge,weight:+n})}/>
       <TooltipButton label="Remove relation" onClick={remove}><Trash2 size={15}/></TooltipButton>
     </div>
@@ -281,7 +283,7 @@ export function Relations({edges,onChange,source,original,focus}:{
   const visible=edges.slice(offset,offset+pageSize);
   const targets=[...new Set(visible.flatMap(({target})=>target?.project===project?[target.id]:[]))];
   const names=useWindow(targets.length?{type:'page',ids:targets}:undefined);
-  const labels=new Map(names.data?.items.map(item=>[item.ref.id,item.name??item.ref.id]));
+  const labels=new Map(names.data?.items.map(item=>[item.ref.id,item.name??'Untitled']));
   const remote=visible.flatMap(({target})=>target&&target.project!==project?[target]:[]);
   const linked=useRequest(remote.length?{type:'workspaceLabels',refs:remote}:undefined);
   const byAddress=new Map(remote.map((ref,i)=>[address(ref),linked?.data?.items[i]]));
@@ -293,17 +295,18 @@ export function Relations({edges,onChange,source,original,focus}:{
     ids.push(edge.id);
     byType.set(edge.type,ids);
   }
-  return <section className="le-relations">
-    <div className="le-heading"><ArrowUpRight size={16}/><h3>Outgoing relations</h3>
+  return <Group id="edit/outgoing" title="Outgoing relations" count={edges.length||undefined} icon={<ArrowUpRight size={16}/>}
+    open={!!focus?.startsWith('relation:')} className="le-relations" action={
       <Button className="le-add" onClick={()=>{
         setPage(pageStart(edges.length));
+        fold('edit/outgoing',false);
         onChange([...edges,newEdge()]);
-      }}><Plus size={15}/>Add relation</Button></div>
+      }}><Plus size={15}/>Add relation</Button>}>
     {names.error&&<div role="alert">Target names unavailable. <Button onClick={names.retry}>Retry names</Button></div>}
     <Pager offset={offset} total={edges.length} onChange={setPage}/>
     {visible.map(edge=><LinkEditor key={edge.id} edge={edge} names={labels}
       resolved={edge.target&&byAddress.get(address(edge.target))} original={existing.get(edge.id)}
       source={source} ids={byType.get(edge.type)??[]} focused={focus==='relation:'+edge.id}
       update={next=>onChange(edges.map(old=>old===edge?next:old))} remove={()=>onChange(edges.filter(old=>old!==edge))}/>)}
-  </section>;
+  </Group>;
 }

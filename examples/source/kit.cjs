@@ -1,0 +1,93 @@
+// Shared vocabulary for the bundled examples. A presentation binds a layout to
+// field keys, so renaming a category or a field label never changes the page.
+const text = (key, name, more) => ({ key, name, type: 'text', ...more });
+const field = (key, name, type, more) => ({ key, name, type, ...more });
+const choice = (key, name, options, more) => ({ key, name, type: 'enum',
+  options: options.map(option => typeof option === 'string' ? { key: option.toLowerCase().replaceAll(' ', '-'), name: option } : option), ...more });
+
+function project(id, name, body, graph) {
+  const docs = [{ lore: 2, kind: 'project', id, name, modules: [], ...(graph && { graph }), body }];
+  let edges = 0;
+  const add = (kind, itemId, title, data = {}, article = '') => {
+    docs.push({ lore: 2, kind, id: itemId, name: title, ...data, body: article });
+    return itemId;
+  };
+  return {
+    docs,
+    ref: target => ({ project: id, id: target }),
+    category: (itemId, title, data) => add('category', itemId, title, data),
+    type: (itemId, title, attributes, data) => add('type', itemId, title, { attributes, ...data }),
+    relation: (itemId, title, data) => add('relation', itemId, title, data),
+    entity: (itemId, title, category, { links = [], ...data } = {}, article = '') => add('entity', itemId, title, {
+      category, ...data,
+      ...(links.length && { relations: links.map(([type, target, attributes = {}, weight = 1]) =>
+        ({ id: 'edge-' + ++edges, type, target: { project: id, id: target }, weight, attributes })) })
+    }, article)
+  };
+}
+
+function database(p) {
+  p.category('cat-database', 'Databases', { color: '#73cdb5', shape: 'hexagon', symbol: 'database',
+    attributes: [text('engine', 'Engine'), text('host', 'Host')],
+    presentation: { kind: 'profile', subtitle: 'engine', facts: ['host'] } });
+  p.category('cat-table', 'Tables', { color: '#77c8ef', shape: 'square', symbol: 'table-2', renderer: 'table', children: 'rows', allowedChildren: ['cat-column'],
+    attributes: [text('purpose', 'Purpose')],
+    presentation: { kind: 'table', rows: 'cat-column', noun: 'column', columns: [
+      { key: 'name', label: 'Name', type: 'text' },
+      { key: 'sqlType', label: 'Type', type: 'sql', origin: 'cat-column' },
+      { key: 'primaryKey', label: 'Key', type: 'key', origin: 'cat-column' },
+      { key: 'nullable', label: 'Nullable', type: 'boolean', origin: 'cat-column' },
+      { key: 'defaultValue', label: 'Default', type: 'text', origin: 'cat-column' },
+      { key: 'rel-references', label: 'References', type: 'relation' },
+      { key: 'note', label: 'Note', type: 'text', origin: 'cat-column' }] } });
+  p.category('cat-column', 'Columns', { color: '#80d6ad', symbol: 'columns-3', attributes: [
+    text('sqlType', 'SQL type', { default: 'text' }), field('primaryKey', 'Primary key', 'boolean', { default: false }),
+    field('nullable', 'Nullable', 'boolean', { default: false }), text('defaultValue', 'Default'), text('note', 'Note')],
+    presentation: { kind: 'column', type: 'sqlType', primaryKey: 'primaryKey', nullable: 'nullable',
+      default: 'defaultValue', note: 'note', references: 'rel-references' } });
+  p.relation('rel-references', 'references', { source: 'cat-column', target: 'cat-column', attributes: [
+    choice('onDelete', 'On delete', ['Restrict', 'Cascade', 'Set null'])] });
+  const table = (id, title, parent, purpose, columns, article = '', data = {}) => {
+    p.entity(id, title, 'cat-table', { parent, attributes: { purpose }, ...data }, article);
+    columns.forEach(([name, sqlType, more = {}], i) => {
+      const { to, onDelete = 'restrict', pk, ...attributes } = more;
+      p.entity(id.replace('tbl', 'col') + '-' + name.replaceAll('_', '-'), name, 'cat-column', {
+        parent: id, order: i + 1,
+        attributes: { sqlType, ...(pk && { primaryKey: true }), ...attributes },
+        ...(to && { links: [['rel-references', 'col-' + to.replace('.', '-').replaceAll('_', '-'), { onDelete }]] })
+      });
+    });
+  };
+  return { table };
+}
+
+function api(p) {
+  p.type('type-parameter', 'Parameter', [text('name', 'Name', { required: true }),
+    choice('in', 'In', ['Path', 'Query', 'Header', 'Cookie'], { default: 'query' }), text('type', 'Type', { default: 'string' }),
+    field('required', 'Required', 'boolean', { default: false }), text('description', 'Description')]);
+  p.type('type-body-field', 'Body field', [text('name', 'Name', { required: true }), text('type', 'Type', { default: 'string' }),
+    field('required', 'Required', 'boolean', { default: false }), text('description', 'Description')]);
+  p.type('type-request', 'Request body', [text('contentType', 'Content type', { default: 'application/json' }),
+    field('fields', 'Fields', 'list', { items: 'type-body-field' }), text('example', 'Example')]);
+  p.type('type-response', 'Response', [field('status', 'Status', 'integer', { required: true, min: 100, max: 599 }),
+    text('title', 'Title'), text('headers', 'Headers'), field('fields', 'Fields', 'list', { items: 'type-body-field' }), text('example', 'Example')]);
+  p.category('cat-endpoint', 'API methods', { color: '#7bc5f6', shape: 'square', symbol: 'braces', attributes: [
+    choice('method', 'Method', ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'].map(key => ({ key, name: key })), { default: 'GET' }),
+    text('path', 'Path'), text('auth', 'Authorization'), field('parameters', 'Parameters', 'list', { items: 'type-parameter' }),
+    field('request', 'Request body', 'type-request'), field('responses', 'Responses', 'list', { items: 'type-response' })],
+    presentation: { kind: 'endpoint', method: 'method', path: 'path', auth: 'auth', parameters: 'parameters',
+      request: 'request', responses: 'responses' } });
+  const json = value => JSON.stringify(value, null, 2);
+  const fields = rows => rows.map(([name, type, required, description]) => ({ name, type, required, description }));
+  const endpoint = (id, title, parent, method, path, spec, article) => p.entity(id, title, 'cat-endpoint', {
+    parent, order: spec.order, links: spec.links,
+    attributes: { method, path, ...(spec.auth && { auth: spec.auth }),
+      parameters: (spec.parameters ?? []).map(([name, where, type, required, description]) => ({ name, in: where, type, required, description })),
+      ...(spec.request && { request: { contentType: 'application/json', fields: fields(spec.request.fields), example: json(spec.request.example) } }),
+      responses: spec.responses.map(({ fields: rows, example, ...response }) => ({ ...response,
+        ...(rows && { fields: fields(rows) }), ...(example !== undefined && { example: json(example) }) })) }
+  }, article);
+  return { endpoint };
+}
+
+module.exports = { project, database, api, text, field, choice };

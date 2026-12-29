@@ -41,13 +41,13 @@ test('manifest only',async({fixture})=>{
 });
 
 test('command palette and isolated kit',async({fixture:{page}})=>{
-  const commands=page.getByRole('button',{name:'Commands'});
+  const commands=page.getByRole('button',{name:'Search and commands'});
   await commands.click();
-  await expect(page.getByRole('searchbox',{name:'Find commands'})).toBeFocused();
+  await expect(page.getByRole('combobox',{name:'Search records and commands'})).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(commands).toBeFocused();
   await page.keyboard.press('Control+k');
-  await page.getByRole('searchbox',{name:'Find commands'}).fill('kit');
+  await page.getByRole('combobox',{name:'Search records and commands'}).fill('kit');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading',{name:'Component catalog'})).toBeVisible();
   await page.getByRole('link',{name:'Back to project'}).click();

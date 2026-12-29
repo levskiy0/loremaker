@@ -139,7 +139,10 @@ function faces(index, scope, { ids, targets }) {
       JOIN documents d ON d.id=a.ancestor WHERE a.project=? AND a.category=? AND a.depth>0
       AND d.header->>'shape' IN ('circle','square','diamond','hexagon') ORDER BY a.depth LIMIT 1`);
     const defaults = db.prepare(`SELECT substr(d.header->>'renderer',1,80) AS renderer,
-      substr(d.header->>'children',1,80) AS children, substr(d.header->>'zoomDetail',1,80) AS zoomDetail
+      substr(d.header->>'children',1,80) AS children, substr(d.header->>'zoomDetail',1,80) AS zoomDetail,
+      substr(d.header->>'symbol',1,80) AS symbol,
+      CASE WHEN json_type(d.header,'$.presentation')='object' AND length(d.header->'presentation')<=16384
+        THEN d.header->'presentation' END AS presentation
       FROM ancestry a JOIN documents d ON d.id=a.ancestor WHERE a.project=? AND a.category=? ORDER BY a.depth`);
     const allowed = targets && db.prepare(`SELECT 1 FROM ancestry WHERE project=? AND category=?
       AND ancestor IN (SELECT value FROM json_each(?)) LIMIT 1`);
@@ -160,8 +163,9 @@ function faces(index, scope, { ids, targets }) {
         const hints = {};
         for (const row of defaults.iterate(project, category)) {
           for (const [key, value] of Object.entries(row)) if (value) hints[key] ??= value;
-          if (hints.renderer && hints.children && hints.zoomDetail) break;
+          if (hints.renderer && hints.children && hints.zoomDetail && hints.symbol && hints.presentation) break;
         }
+        if (hints.presentation) hints.presentation = JSON.parse(hints.presentation);
         categories.set(category, {
           ...hints,
           category, categoryName: typeof name === 'string' ? name.slice(0,256) : category,
@@ -169,9 +173,11 @@ function faces(index, scope, { ids, targets }) {
           color: typeof color === 'string' && /^#[\da-f]{6}$/i.test(color) ? color : undefined
         });
       }
-      items.push({ ref: { project, id }, ...categories.get(category),
+      const { symbol, ...face } = categories.get(category);
+      const own = doc.art !== undefined || doc.symbol !== undefined || doc.asset !== undefined;
+      items.push({ ref: { project, id }, ...face,
         art: typeof doc.art === 'number' || (typeof doc.art === 'string' && /^\d{1,2}$/.test(doc.art)) ? Number(doc.art) : undefined,
-        symbol: typeof doc.symbol === 'string' ? doc.symbol.slice(0,80) : undefined });
+        symbol: typeof doc.symbol === 'string' ? doc.symbol.slice(0,80) : own ? undefined : symbol });
     }
     return { revision, items, next: null, complete: true, total: items.length };
   });

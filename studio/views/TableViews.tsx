@@ -11,6 +11,7 @@ import {builtin,editors,isColumns,isView,keyOf,nameColumn,orderColumn,pasteRows,
   type Binding,type Change,type Paste,type TableView} from './rowModel';
 import {EditableRows} from './EditableRows';
 import type {Column} from './registry';
+import {words,type Layout} from '../presentations/model';
 import '../editor/collection.css';
 
 const message=(e:unknown)=>/STALE_BASE|CONFLICT|INDEX_PENDING|UNREVIEWED_PATCH/.test(String(e))?
@@ -115,7 +116,7 @@ function Configure({initial,revision,update,close,save}:{
       const field=[...available,orderColumn].find(f=>keyOf(f)===keyOf(c));
       const label=field?.label??c.label;
       return <div key={keyOf(c)} className="lr-config">
-        <small>{label} · {keyOf(c)}</small>
+        <small>{label}</small>
         <input className="lk-input" aria-label={'Header for '+label} required value={c.label} onChange={e=>change(i,{label:e.target.value})}/>
         <select className="lk-input" aria-label={'Editor for '+label} value={c.type} onChange={e=>change(i,{type:e.target.value})}>
           {editors(field?.type??c.type).map(type=><option key={type} value={type}>{type==='sql'?'SQL type':type==='key'?'Primary key':type}</option>)}
@@ -134,7 +135,8 @@ function Configure({initial,revision,update,close,save}:{
   </Sheet>;
 }
 
-export function TableViews({doc,full,hasRows}:{doc:Entity,full:boolean,hasRows:boolean}){
+const plural=(noun:string)=>noun[0].toUpperCase()+noun.slice(1)+'s';
+export function TableViews({doc,full,hasRows,layout}:{doc:Entity,full:boolean,hasRows:boolean,layout?:Layout}){
   const {project,base,editable}=useSchema();
   const {tableViews,chooseView,rowDrafts,stageRows,writeRows,client,canUndoRows}=useWorkspace();
   const settings=useRequest(editable?{type:'get',ref:{project,id:project}}:undefined)?.data?.header?.graph as
@@ -148,7 +150,11 @@ export function TableViews({doc,full,hasRows}:{doc:Entity,full:boolean,hasRows:b
   const selected=tableViews.get(owner);
   const choose=(id:string)=>chooseView(owner,id);
   const saved=Array.isArray(doc.tableViews)?doc.tableViews.filter(isView):[];
-  const view=saved.find(v=>v.id===selected)??(selected===''?undefined:saved[0]);
+  // The category's table layout is the starting point for each of its pages.
+  const standard=layout?.kind==='table'&&typeof layout.rows==='string'&&isColumns(layout.columns)&&layout.columns.length?
+    {id:'layout',name:plural(words(layout.noun)||'row'),category:layout.rows,source:'children',columns:layout.columns} as TableView:undefined;
+  const view=saved.find(v=>v.id===selected)??(selected===''?undefined:saved[0])??standard;
+  const custom=view!==standard;
   function configure(view:TableView={id:'view-'+crypto.randomUUID(),name:'',category:'',source:'children',columns:[]}){
     stageRows(key,{owner,config:{base,view}});
   }
@@ -166,17 +172,17 @@ export function TableViews({doc,full,hasRows}:{doc:Entity,full:boolean,hasRows:b
   }
   const grid=rowKey(project,owner,view?.id);
   const visible=view||hasRows||columns||canUndoRows(grid)||rowDrafts.has(grid);
-  if(!full&&!visible)return null;
+  if(!visible&&!config)return null;
   return <section className="li-section lr-section" aria-label="Children">
     <div className="le-heading">
       <h3>{view?.name??'Children'}</h3>
-      {!!saved.length&&<Combobox label="Table view" options={[{id:'',name:'Children'},...saved.map(v=>({id:v.id,name:v.name}))]}
-        value={view?.id??''} onChange={choose}/>}
+      {!!saved.length&&<Combobox label="Table view" options={[{id:'',name:standard?.name??'Children'},...saved.map(v=>({id:v.id,name:v.name}))]}
+        value={custom?view?.id??'':''} onChange={choose}/>}
       {editable&&full&&<Button onClick={()=>configure()}><Plus size={14}/>New table view</Button>}
-      {editable&&view&&<Button aria-label="Configure view" variant="icon" onClick={()=>configure(view)}><Columns3 size={15}/></Button>}
+      {editable&&view&&custom&&<Button aria-label="Configure view" variant="icon" onClick={()=>configure(view)}><Columns3 size={15}/></Button>}
     </div>
     {config&&<Configure initial={config.view} revision={config.base}
       update={view=>stageRows(key,{config:{...config,view}})} save={save} close={()=>stageRows(key,{config:undefined})}/>}
-    {visible&&<EditableRows key={view?.id??owner} view={view} parent={owner} columns={columns} compact={!full}/>}
+    {visible&&<EditableRows key={view?.id??owner} view={view} parent={owner} columns={columns} compact={!full} noun={custom?undefined:words(layout?.noun)}/>}
   </section>;
 }

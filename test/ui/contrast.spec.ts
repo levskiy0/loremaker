@@ -133,8 +133,8 @@ test('the same entity receives keyboard focus after create, save and discard',as
 test('the keyboard cursor in commands and pickers is visible while search keeps focus',async({fixture:{page}})=>{
   const button=buttons(page);
   await create(page);
-  await button('Commands').click();
-  const commands=page.getByRole('searchbox',{name:'Find commands'});
+  await button('Search and commands').click();
+  const commands=page.getByRole('combobox',{name:'Search records and commands'});
   await commands.press('ArrowDown');
   await expect(commands).toBeFocused();
   expect((await contrasts(page.getByRole('option',{selected:true}))).outline).toBeGreaterThanOrEqual(3);
@@ -153,12 +153,12 @@ test('an article returning from save leaves a newer search focus intact',async({
   await create(page);
   await button('Edit').click();
   await page.getByLabel('Entity name',{exact:true}).fill('Alex updated');
-  const search=page.getByRole('searchbox',{name:'Search entities'});
+  const search=button('Search and commands');
   await expect(search).toBeVisible();
   // Move focus within the same task so even a fast local host must respond later.
   await button('Save').evaluate(el=>{
     (el as HTMLButtonElement).click();
-    document.querySelector<HTMLInputElement>('.ls-search input')!.focus();
+    document.querySelector<HTMLElement>('.ls-find')!.focus();
   });
   await expect(search).toBeFocused();
   await expect(page.getByRole('heading',{name:'Alex updated',exact:true})).toBeVisible();

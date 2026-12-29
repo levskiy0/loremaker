@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {ArrowLeft, Boxes, Layers, BookOpen, Check, Command, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
+import {House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
@@ -14,43 +14,19 @@ import {GraphProvider} from './views/ViewEditor';
 import {Neighborhood} from './views/Neighborhood';
 import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
+import {Sidebar} from './Sidebar';
+import {QuickOpen,type Action} from './QuickOpen';
 import {Schema} from './schema/Schema';
 import {Catalog} from './kit/Catalog';
 import {Workspace} from './Workspace';
 import {readDocument,type Ref,type SessionClient,type Manifest,type Page} from './host';
 
 type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean};
-type Action={id:string,name:string,run:()=>void};
-function Commands({actions,close}:{actions:Action[],close:()=>void}) {
-  const [query,setQuery]=useState('');
-  const [selected,setSelected]=useState<string|undefined>(actions[0]?.id);
-  const filter=(text:string)=>actions.filter(item=>item.name.toLowerCase().includes(text.toLowerCase().trim()));
-  const matches=filter(query);
-  const index=matches.findIndex(item=>item.id===selected);
-  const active=matches[index];
-  // Losing a grant can remove the highlighted action while Enter is down.
-  // Require an intentional new selection before dispatching a different one.
-  useEffect(()=>{if(!active)setSelected(undefined)},[active]);
-  function choose(action:Action|undefined){if(action){close();action.run();}}
-  return <Dialog open title="Commands" onOpenChange={close}>
-    <input data-initial-focus className="lk-input" type="search" aria-label="Find commands" placeholder="Find commands"
-      value={query} onChange={event=>{setQuery(event.target.value);setSelected(filter(event.target.value)[0]?.id)}}
-      aria-controls="commands" aria-activedescendant={active?'command-'+active.id:undefined}
-      onKeyDown={event=>{
-        if (!matches.length||event.nativeEvent.isComposing) return;
-        if (event.key==='Enter') choose(active);
-        else if (event.key==='ArrowDown') setSelected(matches[(index+1)%matches.length].id);
-        else if (event.key==='ArrowUp') setSelected(matches[index<=0?matches.length-1:index-1].id);
-        else return;
-        event.preventDefault();
-      }}/>
-    <div id="commands" role="listbox" aria-label="Commands" className="ls-commands">
-      {matches.map(item=><Button key={item.id} id={'command-'+item.id} role="option" aria-selected={selected===item.id}
-        onClick={()=>choose(item)}>{item.name}</Button>)}
-    </div>
-    {!matches.length&&<p role="status">No matching commands</p>}
-  </Dialog>;
-}
+const narrow=()=>typeof matchMedia!=='undefined'&&matchMedia('(max-width: 900px)').matches;
+const readSide=()=>{
+  if(narrow())return false;
+  try{return localStorage.getItem('lore.side')!=='closed'}catch{return true}
+};
 
 function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClient,editor:Editor,editable:boolean,
   close:()=>void,saved:(name:string)=>void}) {
@@ -116,14 +92,13 @@ export function ProjectShell({client}:{client:SessionClient}){
   const [manifest,setManifest]=useState<Manifest>();
   const [disconnected,setDisconnected]=useState(false);
   const [records,setRecords]=useState<Page>();
-  const [results,showResults]=useState(false);
-  const [matches,setMatches]=useState<Page & {truncated?:boolean}>();
   const [search,setSearch]=useState('');
   const [cursor,setCursor]=useState<string|null>(null);
-  const [resultCursor,setResultCursor]=useState<string|null>(null);
   const [error,setError]=useState('');
   const [version,reload]=useState(0);
   const [editor,setEditor]=useState<Editor>();
+  const [side,setSide]=useState(readSide);
+  const showSide=(open:boolean)=>{setSide(open);if(!narrow())try{localStorage.setItem('lore.side',open?'open':'closed')}catch{/* Storage can be refused. */}};
   const [commands,setCommands]=useState(false);
   const [linked,showWorkspace]=useState<{target?:Ref}>();
   const [catalog,setCatalog]=useState(false);
@@ -135,7 +110,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const [readerVersion,invalidateReader]=useState(0);
   const board=useEditing(client,manifest,editable,setNotice,records?.revision);
   const {view,selection}=board;
-  const openSearch=(text:string)=>{setSearch(text);setResultCursor(null);setMatches(undefined);showResults(!!text)};
+  const openSearch=(text:string)=>{setSearch(text);setCommands(true)};
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
@@ -148,7 +123,6 @@ export function ProjectShell({client}:{client:SessionClient}){
       setDisconnected(!revoked);
       setManifest(undefined);
       setRecords(undefined);
-      setMatches(undefined);
       setNotice('');
       setSearch('');
       setCommands(false);
@@ -173,8 +147,7 @@ export function ProjectShell({client}:{client:SessionClient}){
         if(next.complete&&!next.editable&&!next.stale){
           invalidateReader(n=>n+1);
           setRecords(undefined);
-          setMatches(undefined);
-          setNotice('');
+              setNotice('');
         }
         setManifest(next);
         setError('');
@@ -197,7 +170,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     void refresh(version>0);
     return ()=>{generation++;off();controller.abort()};
   },[client,version]);
-  useEffect(()=>{setCursor(null);setResultCursor(null)},[manifest?.revision]);
+  useEffect(()=>{setCursor(null)},[manifest?.revision]);
   useEffect(()=>{
     if(!manifest?.revision)return;
     const controller=new AbortController();
@@ -212,15 +185,6 @@ export function ProjectShell({client}:{client:SessionClient}){
     });
     return ()=>controller.abort();
   },[client,manifest,cursor]);
-  useEffect(()=>{
-    setMatches(undefined);
-    if(!manifest?.revision||!search)return;
-    const abort=new AbortController();
-    client.query({type:'search',text:search,cursor:resultCursor},abort.signal,'search').then(page=>{
-      if(!abort.signal.aborted&&page.revision===manifest.revision)setMatches(page);
-    },()=>{if(!abort.signal.aborted)setNotice('Search is unavailable. Try a shorter query.')});
-    return ()=>abort.abort();
-  },[manifest,client,search,resultCursor]);
   useEffect(()=>{
     if(!notice)return;
     const timeout=setTimeout(()=>setNotice(''),4500);
@@ -252,18 +216,23 @@ export function ProjectShell({client}:{client:SessionClient}){
       }}))
   ];
   const actions:Action[]=[
-    ...(editable?[{id:'category',name:'Create category',run:()=>edit('category')},{id:'rename',name:'Rename project',run:()=>edit('project')},{id:'schema',name:'Schema',run:()=>edit('schema')}]:[]),
+    ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>],['Table',<Table2 size={15}/>]] as const).filter(([id])=>id!==view)
+      .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>board.onSelect(selection,id)})),
+    ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
-    ...(editable?[{id:'entity',name:'Create entity',run:createEntity},{id:'cohort',name:'Cohorts',run:()=>edit('cohort')}]:[]),
-    {id:'workspace',name:'Workspace',run:()=>showWorkspace({})},
+    ...(editable?[{id:'entity',name:'Create entity',icon:<Plus size={15}/>,run:createEntity},{id:'cohort',name:'Cohorts',icon:<Layers size={15}/>,run:()=>edit('cohort')}]:[]),
+    {id:'side',name:side?'Hide structure':'Show structure',icon:<PanelLeft size={15}/>,run:()=>showSide(!side)},
+    {id:'workspace',name:'Workspace',icon:<FolderSymlink size={15}/>,run:()=>showWorkspace({})},
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
   ];
   useEffect(()=>{
     function key(event:KeyboardEvent){
       if(event.defaultPrevented||editor||catalog||commands||document.querySelector('dialog[open]:not(.lj-large)'))return;
       if(document.querySelector('.lj-large[open]')&&event.code!=='KeyS')return;
-      if((event.ctrlKey||event.metaKey)&&event.code==='KeyK') {
+      const typing=(event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable=true]');
+      if((event.ctrlKey||event.metaKey)&&event.code==='Backslash'){event.preventDefault();showSide(!side);return}
+      if((event.ctrlKey||event.metaKey)&&event.code==='KeyK'||event.key==='/'&&!typing) {
         event.preventDefault();
         trigger.current?.focus();
         setCommands(true);
@@ -272,7 +241,7 @@ export function ProjectShell({client}:{client:SessionClient}){
       }else if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'&&board.current){
         event.preventDefault();board.save();
       }else if(event.key==='Escape'&&!document.querySelector('.lk-menu')){
-        if(results)showResults(false);else if(selection)board.onSelect();
+        if(side&&narrow())setSide(false);else if(selection)board.onSelect();
       }
     }
     window.addEventListener('keydown',key);
@@ -287,6 +256,15 @@ export function ProjectShell({client}:{client:SessionClient}){
   });
   const create=editable&&<Button variant="primary" onClick={()=>edit('category')}><FolderPlus size={17}/>Create category</Button>;
   const open=desktop&&<Button variant="secondary" onClick={()=>launch(desktop.open)}><FolderOpen size={17}/>Open project</Button>;
+  const panel=side&&!!records&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
+  const rename=<Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
+    <span>{name}</span>{editable&&<Pencil size={13}/>}</Button>;
+  const home=desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><House size={17}/></Button>;
+  const tools=<>
+    {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
+    {editable&&<Button aria-label="Cohorts" title="Cohorts" onClick={()=>edit('cohort')}><Layers size={16}/><span>Cohorts</span></Button>}
+    <Button aria-label="Workspace" title="Workspace" disabled={!manifest?.complete||!!error}
+      onClick={()=>showWorkspace({})}><FolderSymlink size={16}/><span>Workspace</span></Button></>;
   const failed=error||manifest?.state==='degraded'||manifest?.state==='cancelled';
   return <>
     {catalog&&<Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>}
@@ -296,47 +274,30 @@ export function ProjectShell({client}:{client:SessionClient}){
       <GraphProvider client={board.guarded} active={!catalog&&view==='Graph'} disconnected={disconnected}
         checking={!!manifest&&(manifest.stale||!manifest.complete)}>
       {!catalog&&<main className="lk-kit ls-shell" data-view={view} data-inspect={!!selection&&view!=='Wiki'}>
+        {panel&&<><Sidebar title={<>{home}{rename}</>} tools={tools} hide={()=>showSide(false)}
+          onVisit={()=>{if(narrow())setSide(false)}} createIn={editable?(category,parent)=>board.create(parent,undefined,category):undefined}/>
+          <div className="lb-shade" onClick={()=>setSide(false)}/></>}
         <div className="la-main">
           <header className="ls-toolbar">
             <div className="ls-dock">
-              {desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><ArrowLeft size={17}/></Button>}
+              {!panel&&<Button variant="icon" aria-label="Show structure" title="Show structure (⌘ \\ / Ctrl \\)" onClick={()=>showSide(true)}><PanelLeft size={17}/></Button>}
+              {!panel&&home}
               <Button variant="icon" title="Back (Alt + Left)" aria-label="Back" disabled={!board.canBack} onClick={board.back}><ChevronLeft size={17}/></Button>
-              <img src={logo} alt="LORE"/>
-              <Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
-                <span>{name}</span>{editable&&<Pencil size={13}/>}
-              </Button>
+              {!panel&&<><img src={logo} alt="LORE"/>{rename}</>}
             </div>
             <div className="ls-modes" role="group" aria-label="Project view">
                 <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>
                 <Button aria-pressed={view==='Wiki'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
                 <Button aria-pressed={view==='Table'} onClick={()=>board.onSelect(selection,'Table')}><Table2 size={15}/>Table</Button>
+                <i/>
+                <Button className="ls-find" aria-label="Search and commands" title="Search and commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
+                  onClick={()=>setCommands(true)}><Search size={15}/><span>Search</span><kbd>⌘K</kbd></Button>
             </div>
             <div className="ls-tools">
               {!!draftCommands.length&&manifest?.editable&&<Menu label="Drafts" commands={draftCommands}/>}
               {editable&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
-              {(!!records?.items.length||search)&&<div className="ls-search">
-                <Search size={16}/><input type="search" aria-label="Search entities" placeholder="Search entities" value={search}
-                  onFocus={()=>showResults(!!search)} onChange={event=>openSearch(event.target.value)}
-                  onKeyDown={e=>{if(e.key==='Enter'&&matches?.items.length){showResults(false);board.onSelect(matches.items[0].ref.id)}}}/>
-                {results&&search&&matches&&<div className="la-matches">
-                  {!matches.items.length&&<p>No matching entities</p>}
-                  {matches.items.map(item=><Button key={item.ref.id} onClick={()=>{showResults(false);board.onSelect(item.ref.id)}}>
-                    {item.name??item.ref.id}</Button>)}
-                  {resultCursor&&<Button onClick={()=>setResultCursor(null)}>First page</Button>}
-                  {matches.next&&<Button onClick={()=>setResultCursor(matches.next)}>Next page</Button>}
-                  <Button onClick={()=>openSearch('')}>Clear search</Button>
-                </div>}
-              </div>}
-              {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
-              {editable&&<Button variant="icon" aria-label="Cohorts" title="Cohorts" onClick={()=>edit('cohort')}><Layers size={17}/></Button>}
-              <Button variant="icon" aria-label="Workspace" title="Workspace" disabled={!manifest?.complete||!!error}
-                onClick={()=>showWorkspace({})}><FolderSymlink size={17}/></Button>
-              <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
-                onClick={()=>setCommands(true)}><Command size={17}/></Button>
             </div>
           </header>
-          {search&&matches&&!matches.next&&(matches.truncated||!matches.complete)&&
-            <div className="lk-status" role="status">Partial results. Narrow your search to see more matches.</div>}
           {manifest?.stale&&<Feedback state="Stale">Checking for changes. Editing is paused.</Feedback>}
           {failed?<div className="ls-empty">
             <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
@@ -350,7 +311,7 @@ export function ProjectShell({client}:{client:SessionClient}){
           </div>:<>
             {view==='Graph'?<>
               <Neighborhood/>
-              {(cursor||records.next)&&<div className="la-step">
+              {(cursor||records.next)&&<div className="la-step ls-dock">
                 {cursor&&<Button onClick={()=>setCursor(null)}>First page</Button>}
                 {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
               </div>}
@@ -359,7 +320,7 @@ export function ProjectShell({client}:{client:SessionClient}){
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
         {linked&&manifest?.revision&&!failed&&<Workspace client={board.guarded} initial={linked.target} close={()=>showWorkspace(undefined)}/>}
-        {commands&&<Commands actions={actions} close={()=>setCommands(false)}/>}
+        {commands&&<QuickOpen actions={actions} recent={[...new Set([selection,...board.trail].filter((id):id is string=>!!id))]} initial={search} close={()=>{setCommands(false);setSearch('')}}/>}
         {editor&&<ModalStack paused={!!editor.paused}>{editor.kind==='project'?
           <ProjectEditor client={board.guarded} editor={editor} editable={editable} close={()=>setEditor(undefined)}
             saved={()=>{setEditor(undefined);setNotice('Project renamed')}}/>:

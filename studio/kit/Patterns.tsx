@@ -138,8 +138,8 @@ export function SplitButton({label,action,onClick,commands,disabled}:{
   </div>;
 }
 
-export function Menu({label,commands,disabled,split,open:controlled,onOpenChange}:{
-  label:string, commands:Command[], disabled?:boolean, split?:boolean,
+export function Menu({label,commands,disabled,split,icon,open:controlled,onOpenChange}:{
+  label:string, commands:Command[], disabled?:boolean, split?:boolean, icon?:ReactNode,
   open?:boolean, onOpenChange?:(value:boolean)=>void
 }) {
   const [localOpen,setLocalOpen] = useState(false);
@@ -185,12 +185,12 @@ export function Menu({label,commands,disabled,split,open:controlled,onOpenChange
   },[open,trail]);
   return <Popover.Root open={open} onOpenChange={toggle}>
       <Popover.Trigger asChild>
-        <Button ref={ref} variant={split?'primary':'secondary'} disabled={disabled} aria-haspopup="menu" aria-label={label} onKeyDown={e=>{
+        <Button ref={ref} variant={icon?'icon':split?'primary':'secondary'} disabled={disabled} aria-haspopup="menu" aria-label={label} onKeyDown={e=>{
           if (e.key==='ArrowDown' || e.key==='ArrowUp') {
             e.preventDefault();
             toggle(true,e.key==='ArrowUp');
           }
-        }}>{!split && label}<ChevronDown size={15}/></Button>
+        }}>{icon ?? <>{!split && label}<ChevronDown size={15}/></>}</Button>
       </Popover.Trigger>
       {open && container && <Popover.Portal container={container}>
         <Popover.Content ref={list} role="menu" aria-label={label} className="lk-kit lk-menu lk-commands"

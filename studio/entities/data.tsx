@@ -1,5 +1,5 @@
-import {createContext,useContext,useEffect,useState} from 'react';
-import type {Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
+import {createContext,useContext,useEffect,useRef,useState} from 'react';
+import type {Face,Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema,useNames} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
@@ -12,7 +12,7 @@ export type Workspace={
   openWorkspace:(ref?:Ref)=>void,refreshWorkspace:()=>void,client:SessionClient,readerVersion:number,selection?:string,view:View,records:Summary[],drafts:Drafts,busy:boolean,error:string,
   placementKey?:string,onSelect:(id?:string,view?:View,placementKey?:string)=>void,
   edit:(id:string,field?:string,placementKey?:string)=>void,addRelation:(id:string,placementKey?:string,target?:string)=>void,
-  create:(parent?:string,point?:Point)=>void,createCategory:()=>void,
+  create:(parent?:string,point?:Point,category?:string)=>void,createCategory:()=>void,
   layout:Layout,camera:Camera,trail:string[],
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
@@ -64,6 +64,9 @@ const pools=new WeakMap<SessionClient,Reads>();
 
 // Never show a previous selection's reply while waiting on a new ref, page,
 // revision or permission. Distinct lists have independent cancellation scopes.
+// The project is between two revisions. Nobody lost access, so ask again
+// shortly and leave the last answer on screen.
+export const passing=(error:unknown)=>/INDEX_PENDING|BUSY|STALE_BASE/.test(String(error));
 export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?:SessionClient) {
   const {client:context,base,editable}=useSchema();
   const client=session??context;
@@ -74,16 +77,41 @@ export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?
     if(!query||!client)return;
     const pool=pools.get(client)??new Reads();
     pools.set(client,pool);
-    const {promise,release}=pool.read(key,signal=>client.query(query,signal));
-    let current=true;
-    promise.then(data=>{
-      if(current&&data.revision===base)setResult({key,data});
-    },e=>{
-      if(current)setResult({key,error:String(e)});
-    });
-    return ()=>{current=false;release()};
+    let current=true,timer:ReturnType<typeof setTimeout>,tries=0,release=()=>{};
+    const read=()=>{
+      const job=pool.read(key,signal=>client.query(query,signal));
+      release=job.release;
+      job.promise.then(data=>{
+        if(current&&data.revision===base)setResult({key,data});
+      },e=>{
+        if(!current)return;
+        setResult({key,error:String(e)});
+        if(passing(e)&&tries++<6){job.release();release=()=>{};timer=setTimeout(read,120*tries)}
+      });
+    };
+    read();
+    return ()=>{current=false;clearTimeout(timer);release()};
   },[key,client]);
   return result?.key===key?result:undefined;
+}
+// A commit refreshes the project, and for that moment nothing is editable.
+// Keep inline controls open through it. A lasting loss of access closes them.
+export function useSteady(value:boolean,delay=2500){
+  const [steady,set]=useState(value);
+  useEffect(()=>{
+    if(value){set(true);return}
+    const timer=setTimeout(()=>set(false),delay);
+    return ()=>clearTimeout(timer);
+  },[value,delay]);
+  return value||steady;
+}
+// A saved edit replaces the whole revision. Keep the open page mounted until
+// the same question has a new answer. A refusal or another subject drops it.
+export function useKept<T>(value:T|undefined,scope:string,error?:string):T|undefined{
+  const last=useRef<{scope:string,value:T}>(undefined);
+  if(error&&!passing(error)||last.current&&last.current.scope!==scope)last.current=undefined;
+  if(value!==undefined)last.current={scope,value};
+  return value??last.current?.value;
 }
 export function useWindow<Q extends Query & {cursor?:string|null}>(query:Q|undefined) {
   const {base}=useSchema();
@@ -118,8 +146,13 @@ export function useFaces(ids:string[]){
   const {editable}=useSchema();
   const first=useRequest(editable&&ids.length?{type:'faces',ids:ids.slice(0,100)}:undefined);
   const second=useRequest(editable&&ids.length>100?{type:'faces',ids:ids.slice(100,200)}:undefined);
-  return {faces:new Map([...(first?.data?.items??[]),...(second?.data?.items??[])].map(item=>[item.ref.id,item])),
-    loading:editable&&(ids.length>0&&!first||ids.length>100&&!second)};
+  const kept=useRef<{ids:string,items:Face[]}>(undefined);
+  const key=JSON.stringify(ids),items=[...(first?.data?.items??[]),...(second?.data?.items??[])];
+  // Graph colors and names would blink while a save settles.
+  if(items.length)kept.current={ids:key,items};
+  else if(!editable||kept.current?.ids!==key||first&&!passing(first.error))kept.current=undefined;
+  return {faces:new Map((kept.current?.items??items).map(item=>[item.ref.id,item])),
+    loading:editable&&(ids.length>0&&(!first||passing(first.error))||ids.length>100&&!second)};
 }
 
 export const recordId=/^(?:cat|ent)-[0-9a-f]{8}-[0-9a-f-]{27}$/;
@@ -139,4 +172,18 @@ export function useLabels(values:unknown[]) {
     const id=target(value);
     return id===undefined||!ids.includes(id)?undefined:names.get(id)??categories.get(id);
   };
+}
+
+// Many tables have a column called id. Put the owner in front of a name only
+// where the category reads as a column of something else.
+export function useQualified(items:Summary[]){
+  const {project}=useSchema();
+  const {faces}=useFaces([...new Set(items.map(item=>item.ref.id))]);
+  const inner=items.filter(item=>item.parent&&faces.get(item.ref.id)?.presentation?.kind==='column');
+  const ids=[...new Set(inner.map(item=>item.parent!))].slice(0,100);
+  const page=useRequest(ids.length?{type:'page',ids}:undefined);
+  const owners=useKept(page?.data,JSON.stringify([project,ids]),page?.error);
+  const names=new Map(owners?.items.map(item=>[item.ref.id,item.name]));
+  const parents=new Map(inner.map(item=>[item.ref.id,names.get(item.parent!)]));
+  return (item:Summary)=>{const owner=parents.get(item.ref.id);return (owner?owner+'.':'')+(item.name??'Untitled')};
 }

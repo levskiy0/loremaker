@@ -1,5 +1,6 @@
 import {test as base, expect, _electron, chromium, type ElectronApplication, type Page} from 'playwright/test';
-import {mkdtemp, mkdir, readdir, rm, realpath} from 'node:fs/promises';
+import {cp, mkdtemp, mkdir, readdir, rm, realpath} from 'node:fs/promises';
+import {existsSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 
@@ -67,7 +68,27 @@ export async function studio({host,root,home,profile,cacheDir,grant,workspace}:O
   } catch(error) {await close();throw error;}
 }
 
-export const test=base.extend<{fixture:Awaited<ReturnType<typeof studio>>}>({
+type Studio=Awaited<ReturnType<typeof studio>>;
+// Work on a disposable copy of a bundled example. Reopen reuses its folder.
+export const test=base.extend<{fixture:Studio,example:(name:string)=>Promise<Studio>}>({
+  example:async({},use,info)=>{
+    const baseDir=await realpath(await mkdtemp(join(tmpdir(),'lore-example-')));
+    const open:Studio[]=[];
+    try{
+      await use(async name=>{
+        const root=join(baseDir,name);
+        if(!existsSync(root))await cp(resolve('examples',name),root,{recursive:true});
+        const instance=await studio({host:info.project.name as Options['host'],root});
+        open.push(instance);
+        instance.page.setDefaultTimeout(6000);
+        await instance.page.locator('.ls-modes').waitFor();
+        return instance;
+      });
+    }finally{
+      for(const instance of open)await instance.close();
+      await rm(baseDir,{recursive:true,force:true});
+    }
+  },
   fixture:async({},use,info)=>{
     const baseDir=await mkdtemp(join(tmpdir(),'lore-project-'));
     const previous=process.env.LORE_STATE_DIR;
@@ -85,4 +106,14 @@ export const test=base.extend<{fixture:Awaited<ReturnType<typeof studio>>}>({
     }
   }
 });
+export async function find(page:Page,name:string){
+  await page.getByRole('button',{name:'Search and commands'}).click();
+  await page.getByRole('combobox',{name:'Search records and commands'}).fill(name);
+  await page.getByRole('option').filter({has:page.getByText(name,{exact:true})}).first().click();
+}
+export async function visit(page:Page,name:string,view?:'Graph'|'Wiki'|'Table'){
+  await find(page,name);
+  if(view)await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:view,exact:true}).click();
+  await expect(page.locator('.li-inspector').getByRole('heading',{name,exact:true,level:2})).toBeVisible();
+}
 export {expect};

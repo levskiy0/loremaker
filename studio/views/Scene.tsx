@@ -8,7 +8,7 @@ import {artwork,glyph} from './artwork';
 
 export type Slot={slot:string,offset:number};
 export type SceneNode={
-  key:string,id:string,name:string,item:string,face?:Face,color:string,appearance:Appearance,count?:number,
+  key:string,id:string,name:string,item:string,group:string,face?:Face,color:string,appearance:Appearance,count?:number,
   round:boolean,width:number,height:number,r:number,compact:boolean,dot:boolean,fixed:boolean,
   focus:boolean,near:boolean,trail:boolean,exception:boolean,rank:number,mounted?:ReactNode
 };
@@ -16,7 +16,7 @@ export type SceneEdge={
   key:string,id:string,family:string,from:string,to:string,source?:Slot,target?:Slot,
   weight:number,label:string,color:string,active:boolean,muted:boolean,arrow:boolean
 };
-export type Model={nodes:SceneNode[],edges:SceneEdge[],focus?:string,selected?:string,dense:boolean};
+export type Model={nodes:SceneNode[],edges:SceneEdge[],focus?:string,selected?:string,dense:boolean,names?:'auto'|'all',zones?:Map<string,string>};
 type Actions={
   onSelect:(node:SceneNode)=>void,onOpen:(node:SceneNode)=>void,onHover:(key?:string)=>void,onActive:(key?:string)=>void,
   onMenu:(node:SceneNode,trigger:HTMLElement)=>void
@@ -77,10 +77,10 @@ function segment(edge:SceneEdge,a:SceneNode,b:SceneNode,points:Map<string,Point>
 type Placement={x:number,y:number,shown:boolean};
 type Labels={names:Map<string,Placement>,edges:Map<string,Placement>};
 // Names come first, then relation labels look for a free place on their line.
-function arrange(model:Model,layout:Layout,scale:number,lines:Map<string,Line>,hover?:string):Labels{
+function arrange(model:Model,layout:Layout,scale:number,lines:Map<string,Line>,hover?:string,taken:number[][]=[]):Labels{
   const k=textScale(scale);
   const names=new Map<string,Placement>(),edges=new Map<string,Placement>();
-  const boxes:number[][]=[];
+  const boxes=[...taken];
   for(const node of model.nodes){
     const p=layout.points.get(node.key);
     if(p)boxes.push([p.x,p.y,node.round?node.r+3:node.width/2,node.round?node.r+3:node.height/2]);
@@ -91,7 +91,7 @@ function arrange(model:Model,layout:Layout,scale:number,lines:Map<string,Line>,h
   for(const node of order){
     const p=layout.points.get(node.key);
     if(!p)continue;
-    const always=node.focus||node.key===hover||node.key===model.selected;
+    const always=model.names==='all'||node.focus||node.key===hover||node.key===model.selected;
     const size=nameSize(node)*k;
     const w=measure(short(node.name),nameSize(node))*k/2+4,h=size*.62+2,gap=node.focus?10:5;
     if(node.compact&&!always&&!node.near){names.set(node.key,{x:0,y:node.r+gap+h,shown:false});continue}
@@ -118,6 +118,51 @@ function arrange(model:Model,layout:Layout,scale:number,lines:Map<string,Line>,h
     edges.set(edge.key,found??{x:0,y:0,shown:false});
   }
   return {names,edges};
+}
+
+// A quiet area behind each category. The focused node belongs to nobody's area,
+// because everything on the board is arranged around it.
+export type Zone={id:string,name:string,color:string,members:SceneNode[]};
+export function zonesOf({nodes,focus,zones}:Pick<Model,'nodes'|'focus'|'zones'>):Zone[]{
+  if(!zones||nodes.length<5)return [];
+  const found=new Map<string,Zone>();
+  for(const node of nodes){
+    if(!node.group||node.key===focus)continue;
+    const zone=found.get(node.group)??{id:node.group,name:zones.get(node.group)??'',color:node.color,members:[]};
+    zone.members.push(node);found.set(node.group,zone);
+  }
+  return [...found.values()].filter(zone=>zone.members.length>1);
+}
+export function outline(points:Point[]):Point[]{
+  const sorted=[...points].sort((a,b)=>a.x-b.x||a.y-b.y);
+  const half=(list:Point[])=>{
+    const hull:Point[]=[];
+    for(const p of list){
+      while(hull.length>1){
+        const [a,b]=hull.slice(-2);
+        if((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)>0)break;
+        hull.pop();
+      }
+      hull.push(p);
+    }
+    return hull.slice(0,-1);
+  };
+  return [...half(sorted),...half(sorted.reverse())];
+}
+function shape(zone:Zone,points:Map<string,Point>,k:number){
+  const spots:Point[]=[];
+  for(const node of zone.members){
+    const p=points.get(node.key);
+    if(!p)continue;
+    const w=node.round?node.r+7:node.width/2,h=node.round?node.r+7:node.height/2,below=node.mounted?Math.min(5,node.count??5)*28+66:node.round&&!node.dot?16:0;
+    if(node.round)for(let i=0;i<8;i++)spots.push({x:p.x+Math.cos(i*Math.PI/4)*w,y:p.y+Math.sin(i*Math.PI/4)*h+(i>0&&i<4?below:0)});
+    else spots.push({x:p.x-w,y:p.y-h},{x:p.x+w,y:p.y-h},{x:p.x-w,y:p.y+h+below},{x:p.x+w,y:p.y+h+below});
+  }
+  const hull=outline(spots);
+  if(hull.length<3)return;
+  const top=Math.min(...hull.map(p=>p.y)),edge=hull.filter(p=>p.y<top+12);
+  return {path:'M'+hull.map(p=>p.x.toFixed(1)+' '+p.y.toFixed(1)).join('L')+'Z',
+    x:edge.reduce((sum,p)=>sum+p.x,0)/edge.length,y:top-13-9*k};
 }
 
 type NodeProps=Actions & {node:SceneNode,pressed:boolean,lit:boolean};
@@ -208,6 +253,7 @@ export function Scene({model,hover,active,layout,camera,quiet,...actions}:Props)
   const root=useRef<HTMLDivElement>(null);
   const canvas=useRef<HTMLCanvasElement>(null);
   const {nodes,edges,dense}=model;
+  const zones=zonesOf(model);
   // Tables keep live controls. Everything else in a dense scene is painted.
   const live=dense?nodes.filter(node=>node.mounted||node.key===hover||node.key===active||node.key===model.selected):nodes;
   const strokes=dense?edges.filter(edge=>edge.active||edge.source||edge.target):edges;
@@ -220,18 +266,30 @@ export function Scene({model,hover,active,layout,camera,quiet,...actions}:Props)
     const tables=new Map([...world.querySelectorAll<HTMLElement>('.lr-mounted')].map(el=>[el.dataset.owner!,el]));
     const groups=new Map([...world.querySelectorAll<SVGGElement>('g[data-key]')].map(el=>[el.dataset.key!,el]));
     const mounted=new Set(live.map(node=>node.key));
+    const areas=[...world.querySelectorAll<SVGGElement>('g[data-zone]')];
     let count=0;
     function paint(arranged=true){
       const {x,y,scale}=camera.view;
       world.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
       world.style.setProperty('--text',String(textScale(scale)));
+      const titles:number[][]=[],k=textScale(scale);
+      zones.forEach((zone,i)=>{
+        const area=shape(zone,layout.points,k),group=areas[i];
+        if(!group)return;
+        group.style.display=area?'':'none';
+        if(!area)return;
+        group.querySelector('path')!.setAttribute('d',area.path);
+        const text=group.querySelector('text')!;
+        text.setAttribute('x',String(area.x));text.setAttribute('y',String(area.y));
+        titles.push([area.x,area.y,measure(short(zone.name),12)*k/2+4,9*k]);
+      });
       const lines=new Map<string,Line>();
       for(const edge of edges){
         const a=byKey.get(edge.from),b=byKey.get(edge.to);
         const line=a&&b&&segment(edge,a,b,layout.points);
         if(line)lines.set(edge.key,line);
       }
-      if(arranged||count++%5===0)labels.current=arrange(model,layout,scale,lines,hover??active);
+      if(arranged||count++%5===0)labels.current=arrange(model,layout,scale,lines,hover??active,titles);
       for(const [key,el] of elements){
         const p=layout.points.get(key),label=labels.current.names.get(key);
         if(!p)continue;
@@ -275,6 +333,8 @@ export function Scene({model,hover,active,layout,camera,quiet,...actions}:Props)
       <svg className="la-edges" aria-hidden="true">
         <defs><marker id="edge-tip" orient="auto" refX="6" refY="3.7" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8">
           <path d="M7 3.7 L0 0 L1 3.7 L0 7.4 Z" fill="context-stroke"/></marker></defs>
+        {zones.map(zone=><g key={'zone/'+zone.id} data-zone={zone.name} style={{'--tint':zone.color} as CSSProperties}>
+          <path/><text>{short(zone.name)}</text></g>)}
         {strokes.map(edge=><g key={edge.key} data-key={edge.key} data-edge-id={edge.id} data-family={edge.family}
           data-active={edge.active||undefined} data-muted={edge.muted||undefined}
           data-source-slot={edge.source?.slot} data-target-slot={edge.target?.slot}>

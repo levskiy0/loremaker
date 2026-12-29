@@ -1,4 +1,4 @@
-import {test,expect,studio} from './session';
+import {test,expect,find,studio} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -197,15 +197,12 @@ test('two drafts survive search and our unrelated save, external writes still co
   await click('Alex');
   await click('Edit');
   await input('Entity name').fill('First draft');
-  const search=input('Search entities');
-  await search.fill('Morgan');
-  await page.locator('.la-matches').getByRole('button',{name:'Morgan'}).click();
+  await find(page,'Morgan');
   await click('Edit');
   await input('Entity name').fill('Second draft');
   await click('Save');
   await expect(page.getByRole('heading',{name:'Second draft'})).toBeVisible();
   await page.keyboard.press('Alt+ArrowLeft');
-  await expect(search).toHaveValue('Morgan');
   await expect(input('Entity name')).toHaveValue('First draft');
   await expect(button('Save')).toBeEnabled();
   await click('Save');
@@ -353,13 +350,12 @@ test('a global search can focus a row beyond the first table window',async({fixt
   await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:''});
   const item={kind:'entity',category:'items',lore:2,body:''};
   await Promise.all(Array.from({length:54},(_,i)=>write(root,{...item,id:'e-'+i,name:'Item '+i,order:i})));
-  await input('Search entities').fill('Item 53');
-  await page.locator('.la-matches').getByRole('button',{name:'Item 53'}).click();
+  await find(page,'Item 53');
   await click('Table');
+  await click('List');
   const selected=page.getByRole('row',{selected:true});
   await expect(selected).toContainText('Item 53');
   await expect(page.getByRole('heading',{name:'Item 53'})).toBeVisible();
-  await expect(input('Search entities')).toHaveValue('Item 53');
   await click('First rows');
   await expect(page.getByRole('gridcell',{name:'Item 0 · Name'})).toBeVisible();
 });

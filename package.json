@@ -20,6 +20,7 @@
     "test:home": "npm run home:build && node --test test/library.test.cjs && node test/ui/home.cjs",
     "test:desktop": "npm run studio:build && node --test test/recents.test.cjs && node test/ui/home-electron.cjs",
     "start": "npm run studio:build && electron .",
+    "examples:build": "node examples/build.cjs",
     "preview": "npm run studio:build && node bin/lore.cjs preview",
     "mcp": "node bin/lore.cjs mcp",
     "test": "node --test prototype/project.test.js test/*.test.cjs",

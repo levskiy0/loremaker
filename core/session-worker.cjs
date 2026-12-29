@@ -8,7 +8,7 @@ const { fingerprint } = require('./v2/recovery.cjs');
 const { rootEntry } = require('./index/paths.cjs');
 const { isCorrupt, openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, issue, fail } = require('./query/access.cjs');
-const { page, section, summaries, locateChild, rowLinks } = require('./query/page.cjs');
+const { page, folders, section, summaries, locateChild, rowLinks } = require('./query/page.cjs');
 const { members, validateCohort } = require('./query/cohort.cjs');
 const { aggregate } = require('./query/aggregate.cjs');
 const { editFields, faces } = require('./query/edit-fields.cjs');
@@ -134,6 +134,7 @@ function read({ type, relay, ...params }) {
       const { ref, ...options } = params;
       return locateChild(index, scope, ref, options);
     }
+    case 'folders': return folders(index, scope);
     case 'page': return page(index, scope, params);
     case 'get': return lookup(params.ref);
     case 'section': return section(index, scope, params.ref, params.cursor ?? 0, relay);

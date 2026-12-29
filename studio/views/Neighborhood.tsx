@@ -1,14 +1,19 @@
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type CSSProperties} from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import {ChevronUp,Layers,ListFilter,Maximize,Minus,MousePointer2,Plus,Settings2,Spline,TableOfContents} from 'lucide-react';
-import {Button,MultiSelect,Pager,pageSize,pageStart} from '../kit/Controls';
+import {Button,Pager,pageSize,pageStart} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
 import type {Graph,Summary} from '../host';
 import {categoryOf,NodeContent,nodeSize,useGraph} from './ViewEditor';
 import {project as projectScene,type Anchor,type ScenePlacement} from './Projection';
+import {defaults,setPreferences,usePreferences} from './preferences';
+import {setHidden,useHidden} from './visibility';
+import {CategoryFilter} from './CategoryFilter';
+import {RadioGroup} from '../kit/Inputs';
 import {Rows,rowHeight,type Port} from './Rows';
+import {layoutOf} from '../presentations/model';
 import {ruleFor} from './registry';
 import {sameRef,type RowWindow} from './anchors';
 import {hasPicture,tint} from '../entities/Picture';
@@ -50,11 +55,11 @@ export function Neighborhood(){
   const still=useSyncExternalStore(watchMotion,()=>media?.matches??true);
   const far=useSyncExternalStore(camera.subscribe,()=>camera.view.scale<.5);
   const [depth,setDepth]=useState<1|2|3>(2);
-  const [showWeak,setWeak]=useState(false);
+  const look=usePreferences(),showWeak=look.weak;
   const [list,setList]=useState(false);
   const [connecting,setConnecting]=useState(false);
   const [start,setOffset]=useState(0);
-  const [filters,setFilters]=useState<string[]>([]);
+  const hidden=useHidden(project),change=(ids:string[])=>setHidden(project,ids);
   const [menu,setMenu]=useState<Menu>();
   const [peek,setPeek]=useState<string>();
   const draft=selection?drafts.read({project,id:selection}):undefined;
@@ -90,8 +95,8 @@ export function Neighborhood(){
   if(!keep)held.current={stamp,base,all,faces:fresh,edges:joined?.data?.edges};
   const {all:shown,faces,edges:links}=held.current!;
   const categories=new Map<string,string>();
-  for(const item of shown.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??item.category);
-  const passes=(item:Summary)=>!filters.length||filters.includes(item.category??'')||item.ref.id===selection;
+  for(const item of shown.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??(editable?'…':'Category'));
+  const passes=(item:Summary)=>!hidden.includes(item.category??'')||item.ref.id===selection;
   const items=[...shown.values()].filter(passes).map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
   const window=graph.data;
   const joints=[...links??[],...window?.edges??[]];
@@ -170,13 +175,14 @@ export function Neighborhood(){
     const r=lead?small?33:40:!plain||small?pictured?29:26:
       dot?Math.min(11,5.5+Math.sqrt(n)*1.6):pictured?Math.min(31,17+Math.sqrt(n)*2.6+(close?4:0)):19;
     const table=tables.some(t=>t.key===node.key);
-    return {key:node.key,id,item:item.category??'',name:item.name??id,face,color:tint(item.category,face?.color),appearance,
+    const group=look.group==='none'?'':look.group==='parent'?item.parent??'':item.category??'';
+    return {key:node.key,id,item:item.category??'',group,name:item.name??'Untitled',face,color:tint(item.category,face?.color),appearance,
       count:frames.has(node.key)?frames.get(node.key)?.total??undefined:children.get(id)??0,
       round:size.round,width:size.width,height:size.height,r,compact:size.compact,dot,
       fixed:node.x!==undefined&&node.y!==undefined,focus:lead,near:close,trail:past.has(id)&&node.key!==selected,
-      exception:!!filters.length&&!filters.includes(item.category??''),rank:ranks.get(node.key)!,
+      exception:hidden.includes(item.category??''),rank:ranks.get(node.key)!,
       mounted:!list&&table?<Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
-        columns={ruleFor(settings.view,categoryOf(item,face))?.columns}
+        name={item.name??undefined} columns={ruleFor(settings.view,categoryOf(item,face))?.columns??layoutOf(face).columns}
         collapsed={node.collapsed??appearance.children.name==='collapsed'}
         onWindow={frame=>changeFrame(old=>new Map(old).set(node.key,frame))}/>:undefined};
   });
@@ -200,21 +206,23 @@ export function Neighborhood(){
     const name=edge.note||(edge.type?labels.get(edge.type)??'':'');
     return [{key:edge.family+'/'+edge.source.id+'/'+edge.id,id:edge.id,family:edge.family,from:a.key,to:b.key,
       source:slot(a,edge.source.id),target:slot(b,edge.target.id),weight,
-      label:(active||small&&edges.length<15)&&!containment&&name?name+' · '+weight:'',
+      label:(active||small&&edges.length<15)&&look.links&&!containment&&name?name+' · '+weight:'',
       color:active?colors.get(other)!:'#a6b2c7',active,muted:peek!==undefined&&!active,arrow:!containment&&(active||structured||small)}];
   });
   // Quiet lines first, so the focused ones stay on top.
   drawn.sort((a,b)=>Number(a.active)-Number(b.active));
-  const model:Model={nodes,edges:drawn,focus,selected,dense};
+  const groups=[...new Set(nodes.map(node=>node.group))].filter(Boolean).sort();
+  const areas=look.group==='parent'?new Map([...shown.values()].map(item=>[item.ref.id,item.name??'Untitled'])):categories;
+  const manual=settings.view.layout==='manual';
+  const model:Model={nodes,edges:drawn,focus,selected,dense,names:look.names,zones:manual||look.group==='none'?undefined:areas};
 
   const offset=Math.min(start,pageStart(visible.length-1));
-  const manual=settings.view.layout==='manual';
-  const input:Input={signature:'',topology:'',still,aspect:Math.max(.68,Math.min(2.15,bounds.width/(bounds.height||1))),
+  const input:Input={signature:'',topology:'',still,spacing:look.spacing==='compact'?.72:look.spacing==='wide'?1.45:1,aspect:Math.max(.68,Math.min(2.15,bounds.width/(bounds.height||1))),
     focus:nodes.findIndex(node=>node.key===focus),
     items:nodes.map((node,i)=>{
       const {x,y}=visible[i],fixed=x!==undefined&&y!==undefined?{x,y}:positions.get(node.key);
       const table=!!node.mounted;
-      return {key:node.key,fixed,r:node.r,drop:table?110:0,pad:table?165:node.round?node.r:node.width/2+6};
+      return {key:node.key,fixed,r:node.r,group:groups.indexOf(node.group),drop:table?110:0,pad:table?165:node.round?node.r:node.width/2+6};
     }),
     links:edges.flatMap(edge=>{
       const source=nodes.findIndex(node=>node.key===endpoints.get(edge.source.id)?.key);
@@ -222,7 +230,7 @@ export function Neighborhood(){
       return source<0||target<0||source===target?[]:[{source,target,weight:edge.weight??2}];
     }),
     ...manual&&{manual:(i:number)=>location(i,nodes.length,bounds.width,bounds.height)}};
-  input.topology=JSON.stringify([focus,input.items.map(item=>item.key),input.links.map(link=>[link.source,link.target])]);
+  input.topology=JSON.stringify([focus,look.group,look.spacing,input.items.map(item=>item.key),input.links.map(link=>[link.source,link.target])]);
   input.signature=JSON.stringify([input.topology,input.items.map(item=>[item.fixed,item.pad]),manual&&[bounds.width<560,bounds.height],layout.resets]);
   useLayoutEffect(()=>{
     // Wait for relations and pictures. A half loaded board would jump twice.
@@ -268,7 +276,7 @@ export function Neighborhood(){
     document.addEventListener('keydown',escape,true);
     return ()=>{document.removeEventListener('keydown',shortcut);document.removeEventListener('keydown',escape,true)};
   },[editable,connecting]);
-  const chosen=filters.length||categories.size;
+  const chosen=[...categories.keys()].filter(id=>!hidden.includes(id)).length;
   return <section ref={board} className="la-board" aria-label="Neighborhood" data-nodes={visible.length} data-edges={edges.length}>
     <div className="la-rail" role="toolbar" aria-label="Board tools">
       <TooltipButton label="Pointer" aria-pressed={!connecting&&!list} onClick={()=>{setConnecting(false);setList(false)}}><MousePointer2 size={18}/></TooltipButton>
@@ -276,6 +284,12 @@ export function Neighborhood(){
       {editable&&<TooltipButton label="Create entity" onClick={()=>create()}><Plus size={19}/></TooltipButton>}
       <i/>
       <TooltipButton label="Entity list" aria-pressed={list} onClick={()=>setList(!list)}><TableOfContents size={18}/></TooltipButton>
+      <Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{chosen<categories.size&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
+        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
+          <CategoryFilter items={[...shown.values()]} names={categories} hidden={hidden} change={change} onSelect={onSelect}
+            colorOf={id=>nodes.find(node=>node.item===id)?.color??tint(id)}/>
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph depth" aria-label="Graph depth"><Layers size={17}/><sub>{depth}</sub></Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
           <strong>Depth</strong>
@@ -283,8 +297,18 @@ export function Neighborhood(){
         </Popover.Content></Popover.Portal>
       </Popover.Root>
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Graph settings" aria-label="Graph settings"><Settings2 size={18}/></Button></Popover.Trigger>
-        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
-          <Switch label="Show weak links" checked={showWeak} onChange={setWeak}/>
+        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly la-look">
+          <strong>Graph view</strong>
+          <small>Group nodes by</small>
+          <RadioGroup segmented label="Group nodes by" value={look.group} onChange={group=>setPreferences({group:group as typeof look.group})}
+            options={[{id:'category',name:'Category'},{id:'parent',name:'Parent'},{id:'none',name:'None'}]}/>
+          <small>Spacing</small>
+          <RadioGroup segmented label="Spacing" value={look.spacing} onChange={spacing=>setPreferences({spacing:spacing as typeof look.spacing})}
+            options={[{id:'compact',name:'Compact'},{id:'normal',name:'Normal'},{id:'wide',name:'Wide'}]}/>
+          <Switch label="Show every name" checked={look.names==='all'} onChange={all=>setPreferences({names:all?'all':'auto'})}/>
+          <Switch label="Show relation names" checked={look.links} onChange={links=>setPreferences({links})}/>
+          <Switch label="Show weak links" checked={look.weak} onChange={weak=>setPreferences({weak})}/>
+          {JSON.stringify(look)!==JSON.stringify(defaults)&&<Button onClick={()=>setPreferences(defaults)}>Reset view</Button>}
         </Popover.Content></Popover.Portal>
       </Popover.Root>
     </div>
@@ -318,17 +342,7 @@ export function Neighborhood(){
         else if(selection&&!draft)onSelect();
       }}
       onConnect={(from,to)=>{setConnecting(false);addRelation(from.id,from.key,to?.id)}}/>}
-    {!visible.length&&<Button className="la-clear" variant="secondary" onClick={()=>setFilters([])}>Clear category filters</Button>}
-    <div className="la-scope">
-      <Popover.Root><Popover.Trigger asChild><Button aria-label="Graph scope" title="Filter by category">
-        <ListFilter size={16}/><span>Categories</span><b>{chosen} / {categories.size}</b><ChevronUp size={14}/></Button></Popover.Trigger>
-        <Popover.Portal><Popover.Content side="top" align="start" sideOffset={10} collisionPadding={8} className="lk-kit lk-menu la-fly">
-          <strong>Categories</strong>
-          <MultiSelect label="Categories" placeholder="All categories" value={filters} onChange={setFilters}
-            options={[...categories].map(([id,name])=>({id,name,color:nodes.find(node=>node.item===id)?.color??tint(id)}))}/>
-        </Popover.Content></Popover.Portal>
-      </Popover.Root>
-    </div>
+    {!visible.length&&<Button className="la-clear" variant="secondary" onClick={()=>change([])}>Clear category filters</Button>}
     <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
       {rowLinks&&!rowLinks.complete&&<small>Partial row links</small>}
       {graph.next&&<Button onClick={graph.next}>More neighbors</Button>}
