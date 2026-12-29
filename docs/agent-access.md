@@ -130,3 +130,29 @@ tasks:
 A prerequisite in a plan you cannot read is reported only as `restricted`. It
 blocks the task and names nothing, not even whether it is finished. Reading plans
 needs `allowedFields: "*"`.
+
+## Propose a change
+
+A `planner` reads the current `revision` from `project.describe`, reads whole
+documents with `documents.get`, and calls `changes.propose`:
+
+```json
+{"base": "<revision>", "project": "shop",
+ "ops": [{"op": "put", "doc": {"lore": 2, "kind": "entity", "id": "approval-rule",
+   "category": "rules", "name": "Approval rule", "attributes": {"limit": 70000}, "body": "..."}}],
+ "rationale": "Raise the director limit.",
+ "assumptions": ["Amounts stay in one currency."],
+ "evidence": [{"ref": {"project": "shop", "id": "approval-rule"}, "quote": "Directors approve"}]}
+```
+
+Operations are `put` (replaces one whole document), `move` and `remove`. A
+request is refused with `STALE_BASE` when the project moved on,
+`INVALID_PROPOSAL` when the result would not validate, `INVALID_CITATION` when a
+quote is not in its source, and `FORBIDDEN` when it claims an author or state,
+names another project or touches a proposal.
+
+The only file written is `proposals/<id>.md`. It holds the state, the profile
+name, the base revision, a digest, and a JSON block with the operations, the
+evidence and the values they were based on. It is not searchable knowledge and
+does not change the project revision. Anyone with access to the folder can read
+it, so give agents a profile and never the folder.

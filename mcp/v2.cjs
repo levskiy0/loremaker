@@ -12,7 +12,10 @@ const { version } = require('../package.json');
 const id = z.string().min(1).max(255);
 const cursor = z.string().max(128).optional();
 const knowledgeQuery = z.strictObject(contextFields);
-const errorBody = error => ({ error: { code: /^[A-Z][A-Z_]{0,63}$/.test(error.code) ? error.code : 'SESSION_FAILED' } });
+// Proposal issues name codes and records, never file paths or YAML text.
+const errorBody = error => ({ error: {
+  code: /^[A-Z][A-Z_]{0,63}$/.test(error.code) ? error.code : 'SESSION_FAILED', ...error.issues && { issues: error.issues }
+} });
 
 function invalid() {
   throw Object.assign(new Error('INVALID_QUERY'), { code: 'INVALID_QUERY' });
@@ -85,6 +88,17 @@ function createV2Server(session, scope) {
     tool('plans.ready', 'Tasks of a plan as ready, blocked, review, cyclic or done, with their blockers.',
       { planId: id, state: z.enum(states).optional(), cursor, limit: z.int().min(1).max(100).optional() },
       (args, signal) => query({ type: 'planReady', ...args }, signal));
+  }
+  if (granted('propose')) {
+    tool('documents.get', 'One whole document. A proposed put replaces a document, so start from this.', { id },
+      ({ id: key }, signal) => query({ type: 'document', ref: ref(key) }, signal));
+    tool('changes.list', 'Your proposals and their review state, newest first.', { cursor },
+      (args, signal) => query({ type: 'proposals', ...args }, signal));
+    // Loose on purpose: the host must see and refuse a claimed author or approval.
+    tool('changes.propose', 'Queue a change for the owner to review. Nothing is published. base is the current revision.',
+      z.looseObject({ base: z.string(), project: z.string(), ops: z.array(z.looseObject({ op: z.string() })),
+        rationale: z.string(), assumptions: z.array(z.string()).optional(), evidence: z.array(z.looseObject({})).optional() }),
+      args => session.propose(args), false);
   }
   return server;
 }

@@ -43,7 +43,19 @@ function checkHeader(header) {
       fail('INVALID_MODULES', 'Expected a list of stable module keys');
     }
   }
+  if (header.kind === 'proposal') checkProposal(header);
   return pathFor(header);
+}
+
+// A plain draft note is allowed. A review envelope must be complete, so a
+// copied or hand-edited state can never pass for a different shape.
+function checkProposal({ state, principal, root, base, digest }) {
+  if (state === undefined) return;
+  const hash = /^[a-f0-9]{64}$/;
+  if (!['pending', 'approved', 'rejected'].includes(state) || typeof principal !== 'string' ||
+      !stableKey.test(root) || !hash.test(base) || !hash.test(digest)) {
+    fail('INVALID_PROPOSAL', 'Expected a complete proposal envelope');
+  }
 }
 
 function isSafeKey(key) {

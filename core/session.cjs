@@ -13,6 +13,7 @@ const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { acquire } = require('./session-pool.cjs');
+const { createProposals } = require('./planning/proposals.cjs');
 
 const id = z.string().refine(isId);
 const ref = z.strictObject({ project: id, id });
@@ -29,6 +30,9 @@ const querySchema = z.discriminatedUnion('type', [
   variant('plans', { cursor, limit: z.int().min(1).max(100).optional() }),
   variant('planReady', { planId: id, cursor, limit: z.int().min(1).max(100).optional(),
     state: z.enum(['ready', 'blocked', 'review', 'cyclic', 'done']).optional() }),
+  variant('proposals', { cursor, limit: z.int().min(1).max(100).optional() }),
+  variant('proposal', { proposalId: id }),
+  variant('document', { ref }),
   variant('search', searchFields),
   variant('workspace', { cursor, limit: z.int().min(1).max(100).optional() }),
   variant('workspaceLabels', { refs: z.array(ref).max(50) }),
@@ -67,12 +71,16 @@ const bodies = {
   commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId })
 };
 // Reads that need more than 'read'. The editor's human grant holds 'commit'.
-const gates = { plans: ['plan', 'commit'], planReady: ['plan', 'commit'] };
+const gates = {
+  plans: ['plan', 'commit'], planReady: ['plan', 'commit'],
+  proposals: ['propose', 'commit'], proposal: ['propose', 'commit'], document: ['propose', 'preview']
+};
 const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoch', 'allowedDocuments',
   'allowedFields', 'allowedCategories', 'operations', 'audiences'];
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
   'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'FILTER_LIMIT', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
-  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT']);
+  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT',
+  'FORBIDDEN', 'INVALID_OP', 'INVALID_PROPOSAL', 'INVALID_CITATION']);
 function checked(schema, value) {
   if (value && forbidden.some(key => Object.hasOwn(value, key))) fail('ACCESS_DENIED');
   const parsed = schema.safeParse(value);
@@ -288,9 +296,10 @@ async function connect(info, profile, options = {}, local = false) {
     const token = grant();
     return () => grant('read', token);
   }
-  async function work(query, signal, fresh, revision, token = owner, paths) {
+  async function work(query, signal, fresh, revision, token = owner, paths, permit) {
     const write = query.type === 'commit' || query.type === 'preview';
-    const operation = write ? query.type : 'read';
+    // Drafts are written under the 'propose' grant.
+    const operation = write ? permit ?? query.type : 'read';
     function check(underLock) {
       grant(operation, token);
       if (signal?.aborted) fail('ABORTED');
@@ -403,7 +412,13 @@ async function connect(info, profile, options = {}, local = false) {
       }
       shared.touch();
       let result;
-      if (q.type === 'manifest') {
+      if (q.type === 'document') {
+        if (q.ref.project !== project) fail('NOT_FOUND');
+        const current = status();
+        const { docs, ...found } = await work({ type: 'documents', ids: [q.ref.id] }, controller.signal, true, current.revision, token);
+        if (!docs[q.ref.id] || docs[q.ref.id].doc.kind === 'proposal') fail('NOT_FOUND');
+        result = { ...found, ...docs[q.ref.id] };
+      } else if (q.type === 'manifest') {
         if (q.retry) await retry();
         const current = status();
         if (fresh && !current.complete) fail('INDEX_PENDING');
@@ -459,6 +474,10 @@ async function connect(info, profile, options = {}, local = false) {
     review = undefined;
     return work({ type: 'commit', reviewId }, undefined, true, base, token, paths);
   }
+  const proposals = createProposals({
+    project, ready, status, principal: () => scope.principal, authorize: needed => grant(needed),
+    work: (query, revision, token, permit, paths) => work(query, undefined, true, revision, token, paths, permit)
+  });
   try {
     for (const folder of options.workspace ?? []) await attach(folder);
   } catch (error) {
@@ -466,7 +485,7 @@ async function connect(info, profile, options = {}, local = false) {
     throw error;
   }
   return { query, preview, commit, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
-    attach, registry, refreshTarget: id => shared.refreshTarget(id) };
+    attach, registry, refreshTarget: id => shared.refreshTarget(id), ...proposals };
 }
 
 module.exports = { identify, openSession, localSession, dispatch };
