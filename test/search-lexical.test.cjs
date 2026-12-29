@@ -326,3 +326,127 @@ test('a capped search never counts excluded terms or fields and reports incomple
   assert.equal(page.truncated, true);
   assert.ok(seen.size < 301);
 });
+
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(engine + ' separates built-in and attribute grants in both directions before ranking', async t => {
+    const builtins = { name: 'Titleonly', body: 'Articleonly', tags: 'Tagonly', aliases: 'Aliasonly' };
+    const values = { name: 'Vendor', body: 'Wholesale', tags: 'Premium', aliases: 'Internal', sku: 'Stocks' };
+    const f = await fixture(t, fts5, [
+      { kind: 'category', id: 'items', attributes: Object.keys(values).map(key => ({ key, type: 'text', name: key })) },
+      entity('part', { name: builtins.name, body: builtins.body, tags: [builtins.tags],
+        aliases: [builtins.aliases], attributes: values })
+    ]);
+    const find = (text, field) => f.find(text, {}, { ...f.scope, allowedFields: [field] });
+    for (const [field, builtin] of Object.entries(builtins)) {
+      const qualified = 'attributes.' + field;
+      for (const term of [values[field], values[field].slice(0, 4)]) {
+        assert.deepEqual(find(term, field).items, []);
+        const hit = find(term, qualified).items[0];
+        assert.equal(hit.fieldPath, field);
+        assert.equal(hit.excerpt, values[field]);
+        assert.ok(!JSON.stringify(hit).includes(builtin));
+      }
+      assert.deepEqual(find(builtin, qualified).items, []);
+      assert.equal(find(builtin, field).items[0].excerpt, builtin);
+    }
+    for (const grant of ['sku', 'attributes.sku']) assert.deepEqual(identifiers(find('Stocks', grant)), ['part']);
+  });
+
+  test(engine + ' seeks an allowed direct ID before a flood of higher-ordered headings', async t => {
+    const f = await fixture(t, fts5, [
+      entity('a', { name: 'First', body: '## b\n'.repeat(257) }),
+      entity('b', { name: 'Last', body: '## a\n'.repeat(257) })
+    ]);
+    const limited = { ...f.scope, allowedDocuments: { shop: ['a', 'b'] } };
+    for (const key of ['a', 'b']) {
+      const result = f.find(key, { category: 'items', limit: 1 }, limited);
+      assert.equal(result.items[0].ref.id, key);
+      assert.equal(result.items[0].excerpt, key);
+      assert.ok(!result.items[0].heading);
+    }
+    assert.deepEqual(f.find('a', { tags: ['absent'] }, limited).items, []);
+    assert.deepEqual(identifiers(f.find('b', {}, { ...limited, allowedDocuments: { shop: ['a'] } })), ['a']);
+  });
+
+  test(engine + ' locates camel components in oversized words without indexing arbitrary fragments', async t => {
+    const first = 'a'.repeat(65536), body = first + 'Zeppelin';
+    const f = await fixture(t, fts5, [
+      entity('ship', { body }),
+      entity('second', { body: 'я'.repeat(32768) + 'Дирижабль' }),
+      entity('other', { body: first + 'misspelled' })
+    ]);
+    for (const [text, target] of [['Zeppelin', 'ship'], ['Дирижабль', 'second']]) {
+      const hit = f.find(text).items[0];
+      assert.equal(hit.ref.id, target);
+      assert.equal(hit.part, 1);
+      assert.ok(hit.excerpt.includes(text));
+      const chunks = f.index.db.prepare('SELECT text FROM chunks WHERE id=? ORDER BY part').all(target);
+      assert.ok(chunks.every(c => c.text.length <= 65536));
+      assert.equal(Buffer.from(chunks[1].text).toString(), text);
+    }
+    assert.deepEqual(f.find('misspelled').items, []);
+  });
+
+  test(engine + ' centers excerpts on a late component of a long compound', async t => {
+    const f = await fixture(t, fts5, [
+      entity('a', { body: 'a'.repeat(400) + '-zeppelin' }),
+      entity('b', { body: 'b'.repeat(400) + 'Zeppelin' })
+    ]);
+    for (const term of ['zeppelin', 'zepp']) {
+      const matches = f.find(term).items;
+      assert.equal(matches.length, 2);
+      for (const hit of matches) assert.match(hit.excerpt, /zeppelin/i);
+    }
+  });
+}
+
+test('attribute-backed impact uses the same reserved names as search', async t => {
+  const { impact } = require('../core/query/graph.cjs');
+  const ref = { project: 'shop', id: 'target' };
+  const f = await fixture(t, true, [
+    { kind: 'category', id: 'items', attributes: [{ key: 'name', name: 'Nickname', type: 'reference' }] },
+    entity('target'), entity('source', { attributes: { name: ref } })
+  ]);
+  const read = key => impact(f.index, { ...f.scope, allowedFields: [key] }, ref);
+  assert.deepEqual(read('name').edges, []);
+  assert.equal(read('attributes.name').edges.length, 1);
+});
+
+test('rare tag lookups visit few unrelated entities even on broad searches', async t => {
+  const f = await fixture(t, true, Array.from({ length: 500 }, (_, i) =>
+    entity('r' + i, { name: 'Ordinary', tags: i === 499 ? ['common', 'rare'] : ['common'] })));
+  // A read-only SQLite view counts real entity visits. Keep the contents
+  // and term indexes intact while measuring the work of a sparse lookup.
+  let visits = 0;
+  f.index.db.function('visited', () => ++visits);
+  f.index.db.exec('CREATE TEMP VIEW entities AS SELECT * FROM main.entities WHERE visited()');
+  for (const text of ['', 'Ordinary']) {
+    for (const [tags, expected] of [[['missing'], []], [['common', 'rare'], ['r499']]]) {
+      visits = 0;
+      const result = f.find(text, { tags }, { ...f.scope, audiences: '*' });
+      assert.deepEqual(identifiers(result), expected);
+      assert.ok(visits < 32, 'visited ' + visits + ' entities');
+    }
+  }
+});
+
+test('a 257-document grant seeks permitted IDs before reading matching passages', async t => {
+  const permitted = Array.from({ length: 257 }, (_, i) => 'visible-' + i);
+  const f = await fixture(t, false, [
+    ...Array.from({ length: 300 }, (_, i) => entity('denied-' + i, { name: 'Frequent' })),
+    ...permitted.map(key => entity(key, { name: key === permitted.at(-1) ? 'Frequent' : 'Other' }))
+  ]);
+  const profile = { ...f.scope, allowedDocuments: { shop: permitted } };
+  let denied = 0;
+  f.index.db.function('visit_passage', key => {
+    if (key.startsWith('denied-')) denied++;
+    return 1;
+  });
+  f.index.db.exec(`CREATE TEMP VIEW passages AS
+    SELECT rowid AS rowid,* FROM main.passages WHERE visit_passage(id)`);
+  const result = f.find('Frequent', {}, profile);
+  assert.deepEqual(identifiers(result), ['visible-256']);
+  assert.equal(result.truncated, false);
+  assert.equal(denied, 0);
+});

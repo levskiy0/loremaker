@@ -44,10 +44,12 @@ function expression({ groups, prefix }) {
 
 // Membership is checked in SQL before LIMIT, frequency collection or
 // projection. Broad grants use the worker's revision-bound TEMP selection.
+const seekLimit = 4096;
+
 function filters(context, q) {
-  const { project } = context;
+  const { db, grant, project } = context;
   const where = [], args = [];
-  const eligible = context.scoped ? 'temp.permitted' : 'entities';
+  let selection = context.scoped ? 'temp.permitted e' : 'entities e';
   if (!context.scoped) {
     where.push('e.project=?');
     args.push(project);
@@ -56,20 +58,48 @@ function filters(context, q) {
     where.push('e.category=?');
     args.push(q.category);
   }
-  for (const tag of q.tags ?? []) {
-    where.push('EXISTS (SELECT 1 FROM tags t WHERE t.project=? AND t.id=e.id AND t.tag=?)');
-    args.push(project, tag);
+  // Probe the structural indexes alone, before adding any tag checks.
+  // The join decision must be independent of the per-passage result cap.
+  let narrow = grant.direct;
+  if (!narrow && (context.scoped || q.category)) {
+    const probe = 'SELECT 1 FROM ' + selection + (where.length ? ' WHERE ' + where.join(' AND ') : '');
+    narrow = !db.prepare(probe + ' LIMIT 1 OFFSET ?').get(...args, seekLimit);
   }
-  return { eligible, where, args };
+  if (q.tags?.length) {
+    // The covering tag index can prove absence immediately. A selective tag
+    // drives the entity join, independent of the order of the caller's tags.
+    const probe = db.prepare('SELECT count(*) AS n FROM (SELECT 1 FROM tags INDEXED BY tagged ' +
+      'WHERE project=? AND tag=? LIMIT ?)');
+    let seed, smallest = seekLimit + 1;
+    for (const tag of q.tags) {
+      const { n } = probe.get(project, tag, smallest);
+      if (!n) return;
+      if (n < smallest) { seed = tag; smallest = n; }
+    }
+    if (seed) {
+      narrow = true;
+      selection = 'tags seed INDEXED BY tagged CROSS JOIN ' + selection + ' ON e.id=seed.id';
+      where.push('seed.project=? AND seed.tag=?');
+      args.push(project, seed);
+    }
+    for (const tag of q.tags) {
+      if (tag === seed) continue;
+      where.push('EXISTS (SELECT 1 FROM tags t WHERE t.project=? AND t.id=e.id AND t.tag=?)');
+      args.push(project, tag);
+    }
+  }
+  return { selection, where, args, narrow };
 }
 
 function browse(context, q, after) {
-  const { eligible, where, args } = filters(context, q);
+  const plan = filters(context, q);
+  if (!plan) return [];
+  const { selection, where, args } = plan;
   if (after) {
     where.push('(e.position,e.id)>(?,?)');
     args.push(after.position, after.id);
   }
-  const rows = context.db.prepare('SELECT e.id,e.position FROM ' + eligible + ' e ' +
+  const rows = context.db.prepare('SELECT e.id,e.position FROM ' + selection + ' ' +
     (where.length ? 'WHERE ' + where.join(' AND ') : '') +
     ' ORDER BY e.position,e.id LIMIT ?').all(...args, q.limit + 1);
   return rows.map(({ id, position }) => ({ id, position, rank: 0, heading: null }));
@@ -124,12 +154,13 @@ function evaluate(row, query) {
       offset ??= token.offset;
     }
     if (prefix && token.exact.startsWith(exact)) partial ??= token.offset;
-    for (const word of token.parts) {
+    for (let i = 0; i < token.parts.length; i++) {
+      const word = token.parts[i];
       length++;
-      if (prefix && word.startsWith(exact)) partial ??= token.offset;
+      if (prefix && word.startsWith(exact)) partial ??= token.offsets[i];
       if (!words.includes(word)) continue;
       counts.set(word, (counts.get(word) ?? 0) + 1);
-      offset ??= token.offset;
+      offset ??= token.offsets[i];
     }
   }
   const split = groups.some(group => counts.has(group.exact) || group.parts.every(word => counts.has(word)));
@@ -147,15 +178,12 @@ function evaluate(row, query) {
 
 function retrieve(context, q, query, fts5) {
   const { db, project, grant } = context;
-  const { eligible, where, args } = filters(context, q);
-  const selection = eligible + ' e';
+  const plan = filters(context, q);
+  if (!plan) return { rows: [], truncated: false };
+  const { selection, where, args, narrow } = plan;
   const found = [], visited = new Set();
   let truncated = false, bytes = 0;
   const cap = 256;
-  // Probe only enough IDs to choose a join direction. Searching a few
-  // allowed documents via a common word's entire posting list is costly.
-  const narrow = (context.scoped || q.category) && db.prepare('SELECT 1 FROM ' + selection +
-    (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' LIMIT 257').all(...args).length <= cap;
   function collect(source, condition, bindings, limit) {
     const tables = narrow ? selection + ' CROSS JOIN ' + source : source + ' CROSS JOIN ' + selection;
     const sql = 'SELECT s.rowid,s.id,s.kind,s.field,s.part,s.heading,s.value FROM ' + tables +
@@ -185,9 +213,21 @@ function retrieve(context, q, query, fts5) {
       // reads. The empty field denotes the stable entity ID, always visible.
       if (!prefix) condition.push('p.priority IN (0,1,2,3)');
       condition.push('p.field IN (SELECT value FROM json_each(?))');
-      bindings.push(JSON.stringify(['', ...grant.fields]));
+      // A term key in existing caches can name both a built-in and an
+      // attribute. Resolve that ambiguity by passage kind before LIMIT.
+      condition.push("((s.kind='attribute' AND p.field IN (SELECT value FROM json_each(?))) OR " +
+        "(s.kind!='attribute' AND p.field IN (SELECT value FROM json_each(?))))");
+      bindings.push(JSON.stringify(['', ...grant.fields, ...grant.attributes]),
+        JSON.stringify(grant.attributes), JSON.stringify(['', ...grant.fields]));
     }
     collect(source, condition.join(' AND '), bindings, limit);
+  }
+  // An earlier entity can have hundreds of headings equal to a later ID.
+  // Seek the authorized ID before it can be crowded out of the window.
+  if (isId(query.exact)) {
+    collect('postings p CROSS JOIN passages s ON s.rowid=p.source',
+      "p.project=? AND p.term=? AND p.priority=0 AND p.field='' AND p.id=e.id AND e.id=?",
+      [project, query.exact, query.exact], 1);
   }
   key(query.exact, cap);
   // A resolved ID or punctuated key is a direct lookup. Do not widen
@@ -200,8 +240,13 @@ function retrieve(context, q, query, fts5) {
       const source = narrow
         ? 'passages s INDEXED BY passage_source CROSS JOIN search ON search.rowid=s.rowid'
         : 'search CROSS JOIN passages s ON s.rowid=search.rowid';
-      collect(source, "search MATCH ? AND s.project=? AND e.id=s.id AND s.kind='body'",
-        [expression(query), project], cap);
+      // Prefix expansion over the entire vocabulary is expensive once
+      // per rowid. For a small selection check its normalized token stream
+      // directly, using the rowid index and literal word boundaries.
+      const literal = narrow && query.prefix && query.groups[0].parts.length === 1;
+      const predicate = literal ? "instr(' ' || search.text, ' ' || ?) > 0" : 'search MATCH ?';
+      collect(source, predicate + " AND s.project=? AND e.id=s.id AND s.kind='body'",
+        [literal ? query.exact : expression(query), project], cap);
     }
     // SQL range bounds preserve punctuation and never treat input as LIKE.
     if (query.prefix) key(query.exact, cap, true);

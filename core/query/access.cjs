@@ -29,6 +29,21 @@ function allow(value) {
   return key => set.has(key);
 }
 
+// Keep built-in permissions distinct from same-named category attributes.
+// Existing unambiguous grants such as "sku" still authorize that attribute.
+// "attributes.name" permits just the category value, never a document title.
+const reserved = new Set(['id', 'kind', 'lore', 'project', 'name', 'body', 'tags', 'aliases', 'category',
+  'parent', 'order', 'icon', 'art', 'field', 'attributes', 'relations', 'links', 'audience', 'audiences']);
+function fieldRules(fields) {
+  const allFields = fields === '*';
+  const plain = allFields ? '*' : Object.freeze(fields.filter(key => !key.startsWith('attributes.')));
+  const attributes = allFields ? '*' : Object.freeze(fields.flatMap(key => {
+    if (key.startsWith('attributes.')) return [key.slice('attributes.'.length)];
+    return reserved.has(key) ? [] : [key];
+  }));
+  return { allFields, fields: plain, field: allow(plain), attributes, attribute: allow(attributes) };
+}
+
 // Host only. Issue a new immutable snapshot whenever a grant changes.
 // Only an object created here can reuse its compiled sets and fingerprint.
 function issue(input) {
@@ -50,9 +65,9 @@ function issue(input) {
   }
   const key = digest(scope);
   const rules = {
-    fields: scope.allowedFields, field: allow(scope.allowedFields), category: allow(scope.allowedCategories),
+    ...fieldRules(scope.allowedFields), category: allow(scope.allowedCategories),
     audience: allow(scope.audiences), categories: scope.allowedCategories,
-    allFields: scope.allowedFields === '*', allAudiences: scope.audiences === '*',
+    allAudiences: scope.audiences === '*',
     allCategories: scope.allowedCategories === '*'
   };
   const grants = new Map();
@@ -266,7 +281,7 @@ function entityUses(context, doc, target) {
   function attributes(values, type) {
     if (!values) return false;
     for (const [key, value] of Object.entries(values)) {
-      if (!grant.field(key) || !value || typeof value !== 'object') continue;
+      if (!grant.attribute(key) || !value || typeof value !== 'object') continue;
       const schema = context.schema();
       const owner = type ? schema.relations.get(type) : schema.categories.get(doc.category);
       if (typedReference(owner?.fields.get(key), value, grant.project, target)) return true;
@@ -282,7 +297,7 @@ function entityUses(context, doc, target) {
 
 function usageVisible(context, doc, target, field) {
   const { grant } = context;
-  if (field && !grant.field(field)) return false;
+  if (field && !grant.attribute(field)) return false;
   if (doc.kind === 'entity') return !field && entityUses(context, doc, target);
   if (['category', 'field', 'type', 'relation'].includes(doc.kind)) return grant.allFields;
 

@@ -6,7 +6,7 @@ const { parseDoc } = require('../v2/document.cjs');
 const { validateStored } = require('../v2/patch.cjs');
 const { DatabaseSync } = require('node:sqlite');
 const { fingerprint, sha, conflict } = require('../v2/recovery.cjs');
-const { fold: searchKey, tokens } = require('../search/terms.cjs');
+const { fold: searchKey, tokens, spans } = require('../search/terms.cjs');
 
 const version = 3;
 const schema = `
@@ -305,8 +305,8 @@ function* parts(body) {
   const bytes = Buffer.from(body);
   // Use the same lexical boundaries as the retrieval tokenizer, including
   // private-use separators. Never move a token into an earlier physical part.
-  const words = /[\p{L}\p{N}\p{M}]+/gu;
-  let word, offset = 0, start = 0;
+  const words = spans(body, 65536);
+  let word = null, offset = 0, start = 0;
   function boundary(limit) {
     let end = Math.min(offset + 65536, limit);
     while ((bytes[end] & 0xc0) === 0x80) end--;
@@ -319,8 +319,8 @@ function* parts(body) {
       // Advance a single Unicode word cursor. Prefer ending the section
       // before a split word, keeping the search hit in its source section.
       end = start + bytes.toString('utf8', offset, cut).length;
-      while (word !== null && (!word || words.lastIndex <= end)) word = words.exec(body);
-      if (word && word.index < end) end = word.index > start ? word.index : words.lastIndex;
+      while (word === null || word?.end <= end) word = words.next().value;
+      if (word && word.start < end) end = word.start > start ? word.start : word.end;
       // A word boundary can fall inside a qualified identifier. Retreat
       // across its previous components, bounded by the 128-scalar query
       // limit. Never retreat past the start of this physical part.
