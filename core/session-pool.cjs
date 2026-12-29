@@ -271,7 +271,7 @@ function pool(data, firstMember) {
         const approval = watcher.beginReview(job.revision, job.paths);
         let result;
         try { result = await editor.send({ ...job, approval }); }
-        finally { approval.release(); }
+        finally { approval.release(result?.verified); }
         watcher.committed(result.paths, job.revision, result.receipt.revision);
         await watcher.flush();
         return result.receipt;

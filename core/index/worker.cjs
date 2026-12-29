@@ -9,9 +9,8 @@ const { counts } = require('../v2/import.cjs');
 const { reconcile, revisionFor, revised } = require('../v2/commit.cjs');
 const { read, conflict, fingerprint } = require('../v2/recovery.cjs');
 const { startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify } = require('./store.cjs');
+const { rootEntry } = require('./paths.cjs');
 
-const trees = new Set(['types', 'fields', 'categories', 'relations', 'cohorts', 'sheets', 'assets',
-  'templates', 'plans', 'proposals']);
 const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
 const marker = 'lore:index:build';
 
@@ -28,7 +27,7 @@ function* walk(root, directory, prefix = '', depth = 0) {
   try {
     for (let entry; (entry = stream.readSync());) {
       if (entry.name.startsWith('.')) continue;
-      if (!prefix && entry.name !== 'project.md' && !trees.has(entry.name.toLowerCase())) continue;
+      if (!prefix && !rootEntry(entry.name)) continue;
       const key = prefix ? prefix + '/' + entry.name : entry.name;
       if (entry.isSymbolicLink() || entry.name.includes('\\')) fail('UNSAFE_PATH', key);
       if (entry.isDirectory()) yield* walk(root, directory, key, depth + 1);
@@ -201,7 +200,7 @@ function observations(root, stage, request, check) {
     const parts = key.split('/');
     if (parts.some(p => !p || p === '..' || p === '.' || p.includes('\\'))) fail('UNSAFE_PATH', key);
     if (parts.some(p => p.startsWith('.'))) continue;
-    if (key !== 'project.md' && !trees.has(parts[0].toLowerCase())) continue;
+    if (!rootEntry(parts[0], parts.length > 1)) continue;
     for (let i = 1; i < parts.length; i++) {
       const prefix = parts.slice(0, i).join('/');
       if (touched.has(prefix)) continue;

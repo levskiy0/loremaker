@@ -2,6 +2,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { onCommit, ownsReview } = require('../v2/commit.cjs');
 const { fingerprint } = require('../v2/recovery.cjs');
+const { rootEntry } = require('./paths.cjs');
 const { updateIndex } = require('./worker.cjs');
 
 const empty = (revision, state = 'pending', diagnostics = []) => ({
@@ -29,6 +30,7 @@ function merge(previous, delta) {
 
 function track(input, index, onDelta = () => {}, { watch = true, clock = globalThis, onProgress, cacheKiB } = {}) {
   const root = fs.realpathSync.native(input);
+  const rootName = path.basename(root);
   const lock = path.join(root, '.lore-write.lock');
   const { projectId, revision, fts5, complete } = index.generation;
   if (root !== index.root || !complete) throw new Error('A complete index for this root is required');
@@ -37,7 +39,8 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   let undelivered;
   let timer, deadline, running, controller, events;
   let closed = false, observation = 0, saving;
-  const dirty = () => pending.bytes || pending.metadata || pending.paths.size > 0;
+  // The worker drops its lock before the host can process the save result.
+  const dirty = () => pending.bytes || pending.metadata || pending.paths.size > 0 || !!saving?.rootGeneration;
   const locked = () => !!fs.lstatSync(lock, { throwIfNoEntry: false });
   function state() {
     if (closed) return 'closed';
@@ -66,7 +69,13 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     const key = typeof hint === 'string' ? hint : hint?.path;
     if (hint?.metadata) pending.metadata = true;
     else if (!key || hint?.overflow || hint?.type === 'overflow') pending.bytes = true;
-    else {
+    else if (key === rootName && saving?.files.has('project.md') && !rootEntry(key)) {
+      // macOS can report the watched folder by its basename. It is not
+      // a relative path. Verify siblings unless the name could be a real
+      // project entry, in which case normal conflict checks apply.
+      saving.rootGeneration = ++saving.directoryGeneration;
+      return;
+    } else {
       if (key.split('/').some(name => name.startsWith('.') && name !== '..')) return;
       pending.paths.add(key);
     }
@@ -83,15 +92,18 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       throw Object.assign(new Error('STALE_BASE'), { code: 'STALE_BASE' });
     }
     const observed = observation;
-    const expected = saving = { files: new Set(paths), parents: new Set(), directoryGeneration: 0 };
+    const expected = saving = { files: new Set(paths), parents: new Set(), directoryGeneration: 0, rootGeneration: 0 };
     for (const key of paths) {
       for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) expected.parents.add(dir);
     }
     return {
       get directoryGeneration() { return expected.directoryGeneration; },
       current: () => !closed && saving === expected && observed === observation && index.generation.revision === base,
-      release() {
+      release(verified = 0) {
         if (saving !== expected) return;
+        // No verified receipt covers a failed save or a root notification
+        // that arrived after the last sibling check.
+        if (expected.rootGeneration > verified) pending.metadata = true;
         saving = undefined;
         if (!closed && dirty()) schedule();
       }

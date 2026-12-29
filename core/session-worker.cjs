@@ -5,6 +5,7 @@ const { parentPort, workerData } = require('node:worker_threads');
 const fs = require('node:fs');
 const path = require('node:path');
 const { fingerprint } = require('./v2/recovery.cjs');
+const { rootEntry } = require('./index/paths.cjs');
 const { openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, fail } = require('./query/access.cjs');
 const { page, section, summaries } = require('./query/page.cjs');
@@ -31,6 +32,7 @@ function unchangedSiblings(paths) {
   for (const file of files) {
     for (let dir = path.posix.dirname(file); dir !== '.'; dir = path.posix.dirname(dir)) dirs.add(dir);
   }
+  if (files.has('project.md')) dirs.add('');
   const original = index.db.prepare('SELECT identity,directory FROM files WHERE path=?');
   for (const dir of dirs) {
     const folder = path.join(root, dir);
@@ -42,15 +44,15 @@ function unchangedSiblings(paths) {
     if (old && (!old.directory || before.id !== old.identity)) return false;
     let remaining = index.entryCount(dir);
     for (const file of files) {
-      if (path.posix.dirname(file) === dir && original.get(file)) remaining--;
+      if (path.posix.dirname(file) === (dir || '.') && original.get(file)) remaining--;
     }
     const stream = fs.opendirSync(folder);
     try {
       for (let item; (item = stream.readSync());) {
-        if (item.name.startsWith('.')) continue;
+        if (item.name.startsWith('.') || (!dir && !rootEntry(item.name))) continue;
         if (item.isSymbolicLink() || item.name.includes('\\')) return false;
         if (!item.isDirectory() && !item.name.endsWith('.md')) continue;
-        const key = dir + '/' + item.name;
+        const key = dir ? dir + '/' + item.name : item.name;
         if (files.has(key)) continue;
         if (dirs.has(key)) {
           if (!item.isDirectory()) return false;
@@ -152,7 +154,7 @@ async function write({ type, ops, reviewId, offset, limit }) {
   if (diff.base !== request.revision) fail('STALE_BASE');
   request.paths = diff.touchedPaths;
   const receipt = await commitPatch(root, diff);
-  return { receipt, paths: diff.touchedPaths };
+  return { receipt, paths: diff.touchedPaths, verified: request.verified };
 }
 
 parentPort.on('message', async message => {

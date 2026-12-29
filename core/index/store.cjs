@@ -168,6 +168,14 @@ function catalog(db, stagingProject, cacheDir) {
   const summary = prepare('SELECT summary FROM generation');
   const occupied = prepare('SELECT hash FROM files WHERE path=?');
   const observed = prepare('SELECT identity,changed,directory FROM files WHERE path=?');
+  // Skip whole subtrees by primary key. Root names are restricted to the
+  // manifest and known trees. '0' immediately follows '/' in binary order.
+  const nextRoot = prepare('SELECT path FROM files WHERE path > ? ORDER BY path LIMIT 1');
+  function rootCount() {
+    let count = 0;
+    for (let row = nextRoot.get(''); row; row = nextRoot.get(row.path + '0')) count++;
+    return count;
+  }
   const entriesIn = prepare(`SELECT count(*) AS n FROM files
     WHERE path GLOB ? AND instr(substr(path, ?), '/')=0`);
   const find = prepare('SELECT header FROM documents WHERE id=?');
@@ -194,7 +202,7 @@ function catalog(db, stagingProject, cacheDir) {
     get root() { return meta.get()?.root; },
     get generation() { return JSON.parse(summary.get()?.summary ?? 'null') ?? { ...absent }; },
     hash: key => occupied.get(key)?.hash ?? null,
-    entryCount: dir => entriesIn.get(dir + '/*', dir.length + 2).n,
+    entryCount: dir => dir ? entriesIn.get(dir + '/*', dir.length + 2).n : rootCount(),
     observed(key, allowDirectory = false) {
       const row = observed.get(key);
       if (!row || row.directory && !allowDirectory) return false;

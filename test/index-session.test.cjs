@@ -19,9 +19,9 @@ const entity = (id, data) => doc('entity', id, { category: 'items', ...data });
 const ref = id => ({ project: 'shop', id });
 const put = doc => [{ op: 'put', doc }];
 
-function fixture(t, docs = []) {
+function fixture(t, docs = [], basename = 'root') {
   const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-session-'));
-  const root = path.join(base, 'root');
+  const root = path.join(base, basename);
   const cacheDir = path.join(base, 'index');
   const previous = process.env.LORE_STATE_DIR;
   process.env.LORE_STATE_DIR = path.join(base, 'state');
@@ -836,6 +836,95 @@ for (const [sibling, atomic] of [[doc('category', 'items'), true], [entity('othe
     assert.deepEqual((await editor.query({ type: 'section', ref: ref(sibling.id) })).items, ['updated']);
   });
 }
+
+for (const change of ['none', 'addition', 'removal', 'replacement', ...(path.sep === '/' ? ['literal backslash'] : [])]) {
+  test('a root basename hint checks project.md siblings during publication: ' + change, async t => {
+    const name = change === 'literal backslash' ? '.a\\b' : change === 'replacement' ? '.shop' : 'root';
+    const f = fixture(t, [doc('category', 'items'), entity('one')], name);
+    const manifest = path.join(f.root, 'project.md');
+    const original = fs.readFileSync(manifest);
+    const sibling = path.join(f.root, change === 'removal' ? 'categories' : 'templates');
+    if (change === 'none' || change === 'replacement') fs.mkdirSync(sibling);
+    fs.writeFileSync(path.join(f.root, 'README.md'), 'Unrelated notes');
+    const notify = manualWatch(t, f.root);
+    let armed = false, seen = false;
+    const session = await f.open(() => {
+      if (armed && !seen && fs.existsSync(path.join(f.root, '.lore-write.lock')) &&
+          fs.readFileSync(manifest, 'utf8').includes('New graph')) {
+        seen = true;
+        if (change === 'removal' || change === 'replacement') fs.renameSync(sibling, sibling + '-old');
+        if (change === 'addition' || change === 'replacement') fs.mkdirSync(sibling);
+        notify(path.basename(f.root));
+      }
+      return f.profile;
+    });
+    const rev = await session.ready();
+    const diff = await session.preview(put(doc('project', 'shop', { name: 'New graph' })), rev);
+    armed = true;
+    if (change === 'none' || change === 'literal backslash') {
+      await session.commit(diff.reviewId);
+      assert.equal((await session.query({ type: 'manifest' })).complete, true);
+      assert.notEqual(await session.ready(), rev);
+      assert.equal((await session.query({ type: 'get', ref: ref('shop'), fresh: true })).header.name, 'New graph');
+    } else {
+      await assert.rejects(session.commit(diff.reviewId), /STALE_BASE|CONFLICT/);
+      assert.deepEqual(fs.readFileSync(manifest), original);
+      assert.equal(fs.existsSync(sibling), change !== 'removal');
+      if (change === 'removal') {
+        assert.notEqual(await session.ready(), rev);
+        await assert.rejects(session.query({ type: 'get', ref: ref('one'), fresh: true }), { code: 'NOT_FOUND' });
+      }
+    }
+    assert.ok(seen);
+    assert.ok(!fs.existsSync(path.join(f.root, '.lore-write.lock')));
+  });
+}
+
+test('a root basename hint after the final gate is reconciled on publication', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')]);
+  const notify = manualWatch(t, f.root);
+  let armed = false, seen = false;
+  const session = await f.open(() => {
+    if (armed && !seen && fs.existsSync(path.join(f.root, '.lore-write.lock')) &&
+        fs.readFileSync(path.join(f.root, 'project.md'), 'utf8').includes('New graph')) {
+      seen = true;
+      queueMicrotask(() => {
+        fs.renameSync(path.join(f.root, 'categories'), path.join(f.root, 'old-categories'));
+        notify(path.basename(f.root));
+      });
+    }
+    return f.profile;
+  });
+  const rev = await session.ready();
+  const diff = await session.preview(put(doc('project', 'shop', { name: 'New graph' })), rev);
+  armed = true;
+  await session.commit(diff.reviewId);
+  assert.ok(seen);
+  await session.ready();
+  await assert.rejects(session.query({ type: 'get', ref: ref('one'), fresh: true }), { code: 'NOT_FOUND' });
+});
+
+test('a root basename hint matching a data tree cannot authorize a project.md write', async t => {
+  const f = fixture(t, [doc('category', 'items'), entity('one')], 'categories');
+  const notify = manualWatch(t, f.root);
+  const manifest = path.join(f.root, 'project.md');
+  const original = fs.readFileSync(manifest);
+  let armed = false, seen = false;
+  const session = await f.open(() => {
+    if (armed && !seen && fs.existsSync(path.join(f.root, '.lore-write.lock'))) {
+      seen = true;
+      f.write(entity('one', { body: 'changed outside the editor' }));
+      notify(path.basename(f.root));
+    }
+    return f.profile;
+  });
+  const rev = await session.ready();
+  const diff = await session.preview(put(doc('project', 'shop', { name: 'New graph' })), rev);
+  armed = true;
+  await assert.rejects(session.commit(diff.reviewId), /STALE_BASE|CONFLICT/);
+  assert.ok(seen);
+  assert.deepEqual(fs.readFileSync(manifest), original);
+});
 
 test('an ambiguous directory hint for a journal staging file still permits a clean save', async t => {
   const item = entity('one', { body: 'initial' });

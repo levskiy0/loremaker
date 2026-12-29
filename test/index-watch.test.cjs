@@ -163,6 +163,24 @@ test('a receipt delivers both paths of a move after commit and stale reviews can
   assert.equal((await watcher.flush()).revision, saved.revision);
 });
 
+test('a root-only hint keeps reads pending between writer unlock and the editor result', async t => {
+  const { root, index, watcher } = await fixture(t, [items]);
+  const approval = watcher.beginReview(index.revision, ['project.md']);
+  const lock = path.join(root, '.lore-write.lock');
+  fs.writeFileSync(lock, 'writer');
+  fs.renameSync(path.join(root, 'categories'), path.join(root, 'old-categories'));
+  watcher.enqueue(path.basename(root));
+  fs.unlinkSync(lock);
+
+  assert.equal(watcher.state, 'pending');
+  assert.equal(index.revision, null);
+  assert.equal(approval.current(), true);
+  approval.release();
+  assert.equal(watcher.complete, false);
+  assert.deepEqual((await watcher.flush()).removedIds, ['items']);
+  assert.equal(watcher.complete, true);
+});
+
 test('concurrent flushes, a delayed OS hint and explicit verification keep the full delta', async t => {
   const one = entity('one');
   const two = entity('two');
