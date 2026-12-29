@@ -317,4 +317,13 @@ function dashboard(index, scope, target) {
   });
 }
 
-module.exports = { widgetData, dashboards, dashboard, parseWidget, level };
+// The version a command's subject must still have when it is confirmed.
+function documentVersion(index, scope, target) {
+  return readScope(index, scope, context => {
+    if (target.project !== context.project || !context.document(target.id)) fail('NOT_FOUND');
+    const row = context.db.prepare('SELECT hash FROM documents WHERE id=?').get(target.id);
+    return { version: row.hash, revision: context.revision };
+  });
+}
+
+module.exports = { widgetData, dashboards, dashboard, documentVersion, parseWidget, level };

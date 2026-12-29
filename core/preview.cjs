@@ -142,7 +142,7 @@ function v2api(session, streams) {
       response.write('data: ' + JSON.stringify(initial) + '\n\n');
       return;
     }
-    const match = /^\/api\/v2\/(query|preview|commit|cancel)$/.exec(route);
+    const match = /^\/api\/v2\/(query|preview|commit|cancel|action)$/.exec(route);
     if (!match || request.method !== 'POST') return send(404, {});
     if (request.headers.origin !== origin || request.headers['content-type'] !== 'application/json')
       return send(403, { error: 'ACCESS_DENIED' });
@@ -162,7 +162,7 @@ function v2api(session, streams) {
       finally { check(); }
       send(200, result);
     } catch (error) {
-      const status = { ACCESS_DENIED: 403, INVALID_QUERY: 400, NOT_FOUND: 404, BUSY: 429 }[error.code] || 409;
+      const status = { ACCESS_DENIED: 403, FORBIDDEN: 403, INVALID_QUERY: 400, NOT_FOUND: 404, BUSY: 429 }[error.code] || 409;
       send(status, { error: error.code });
     }
   };

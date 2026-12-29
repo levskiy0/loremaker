@@ -35,7 +35,7 @@ const querySchema = z.discriminatedUnion('type', [
   variant('members', { cohort: z.unknown(), limit: z.int().positive().optional(), cursor }),
   variant('aggregate', { view: z.unknown() }),
   variant('widget', { widget: z.unknown(), cursor, limit: z.int().min(1).max(100).optional() }),
-  variant('dashboards', { cursor }), variant('dashboard', { ref }),
+  variant('dashboards', { cursor }), variant('dashboard', { ref }), variant('version', { ref }),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
@@ -63,13 +63,14 @@ const querySchema = z.discriminatedUnion('type', [
 const bodies = {
   preview: z.strictObject({ ops: z.array(z.unknown()).min(1).max(100), base: digest,
     offset: z.int().nonnegative().optional(), limit: z.int().min(1).max(100).optional() }),
-  commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId })
+  commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId }),
+  action: operations.decision
 };
 const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoch', 'allowedDocuments',
   'allowedFields', 'allowedCategories', 'operations', 'audiences'];
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
   'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'FILTER_LIMIT', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
-  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT']);
+  'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT', ...operations.errorCodes]);
 function checked(schema, value) {
   if (value && forbidden.some(key => Object.hasOwn(value, key))) fail('ACCESS_DENIED');
   const parsed = schema.safeParse(value);
@@ -85,6 +86,7 @@ async function dispatch(session, operation, body, signal) {
     const input = checked(bodies[operation], body);
     if (operation === 'preview') return await session.preview(input.ops, input.base, { offset: input.offset, limit: input.limit });
     if (operation === 'commit') return await session.commit(input.reviewId);
+    if (operation === 'action') return await session.action(input);
     return { cancelled: session.cancel(input.requestId) };
   } catch (error) {
     fail(publicCodes.has(error.code) ? error.code : 'SESSION_FAILED');
@@ -117,7 +119,7 @@ async function openSession(input, profile, options) {
 function localSession(info, profile, options) {
   const { root, project } = info;
   return connect(info, profile === undefined ? {
-    principal: 'local-editor', roots: { [project]: root }, operations: ['read', 'preview', 'commit'],
+    principal: 'local-editor', roots: { [project]: root }, operations: ['read', 'preview', 'commit', 'dispatch'],
     allowedCategories: '*', allowedFields: '*', audiences: '*', epoch: 0
   } : profile, options, profile === undefined);
 }
@@ -176,8 +178,15 @@ async function connect(info, profile, options = {}, local = false) {
   const ops = operations.createService({
     root, project, connectors: options.connectors, credentials: options.credentials,
     authorize(operation) { grant(operation); if (!broad) fail('ACCESS_DENIED'); },
-    changed: () => notify({ opsChanged: true })
+    changed: () => notify({ opsChanged: true }),
+    version: async target => (await query({ type: 'version', ref: target, fresh: true })).version
   });
+  // Only a human decision reaches this. Queries and patches never send.
+  async function action(input) {
+    grant('dispatch');
+    if (dormant) await ready();
+    return ops.decide(checked(bodies.action, input), scope.principal);
+  }
   const member = { notify, expire };
   shared = await acquire({ root, project, cacheDir, hash: info.hash }, member);
   shared.members.add(member);
@@ -475,7 +484,7 @@ async function connect(info, profile, options = {}, local = false) {
     await close();
     throw error;
   }
-  return { query, preview, commit, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
+  return { query, preview, commit, action, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
     attach, registry, refreshTarget: id => shared.refreshTarget(id) };
 }
 

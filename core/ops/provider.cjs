@@ -89,7 +89,9 @@ async function connect(input, scope) {
     const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(timeout), ...caller ? [caller] : []]);
     const current = await open(signal);
     const result = await current.call(operation, payload, signal);
-    check();
+    // The request left already, so losing the grant here proves nothing.
+    try { check(); }
+    catch (error) { throw Object.assign(error, { delivery: 'unknown' }); }
     return result;
   }
   // Four concurrent reads. Commands are never queued behind them.
@@ -110,6 +112,7 @@ async function connect(input, scope) {
   const lookup = !!config.status && adapter.supports('status');
   const provider = {
     id: config.id,
+    get closed() { return !!closed; },
     capabilities: () => ({ observations: [...config.observations], read: readable, status: lookup, actions: actions() }),
     read(cursor, signal) {
       if (!readable) return Promise.reject(opsError('UNSUPPORTED', 'not_sent'));

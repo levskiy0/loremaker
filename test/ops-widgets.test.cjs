@@ -187,3 +187,13 @@ test('connector widgets and live rows come only from sourced events', async t =>
   const missing = await session.query({ type: 'widget', widget: { ...agents, binding: { connector: 'none' } } });
   assert.equal(missing.state, 'unavailable');
 });
+
+test('a broken connector file leaves data widgets working', async t => {
+  const f = fixture(t);
+  fs.mkdirSync(process.env.LORE_STATE_DIR, { recursive: true });
+  fs.writeFileSync(path.join(process.env.LORE_STATE_DIR, 'connectors.json'), '{');
+  const session = await f.open();
+  const list = await session.query({ type: 'widget', widget: { id: 'l', kind: 'list', binding: { category: 'ledger' } } });
+  assert.equal(list.items.length, 4);
+  assert.deepEqual(await session.query({ type: 'connectors' }).then(r => [r.items, r.error]), [[], 'INVALID_CONFIG']);
+});

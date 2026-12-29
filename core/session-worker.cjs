@@ -18,7 +18,7 @@ const { context } = require('./search/evidence.cjs');
 const { neighbors, impact, links } = require('./query/graph.cjs');
 const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
-const { widgetData, dashboards, dashboard } = require('./ops/widgets.cjs');
+const { widgetData, dashboards, dashboard, documentVersion } = require('./ops/widgets.cjs');
 
 const { root, cacheDir, project, editor } = workerData;
 const index = openIndex(cacheDir, root, editor ? sessionCache.editor : sessionCache.reader);
@@ -132,6 +132,7 @@ function read({ type, relay, ...params }) {
     case 'widget': return widgetData(index, scope, params.widget, params);
     case 'dashboards': return dashboards(index, scope, params.cursor);
     case 'dashboard': return dashboard(index, scope, params.ref);
+    case 'version': return documentVersion(index, scope, params.ref);
     case 'rowLinks': return rowLinks(index, scope, params.parents);
     case 'links': return links(index, scope, params.ids);
     case 'locateChild': {

@@ -20,7 +20,7 @@ const operation = name => invoke('v2:'+name);
 contextBridge.exposeInMainWorld('loreDesktop', {
   v2: {
     query:operation('query'), preview:operation('preview'),
-    commit:operation('commit'), cancel:operation('cancel'),
+    commit:operation('commit'), cancel:operation('cancel'), action:operation('action'),
     subscribe(callback) {
       const listener = (_, event) => {if(binding && event.binding===binding) callback(event.delta);};
       ipcRenderer.on('project:v2:events', listener);
