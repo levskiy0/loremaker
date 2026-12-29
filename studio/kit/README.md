@@ -35,6 +35,7 @@ On phones and tablets, open **Menu** to search. Search also understands individu
 
 ## Controlled examples
 
+- In [ColumnGrid](ColumnGrid.tsx), use `types="text"` for [editable SQL suggestions](SqlTypeCell.tsx) or pass a string array for a closed list. The [Database example](../home/README.md#database-columns) uses editable suggestions in both densities.
 - [Grid](Grid.tsx) renders typed rows with stable IDs, selection and 50 rows per page. Supply columns with render functions. In compact mode the fields marked `detail` move to an expandable row. Selection, removal, addition and undo are optional callbacks. Return the new row ID from `onAdd` to focus its name.
 - [ColumnGrid](ColumnGrid.tsx) supplies database cells. Its host owns the rows, selection, targets and transaction history. Pass unavailable field names in `hidden`. `validateColumn` rejects blank and duplicate names. `onEdit(id, patch)` accepts a change synchronously or returns a message for the cell. The key and reference target ID can change independently.
 - [Combobox](Controls.tsx) accepts a single string ID. Use `MultiSelect` or pass `multiple` with an array of stable IDs for searchable multiple selection. The caller owns the selection even while the menu stays open. Set `open` and `onOpenChange` to control dismissal.

@@ -56,6 +56,8 @@ Choose **Save** to apply all rows and views to the project. **Undo table changes
 
 ## Database columns
 
+Open a table in the inspector or Wiki. Click a **Type** cell and start typing to filter SQL types. Choose a suggestion with the mouse or the arrow keys and Enter. To keep a custom type such as `numeric(12, 2)` or `app.Status[]`, type it and press Enter or Tab without selecting a suggestion. Escape cancels the draft. LORE preserves case and parameters and trims surrounding whitespace. These values document the schema. Editing them does not run SQL.
+
 Select **…** at the end of a row to see column actions. Set **Reference** to **None** to remove the foreign key alone. **Delete column** previews the affected links and requires confirmation. **Undo** restores the last column edit, including removed links. An authored Wiki mention, child entity or other required reference must be resolved before deletion.
 
 ## Integration and checks
