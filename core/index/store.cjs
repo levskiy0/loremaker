@@ -125,6 +125,11 @@ function connect(file, readOnly, cacheKiB) {
   } catch (e) { db.close(); throw e; }
 }
 
+// SQLITE_CORRUPT and SQLITE_NOTADB, including their extended result codes.
+function isCorrupt(error) {
+  return error.code === 'ERR_SQLITE_ERROR' && [11, 26].includes(error.errcode & 255);
+}
+
 // The project writer lock serializes repair. Keep unknown bytes aside and
 // never treat a busy database, permission error or low disk space as damage.
 function writable(file, reset, cacheKiB) {
@@ -138,7 +143,7 @@ function writable(file, reset, cacheKiB) {
     db.close();
   } catch (e) {
     db?.close();
-    if (!reset || ![11, 26].includes(e.errcode & 255)) throw e;
+    if (!reset || !isCorrupt(e)) throw e;
   }
   const suffix = '.bad-' + randomUUID();
   for (const key of [file, file + '-wal', file + '-shm', file + '-journal']) {
@@ -206,8 +211,9 @@ function catalog(db, stagingProject, cacheDir) {
     observed(key, allowDirectory = false) {
       const row = observed.get(key);
       if (!row || row.directory && !allowDirectory) return false;
+      const root = meta.get().root;
       try {
-        const info = fingerprint(path.join(meta.get().root, key));
+        const info = fingerprint(path.join(root, key));
         return info.id === row.identity && info.changed === row.changed;
       } catch { return false; }
     },
@@ -695,4 +701,4 @@ function verify(root, db, check = () => {}) {
   }
 }
 
-module.exports = { sessionCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };
+module.exports = { isCorrupt, sessionCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };

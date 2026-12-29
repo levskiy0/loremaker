@@ -123,6 +123,21 @@ test('weight order, BFS depth and links between selected neighbors', async t => 
   assert.deepEqual([ids(empty), empty.edges, empty.paths, empty.complete], [['z'], [], [], true]);
 });
 
+test('directed boundary links retain the return path to the root exactly once', async t => {
+  const { index, scope } = await fixture(t, [
+    item('a', [edge('forward','b')]),
+    item('b', [edge('return','a'),edge('outside','c')]),
+    item('c')
+  ]);
+  for (const direction of ['out', 'in', 'both']) {
+    const pages = collect(cursor => neighbors(index, scope, {ref:ref('a'), depth:1, direction, cursor}));
+    assert.deepEqual(pages.flatMap(ids), ['a','b']);
+    assert.deepEqual(pages.flatMap(p => p.edges.map(e => e.id)).sort(), ['forward','return']);
+    assert.deepEqual(pages.flatMap(paths), ['a/b']);
+    assert.equal(pages.at(-1).total, 2);
+  }
+});
+
 test('edge budget returns exactly 400 direct edges and resumes at the next edge', async t => {
   const edges = Array.from({ length: 401 }, (_, i) => edge('link-' + i, 'target', i ? 3 : 2));
   const { index, scope } = await fixture(t, [item('hub', edges), item('target')]);

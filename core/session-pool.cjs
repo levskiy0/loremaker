@@ -1,7 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
-const { openIndex, sessionCache } = require('./index/store.cjs');
+const { isCorrupt, openIndex, sessionCache } = require('./index/store.cjs');
 const { buildIndex } = require('./index/worker.cjs');
 const { track } = require('./index/watch.cjs');
 const { fail } = require('./query/access.cjs');
@@ -13,7 +13,7 @@ const idle = 60000;
 
 // One message in flight. Keep queued work on the host so cancellation
 // drops superseded queries before serialization and IPC buffer allocation.
-function channel(data, editor = false) {
+function channel(data, editor, onCorrupt) {
   const queue = [];
   let worker, active, lastOwner, closing, timer;
   function run() {
@@ -59,17 +59,32 @@ function channel(data, editor = false) {
             Atomics.store(gate, 1, directoryGeneration);
             allowed = verified === directoryGeneration ? 1 : 2;
           }
-        } catch { /* A closed, stale or revoked session blocks the save. */ }
+        } catch (e) {
+          // A closed, stale or revoked session also blocks the save.
+          if (isCorrupt(e)) onCorrupt();
+        }
         Atomics.store(gate, 0, allowed);
         Atomics.notify(gate, 0);
         return;
+      }
+      // Even an already aborted read can discover damage. Invalidate the
+      // generation before the next queued read can pass its admission check.
+      if (code === 'INDEX_CORRUPT') {
+        onCorrupt();
+        code = 'INDEX_FAILED';
       }
       if (code) active.reject(error(code));
       else active.resolve(result);
       active = undefined;
       run();
     });
-    current.on('error', () => { /* exit rejects the request and discards the connection */ });
+    current.on('error', e => {
+      // A new worker can fail in openIndex before its first message.
+      if (isCorrupt(e)) {
+        onCorrupt();
+        active?.reject(error('INDEX_FAILED'));
+      }
+    });
     current.on('exit', () => {
       worker = lastOwner = undefined;
       active?.reject(error('WORKER_FAILED'));
@@ -83,18 +98,23 @@ function channel(data, editor = false) {
       return new Promise((resolve, reject) => {
         if (closing) fail('CLOSED');
         if (queue.length >= 32 || (editor && active)) fail('BUSY');
-        const abort = () => reject(error('ABORTED'));
+        const abort = () => {
+          const index = queue.indexOf(pending);
+          if (index !== -1) queue.splice(index, 1);
+          reject(error('ABORTED'));
+        };
         const cleanup = fn => value => { job.signal?.removeEventListener('abort', abort); fn(value); };
+        const pending = { ...job, resolve: cleanup(resolve), reject: cleanup(reject) };
         if (job.signal?.aborted) return abort();
         job.signal?.addEventListener('abort', abort, { once: true });
-        queue.push({ ...job, resolve: cleanup(resolve), reject: cleanup(reject) });
+        queue.push(pending);
         run();
       });
     },
-    close() {
+    close(reason = 'CLOSED') {
       return new Promise(resolve => {
         closing = resolve;
-        for (const job of queue.splice(0)) job.reject(error('CLOSED'));
+        for (const job of queue.splice(0)) job.reject(error(reason));
         if (!worker) return resolve();
         worker.ref();
         run();
@@ -105,7 +125,7 @@ function channel(data, editor = false) {
 
 function pool(data, firstMember) {
   const { root, cacheDir, project, hash } = data;
-  const readers = channel(data), editor = channel(data, true);
+  let readers, editor, retiring;
   const members = new Set();
   let index, watcher, build, controller, timer, warmTimer, state = 'pending', phase, failure, closing;
   let foreground = 0, expiring = false, diagnostics, buildOwner;
@@ -129,6 +149,27 @@ function pool(data, firstMember) {
     phase = { phase: value.phase, docs: value.docs };
     announce();
   }
+  function detach(reason) {
+    clearTimeout(warmTimer);
+    const old = index;
+    index = undefined;
+    const stopped = Promise.all([watcher?.close(), readers?.close(reason), editor?.close(reason)]);
+    watcher = readers = editor = undefined;
+    return stopped.then(() => old?.close());
+  }
+  function corrupt() {
+    if (!index || closing) return;
+    state = 'degraded';
+    phase = diagnostics = undefined;
+    failure = 'INDEX_FAILED';
+    retiring = detach(failure);
+    announce();
+  }
+  function rethrow(error) {
+    if (!isCorrupt(error)) throw error;
+    corrupt();
+    fail('INDEX_FAILED');
+  }
   function trackChanges() {
     clearTimeout(warmTimer);
     if (!watcher && !closing && index) {
@@ -136,11 +177,13 @@ function pool(data, firstMember) {
       try {
         if (fingerprint(root).id !== identity) fail('INDEX_PENDING');
         watcher = track(root, index, delta => {
+          if (delta.diagnostics.some(issue => issue.code === 'INDEX_CORRUPT')) return corrupt();
           phase = undefined;
           diagnostics = issues(delta.diagnostics);
           announce(delta);
         }, { onProgress: progress, cacheKiB: sessionCache.refresh });
-      } catch {
+      } catch (e) {
+        if (isCorrupt(e)) return corrupt();
         state = 'degraded';
         diagnostics = [{ code: 'ROOT_UNAVAILABLE' }];
         announce();
@@ -154,6 +197,8 @@ function pool(data, firstMember) {
       if (!reader.generation.complete) return false;
       if (reader.root !== root || reader.projectId !== project) fail('ACCESS_DENIED');
       index = reader;
+      readers = channel(data, false, corrupt);
+      editor = channel(data, true, corrupt);
       return true;
     } finally { if (!index) reader.close(); }
   }
@@ -163,6 +208,13 @@ function pool(data, firstMember) {
     failure = phase = diagnostics = undefined;
     state = 'pending';
     build = (async () => {
+      // The normal reset builder checks and quarantines the file under
+      // the writer lock. No worker may keep a handle to the old WAL.
+      if (retiring) {
+        await retiring;
+        retiring = undefined;
+        if (closing) return;
+      }
       let manifestHash = hash;
       if (identify) {
         if (barrier()) fail('INDEX_PENDING');
@@ -193,7 +245,7 @@ function pool(data, firstMember) {
   if (fs.existsSync(path.join(cacheDir, 'index.sqlite'))) {
     try { attach(); }
     catch (e) {
-      if (e.code !== 'INDEX_REBUILD_REQUIRED' && ![11, 26].includes(e.errcode & 255) &&
+      if (e.code !== 'INDEX_REBUILD_REQUIRED' && !isCorrupt(e) &&
           !e.message.includes('no such table')) throw e;
     }
   }
@@ -226,8 +278,15 @@ function pool(data, firstMember) {
   }
   function status() {
     const locked = barrier();
-    const current = locked ? 'pending' : watcher?.state ?? state;
-    const snapshot = !locked && index ? index.generation : undefined;
+    let current, snapshot;
+    try {
+      current = locked ? 'pending' : watcher?.state ?? state;
+      if (!locked && index) snapshot = index.generation;
+    } catch (error) {
+      if (!isCorrupt(error)) throw error;
+      corrupt();
+      current = state;
+    }
     if (snapshot && barrier()) return { state: 'pending', complete: false, revision: null, stale: false };
     const revision = snapshot?.revision ?? null;
     return { state: current, complete: current === 'ready', revision, diagnostics, title: snapshot?.title,
@@ -239,47 +298,48 @@ function pool(data, firstMember) {
     if (closing) fail('CLOSED');
     if (failure) fail(failure);
     const watch = trackChanges();
-    if (!watch) fail('INDEX_PENDING');
-    if (verify) await watch.verify();
-    else await watch.flush();
-    if (!watch.complete) fail('INDEX_PENDING');
-    return watch.revision;
+    if (!watch) fail(failure ?? 'INDEX_PENDING');
+    try {
+      if (verify) await watch.verify();
+      else await watch.flush();
+      if (!watch.complete) fail(failure ?? 'INDEX_PENDING');
+      return watch.revision;
+    } catch (error) { rethrow(error); }
   }
   function close() {
     if (closing) return closing;
     clearTimeout(timer);
-    clearTimeout(warmTimer);
     controller?.abort();
     // Install idle observers before detaching the active watch.
     for (const member of members) member.expire();
     members.clear();
-    closing = Promise.all([build, watcher?.close(), readers.close(), editor.close()]).then(() => {
-      index?.close();
-      roots.delete(root);
-    });
+    closing = Promise.all([build, retiring, detach()]).then(() => { roots.delete(root); });
     return closing;
   }
   async function work(job, write) {
     // An idle flush still publishes its delta. Its background permission
     // warmup must neither start new work nor renew the root's lifetime.
-    if (job.query.type === 'warm') return expiring || closing ? undefined : readers.send(job);
+    if (job.query.type === 'warm') return expiring || closing ? undefined : readers?.send(job);
+    if (!index) fail('INDEX_PENDING');
     touch();
     foreground++;
     try {
       if (write && job.query.type === 'commit') {
-        if (!watcher) fail('INDEX_PENDING');
-        const approval = watcher.beginReview(job.revision, job.paths);
+        const watch = watcher;
+        if (!watch) fail('INDEX_PENDING');
+        const approval = watch.beginReview(job.revision, job.paths);
         let result;
         try { result = await editor.send({ ...job, approval }); }
         finally { approval.release(result?.verified); }
-        watcher.committed(result.paths, job.revision, result.receipt.revision);
-        await watcher.flush();
+        watch.committed(result.paths, job.revision, result.receipt.revision);
+        await watch.flush();
         return result.receipt;
       }
       const result = await (write ? editor : readers).send(job);
       if (!watcher && !closing && job.query.type === 'page') trackChanges();
       return result;
-    } finally { foreground--; }
+    } catch (error) { rethrow(error); }
+    finally { foreground--; }
   }
   touch();
   return {
@@ -287,10 +347,14 @@ function pool(data, firstMember) {
     // An explicit navigation may beat the OS notification for an external
     // save. Probe the indexed target only and queue its normal delta.
     async refreshTarget(id) {
-      const row = index.db.prepare('SELECT path FROM documents WHERE id=?').get(id);
-      if (!index.observed('project.md')) watcher.enqueue('project.md');
-      if (row && !index.observed(row.path)) watcher.enqueue(row.path);
-      if (watcher.busy) await ready();
+      const watch = trackChanges();
+      if (!watch) fail(failure ?? 'INDEX_PENDING');
+      try {
+        const row = index.db.prepare('SELECT path FROM documents WHERE id=?').get(id);
+        if (!index.observed('project.md')) watch.enqueue('project.md');
+        if (row && !index.observed(row.path)) watch.enqueue(row.path);
+        if (watch.busy) await ready();
+      } catch (error) { rethrow(error); }
     },
     get closing() { return closing; },
     cancel(member) {

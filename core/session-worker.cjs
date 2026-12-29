@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { fingerprint } = require('./v2/recovery.cjs');
 const { rootEntry } = require('./index/paths.cjs');
-const { openIndex, sessionCache } = require('./index/store.cjs');
+const { isCorrupt, openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, issue, fail } = require('./query/access.cjs');
 const { page, section, summaries, locateChild, rowLinks } = require('./query/page.cjs');
 const { members, validateCohort } = require('./query/cohort.cjs');
@@ -89,7 +89,10 @@ index.guard(revision => {
     }
     if (permission !== 2) return false;
     try { if (!unchangedSiblings(request.paths)) return false; }
-    catch { return false; }
+    catch (error) {
+      if (isCorrupt(error)) throw error;
+      return false;
+    }
     verified = Atomics.load(gate, 1);
   }
   return false;
@@ -179,6 +182,6 @@ parentPort.on('message', async message => {
     if (message.query.relay?.next) result.relay = message.query.relay.next;
     parentPort.postMessage({ result });
   } catch (error) {
-    parentPort.postMessage({ error: error.code || 'SESSION_FAILED' });
+    parentPort.postMessage({ error: isCorrupt(error) ? 'INDEX_CORRUPT' : error.code || 'SESSION_FAILED' });
   } finally { request = undefined; }
 });

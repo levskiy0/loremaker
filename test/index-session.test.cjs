@@ -554,6 +554,86 @@ for (const phase of ['before', 'after']) {
   });
 }
 
+test('event slots include pending connections and disconnects during setup free all slots', async t => {
+  const f = fixture(t, [doc('category','items'), entity('a')]);
+  const api = require('../core/session.cjs');
+  const { Server } = require('node:http');
+  const emit = Server.prototype.emit, dispatch = api.dispatch;
+  const closed = [], resume = Promise.withResolvers();
+  t.mock.method(Server.prototype, 'emit', function (name, ...args) {
+    if (name === 'request' && args[0].url === '/api/v2/events') {
+      closed.push(once(args[1], 'close'));
+    }
+    return emit.call(this, name, ...args);
+  });
+  let hold = false, entered = 0, finished = 0, subscriptions = 0;
+  t.mock.method(api, 'dispatch', async (...args) => {
+    const result = await dispatch(...args);
+    if (hold && entered < 16) {
+      if (!entered) {
+        const subscribe = args[0].subscribe;
+        t.mock.method(args[0], 'subscribe', function (fn) {
+          subscriptions++;
+          return subscribe(fn);
+        });
+      }
+      entered++;
+      await resume.promise;
+      finished++;
+    }
+    return result;
+  });
+  const app = await preview(f.root, 0, f.profile);
+  f.sessions.add(app);
+  const { post, get } = client(app);
+  await until(async () => (await (await post('query', { type:'manifest' })).json()).complete);
+  const { origin, hash } = new URL(app.url);
+  const ctrl = new AbortController();
+  hold = true;
+  const clients = Array.from({length:16}, () => fetch(origin + '/api/v2/events', {
+    headers: { Authorization: 'Bearer ' + hash.slice(1) }, signal: ctrl.signal
+  }).catch(error => error.name));
+  let overflow;
+  try {
+    await until(() => entered === 16);
+    overflow = await get('/api/v2/events');
+    await overflow.body.cancel();
+  } finally {
+    hold = false;
+    ctrl.abort();
+    try { await Promise.all(closed); }
+    finally { resume.resolve(); }
+  }
+  assert.deepEqual(await Promise.all(clients), Array(16).fill('AbortError'));
+  await until(() => finished === 16);
+  assert.equal(subscriptions, 0);
+  const reopened = await get('/api/v2/events');
+  await reopened.body.cancel();
+  assert.equal(subscriptions, 1);
+  assert.deepEqual([overflow.status, reopened.status], [429, 200]);
+});
+
+test('cancelled waiting reads free their queue slots before an active worker returns', async t => {
+  const f = fixture(t, [doc('category','items'), entity('a')]);
+  const a = await f.open(), b = await f.open(), c = await f.open();
+  await Promise.all([a.ready(), b.ready(), c.ready()]);
+  const query = { type:'page' };
+  const active = a.query(query);
+  const cancelled = Array.from({ length:32 }, (_, i) => {
+    const requestId = 'queued-' + i;
+    const pending = b.query({ ...query, requestId });
+    return { requestId, checked: assert.rejects(pending, { code:'ABORTED' }) };
+  });
+  for (const {requestId} of cancelled) assert.equal(b.cancel(requestId), true);
+  const replacement = c.query(query);
+  let first, second;
+  await assert.doesNotReject(async () => {
+    [first, second] = await Promise.all([active, replacement, ...cancelled.map(j => j.checked)]);
+  });
+  assert.equal(first.total, 1);
+  assert.deepEqual(second, first);
+});
+
 test('strict query tags and typed review approval over authenticated loopback', async t => {
   const f = fixture(t, [doc('category', 'items'), entity('one', { body: 'A'.repeat(66000) })]);
   const app = await preview(f.root, 0, f.profile, { cacheDir: f.cacheDir });

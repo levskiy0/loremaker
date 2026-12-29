@@ -4,6 +4,7 @@ const { onCommit, ownsReview } = require('../v2/commit.cjs');
 const { fingerprint } = require('../v2/recovery.cjs');
 const { rootEntry } = require('./paths.cjs');
 const { updateIndex } = require('./worker.cjs');
+const { isCorrupt } = require('./store.cjs');
 
 const empty = (revision, state = 'pending', diagnostics = []) => ({
   revision, state, complete: false, changedIds: [], removedIds: [], invalidatedIds: [], metrics: {}, diagnostics
@@ -148,7 +149,20 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         remaining--;
       }
       return remaining === 0 && index.observed(dir, true);
-    } catch { return false; }
+    } catch (error) {
+      if (isCorrupt(error)) throw error;
+      return false;
+    }
+  }
+  function degraded(error) {
+    const code = isCorrupt(error) ? 'INDEX_CORRUPT' : error.code ?? 'INDEX_FAILED';
+    return empty(last.revision, 'degraded', [{ code, message: error.message }]);
+  }
+  function publish(delta) {
+    if (!closed) {
+      try { onDelta(delta); } catch (error) { process.emitWarning(error); }
+    }
+    return delta;
   }
   async function drain() {
     let published = undelivered;
@@ -163,7 +177,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
           projectId, fts5, cacheKiB, base: last.revision, ...batch, paths: [...batch.paths]
         });
       } catch (error) {
-        delta = empty(last.revision, 'degraded', [{ code: error.code ?? 'INDEX_FAILED', message: error.message }]);
+        delta = degraded(error);
       }
       if (closed) return empty(last.revision, 'closed');
       if (!delta.complete) {
@@ -171,6 +185,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         // another file. Do not keep retrying malformed input in a busy loop.
         if (dirty()) pending.metadata = true;
         last = delta;
+        if (delta.diagnostics.some(issue => issue.code === 'INDEX_CORRUPT')) return last;
       } else {
         // Ignore duplicate notifications only after comparing the committed
         // observation with the live file. A later write still gets a pass.
@@ -201,17 +216,18 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     if (closed) return Promise.resolve(empty(last.revision, 'closed'));
     if (saving) return Promise.resolve(empty(last.revision));
     if (running) return running;
-    if (!last.complete || locked() || index.generation.revision !== last.revision) pending.metadata = true;
-    if (!dirty()) return Promise.resolve({
-      ...last, changedIds: [], removedIds: [], invalidatedIds: [],
-      metrics: { reads: 0, reparsed: 0, entityWrites: 0, revalidated: 0, reviewCount: last.metrics.reviewCount }
-    });
-    running = drain().then(delta => {
+    try {
+      if (!last.complete || locked() || index.generation.revision !== last.revision) pending.metadata = true;
+      if (!dirty()) return Promise.resolve({
+        ...last, changedIds: [], removedIds: [], invalidatedIds: [],
+        metrics: { reads: 0, reparsed: 0, entityWrites: 0, revalidated: 0, reviewCount: last.metrics.reviewCount }
+      });
+    } catch (error) {
+      return Promise.resolve(publish(last = degraded(error)));
+    }
+    running = drain().catch(error => last = degraded(error)).then(delta => {
       running = undefined;
-      if (!closed) {
-        try { onDelta(delta); } catch (error) { process.emitWarning(error); }
-      }
-      return delta;
+      return publish(delta);
     });
     return running;
   }
@@ -242,7 +258,12 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         const relative = key?.split(path.sep).join('/');
         // Only an unchanged file is unambiguous. A child edit can leave
         // its directory's identity and timestamp untouched.
-        if (relative && index.observed(relative)) return;
+        try {
+          if (relative && index.observed(relative)) return;
+        } catch (error) {
+          if (isCorrupt(error)) return publish(last = degraded(error));
+          // A failed observation cannot suppress a reconciliation.
+        }
         enqueue(relative || { overflow: true });
       });
       events.on('error', () => enqueue({ overflow: true }));

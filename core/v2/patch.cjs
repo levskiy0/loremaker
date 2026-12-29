@@ -391,7 +391,7 @@ async function previewPatch(catalog, base, ops, options = {}) {
     }
     if (catalog.revision !== base) fail('STALE_BASE');
   } catch (error) {
-    if (!error.code) throw error;
+    if (!error.code || error.code === 'ERR_SQLITE_ERROR' && [11, 26].includes(error.errcode & 255)) throw error;
     result.block({ code: error.code, message: error.message });
   }
   const diff = result.finish(changes);

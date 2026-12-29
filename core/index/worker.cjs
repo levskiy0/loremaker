@@ -8,7 +8,7 @@ const { compileSchema } = require('../v2/schema.cjs');
 const { counts } = require('../v2/import.cjs');
 const { reconcile, revisionFor, revised } = require('../v2/commit.cjs');
 const { read, conflict, fingerprint } = require('../v2/recovery.cjs');
-const { startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify } = require('./store.cjs');
+const { isCorrupt, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify } = require('./store.cjs');
 const { rootEntry } = require('./paths.cjs');
 
 const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
@@ -432,7 +432,8 @@ async function refresh({ root, cacheDir, request, control, progress }) {
       invalidatedIds: [...affected].sort()
     };
   } catch (error) {
-    const { code = 'INDEX_FAILED', message, path: field, ref, file } = error;
+    const { message, path: field, ref, file } = error;
+    const code = isCorrupt(error) ? 'INDEX_CORRUPT' : error.code ?? 'INDEX_FAILED';
     const pending = code === 'INDEX_PENDING' || code === 'ABORTED' || stat(path.join(root, '.lore-write.lock'));
     return { state: pending ? 'pending' : 'degraded', complete: false, revision: request.base,
       metrics, changedIds: [], removedIds: [], invalidatedIds: [], diagnostics: [{ code, message, file: file ?? current, path: field, ref }] };

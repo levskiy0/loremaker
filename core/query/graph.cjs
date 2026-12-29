@@ -265,7 +265,9 @@ function traverse(context, q, cursor) {
         const other = edge.source === node ? edge.target : edge.source;
         const prior = seen.get(other);
         const duplicate = q.direction === 'both' && (boundary ? depth[prior] < q.depth : prior < state.at);
-        if (!(boundary && (prior === undefined || prior === 0)) && !duplicate &&
+        // Directed cycles can return to the root from the last layer.
+        // Both-way traversal already suppresses the repeated visit above.
+        if (!(boundary && prior === undefined) && !duplicate &&
             !(edge.family === 'relation' && extra.delete(edge.source + '/' + edge.id))) {
           const reason = add(edge, other, prior === undefined);
           if (reason) { w.reason = reason; break outer; }

@@ -112,10 +112,20 @@ function v2api(session, streams) {
     if (route === '/api/v2/events' && request.method === 'GET') {
       if (streams.size >= 16) return send(429, { error: 'BUSY' });
       let initial, off;
+      // A dormant session may need to reopen the index. Count and release
+      // the connection even if the caller leaves before the first event.
+      const release = () => {
+        streams.delete(response);
+        off?.();
+        off = undefined;
+      };
+      streams.add(response);
+      response.once('close', release);
       try {
         const check = session.deliveryGuard();
         try {
           initial = await dispatch(session, 'query', { type: 'manifest' });
+          if (response.destroyed || response.writableEnded) return release();
           off = session.subscribe(event => {
             if (!response.write('data: ' + JSON.stringify(event) + '\n\n')) response.end();
           });
@@ -123,12 +133,11 @@ function v2api(session, streams) {
           check();
         }
       } catch (error) {
-        off?.();
+        release();
+        if (response.destroyed || response.writableEnded) return;
         if (error.code === 'ACCESS_DENIED') return send(403, { error: error.code });
         throw error;
       }
-      streams.add(response);
-      response.on('close', () => { streams.delete(response); off(); });
       response.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' });
       response.write('data: ' + JSON.stringify(initial) + '\n\n');
       return;
