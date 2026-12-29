@@ -68,15 +68,24 @@ export function IconPicker({groups,value,onChange}:{
   },[query,filter]);
   function navigate(event:KeyboardEvent<HTMLButtonElement>){
     if(event.altKey||event.metaKey||event.ctrlKey)return;
+    if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End'].includes(event.key))return;
     const buttons=Array.from(list.current!.querySelectorAll<HTMLButtonElement>('.ln-symbols button'));
     const index=buttons.indexOf(event.currentTarget);
-    const columns=getComputedStyle(event.currentTarget.parentElement!).gridTemplateColumns.split(' ').length;
     let next=index;
     switch(event.key){
       case 'ArrowLeft': next--; break;
       case 'ArrowRight': next++; break;
-      case 'ArrowUp': next-=columns; break;
-      case 'ArrowDown': next+=columns; break;
+      case 'ArrowUp':
+      case 'ArrowDown': {
+        // Each group starts a new row, even if the previous one is incomplete.
+        const step=event.key==='ArrowUp'?-1:1;
+        const {offsetTop,offsetLeft}=event.currentTarget;
+        while(buttons[next]?.offsetTop===offsetTop)next+=step;
+        const row=buttons[next]?.offsetTop;
+        while(buttons[next+step]&&buttons[next+step].offsetTop===row&&
+          Math.abs(buttons[next+step].offsetLeft-offsetLeft)<Math.abs(buttons[next].offsetLeft-offsetLeft))next+=step;
+        break;
+      }
       case 'Home': next=0; break;
       case 'End': next=buttons.length-1; break;
       default:return;

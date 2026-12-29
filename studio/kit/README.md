@@ -6,6 +6,10 @@ Edit the **orders** table with Enter to apply, Tab to continue and Escape to can
 
 The [entity editor](http://localhost:4242/home/?kit=entity) opens the **Capacity service** sheet. Try a searchable picker, add a tag and choose **Save**. Changes appear in the controls behind the sheet. Choose **Edit entity** to reopen it or **Edit category attributes** to try the schema editor. The [inspector](http://localhost:4242/home/?kit=inspector) opens a temporary database. Follow a relation and open its target in the Wiki.
 
+The [Story example](http://localhost:4242/home/?kit=appearance) opens Tess. Choose **Appearance → Icons** to browse nine groups of offline symbols. Search by name or alias, such as `k8s`. Enter selects the first match, with exact names first. Arrow keys move within the results and Tab leaves the grid. Save to preview the change on the graph and in the Wiki.
+
+The graph's left toolbar groups selection, panning, creation, node actions and graph scope. Open the project menu and choose **Table views → Cast** to compare the two characters and edit dates or scores. The example resets on reload.
+
 ## Try the component families
 
 On phones and tablets, open **Menu** to search. Search also understands individual control names such as `float`, `multiselect`, `tooltip`, `tree`, `modal` and `toast`. A modal keeps its own keyboard focus.

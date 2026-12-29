@@ -69,6 +69,13 @@ async function gallery(browser,url,width){
     await expect(button(form,'Kubernetes')).toBeFocused();
     await page.keyboard.press('Tab');
     await expect(form.locator('.ln-symbols button:focus')).toHaveCount(0);
+    await lookup.fill('cloud');
+    await lookup.press('ArrowDown');
+    await expect(button(form,'Cloud')).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(button(form,'Cloudflare')).toBeFocused();
+    await page.keyboard.press('ArrowUp');
+    await expect(button(form,'Cloud')).toBeFocused();
     await lookup.fill('k8s');
     await expect(button(form,'Kubernetes')).toBeVisible();
     await lookup.fill('nonexistent!');
