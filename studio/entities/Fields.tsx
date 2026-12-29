@@ -5,7 +5,7 @@ import {DefinitionPicker,Select,TextField,useSchema} from '../schema/controls';
 import {asList,descriptor,isPrimitive,optionKey,optionName,type Descriptor,type Definition} from '../schema/model';
 import type {Ref,ResponseFor} from '../host';
 import {More,useFields,useRequest,useWindow} from './data';
-import {newEdge,type Attributes,type Edge} from './Drafts';
+import {newEdge,pendingNumber,type Attributes,type Edge} from './Drafts';
 
 const Structured=lazy(()=>import('./Structured'));
 type Schema=ResponseFor<{type:'editFields',owner:string}>;
@@ -87,7 +87,7 @@ function Collection({field,value,change,types}:EditorProps) {
         }else change(changed(data,key,next));
       }
       return <div key={key} className="la-member">
-        <Editor label={label} field={item} value={Array.isArray(data)?data[index]:data[key]} change={update} types={types}/>
+        <Editor collectionItem label={label} field={item} value={Array.isArray(data)?data[index]:data[key]} change={update} types={types}/>
         <div className="la-line">
           {list&&<>
             <Button variant="icon" aria-label={'Move '+label+' up'} disabled={!index} onClick={()=>move(index,index-1)}><ArrowUp size={14}/></Button>
@@ -110,7 +110,7 @@ export function resolveType(field:Descriptor,types:Record<string,Definition>):De
   return !isPrimitive(field.type)&&Object.hasOwn(types,field.type)?
     {...field,type:named.options?'enum':'composite',attributes:named.attributes,options:named.options}:field;
 }
-type EditorProps={label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
+type EditorProps={collectionItem?:boolean,label:string,field:Descriptor,value:unknown,change:Change,types:Record<string,Definition>,original?:unknown};
 function Editor(props:EditorProps) {
   const {label,value,change,types,original}=props;
   const id=useId();
@@ -153,13 +153,17 @@ function Editor(props:EditorProps) {
   </Field>;
   const numeric=type==='number'||type==='integer';
   const precision=field.precision;
-  const error=type==='decimal'&&text&&(!/^-?\d+(?:\.\d+)?$/.test(text)||
+  const error=value===pendingNumber?'Enter a number or remove this entry.':type==='decimal'&&text&&(!/^-?\d+(?:\.\d+)?$/.test(text)||
     precision!==undefined&&(text.split('.')[1]?.length??0)>precision)?'Enter a decimal'+(precision===undefined?'': ' with up to '+precision+' fractional digits')+'.':undefined;
   return <TextField label={label} type={numeric?'number':type==='date'?'date':type==='url'?'url':'text'}
     step={type==='integer'?1:numeric?'any':undefined} min={numeric?field.min:undefined} max={numeric?field.max:undefined}
     inputMode={type==='decimal'?'decimal':undefined} value={text} error={error}
     placeholder={type==='datetime'?'YYYY-MM-DDThh:mm±hh:mm':field.unit}
-    onChange={v=>change(numeric?(v===''?undefined:Number(v)):v)}/>;
+    onChange={v=>{
+      if(!numeric)change(v);
+      else if(v!==''&&Number.isFinite(Number(v)))change(Number(v));
+      else change(props.collectionItem?pendingNumber:undefined);
+    }}/>;
 }
 
 export function Fields({schema,values={},onChange,id,original={},focus}:{

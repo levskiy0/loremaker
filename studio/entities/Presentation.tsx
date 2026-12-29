@@ -5,7 +5,7 @@ import {Button,Field,Pager,pageSize} from '../kit/Controls';
 import {Breadcrumb} from '../kit/Patterns';
 import {Confirmation} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
-import {renderTemplate} from '../schema/TypeBuilder';
+import {renderTemplate,templateFields} from '../schema/template';
 import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
 import type {Face,Graph,Ref,Summary,Value} from '../host';
 import {More,useFaces,useFields,useRequest,useWindow,useWorkspace} from './data';
@@ -30,8 +30,7 @@ export function formatValue(value:unknown,field?:Attribute,types:Record<string,D
     if(option)return optionName(option);
     const named=types[field.type];
     if(named?.display&&typeof named.display==='string'&&value&&typeof value==='object'){
-      const samples=new Map(Object.entries(value).map(([key,v])=>[key,String(v)]));
-      const text=renderTemplate(named.display,named.attributes??[],samples);
+      const text=renderTemplate(named.display,templateFields(named.attributes??[]),value);
       if(text)return text;
     }
   }

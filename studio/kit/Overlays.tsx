@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode, type SubmitEventHandler } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type SubmitEventHandler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, X, type LucideIcon } from 'lucide-react';
@@ -67,24 +67,50 @@ export function showDrawer(dialog:HTMLDialogElement, children:ReactNode) {
   container.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
 }
 
+// A schema editor can own several nested portals. Suspend their native
+// modal layers in reverse order, retaining form state and dirty guards.
+// Reopen in the original order so the innermost caller owns focus.
+const Stack=createContext<{dialogs:Set<HTMLDialogElement>,paused:boolean}|null>(null);
+export function ModalStack({paused,children}:{paused:boolean,children:ReactNode}){
+  const stack=useRef({dialogs:new Set<HTMLDialogElement>(),paused}).current;
+  const focus=useRef<Element|null>(null);
+  useLayoutEffect(()=>{
+    stack.paused=paused;
+    if(paused){
+      focus.current=document.activeElement;
+      for(const dialog of [...stack.dialogs].reverse())dialog.close();
+    }else{
+      for(const dialog of stack.dialogs)if(!dialog.open)dialog.showModal();
+      if(focus.current instanceof HTMLElement&&focus.current.isConnected)focus.current.focus({preventScroll:true});
+      focus.current=null;
+    }
+  },[paused,stack]);
+  return <Stack.Provider value={stack}>{children}</Stack.Provider>;
+}
+
 // Mount inside the caller's React tree when no editor host owns the dialog.
 export function Modal({label,sheet,onClose,children}:{
   label:string, sheet?:boolean, onClose:()=>void, children:ReactNode
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const stack=useContext(Stack);
   useLayoutEffect(()=>{
     const dialog = ref.current!;
     const trigger = document.activeElement;
-    dialog.showModal();
-    dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
+    stack?.dialogs.add(dialog);
+    if(!stack?.paused){
+      dialog.showModal();
+      dialog.querySelector<HTMLElement>('[data-initial-focus]')?.focus();
+    }
     return ()=>{
+      stack?.dialogs.delete(dialog);
       dialog.close();
       if (trigger instanceof HTMLElement && trigger.isConnected &&
           (document.activeElement===document.body || dialog.contains(document.activeElement))) {
         trigger.focus({preventScroll:true});
       }
     };
-  },[]);
+  },[stack]);
   return <dialog aria-label={label} ref={ref} className={sheet?'lk-sheet':'lk-kit lk-modal'}
     onKeyDown={event=>{
       // Nested Radix popovers consume Escape before it reaches their owner.

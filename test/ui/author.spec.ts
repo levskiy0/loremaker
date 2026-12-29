@@ -608,3 +608,113 @@ test('canvas offers both create actions and retains a new entity at its board po
   expect(Math.abs(afterX-located.x-expected[0])).toBeLessThan(2);
   expect(Math.abs(afterY-located.y-expected[1])).toBeLessThan(2);
 });
+
+for(const collection of ['list','map']){
+  test('keyboard replacement keeps numeric '+collection+' entries until explicit removal',async({fixture:{page,root}})=>{
+    const {button,click,input}=controls(page);
+    const list=collection==='list';
+    const field={key:'sizes',name:'Sizes',type:collection,...(list?{items:'integer'}:{values:'number'})};
+    await write(root,{lore:2,kind:'category',id:'items',name:'Items',body:'',attributes:[field]});
+    const original={lore:2,kind:'entity',id:'a',name:'Apple',category:'items',body:'',
+      attributes:{sizes:list?[0,1,0]:{small:0,large:1}}};
+    await write(root,original);
+    const file=pathFor(original);
+    const saved=async()=>parseDoc(file,await readFile(join(root,file)));
+    const first=input(list?'Item 1':'small'),second=input(list?'Item 2':'large');
+    await click('Apple');
+    await click('Edit');
+    await input('Article source').fill('Unrelated edit');
+    await first.press('End');
+    await first.press('Backspace');
+    await expect(first).toHaveValue('');
+    await expect(second).toHaveValue('1');
+    await page.keyboard.type('-12');
+    await expect(first).toHaveValue('-12');
+    await expect(second).toHaveValue('1');
+    if(list)await expect(input('Item 3')).toHaveValue('0');
+    await second.press('End');
+    await second.press('Backspace');
+    await page.keyboard.type('-');
+    await expect(second).toHaveAttribute('aria-invalid','true');
+    await expect(button('Save')).toBeDisabled();
+    await page.getByText('Sizes',{exact:true}).click();
+    await expect(second).toHaveCount(0);
+    await page.keyboard.press('Control+s');
+    await expect(page.getByRole('alert')).toBeVisible();
+    expect(await saved()).toEqual(original);
+    await click('Wiki');
+    await expect(second).toHaveValue('');
+    await expect(button('Save')).toBeDisabled();
+    await second.pressSequentially(list?'35':'2.5');
+    await click('Save');
+    await expect(button('Edit')).toBeVisible();
+    expect((await saved()).attributes.sizes).toEqual(list?[-12,35,0]:{small:-12,large:2.5});
+    await click('Edit');
+    await first.fill('');
+    await click('Remove '+(list?'Item 1':'small'));
+    await click('Save');
+    await expect(button('Edit')).toBeVisible();
+    expect((await saved()).attributes.sizes).toEqual(list?[35,0]:{large:2.5});
+  });
+}
+
+test('Undo and Use default keep inherited JSON absent and preserve Redo',async({fixture:{page,root}})=>{
+  const {button,click,input}=controls(page);
+  await write(root,{lore:2,kind:'category',id:'items',name:'Items',body:'',attributes:[
+    {key:'payload',name:'Request JSON',type:'text',default:'{"original":true}'}]});
+  await write(root,{lore:2,kind:'category',id:'food',name:'Food',body:'',parent:'items'});
+  const original={lore:2,kind:'entity',id:'a',name:'Apple',category:'food',body:''};
+  await write(root,original);
+  await click('Apple');
+  await click('Edit');
+  const json=page.locator('.cm-content[aria-label="Request JSON"]');
+  await expect(json).toHaveText('{"original":true}');
+  await json.fill('{"override":42}');
+  await click('Undo');
+  await expect(json).toHaveText('{"original":true}');
+  await expect(button('Redo')).toBeEnabled();
+  await expect(button('Save')).toBeDisabled();
+  await expect(button('Use default')).toHaveCount(0);
+  await click('Redo');
+  await expect(json).toHaveText('{"override":42}');
+  await click('Use default');
+  await expect(json).toHaveText('{"original":true}');
+  await expect(button('Use default')).toHaveCount(0);
+  await json.press('Control+z');
+  await expect(json).toHaveText('{"original":true}');
+  await input('Article source').fill('Only the article changes');
+  await click('Save');
+  await expect(button('Edit')).toBeVisible();
+  const file=pathFor(original);
+  expect(parseDoc(file,await readFile(join(root,file))).attributes?.payload).toBeUndefined();
+});
+
+test('nested templates agree in preview, inspector, Wiki and Table after publication',async({fixture:{page,root}})=>{
+  const {click,input,button}=controls(page);
+  await write(root,{lore:2,kind:'type',id:'offer',name:'Offer',body:'',display:'{price.amount}',attributes:[
+    {key:'price',name:'Price',type:'composite',attributes:[
+      {key:'amount',name:'Amount',type:'decimal',precision:2},
+      {key:'currency',name:'Currency',type:'text'}]}]});
+  await write(root,{lore:2,kind:'category',id:'items',name:'Items',body:'',attributes:[
+    {key:'quote',name:'Quote',type:'offer'}]});
+  await write(root,{lore:2,kind:'entity',id:'a',name:'Apple',category:'items',body:'',
+    attributes:{quote:{price:{amount:'1250.0',currency:'GBP'}}}});
+  await click('Apple');
+  await click('Schema');
+  await input('Data types').check();
+  await click('Offer');
+  const dialog=page.getByRole('dialog',{name:'Edit type'});
+  await dialog.getByLabel('Appearance').check();
+  await input('Display template').fill('{price.amount} {price.currency}');
+  await input('Sample Amount').fill('1250.0');
+  await input('Sample Currency').fill('GBP');
+  await expect(page.getByRole('status',{name:'Display preview'})).toHaveText('1,250.00 GBP');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(button('Edit')).toBeVisible();
+  await expect(page.getByRole('complementary')).toContainText('1,250.00 GBP');
+  await click('Open in Wiki');
+  await expect(page.getByRole('article')).toContainText('1,250.00 GBP');
+  await click('Table');
+  await expect(page.getByRole('gridcell',{name:'Apple · Quote'})).toHaveText('1,250.00 GBP');
+});

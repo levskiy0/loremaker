@@ -84,7 +84,15 @@ export function entity(draft:Draft):Entity {
     relations:Array.isArray(doc.relations)?doc.relations.filter(edge=>!!edge&&typeof edge.id==='string'&&typeof edge.type==='string'):[],
     attributes:doc.attributes&&typeof doc.attributes==='object'&&!Array.isArray(doc.attributes)?doc.attributes:{}};
 }
+// An empty number control can also mean a partial sign or exponent. Keep
+// its slot through paging, undo and navigation. No Markdown value can be
+// this marker, and it must never reach a JSON or IPC serializer.
+export const pendingNumber=Symbol('Incomplete number');
+export function hasPendingNumber(value:unknown):boolean{
+  return value===pendingNumber||!!value&&typeof value==='object'&&Object.values(value).some(hasPendingNumber);
+}
 export function documentForSave(draft:Draft){
+  if(hasPendingNumber(draft.patch))throw Error('INCOMPLETE_NUMBER');
   const doc=rawEntity(draft);
   const tag=draft.tagDraft?.trim().replace(/^#+/,'');
   if(tag)doc.tags=[...new Set([...(entity(draft).tags??[]),tag])];

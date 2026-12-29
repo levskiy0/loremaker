@@ -83,7 +83,7 @@ function status(value:unknown):value is Status {
 function validate(query:Query,id:string,value:unknown) {
   check(record(value) && value.requestId===id && typeof value.stale==='boolean');
   if (query.type==='manifest') {
-    check(value.version===2 && typeof value.project==='string' && status(value));
+    check(value.version===2 && typeof value.project==='string' && typeof value.editable==='boolean' && status(value));
     return;
   }
   check(digest(value.revision));
@@ -118,6 +118,7 @@ function loopback(lifetime:AbortSignal):Transport {
   const post=(op:OperationName)=>async(payload:unknown)=>{
     const response=await fetch('/api/v2/'+op,{method:'POST',headers:{...headers,'Content-Type':'application/json'},
       body:JSON.stringify(payload),signal:lifetime,redirect:'error',credentials:'omit'});
+    if(response.status===401||response.status===403)throw Error('ACCESS_DENIED');
     const value=await response.json();
     if (!response.ok) throw Error(value.error||'SESSION_FAILED');
     return value;
@@ -126,7 +127,7 @@ function loopback(lifetime:AbortSignal):Transport {
     while (!signal.aborted) {
       try {
         const response=await fetch('/api/v2/events',{headers,signal,redirect:'error',credentials:'omit'});
-        if (response.status===403) {fn({state:'forbidden',complete:false,revision:null,stale:false});return;}
+        if (response.status===401||response.status===403) {fn({state:'forbidden',complete:false,revision:null,stale:false});return;}
         if (!response.ok || !response.body) throw Error('OFFLINE');
         const stream=response.body.pipeThrough(new TextDecoderStream()).getReader();
         let buffer='';

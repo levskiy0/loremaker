@@ -6,6 +6,7 @@ import {DefinitionPicker,Navigation,SchemaContext,Select,Sheet,TextField,message
 import {asList,createDefinition,dependencies,descriptor,fieldType,isPrimitive,keyFor,optionKey,optionName,primitiveNames,
   type Attribute,type Definition,type Descriptor,type EnumOption} from './model';
 import type {ResponseFor} from '../host';
+import {templateFields,renderTemplate} from './template';
 
 // The value resolver checks uniqueness only for named members with a
 // category origin. Propagate relation scope through nested composites.
@@ -221,28 +222,6 @@ function Usages({id,isNew}:{id:string,isNew:boolean}){
   </>;
 }
 
-function leaves(fields:Attribute[],prefix=''):Attribute[] {
-  return fields.flatMap(field=>field.type==='composite'?leaves(field.attributes??[],prefix+field.key+'.'):
-    [{...field,key:prefix+field.key}]);
-}
-// Only whole, declared keys are substituted. Neither expressions nor arbitrary
-// object property lookups are part of the display language.
-export function renderTemplate(template:string,fields:Attribute[],samples:Map<string,string>) {
-  const allowed=new Map(fields.map(field=>[field.key,field]));
-  const pattern=/\{([^{}]+)\}/g;
-  let valid=!/[{}]/.test(template.replace(pattern,''));
-  const text=template.replace(pattern,(_,key:string)=>{
-    const field=allowed.get(key);
-    if(!field){valid=false;return ''}
-    const value=samples.get(key)??'';
-    if(!numeric(field.type)||!/^[-+]?\d+(\.\d+)?$/.test(value))return value;
-    const [whole,fraction='']=value.split('.');
-    const digits=fraction.padEnd(Math.min(100,field.precision??0),'0');
-    return whole.replace(/\B(?=(\d{3})+(?!\d))/g,',')+(digits?'.'+digits:'');
-  });
-  return valid?text:undefined;
-}
-
 export type EditorProps={
   draft:Definition,onSave:(next:Definition)=>void,onCancel?:()=>void,inline?:boolean,
   busy?:boolean,error?:string,isNew?:boolean
@@ -255,8 +234,10 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
   const [offset,setOffset]=useState(0);
   const update=(patch:Partial<Definition>)=>setDoc({...doc,...patch});
   const enumeration=(doc.type??(doc.options?'enum':'composite'))==='enum';
-  const fields=leaves(doc.attributes??[]);
-  const template=doc.display??fields.map(f=>'{'+f.key+'}').join(' ');
+  const fields=templateFields(doc.attributes??[]);
+  // Only the controls use fallbacks. Unknown hints stay in the source
+  // document unless the author explicitly edits them.
+  const template=typeof doc.display==='string'?doc.display:fields.map(f=>'{'+f.key+'}').join(' ');
   const preview=renderTemplate(template,fields,samples);
   const invalid=enumeration?!doc.options?.length:preview===undefined;
   return <Sheet title={inline||isNew?'New type':'Edit type'} icon={Boxes} action={inline?'Use type':'Review changes'}
@@ -274,7 +255,7 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
         <Fields fields={doc.attributes} onChange={attributes=>update({attributes})}/>}
     </>}
     {tab==='Appearance'&&<>
-      <Select label="Editor" value={doc.editor??'inline'} options={[{id:'inline',name:'Inline'},{id:'stacked',name:'Stacked'}]}
+      <Select label="Editor" value={doc.editor==='stacked'?'stacked':'inline'} options={[{id:'inline',name:'Inline'},{id:'stacked',name:'Stacked'}]}
         onChange={editor=>update({editor})}/>
       {enumeration?<p>Enum values display their option labels.</p>:<>
         <TextField label="Display template" value={template} onChange={display=>update({display})}

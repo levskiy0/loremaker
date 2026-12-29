@@ -367,3 +367,81 @@ test('only named category members offer uniqueness inside a collection',async({f
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('malformed presentation hints survive a type rename alongside a dirty entity',async({fixture:{page,root}})=>{
+  const original={kind:'type',id:'type-cost',name:'Cost',display:2026,editor:{layout:'custom'},
+    attributes:[{key:'amount',name:'Amount',type:'decimal',precision:2}]};
+  await seedDefinitions(root,page,[original]);
+  const {click,input}=controls(page);
+  await click('Ready');
+  await click('Edit');
+  const article=page.getByLabel('Article source');
+  await article.fill('Keep this unsaved draft.');
+  await click('Schema');
+  await input('Data types').check();
+  await click('Cost');
+  await input('Type name').fill('New cost');
+  await input('Appearance').check();
+  await expect(input('Display template')).toHaveValue('{amount}');
+  await expect(page.getByRole('combobox',{name:'Editor'})).toHaveText('Inline');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(article).toHaveValue('Keep this unsaved draft.');
+  await expect(page.getByText('External changes')).toBeVisible();
+  const file='types/type-cost.md';
+  expect(parseDoc(file,await readFile(join(root,file)))).toEqual({...original,name:'New cost',lore:2,body:'Original article.\n'});
+});
+
+test('a dropped stream preserves the rename and inline type through authenticated recovery',async({fixture:{page,host,root}})=>{
+  const {click,input,button}=controls(page);
+  // Cut only the active event stream in preview. The real reconnect supplies
+  // a fresh manifest. Electron uses the same editing flow over IPC.
+  if(host==='browser'){
+    await page.addInitScript(()=>{
+      const send=window.fetch;
+      window.fetch=(url,init)=>{
+        if(url!=='/api/v2/events')return send(url,init);
+        const stop=new AbortController();
+        window.addEventListener('disconnect',()=>stop.abort(),{once:true});
+        return send(url,{...init,signal:AbortSignal.any([stop.signal,init!.signal!])});
+      };
+    });
+    await page.reload();
+  }
+  async function reconnect(){
+    if(host==='browser'){
+      await page.evaluate(()=>window.dispatchEvent(new Event('disconnect')));
+      await expect(button('Retry')).toBeVisible();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      await expect(button('Rename project')).toBeDisabled();
+      await expect(button('Retry')).toHaveCount(0,{timeout:8000});
+    }
+  }
+  await click('Rename project');
+  await input('Project name').fill('My draft title');
+  await reconnect();
+  await expect(input('Project name')).toHaveValue('My draft title');
+  await click('Save');
+  await expect(button('Rename project')).toHaveText('My draft title');
+  await click('Create category');
+  await input('Category name').fill('Products');
+  await click('Add field');
+  await input('Field name').fill('Price');
+  await click('New type');
+  await input('Type name').fill('Money');
+  await click('Add field');
+  await input('Field name').fill('Amount');
+  await reconnect();
+  await expect(input('Field name')).toHaveValue('Amount');
+  await click('Apply field');
+  await expect(input('Type name')).toHaveValue('Money');
+  await click('Use type');
+  await expect(input('Field name')).toHaveValue('Price');
+  await click('Apply field');
+  await expect(input('Category name')).toHaveValue('Products');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(parseDoc('project.md',await readFile(join(root,'project.md'))).name).toBe('My draft title');
+});

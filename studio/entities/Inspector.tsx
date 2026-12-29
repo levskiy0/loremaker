@@ -7,7 +7,7 @@ import type {SessionClient} from '../host';
 import {Cap,Markdown,Presentation} from './Presentation';
 import {Fields,Reference,Relations} from './Fields';
 import {Glyph,PicturePicker} from './Picture';
-import {entity,modified,type Draft,type Entity} from './Drafts';
+import {entity,modified,hasPendingNumber,type Draft,type Entity} from './Drafts';
 import {More,useFaces,useFields,useWorkspace} from './data';
 
 export function DraftWarning({reload}:{reload:()=>void}){
@@ -83,7 +83,7 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
     {error&&<div role="alert" className="lk-warning">{error}</div>}
     <footer>
       <Button disabled={busy} onClick={cancel}>Cancel</Button>
-      <Button variant="primary" type="submit" disabled={busy||!editable||conflict||!dirty||!doc.name?.trim()||!doc.category}>
+      <Button variant="primary" type="submit" disabled={busy||!editable||conflict||!dirty||hasPendingNumber(draft.patch)||!doc.name?.trim()||!doc.category}>
         {busy?'Saving…':'Save'}
       </Button>
     </footer>

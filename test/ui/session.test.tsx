@@ -92,8 +92,12 @@ it.each(['offline','forbidden'])('ignores a late writable manifest after the hos
   client.close();
 });
 
-async function renderWorkspace(){
-  let editable=true,pending=false;
+async function renderWorkspace(writes?:{preview:()=>Promise<unknown>,commit:()=>Promise<unknown>}){
+  Object.assign(HTMLDialogElement.prototype,{
+    showModal(this:HTMLDialogElement){this.open=true},
+    close(this:HTMLDialogElement){this.open=false}
+  });
+  let editable=true,pending=false,failure='';
   const state=()=>pending?{...manifest,state:'pending',revision:null,complete:false}:manifest;
   let publish:(delta:unknown)=>void=()=>{};
   vi.stubGlobal('loreDesktop',{
@@ -101,24 +105,30 @@ async function renderWorkspace(){
     onCommand:()=>()=>{},dirty:()=>{},
     browser:async()=>{},
     v2:{
+      ...writes,
       subscribe(fn:typeof publish){publish=fn;return ()=>{}},
       cancel:async()=>({cancelled:true}),
-      query:async({type,requestId}:Record<string,string>)=>type==='manifest'?{...state(),editable,requestId}:
-        {requestId,revision,stale:false,complete:type!=='search',truncated:type==='search',next:null,
-          items:[{ref:{project:'a',id:'item'},name:'Apple'}]}
+      query:async({type,requestId}:Record<string,string>)=>{
+        if(type==='manifest'&&failure)throw Error(failure);
+        if(type==='manifest')return {...state(),editable,requestId};
+        if(type==='get')return {requestId,revision,stale:false,item:{kind:'project',ref:{project:'a',id:'a'}},
+          header:{lore:2,kind:'project',id:'a',name:'Project'}};
+        if(type==='section')return {requestId,revision,stale:false,complete:true,next:null,items:[]};
+        return {requestId,revision,stale:false,complete:type!=='search',truncated:type==='search',next:null,
+          items:[{ref:{project:'a',id:'item'},name:'Apple'}]};
+      }
     }
   });
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
   await screen.findByRole('button',{name:'Apple'});
-  return async(next:boolean,busy=false)=>act(async()=>{editable=next;pending=busy;publish(state());});
+  return async(next:boolean,busy=false,error='')=>act(async()=>{
+    editable=next;pending=busy;failure=error;
+    publish(['offline','forbidden'].includes(error)?{...manifest,state:error}:state());
+  });
 }
 
 it('removing the selected command cannot dispatch another action on Enter',async()=>{
-  Object.assign(HTMLDialogElement.prototype,{
-    showModal(this:HTMLDialogElement){this.open=true},
-    close(this:HTMLDialogElement){this.open=false}
-  });
   const setAccess=await renderWorkspace();
   fireEvent.click(screen.getByRole('button',{name:'Commands'}));
   const input=screen.getByRole('searchbox',{name:'Find commands'});
@@ -179,10 +189,6 @@ it('revoking edit access hides a cached draft and private properties even at the
 });
 
 it('a pending manifest without a revision pauses a rename without unmounting its draft',async()=>{
-  Object.assign(HTMLDialogElement.prototype,{
-    showModal(this:HTMLDialogElement){this.open=true},
-    close(this:HTMLDialogElement){this.open=false}
-  });
   const setAccess=await renderWorkspace();
   fireEvent.click(screen.getByRole('button',{name:'Rename project'}));
   fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'My unsaved title'}});
@@ -280,3 +286,49 @@ it('mixed relations share target reads, bound type queries and allow retry witho
   expect(calls).toBe(13);
   expect(tags).toHaveValue('partial');
 });
+
+it.each(['offline','BUSY'])('keeps the rename through %s but waits for a confirmed grant',async failure=>{
+  const setAccess=await renderWorkspace();
+  const rename=screen.getByRole('button',{name:'Rename project'});
+  fireEvent.click(rename);
+  fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Draft title'}});
+  await setAccess(true,false,failure);
+  expect(rename).toBeDisabled();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByText('Apple')).toBeNull();
+  expect(screen.getByRole('button',{name:'Retry'})).toBeVisible();
+  await setAccess(false,true);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(rename).toBeDisabled();
+  await setAccess(true);
+  expect(screen.getByLabelText('Project name')).toHaveValue('Draft title');
+  expect(screen.getByRole('button',{name:'Save'})).toBeEnabled();
+});
+
+it.each(['forbidden','ACCESS_DENIED','reader'])('revoked access (%s) never restores private forms on reconnect',async reason=>{
+  const setAccess=await renderWorkspace();
+  const rename=screen.getByRole('button',{name:'Rename project'});
+  fireEvent.click(rename);
+  fireEvent.change(screen.getByLabelText('Project name'),{target:{value:'Private title'}});
+  await setAccess(true,false,'offline');
+  await setAccess(false,false,reason==='reader'?'':reason);
+  expect(screen.queryByLabelText('Project name')).toBeNull();
+  expect(rename).toBeDisabled();
+  await setAccess(true);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it.each([['Rename project','Project name'],['Create category','Category name']])(
+  '%s cannot commit a delayed preview after access is revoked',async (action,label)=>{
+    let finish:((value:unknown)=>void)|undefined;
+    const commit=vi.fn(async()=>({revision:'c'.repeat(64)}));
+    const setAccess=await renderWorkspace({preview:()=>new Promise(resolve=>{finish=resolve}),commit});
+    fireEvent.click(screen.getByRole('button',{name:'Commands'}));
+    fireEvent.click(screen.getByRole('option',{name:action}));
+    fireEvent.change(screen.getByLabelText(label),{target:{value:'Unsaved'}});
+    fireEvent.click(screen.getByRole('button',{name:'Save'}));
+    await waitFor(()=>expect(finish).toBeDefined());
+    await setAccess(false,false,'forbidden');
+    await act(async()=>finish!({base:revision,reviewId:'b'.repeat(64),counts:{blocking:0,review:0},blocking:[]}));
+    expect(commit).not.toHaveBeenCalled();
+  });

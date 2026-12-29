@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Annotation, Transaction } from '@codemirror/state';
 import { EditorView, drawSelection, highlightActiveLine, highlightActiveLineGutter, keymap, lineNumbers } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { bracketMatching, foldGutter, foldKeymap, indentOnInput, indentUnit } from '@codemirror/language';
@@ -10,6 +11,7 @@ import { Braces, Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from './Controls';
 import './json.css';
 
+const controlled=Annotation.define<boolean>();
 const lintJson=jsonParseLinter();
 export function jsonError(value:string) {
   if(!value.trim())return;
@@ -55,8 +57,10 @@ export function JsonEditor({id,label,value,onChange,error}:Props) {
         json(),oneDark,highlightActiveLine(),EditorView.lineWrapping,
         EditorView.contentAttributes.of({id,'aria-label':label,'aria-multiline':'true',spellcheck:'false'}),
         linter(view=>view.state.doc.toString().trim()?lintJson(view):[],{delay:250}),
-        EditorView.updateListener.of(transaction=>{
-          if(transaction.docChanged)update.current(transaction.state.doc.toString());
+        EditorView.updateListener.of(change=>{
+          if(change.transactions.some(tr=>tr.docChanged&&!tr.annotation(controlled))){
+            update.current(change.state.doc.toString());
+          }
         })
       ]
     });
@@ -66,7 +70,9 @@ export function JsonEditor({id,label,value,onChange,error}:Props) {
   useLayoutEffect(()=>{
     const view=instance.current!;
     if(view.state.doc.toString()!==value){
-      view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value}});
+      // Undo, reset and incoming props already belong to the caller's history.
+      view.dispatch({changes:{from:0,to:view.state.doc.length,insert:value},
+        annotations:[controlled.of(true),Transaction.addToHistory.of(false)]});
     }
     view.contentDOM.setAttribute('aria-invalid',String(!!error));
     if(error)view.contentDOM.setAttribute('aria-describedby',id+'-error');

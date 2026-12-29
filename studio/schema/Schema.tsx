@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useRef,useState} from 'react';
+import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Boxes,ChevronRight,Plus} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {RadioGroup} from '../kit/Inputs';
@@ -53,7 +53,11 @@ export function Schema({client,base,project,editable,create,close,saved}:Props) 
     requestAnimationFrame(()=>{if(trigger instanceof HTMLElement&&trigger.isConnected)trigger.focus({preventScroll:true})});
   }
   const writable=useRef(editable);
-  writable.current=editable;
+  // Revocation can unmount this editor while a preview is still in flight.
+  useLayoutEffect(()=>{
+    writable.current=editable;
+    return ()=>{writable.current=false};
+  },[editable]);
   const dirtyIds=useRef(new Set<string>());
   const dirty=useCallback((id:string,flag:boolean)=>{
     const ids=dirtyIds.current;

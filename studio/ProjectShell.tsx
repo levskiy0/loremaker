@@ -1,8 +1,8 @@
-import {useEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useRef, useState} from 'react';
 import {ArrowLeft, Boxes, BookOpen, Check, Command, FolderOpen, FolderPlus, Network, Pencil, Search, Table2, Plus, ChevronLeft} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
-import {Dialog, Drawer, Toast, Menu} from './kit/Overlays';
+import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
 import {Feedback} from './kit/Collection';
 import {SchemaContext} from './schema/controls';
 import {Inspector} from './entities/Inspector';
@@ -16,7 +16,7 @@ import {Schema} from './schema/Schema';
 import {Catalog} from './kit/Catalog';
 import {readDocument,type SessionClient,type Manifest,type Page} from './host';
 
-type Editor={kind:'project'|'category'|'schema',base:string,project:string,name:string};
+type Editor={kind:'project'|'category'|'schema',base:string,project:string,name:string,paused?:boolean};
 type Action={id:string,name:string,run:()=>void};
 function Commands({actions,close}:{actions:Action[],close:()=>void}) {
   const [query,setQuery]=useState('');
@@ -55,7 +55,11 @@ function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClien
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const writable=useRef(editable);
-  writable.current=editable;
+  // Revocation can unmount this editor while a preview is still in flight.
+  useLayoutEffect(()=>{
+    writable.current=editable;
+    return ()=>{writable.current=false};
+  },[editable]);
   const dirty=name.trim()!==editor.name;
   const form=useRef<HTMLInputElement>(null);
   useEffect(()=>{
@@ -132,11 +136,27 @@ export function ProjectShell({client}:{client:SessionClient}){
   useEffect(()=>{
     let generation=0;
     const controller=new AbortController();
+    function unavailable(revoked:boolean){
+      setManifest(undefined);
+      setRecords(undefined);
+      setMatches(undefined);
+      setNotice('');
+      setSearch('');
+      setCommands(false);
+      setEditor(draft=>draft&&!revoked?{...draft,paused:true}:undefined);
+      setError(revoked?'Project access denied. Reopen it from LORE.':'Connection unavailable. Reopen the project or retry.');
+    }
     async function refresh(retry=false){
       const current=++generation;
       try {
         const next=await client.query({type:'manifest',retry},controller.signal,'manifest');
         if(current!==generation)return;
+        // A reconnect must confirm both the project and current grant.
+        // An index rebuild alone neither grants nor revokes editor access.
+        if(next.complete&&!next.stale){
+          setEditor(draft=>draft?.project===next.project&&next.editable===true?
+            (draft.paused?{...draft,paused:false}:draft):undefined);
+        }
         // Reader grants can narrow even at the same project revision. Each
         // confirmed read-only manifest invalidates the previous projection.
         if(next.complete&&!next.editable&&!next.stale){
@@ -149,20 +169,14 @@ export function ProjectShell({client}:{client:SessionClient}){
         setError('');
       } catch(error) {
         if(current===generation&&!String(error).includes('ABORTED')){
-          setManifest(undefined);
-          setRecords(undefined);
-          setError('Project unavailable. Reopen it from LORE.');
+          unavailable(/ACCESS_DENIED|FORBIDDEN|CLOSED/.test(String(error)));
         }
       }
     }
     const off=client.subscribe(event=>{
       if(event.state==='offline'||event.state==='forbidden') {
         generation++;
-        setRecords(undefined);
-        setMatches(undefined);
-        setNotice('');
-        setManifest(undefined);
-        setError('Connection unavailable. Reopen the project or retry.');
+        unavailable(event.state==='forbidden');
       } else {
         if(!event.complete||event.stale)setManifest(previous=>previous&&{...previous,editable:false,stale:true});
         void refresh();
@@ -290,7 +304,7 @@ export function ProjectShell({client}:{client:SessionClient}){
                 </div>}
               </div>}
               {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
-              <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger}
+              <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
                 onClick={()=>setCommands(true)}><Command size={17}/></Button>
             </div>
           </header>
@@ -318,13 +332,12 @@ export function ProjectShell({client}:{client:SessionClient}){
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
         {commands&&<Commands actions={actions} close={()=>setCommands(false)}/>}
-        {/* A writer lock can temporarily leave no revision. Pause the form until the grant is known again. */}
-        {editor&&manifest&&(!manifest.complete||manifest.stale||manifest.editable)&&(editor.kind==='project'?
+        {editor&&<ModalStack paused={!!editor.paused}>{editor.kind==='project'?
           <ProjectEditor client={board.guarded} editor={editor} editable={editable} close={()=>setEditor(undefined)}
             saved={()=>{setEditor(undefined);setNotice('Project renamed')}}/>:
           <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'}
             editable={editable} close={()=>setEditor(undefined)}
-            saved={notice=>{setEditor(undefined);setNotice(notice)}}/>)}
+            saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}
         {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}
       </main>
     </WorkspaceContext.Provider>
