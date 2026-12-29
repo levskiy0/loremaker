@@ -234,7 +234,7 @@ test('closing before retry cannot reattach the corrupt generation on reopen', as
   await session.close();
   const reopened = await f.open();
   assert.equal((await reopened.query({ type: 'manifest' })).revision, null);
-  assert.equal(await reopened.ready(), f.revision);
+  await assert.doesNotReject(async () => assert.equal(await reopened.ready(), f.revision));
   assert.equal((await reopened.query(page)).items[0].name, 'Original');
   assert.equal(f.saved().length, 1);
   await reopened.close();
@@ -325,5 +325,50 @@ test('an in-flight reader still records damage while its last session closes', a
   assert.equal((await reopened.query({ type: 'manifest' })).revision, null);
   assert.equal(await reopened.ready(), f.revision);
   assert.equal((await reopened.query(page)).items[0].name, 'Original');
+  assert.equal(f.saved().length, 1);
+});
+
+function peer(f, repair) {
+  return execFileSync(process.execPath, ['-e', `
+    const { openSession } = require('./core/session.cjs');
+    const root = process.argv[1], cacheDir = process.argv[2];
+    const profile = {
+      principal: 'editor', roots: { shop: root }, operations: ['read','preview','commit'],
+      allowedCategories: '*', allowedFields: '*', audiences: '*', epoch: 1
+    };
+    (async () => {
+      const session = await openSession(root, profile, { cacheDir });
+      await session.ready();
+      const result = await session.query({ type: 'page', fresh: true }).catch(e => e.code);
+      if (process.argv[3] === 'true') await session.retry();
+      await session.close();
+      process.stdout.write(String(result));
+    })();
+  `, f.root, f.cacheDir, String(repair)], { cwd: path.join(__dirname, '..'), encoding: 'utf8', timeout: 20000 });
+}
+
+test('a peer damage report also blocks an attached host before explicit retry', async t => {
+  const f = await fixture(t);
+  f.damage('entities');
+  const host = await f.open();
+  await host.ready();
+  assert.equal(peer(f, false), 'INDEX_FAILED');
+  await assertBlocked(host);
+  await assert.rejects(host.ready(), { code: 'INDEX_FAILED' });
+});
+
+for (const repair of [false, true]) test('peer ' + (repair ? 'repairs' : 'reports') + ' a live generation', async t => {
+  const f = await fixture(t);
+  f.damage('entities');
+  const host = await f.open();
+  await host.ready();
+  assert.equal((await host.query(unaffected)).item.name, 'items');
+  assert.equal(peer(f, repair), 'INDEX_FAILED');
+  const revision = await host.retry();
+  const manifest = await host.query({ type: 'manifest' });
+  assert.equal(revision, f.revision);
+  assert.equal(manifest.complete, true);
+  assert.equal(manifest.editable, true);
+  await assert.doesNotReject(async () => assert.equal((await host.query(page)).items[0].name, 'Original'));
   assert.equal(f.saved().length, 1);
 });

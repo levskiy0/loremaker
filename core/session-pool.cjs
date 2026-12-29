@@ -130,7 +130,7 @@ function channel(data, editor, onCorrupt) {
 
 function pool(data, firstMember) {
   const { root, cacheDir, project, hash } = data;
-  let readers, editor, retiring, attachedDir;
+  let readers, editor, retiring, attachedDir, sameFile;
   const members = new Set();
   let index, watcher, build, controller, timer, warmTimer, state = 'pending', phase, failure, closing;
   let foreground = 0, expiring = false, diagnostics, buildOwner;
@@ -165,11 +165,17 @@ function pool(data, firstMember) {
   function corrupt() {
     // A worker can discover damage after close has detached its catalog.
     // Record the failure even when no session is left to notify.
-    try { reportDamage(attachedDir, root); }
+    try { if (sameFile()) reportDamage(attachedDir, root); }
     catch {
       if (unsavedReports.size < 16) unsavedReports.add(attachedDir);
       else coldOnly = true;
     }
+    retire();
+  }
+  function checkAttachment() {
+    if (index && !index.current()) retire();
+  }
+  function retire() {
     if (!index || closing) return;
     state = 'degraded';
     phase = diagnostics = undefined;
@@ -212,6 +218,7 @@ function pool(data, firstMember) {
       if (reader.root !== root || reader.projectId !== project) fail('ACCESS_DENIED');
       index = reader;
       attachedDir = reader.cacheDir;
+      sameFile = reader.sameFile;
       if (rebuilt) unsavedReports.delete(attachedDir);
       readers = channel(data, false, corrupt);
       editor = channel(data, true, corrupt);
@@ -296,6 +303,7 @@ function pool(data, firstMember) {
     const locked = barrier();
     let current, snapshot;
     try {
+      if (!locked) checkAttachment();
       current = locked ? 'pending' : watcher?.state ?? state;
       if (!locked && index) snapshot = index.generation;
     } catch (error) {
@@ -312,12 +320,15 @@ function pool(data, firstMember) {
     touch();
     if (build) await build;
     if (closing) fail('CLOSED');
+    checkAttachment();
     if (failure) fail(failure);
     const watch = trackChanges();
     if (!watch) fail(failure ?? 'INDEX_PENDING');
     try {
       if (verify) await watch.verify();
       else await watch.flush();
+      checkAttachment();
+      if (watch !== watcher) fail(failure ?? 'INDEX_PENDING');
       if (!watch.complete) fail(failure ?? 'INDEX_PENDING');
       return watch.revision;
     } catch (error) { rethrow(error); }
@@ -379,6 +390,7 @@ function pool(data, firstMember) {
       return true;
     },
     retry(member, identify) {
+      checkAttachment();
       if (!index && !build) start(member, identify);
       return ready();
     }

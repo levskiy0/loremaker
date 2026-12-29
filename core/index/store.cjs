@@ -303,6 +303,7 @@ function supportsFts5(db) {
 function openIndex(cacheDir, root, cacheKiB) {
   const file = cacheFile(cacheDir, root);
   checkRepair(file);
+  const identity = stat(file);
   const db = connect(file, true, cacheKiB);
   try {
     const current = db.prepare('PRAGMA user_version').get().user_version;
@@ -311,7 +312,14 @@ function openIndex(cacheDir, root, cacheKiB) {
     if (!reader || reader.generation.fts5 && !supportsFts5(db)) {
       throw Object.assign(new Error('Full rebuild required'), { code: 'INDEX_REBUILD_REQUIRED' });
     }
-    checkRepair(file);
+    // An already-open SQLite connection follows its original inode even
+    // when another process quarantines that file and publishes a new one.
+    reader.sameFile = () => {
+      const now = stat(file);
+      return !!identity && now?.dev === identity.dev && now.ino === identity.ino;
+    };
+    reader.current = () => !stat(file + '.repair') && !stat(file + '.repairing') && reader.sameFile();
+    if (!reader.current()) throw Object.assign(new Error('Index replaced'), { code: 'INDEX_REBUILD_REQUIRED' });
     return reader;
   } catch (e) { db.close(); throw e; }
 }
