@@ -45,7 +45,7 @@ export function DateInput({label,value,onChange,error,disabled,required,min,max}
   </Field>;
 }
 
-export type Option<T extends string = string> = { id:T, name:string, color?:string, detail?:string };
+export type Option<T extends string = string> = { id:T, name:string, color?:string, detail?:string, disabled?:boolean };
 type PickerProps<T extends string> = {
   label:string, options:readonly Option<T>[],
   open?:boolean, onOpenChange?:(open:boolean)=>void,
@@ -115,6 +115,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
     }
   }
   function choose(item:Option<T>) {
+    if (item.disabled) return;
     if (props.multiple) {
       props.onChange(isSelected(item.id)?props.value.filter(id=>id!==item.id):[...props.value,item.id]);
       return;
@@ -172,7 +173,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
           {results.slice(offset,offset+pageSize).map((item,i)=>
             <div role="option" key={item.id} id={listId+'-'+(offset+i)}
               aria-label={item.detail?item.name:undefined} aria-description={item.detail}
-              aria-selected={isSelected(item.id)} aria-posinset={offset+i+1} aria-setsize={results.length}
+              aria-disabled={item.disabled} aria-selected={isSelected(item.id)} aria-posinset={offset+i+1} aria-setsize={results.length}
               data-active={offset+i===cursor} onPointerMove={()=>setCursor(offset+i)}
               onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>
               <Swatch color={item.color}/><span>{item.name}{item.detail&&<small className="lk-option-detail">{item.detail}</small>}</span>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ViewEditor, type GraphSettings } from '../views/ViewEditor';
 import type { Meta } from '@storybook/react-vite';
 import { FileText } from 'lucide-react';
 import { CatalogExamples, useNarrow } from './Catalog';
@@ -218,3 +219,18 @@ export function EntityErrors(){
     </div>
   </section>;
 }
+
+function AppearanceExample({renderer}:{renderer:string}){
+  const item={ref:{project:'demo',id:'entry'},category:'tools',name:'Field notebook'};
+  const placement={id:'one',ref:item.ref};
+  const [graph,setGraph]=useState<GraphSettings>({view:{mode:'graph',layout:'manual'},placements:[{...placement,renderer}]});
+  const [open,setOpen]=useState(true);
+  return <>
+    <Button onClick={()=>setOpen(true)}>Graph appearance</Button>
+    {open&&<ViewEditor item={item} graph={graph} count={0}
+      placement={graph.placements[0]??placement}
+      onClose={()=>setOpen(false)} onSave={async value=>setGraph(value)}/>}
+  </>;
+}
+export const UnavailableRenderer=()=><AppearanceExample renderer="uninstalled"/>;
+export const EmptyFrame=()=><AppearanceExample renderer="frame"/>;

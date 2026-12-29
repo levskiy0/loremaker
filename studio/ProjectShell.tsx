@@ -10,6 +10,7 @@ import {WorkspaceContext} from './entities/data';
 import {useEditing} from './entities/useEditing';
 import {entity} from './entities/Drafts';
 import {CohortEditor} from './views/CohortEditor';
+import {GraphProvider} from './views/ViewEditor';
 import {Neighborhood} from './views/Neighborhood';
 import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
@@ -134,7 +135,10 @@ export function ProjectShell({client}:{client:SessionClient}){
   const board=useEditing(client,manifest,editable,setNotice);
   const {view,selection}=board;
   const openSearch=(text:string)=>{setSearch(text);setResultCursor(null);setMatches(undefined);showResults(!!text)};
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),records:records?.items??[],search:openSearch,notice:setNotice};
+  const items=records?.items??[];
+  const visible=board.removal&&records?.revision===board.removal.base?
+    items.filter(item=>item.ref.id!==board.removal?.id):items;
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),records:visible,search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -276,6 +280,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   return <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>
     <WorkspaceContext.Provider value={workspace}>
+      <GraphProvider client={board.guarded} checking={!!manifest&&(manifest.stale||!manifest.complete)}>
       <main className="lk-kit ls-shell" data-view={view} data-inspect={!!selection&&view!=='Wiki'}>
         <div className="la-main">
           <header className="ls-toolbar">
@@ -354,6 +359,7 @@ export function ProjectShell({client}:{client:SessionClient}){
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}
         {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}
       </main>
+      </GraphProvider>
     </WorkspaceContext.Provider>
   </SchemaContext.Provider>;
 }

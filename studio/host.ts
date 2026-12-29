@@ -27,7 +27,7 @@ export type DefinitionKind = 'category'|'type'|'relation'|'field';
 export type Value = {state:'valid'|'unset'|'missing_required'|'needs_review'|'unresolved',explicit:boolean,shared?:boolean,truncated?:boolean,value?:unknown,raw?:unknown};
 export type EditField = {ref:Ref,origin:string,file:string,field:Attribute,resolvedDefault?:unknown,values:Record<string,Value>};
 export type Face = {ref:Ref,category:string,categoryName:string,shape:Shape,parentShape?:Shape,ownShape?:Shape,
-  color?:string,art?:number,symbol?:string};
+  color?:string,art?:number,symbol?:string,renderer?:string,children?:string,zoomDetail?:string};
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |

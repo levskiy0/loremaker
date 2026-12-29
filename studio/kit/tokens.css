@@ -119,6 +119,7 @@
   border-radius:var(--lk-radius);overflow-wrap:anywhere;scroll-margin-block:5px;color:#e9ebf2;
 }
 .lk-options [data-active=true]{background:#a6b2ff21;color:white}
+.lk-options [role=option][aria-disabled=true]{cursor:default;opacity:.6}
 .lk-options [aria-selected=true] svg{margin-left:auto;color:var(--lk-accent)}
 .lk-empty,.lk-pages{color:var(--lk-muted);text-align:center;font-size:var(--lk-small)}
 .lk-empty{padding:20px 10px}

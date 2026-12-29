@@ -1,6 +1,7 @@
 import {useState,type ReactNode} from 'react';
 import {ArrowDownLeft,ArrowUpRight,BookOpen,Camera,ChartNoAxesColumnIncreasing,CheckSquare,ChevronRight,
   CornerLeftUp,Hash,Layers3,Link2,List,LocateFixed,Pencil,Plus,Rows3,Shapes,Tags,Trash2,Type,X} from 'lucide-react';
+import {GraphAppearance} from '../views/ViewEditor';
 import {address,compactId,projectLabels,targetLabel} from '../Workspace';
 import {Button,Field,Pager,pageSize} from '../kit/Controls';
 import {Breadcrumb} from '../kit/Patterns';
@@ -236,6 +237,7 @@ export function Presentation({refId,full=false,children}:{refId:string,full?:boo
       <Identity name={name} face={face} category={category} body={body} more={!!section.next}
         editable={editable} doc={doc} full={full} edit={focus=>edit(refId,focus)}
         showWiki={()=>onSelect(refId,'Wiki')} locate={()=>onSelect(refId,'Graph')} copy={copy}/>
+      {!full&&<GraphAppearance item={item} face={face} count={rows.data?.total??rows.data?.items.length}/>}
       {children}
       <div className="le-properties">
         {parent&&<Field label="Parent" icon={CornerLeftUp}><button className="li-ref" onClick={()=>visit(parent)}>{parent.name??parent.ref.id}<ArrowUpRight size={14}/></button></Field>}

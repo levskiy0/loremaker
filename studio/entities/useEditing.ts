@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import {readDocument,type Manifest,type Operation,type Ref,type SessionClient} from '../host';
 import {Drafts,documentForSave,entity,modified,newEdge,type Entity} from './Drafts';
+import type {Placement} from '../views/registry';
 import type {Point,View} from './data';
 
 type Position={selection?:string,view:View,focus?:string};
@@ -11,6 +12,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const [position,move]=useState<Position>({view:'Graph'});
   const [history,setHistory]=useState<Step[]>([]);
   const [busy,setBusy]=useState(false);
+  const [removal,setRemoval]=useState<{id:string,base:string}>();
   const [positions,setPositions]=useState(()=>new Map<string,Point>());
   const [error,setError]=useState('');
   const running=useRef(false);
@@ -131,8 +133,23 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     setBusy(true);running.current=true;setError('');
     try{
       const ops:Operation[]=[];
-      if(remove)ops.push({op:'remove',id:selection});
-      else if(change){
+      if(remove){
+        ops.push({op:'remove',id:selection});
+        // A display override must not become a permanent dependency. Remove
+        // only that local ref in the same checked transaction. References
+        // in other metadata, sheets and entities still block deletion.
+        const target=ref(project);
+        const {header,revision}=await client.query({type:'get',ref:target,fresh:true});
+        if(revision!==base||header?.kind!=='project')throw Error('STALE_BASE');
+        const graph=header.graph as {placements?:Placement[]}|undefined;
+        if(Array.isArray(graph?.placements)){
+          const placements=graph.placements.filter(p=>p?.ref?.project!==project||p.ref.id!==selection);
+          if(placements.length!==graph.placements.length){
+            const doc=await readDocument(client,target,base);
+            ops.push({op:'put',doc:{...doc,graph:{...graph,placements}}});
+          }
+        }
+      }else if(change){
         const doc=documentForSave(change);
         const invalid=document.querySelector<HTMLElement>('.la-editor [aria-invalid=true],.la-editor :invalid');
         if(invalid){invalid.focus();throw Error('invalid')}
@@ -149,6 +166,9 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         return;
       }
       if(!writable.current)throw Error('paused');
+      // A revision notification may arrive before the commit receipt. Avoid
+      // reloading a deleted selection or using it as the page's graph anchor.
+      if(remove){setRemoval({id:selection,base});move({view})}
       const receipt=await client.commit(review.reviewId);
       if(ops.length===1&&!remove)drafts.committed(ref(selection),review.base,receipt.revision);
       else drafts.drop(ref(selection));
@@ -156,6 +176,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       move({view,selection:remove?undefined:selection,focus:remove?undefined:position.focus});
       notice(remove?'Entity deleted':'Entity saved');
     }catch(e){
+      if(remove){setRemoval(undefined);move(position)}
       setError(/STALE_BASE|CONFLICT|UNREVIEWED_PATCH|INDEX_PENDING/.test(String(e))?
         'External changes. Your draft is still here. Review the latest version.':'Check the required fields, values and project access.');
     }finally{running.current=false;setBusy(false)}
@@ -166,5 +187,5 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     void publish();
   }
   return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,addRelation:(id:string)=>edit(id,undefined,true),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current};
+    drafts,busy,error,guarded,current,removal};
 }

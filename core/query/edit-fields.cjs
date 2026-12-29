@@ -127,6 +127,9 @@ function faces(index, scope, { ids, targets }) {
     const inherited = db.prepare(`SELECT d.header->>'shape' AS shape FROM ancestry a
       JOIN documents d ON d.id=a.ancestor WHERE a.project=? AND a.category=? AND a.depth>0
       AND d.header->>'shape' IN ('circle','square','diamond','hexagon') ORDER BY a.depth LIMIT 1`);
+    const defaults = db.prepare(`SELECT substr(d.header->>'renderer',1,80) AS renderer,
+      substr(d.header->>'children',1,80) AS children, substr(d.header->>'zoomDetail',1,80) AS zoomDetail
+      FROM ancestry a JOIN documents d ON d.id=a.ancestor WHERE a.project=? AND a.category=? ORDER BY a.depth`);
     const allowed = targets && db.prepare(`SELECT 1 FROM ancestry WHERE project=? AND category=?
       AND ancestor IN (SELECT value FROM json_each(?)) LIMIT 1`);
     const selected = JSON.stringify(targets);
@@ -141,7 +144,15 @@ function faces(index, scope, { ids, targets }) {
         const { name, shape, parent, color } = index.header(category);
         const parentShape = parent ? inherited.get(project, category)?.shape ?? 'circle' : undefined;
         const ownShape = ['circle','square','diamond','hexagon'].includes(shape) ? shape : undefined;
+        // Each appearance property inherits independently. Keep unknown keys
+        // so an unavailable renderer can be explained and reset in the UI.
+        const hints = {};
+        for (const row of defaults.iterate(project, category)) {
+          for (const [key, value] of Object.entries(row)) if (value) hints[key] ??= value;
+          if (hints.renderer && hints.children && hints.zoomDetail) break;
+        }
         categories.set(category, {
+          ...hints,
           category, categoryName: typeof name === 'string' ? name.slice(0,256) : category,
           ownShape, parentShape, shape: ownShape ?? parentShape ?? 'circle',
           color: typeof color === 'string' && /^#[\da-f]{6}$/i.test(color) ? color : undefined

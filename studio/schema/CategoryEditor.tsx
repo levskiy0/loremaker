@@ -3,7 +3,8 @@ import {ArrowUpRight,FolderTree,Layers3} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import type {FieldSummary,Page,SessionClient} from '../host';
-import {DefinitionPicker,Navigation,Select,Sheet,TextField,message,useSchema} from './controls';
+import {CategoryAppearance} from '../views/ViewEditor';
+import {DefinitionPicker,Navigation,Sheet,TextField,message,useSchema} from './controls';
 import {Fields,type EditorProps} from './TypeBuilder';
 import {asList,isPrimitive,names,primitiveNames,type Attribute,type Definition} from './model';
 
@@ -93,10 +94,7 @@ export function CategoryEditor({category,onSave,onCancel=()=>{},isNew,busy,error
         onChange={restrict=>patch({allowedChildren:restrict?[]:undefined})}/>
       {doc.allowedChildren!==undefined&&<DefinitionPicker multiple label="Allowed children" kind="category" value={asList(doc.allowedChildren)}
         placeholder="No child entities" onChange={allowedChildren=>patch({allowedChildren})}/>}
-      <h3>Appearance</h3>
-      <Select label="Renderer" value={doc.renderer??''} options={[{id:'',name:'Inherit'},{id:'circle',name:'Circle'},
-        {id:'card',name:'Card'},{id:'table',name:'Table'},{id:'frame',name:'Frame'}]}
-        onChange={renderer=>patch({renderer:renderer||undefined})}/>
+      <CategoryAppearance id={doc.id} name={doc.name} style={doc} parent={doc.parent} patch={patch}/>
     </section>}
   </Sheet>;
 }

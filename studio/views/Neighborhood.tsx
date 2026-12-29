@@ -6,7 +6,9 @@ import {Switch} from '../kit/Inputs';
 import {TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
 import type {Summary} from '../host';
-import {Picture,tint} from '../entities/Picture';
+import {categoryOf,NodeContent,nodeSize,useGraphSettings} from './ViewEditor';
+import {project as projectScene} from './Projection';
+import {tint} from '../entities/Picture';
 import {useFaces,useWindow,useWorkspace,type Point} from '../entities/data';
 import './graph.css';
 
@@ -64,10 +66,23 @@ export function Neighborhood(){
   const faces=useFaces([...all.keys()]);
   const categories=new Map<string,string>();
   for(const item of all.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??item.category);
-  const visible=[...all.values()].filter(item=>!filters.length||filters.includes(item.category??''));
+  const settings=useGraphSettings();
+  const nodes=[...all.values()].filter(item=>!filters.length||filters.includes(item.category??''))
+    .map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
+  const scene=projectScene({nodes,edges:window?.edges??[],derive:true},{...settings,id:project});
+  const visible=scene.placements;
+  const children=new Map<string,number>();
+  for(const node of nodes)if(node.parent)children.set(node.parent,(children.get(node.parent)??0)+1);
   const offset=Math.min(start,pageStart(visible.length-1));
-  const anchors=new Map(visible.map(({ref},i)=>[ref.id,positions.get(ref.id)??location(i,visible.length,bounds.width,bounds.height)]));
-  const edges=window?.edges??[];
+  const anchors=new Map(visible.map(({ref,x,y},i)=>[ref.id,x!==undefined&&y!==undefined?{x,y}:
+    positions.get(ref.id)??location(i,visible.length,bounds.width,bounds.height)]));
+  const sizes=new Map(visible.map(({ref,appearance})=>[ref.id,nodeSize(appearance,scale)]));
+  function radius(id:string,x:number,y:number){
+    const size=sizes.get(id)!;
+    if(size.round)return boundary(faces.get(id)?.shape,x,y);
+    return Math.min(size.width/2/Math.abs(x),size.height/2/Math.abs(y));
+  }
+  const edges=scene.edges;
   const labels=useNames('relation',edges.flatMap(edge=>edge.type?[edge.type]:[]));
   function select(id:string){if(!drag.current?.active)onSelect(id);drag.current=undefined}
   function context(event:MouseEvent<HTMLElement>|KeyboardEvent<HTMLElement>,item?:Summary){
@@ -93,7 +108,7 @@ export function Neighborhood(){
       {label:'Add relation',run:()=>addRelation(target)}]:[],
     {label:'Open in Wiki',run:()=>onSelect(target,'Wiki')},
     {label:'Locate in graph',run:()=>{
-      const point=positions.get(target);
+      const point=anchors.get(target);
       onSelect(target);
       setList(false);
       move(point?{x:-point.x*scale,y:-point.y*scale}:{x:0,y:0});
@@ -131,7 +146,9 @@ export function Neighborhood(){
       onPointerDown={event=>{
       drag.current=undefined;
       if(list||event.button!==0)return;
-      const id=hand?undefined:(event.target as HTMLElement).closest<HTMLElement>('[data-entity]')?.dataset.entity;
+      const node=(event.target as HTMLElement).closest<HTMLElement>('[data-entity]');
+      if(!hand&&node?.dataset.fixed)return;
+      const id=hand?undefined:node?.dataset.entity;
       drag.current={id,x:event.clientX,y:event.clientY,origin:id?anchors.get(id)!:pan,active:false};
     }} onPointerMove={event=>{
       const state=drag.current;
@@ -151,8 +168,9 @@ export function Neighborhood(){
             const active=!![a,b].find(id=>id===selection||id===hover);
             if(!start||!end||(!showWeak&&!active&&edge.weight===1))return null;
             const dx=end.x-start.x,dy=end.y-start.y,length=Math.hypot(dx,dy);
-            if(length<65)return null;
-            const x=dx/length,y=dy/length,r=boundary(faces.get(a)?.shape,x,y),s=boundary(faces.get(b)?.shape,x,y);
+            if(!length)return null;
+            const x=dx/length,y=dy/length,r=radius(a,x,y),s=radius(b,x,y);
+            if(length<r+s+3)return null;
             const label=edge.type?(labels.get(edge.type)??edge.type)+' · '+edge.weight:'Parent';
             return <g key={edge.family+'/'+a+'/'+edge.id}>
               <line x1={start.x+x*r} y1={start.y+y*r} x2={end.x-x*s} y2={end.y-y*s} markerEnd="url(#edge-tip)"
@@ -161,9 +179,12 @@ export function Neighborhood(){
             </g>;
           })}
         </svg>}
-        {(list?visible.slice(offset,offset+pageSize):visible).map(item=>{
+        {(list?visible.slice(offset,offset+pageSize):visible).map(({item,key,appearance,x,y})=>{
           const id=item.ref.id,point=anchors.get(id)!,face=faces.get(id);
-          return <button type="button" key={id} className={list?'la-list-row':'la-node'} data-entity={id}
+          const size=sizes.get(id)!;
+          return <button type="button" key={key} className={list?'la-list-row':'la-node'} data-entity={id}
+            data-renderer={appearance.renderer.name} data-fixed={x!==undefined&&y!==undefined||undefined}
+            data-detail={size.compact?'compact':'detailed'} data-children={appearance.children.name}
             aria-label={item.name??id} aria-pressed={selection===id} data-shape={face?.shape??'circle'}
             onClick={()=>select(id)} onPointerEnter={()=>setHover(id)} onPointerLeave={()=>setHover(undefined)}
             onFocus={()=>setHover(id)} onBlur={()=>setHover(undefined)}
@@ -171,9 +192,9 @@ export function Neighborhood(){
               if(e.key==='ContextMenu'||(e.key==='F10'&&e.shiftKey))context(e,item);
               if(e.key==='Enter'&&e.altKey){e.preventDefault();onSelect(id,'Wiki')}
             }}
-            style={{'--tint':tint(item.category,face?.color),left:point.x,top:point.y} as CSSProperties}>
-            <span className="la-frame"><span><Picture art={face?.art} symbol={face?.symbol}/></span></span>
-            <span className="la-caption" title={item.name??id}>{item.name??id}</span>
+            style={{'--tint':tint(item.category,face?.color),left:point.x,top:point.y,
+              ...(!list&&!size.round&&{width:size.width,height:size.height})} as CSSProperties}>
+            <NodeContent appearance={appearance} name={item.name??id} face={face} list={list} scale={scale} count={children.get(id)??0}/>
             {list&&item.category&&<small>{face?.categoryName??item.category}</small>}
           </button>;
         })}
