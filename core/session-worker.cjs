@@ -19,8 +19,8 @@ const proposals = require('./planning/proposals.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
 const { neighbors, impact, links } = require('./query/graph.cjs');
-const { previewPatch } = require('./v2/patch.cjs');
-const { commitPatch, ownsReview } = require('./v2/commit.cjs');
+const { previewPatch, changesFor } = require('./v2/patch.cjs');
+const { commitPatch, ownsReview, revised } = require('./v2/commit.cjs');
 
 const { root, cacheDir, project, editor } = workerData;
 const index = openIndex(cacheDir, root, editor ? sessionCache.editor : sessionCache.reader);
@@ -156,7 +156,7 @@ function read({ type, relay, ...params }) {
   }
 }
 
-async function write({ type, ops, reviewId, offset, limit }) {
+async function write({ type, ops, reviewId, offset, limit, predict }) {
   if (type === 'preview') {
     review = undefined;
     for (const change of ops) {
@@ -165,7 +165,8 @@ async function write({ type, ops, reviewId, offset, limit }) {
     const diff = await index.read(() => previewPatch(index, request.revision, ops, { offset, limit }));
     if (!diff.counts.blocking) review = diff;
     // Validation errors may include local paths. Only typed issue data crosses.
-    return { ...diff, blocking: diff.blocking.map(({ message, ...issue }) => issue) };
+    return { ...diff, blocking: diff.blocking.map(({ message, ...issue }) => issue),
+      ...predict && !diff.counts.blocking && { resultRevision: revised(diff.base, changesFor(diff)) } };
   }
   if (type !== 'commit' || !review || review.reviewId !== reviewId) fail('UNREVIEWED_PATCH');
   const diff = review;

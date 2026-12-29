@@ -8,6 +8,7 @@ const { Client } = require('@modelcontextprotocol/sdk/client/index.js');
 const { StdioClientTransport } = require('@modelcontextprotocol/sdk/client/stdio.js');
 const { formatDoc, pathFor, parseDoc } = require('../core/v2/document.cjs');
 const { openSession } = require('../core/session.cjs');
+const { preview } = require('../core/preview.cjs');
 
 const doc = (kind, id, data) => ({ lore: 2, kind, id, name: id, body: '', ...data });
 const ref = id => ({ project: 'shop', id });
@@ -132,12 +133,15 @@ test('proposal persists without an editor', async t => {
   assert.equal(read.evidence[0].quote, 'Directors approve');
 });
 
-test('drafts stay with their proposer', async t => {
+test('drafts stay with their proposer and only the owner decides', async t => {
   const f = fixture(t);
   const planner = await f.open(f.planner);
   const { revision } = await planner.query({ type: 'manifest' });
   const queued = await planner.propose(f.request(revision));
-  assert.equal(queued.state, 'pending');
+  const review = await planner.review(queued.id).catch(error => error);
+  assert.equal(review.code, 'ACCESS_DENIED');
+  await assert.rejects(planner.decide(queued.id, 'a'.repeat(64), 'approve'), { code: 'ACCESS_DENIED' });
+  await assert.rejects(planner.revert(queued.id), { code: 'ACCESS_DENIED' });
 
   const other = await f.open({ ...f.planner, principal: 'profile:other' });
   assert.deepEqual((await other.query({ type: 'proposals' })).items, []);
@@ -148,4 +152,112 @@ test('drafts stay with their proposer', async t => {
   await assert.rejects(support.propose(f.request(revision)), { code: 'ACCESS_DENIED' });
   const narrow = await f.open({ ...f.planner, principal: 'profile:narrow', allowedCategories: ['rules'] });
   await assert.rejects(narrow.propose(f.request(revision)), { code: 'ACCESS_DENIED' });
+});
+
+test('limit changed while waiting for approval', async t => {
+  const f = fixture(t);
+  let planner = await f.open(f.planner);
+  const before = (await planner.query({ type: 'manifest' })).revision;
+  const queued = await planner.propose(f.request(before));
+  await planner.close();
+  let owner = await f.open();
+  const approved70 = await owner.review(queued.id);
+  assert.equal(approved70.stale, false);
+  assert.deepEqual(approved70.touchedPaths, ['categories/rules/objects/approval-rule.md']);
+  await owner.close();
+
+  f.write(f.rule(60000));
+  owner = await f.open();
+  const hashExternal = f.published();
+  const stale = await owner.decide(queued.id, approved70.digest, 'approve');
+  assert.equal(stale.state, 'conflict');
+  assert.equal(f.published(), hashExternal);
+  assert.equal(f.stored(queued.id).state, 'pending');
+
+  const fresh = await owner.review(queued.id);
+  assert.equal(fresh.stale, true);
+  assert.equal(fresh.digest, stale.digest);
+  const [change] = fresh.compare;
+  assert.equal(change.conflict, true);
+  assert.deepEqual([change.base, change.proposed, change.current].map(d => d.attributes.limit), [50000, 70000, 60000]);
+
+  const [accepted, raced] = await Promise.all([
+    owner.decide(queued.id, fresh.digest, 'approve'), owner.decide(queued.id, fresh.digest, 'approve')]);
+  assert.equal(accepted.state, 'approved');
+  assert.equal(accepted.actor, 'owner');
+  assert.deepEqual(accepted.receipt.changedIds, ['approval-rule']);
+  assert.deepEqual(raced, accepted);
+  const manifest = await owner.query({ type: 'manifest' });
+  assert.equal(manifest.revision, accepted.receipt.revision);
+  assert.equal((await owner.query({ type: 'document', ref: ref('approval-rule') })).doc.attributes.limit, 70000);
+  await owner.close();
+
+  owner = await f.open();
+  const hashAccepted = f.published();
+  assert.deepEqual(await owner.decide(queued.id, approved70.digest, 'approve'), accepted);
+  assert.deepEqual(await owner.decide(queued.id, fresh.digest, 'reject'), accepted);
+  assert.equal(f.published(), hashAccepted);
+  assert.equal(f.stored(queued.id).decision.id, accepted.id);
+
+  const undo = await owner.revert(queued.id);
+  assert.equal(undo.state, 'pending');
+  assert.equal(f.published(), hashAccepted);
+  const inverse = await owner.review(undo.id);
+  assert.equal(inverse.compare[0].proposed.attributes.limit, 60000);
+  await owner.decide(undo.id, inverse.digest, 'approve');
+  assert.equal((await owner.query({ type: 'document', ref: ref('approval-rule') })).doc.attributes.limit, 60000);
+});
+
+test('rejection writes no knowledge and a tampered draft cannot be approved', async t => {
+  const f = fixture(t);
+  const planner = await f.open(f.planner);
+  const { revision } = await planner.query({ type: 'manifest' });
+  const unwanted = await planner.propose(f.request(revision));
+  const tampered = await planner.propose(f.request(revision, 80000));
+  await assert.rejects(planner.revert(unwanted.id), { code: 'ACCESS_DENIED' });
+  await planner.close();
+  const file = path.join(f.root, 'proposals', tampered.id + '.md');
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"limit":80000', '"limit":99999999'));
+  const owner = await f.open();
+  const hash = f.published();
+  await assert.rejects(owner.revert(unwanted.id), { code: 'INVALID_PROPOSAL' });
+
+  const review = await owner.review(tampered.id);
+  assert.equal(review.valid, false);
+  assert.equal((await owner.decide(tampered.id, review.digest, 'approve')).state, 'conflict');
+  assert.equal(f.published(), hash);
+  assert.equal((await owner.decide(tampered.id, review.digest, 'reject')).state, 'rejected');
+
+  const clean = await owner.review(unwanted.id);
+  const rejected = await owner.decide(unwanted.id, clean.digest, 'reject');
+  assert.equal(rejected.state, 'rejected');
+  assert.equal(rejected.receipt, undefined);
+  assert.equal((await owner.decide(unwanted.id, clean.digest, 'approve')).state, 'rejected');
+  assert.equal(f.published(), hash);
+  assert.deepEqual((await owner.query({ type: 'proposals' })).items.map(item => item.state), ['rejected', 'rejected']);
+});
+
+test('the editor reviews and publishes over its authenticated API only', async t => {
+  const f = fixture(t);
+  const planner = await f.open(f.planner);
+  const { revision } = await planner.query({ type: 'manifest' });
+  const queued = await planner.propose(f.request(revision));
+  await planner.close();
+  const app = await preview(f.root);
+  f.closers.push(() => app.close());
+  const { origin, hash } = new URL(app.url);
+  const post = async (route, body, token = hash.slice(1)) => {
+    const response = await fetch(origin + '/api/v2/' + route, { method: 'POST', body: JSON.stringify(body),
+      headers: { Authorization: 'Bearer ' + token, Origin: origin, 'Content-Type': 'application/json' } });
+    return { status: response.status, ...await response.json() };
+  };
+  const deadline = Date.now() + 10000;
+  while (!(await post('query', { type: 'manifest' })).complete && Date.now() < deadline) await new Promise(r => setTimeout(r, 20));
+  const review = await post('review', { proposalId: queued.id });
+  assert.equal(review.status, 200);
+  assert.equal((await post('decide', { proposalId: queued.id, digest: review.digest, decision: 'approve' }, 'x'.repeat(64))).status, 403);
+  assert.equal((await post('decide', { proposalId: queued.id, digest: review.digest, decision: 'approve', actor: 'ceo' })).status, 400);
+  const decided = await post('decide', { proposalId: queued.id, digest: review.digest, decision: 'approve' });
+  assert.equal(decided.state, 'approved');
+  assert.equal((await post('revert', { proposalId: queued.id })).state, 'pending');
 });

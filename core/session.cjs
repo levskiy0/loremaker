@@ -68,7 +68,9 @@ const querySchema = z.discriminatedUnion('type', [
 const bodies = {
   preview: z.strictObject({ ops: z.array(z.unknown()).min(1).max(100), base: digest,
     offset: z.int().nonnegative().optional(), limit: z.int().min(1).max(100).optional() }),
-  commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId })
+  commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId }),
+  review: z.strictObject({ proposalId: id }), revert: z.strictObject({ proposalId: id }),
+  decide: z.strictObject({ proposalId: id, digest, decision: z.enum(['approve', 'reject']) })
 };
 // Reads that need more than 'read'. The editor's human grant holds 'commit'.
 const gates = {
@@ -96,6 +98,9 @@ async function dispatch(session, operation, body, signal) {
     const input = checked(bodies[operation], body);
     if (operation === 'preview') return await session.preview(input.ops, input.base, { offset: input.offset, limit: input.limit });
     if (operation === 'commit') return await session.commit(input.reviewId);
+    if (operation === 'review') return await session.review(input.proposalId);
+    if (operation === 'revert') return await session.revert(input.proposalId);
+    if (operation === 'decide') return await session.decide(input.proposalId, input.digest, input.decision);
     return { cancelled: session.cancel(input.requestId) };
   } catch (error) {
     fail(publicCodes.has(error.code) ? error.code : 'SESSION_FAILED');
@@ -298,7 +303,7 @@ async function connect(info, profile, options = {}, local = false) {
   }
   async function work(query, signal, fresh, revision, token = owner, paths, permit) {
     const write = query.type === 'commit' || query.type === 'preview';
-    // Drafts are written under the 'propose' grant.
+    // Proposals write under their own grant: 'propose' for drafts, 'commit' to decide.
     const operation = write ? permit ?? query.type : 'read';
     function check(underLock) {
       grant(operation, token);

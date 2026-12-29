@@ -142,7 +142,7 @@ function v2api(session, streams) {
       response.write('data: ' + JSON.stringify(initial) + '\n\n');
       return;
     }
-    const match = /^\/api\/v2\/(query|preview|commit|cancel)$/.exec(route);
+    const match = /^\/api\/v2\/(query|preview|commit|cancel|review|decide|revert)$/.exec(route);
     if (!match || request.method !== 'POST') return send(404, {});
     if (request.headers.origin !== origin || request.headers['content-type'] !== 'application/json')
       return send(403, { error: 'ACCESS_DENIED' });

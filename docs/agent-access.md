@@ -156,3 +156,21 @@ name, the base revision, a digest, and a JSON block with the operations, the
 evidence and the values they were based on. It is not searchable knowledge and
 does not change the project revision. Anyone with access to the folder can read
 it, so give agents a profile and never the folder.
+
+## Review and publish
+
+Only the editor, which holds the `commit` grant, can decide. Its host offers
+`review`, `decide` and `revert` over the desktop bridge's session dispatcher and
+`POST /api/v2/{review,decide,revert}` with the editor token.
+
+`review` revalidates the draft against the current project and returns the base,
+proposed and current document for every record it touches, the relations it adds
+and removes, and a `digest`. `decide` takes that digest. If anything changed
+since the review, it writes nothing and answers `conflict` with a new digest, so
+the person reviews again. A `put` replaces a whole document: where `conflict` is
+true, approving overwrites the newer text shown as `current`.
+
+Approval writes the changes and the outcome in one journaled save. Deciding the
+same proposal again returns the stored outcome and writes nothing. `revert`
+queues the inverse change as a new proposal, to be reviewed like any other.
+Changes across several projects are separate proposals and separate approvals.

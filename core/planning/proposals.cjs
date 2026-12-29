@@ -1,5 +1,8 @@
-// Proposals are drafts in proposals/<id>.md. Queuing one publishes nothing.
+// Proposals are drafts in proposals/<id>.md. Only decide(), behind the owner's
+// commit grant, publishes one. The writer journal installs the changes and the
+// review outcome together, so a retry always finds one or neither.
 const { randomUUID } = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 const { z } = require('zod');
 const { isId, isMap } = require('../v2/value.cjs');
 const { parseDoc, pathFor } = require('../v2/document.cjs');
@@ -53,9 +56,11 @@ function payloadOf(record) {
   const end = record.body.lastIndexOf('\n```');
   const data = start >= 0 && record.body.slice(start + marker.length, end);
   if (!data || sha(data) !== record.digest) fail('INVALID_PROPOSAL');
-  const { principal, before, ...input } = JSON.parse(data);
-  if (principal !== record.principal || !isMap(before)) fail('INVALID_PROPOSAL');
-  return { ...validate(input, record.root), principal, before };
+  const { principal, before, replaced, ...input } = JSON.parse(data);
+  if (principal !== record.principal || !isMap(before) || replaced !== undefined && !isMap(replaced)) {
+    fail('INVALID_PROPOSAL');
+  }
+  return { ...validate(input, record.root), principal, before, ...replaced && { replaced } };
 }
 
 function reader(context, scope) {
@@ -123,6 +128,40 @@ function cites(doc, quote) {
   return found(doc);
 }
 
+function proposedDocs(ops, current) {
+  const docs = new Map();
+  for (const op of ops) {
+    const key = target(op);
+    const old = docs.has(key) ? docs.get(key) : current[key]?.doc ?? null;
+    if (op.op === 'put') docs.set(key, op.doc);
+    else if (op.op === 'remove' || !old) docs.set(key, null);
+    else {
+      const moved = { ...old, category: op.category, parent: op.parent };
+      if (op.parent === null) delete moved.parent;
+      docs.set(key, moved);
+    }
+  }
+  return docs;
+}
+
+function graphChanges(project, compare) {
+  const graph = { added: { nodes: [], edges: [] }, removed: { nodes: [], edges: [] } };
+  const edges = doc => new Map((Array.isArray(doc?.relations) ? doc.relations : []).map(edge => [edge.id, edge]));
+  for (const { id, proposed, current } of compare) {
+    const ref = { project, id };
+    if (proposed?.kind === 'entity' && !current) graph.added.nodes.push(ref);
+    if (current?.kind === 'entity' && !proposed) graph.removed.nodes.push(ref);
+    const before = edges(current), after = edges(proposed);
+    for (const [list, from, other] of [[graph.added.edges, after, before], [graph.removed.edges, before, after]]) {
+      for (const [key, edge] of from) {
+        if (isDeepStrictEqual(other.get(key), edge)) continue;
+        list.push({ id: key, source: ref, target: edge.target, type: edge.type, weight: edge.weight });
+      }
+    }
+  }
+  return graph;
+}
+
 // Host side. `work` runs one job on the session's workers under `token`.
 function createProposals({ project, principal, authorize, ready, status, work }) {
   let queue = Promise.resolve();
@@ -138,7 +177,7 @@ function createProposals({ project, principal, authorize, ready, status, work })
     if (!complete || !revision) fail('INDEX_PENDING');
     const run = (query, paths) => work(query, revision, token, needed, paths);
     const load = async ids => (await run({ type: 'documents', ids })).docs;
-    const patch = ops => run({ type: 'preview', ops, limit: 100 });
+    const patch = ops => run({ type: 'preview', ops, limit: 100, predict: true });
     return { revision, token, run, load, patch };
   }
   const commit = (job, diff) => job.run({ type: 'commit', reviewId: diff.reviewId }, diff.touchedPaths);
@@ -175,8 +214,96 @@ function createProposals({ project, principal, authorize, ready, status, work })
     return { id: record.id, state: 'pending', digest, base, revision: job.revision };
   }
 
+  async function examine(job, proposalId) {
+    if (!id.safeParse(proposalId).success) fail('INVALID_QUERY');
+    const source = (await job.load([proposalId]))[proposalId];
+    const record = source?.doc;
+    if (record?.kind !== 'proposal' || record.state === undefined) fail('NOT_FOUND');
+    const { name, state, principal: author, created, base, decision } = record;
+    const view = {
+      revision: job.revision, id: proposalId, name, state, principal: author, created, base,
+      stale: base !== job.revision, ...decision && { decision }, valid: false, rationale: '', assumptions: [], evidence: [],
+      ops: [], compare: [], graph: graphChanges(project, []), touchedPaths: [], counts: null, preview: [], review: [], blocking: []
+    };
+    const finish = extra => ({ view: { ...view, digest: sha(JSON.stringify([source.hash, job.revision, extra])) }, source });
+    let payload, current;
+    try {
+      payload = payloadOf(record);
+      if (record.root !== project) fail('FORBIDDEN');
+      current = await job.load(payload.ops.map(target));
+      if (Object.values(current).some(item => item.doc.kind === 'proposal')) fail('FORBIDDEN');
+    } catch (error) {
+      view.blocking = [{ code: error.code ?? 'INVALID_PROPOSAL' }];
+      return finish(view.blocking);
+    }
+    const { rationale, assumptions, evidence, ops, before } = payload;
+    Object.assign(view, { valid: true, rationale, assumptions, evidence, ops });
+    view.compare = [...proposedDocs(ops, current)].map(([key, proposed]) => {
+      const now = current[key]?.doc ?? null, then = before[key] ?? null;
+      return { ref: { project, id: key }, kind: (proposed ?? now ?? then)?.kind, base: then, proposed, current: now,
+        conflict: !isDeepStrictEqual(then, now) };
+    });
+    view.graph = graphChanges(project, view.compare);
+    if (state !== 'pending') return finish(null);
+    const diff = await job.patch(ops);
+    const { touchedPaths, counts, preview, review, blocking } = diff;
+    Object.assign(view, { touchedPaths, counts, preview, review, blocking });
+    const replaced = Object.fromEntries(view.compare.map(item => [item.ref.id, item.current]));
+    return { ...finish(diff.reviewId), payload, replaced, resultRevision: diff.resultRevision };
+  }
+
+  async function settle(proposalId, expected, decision) {
+    if (!hash.safeParse(expected).success || !['approve', 'reject'].includes(decision)) fail('INVALID_QUERY');
+    const job = await open('commit');
+    const { view, source, payload, replaced, resultRevision } = await examine(job, proposalId);
+    if (view.state !== 'pending') return { id: proposalId, ...view.decision, state: view.state };
+    const conflict = { id: proposalId, state: 'conflict', digest: view.digest, revision: job.revision };
+    const approve = decision === 'approve';
+    if (expected !== view.digest || approve && (!view.valid || view.blocking.length)) return conflict;
+    const outcome = {
+      id: 'dec-' + randomUUID(), state: approve ? 'approved' : 'rejected', actor: principal(),
+      time: new Date().toISOString(), digest: view.digest
+    };
+    const ops = approve ? payload.ops : [];
+    // Drafts never count toward the revision, so this is the committed one.
+    if (approve) outcome.receipt = {
+      revision: resultRevision,
+      changedIds: [...new Set(ops.filter(op => op.op !== 'remove').map(target))].sort(),
+      removedIds: [...new Set(ops.filter(op => op.op === 'remove').map(target))].sort()
+    };
+    // Keep what approval overwrote, which can differ from the proposed base. Undo restores it.
+    const doc = { ...source.doc, state: outcome.state, decision: outcome, ...approve && compose({ ...payload, replaced }) };
+    const diff = await job.patch([...ops, { op: 'put', doc }]);
+    if (diff.counts.blocking || diff.expectedHashes[pathFor(doc)] !== source.hash) return conflict;
+    try { await commit(job, diff); }
+    catch (error) {
+      if (!['CONFLICT', 'STALE_BASE'].includes(error.code)) throw error;
+      return conflict;
+    }
+    return { id: proposalId, ...outcome };
+  }
+
   return {
     propose: input => serial(async () => draft(await open('propose'), input)),
+    review: proposalId => serial(async () => {
+      const job = await open('commit');
+      return (await examine(job, proposalId)).view;
+    }),
+    decide: (proposalId, expected, decision) => serial(() => settle(proposalId, expected, decision)),
+    // Undo is a new draft of the inverse change, reviewed like any other.
+    revert: proposalId => serial(async () => {
+      const job = await open('commit');
+      const { view, source } = await examine(job, proposalId);
+      if (view.state !== 'approved' || !view.valid) fail('INVALID_PROPOSAL');
+      const { replaced } = payloadOf(source.doc);
+      if (!replaced) fail('INVALID_PROPOSAL');
+      const current = await job.load(Object.keys(replaced));
+      const ops = Object.entries(replaced).reverse()
+        .filter(([key, doc]) => doc || current[key])
+        .map(([key, doc]) => doc ? { op: 'put', doc } : { op: 'remove', id: key });
+      if (!ops.length) fail('INVALID_PROPOSAL');
+      return draft(job, { base: job.revision, project, ops, rationale: 'Revert: ' + view.name });
+    })
   };
 }
 
