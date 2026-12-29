@@ -105,7 +105,7 @@ test('an in-flight name save rejects typing and Escape until its receipt arrives
 test('manual paste headers, field IDs and target category survive paging and reopening from Drafts',async({fixture})=>{
   const {page,root,markdownFiles}=fixture;
   const {grid,button}=await prepare(fixture,false);
-  const jump=grid.getByLabel('Jump to row by ID');
+  const jump=grid.getByLabel('Find row by name');
   await jump.fill('part');
   await jump.press('Enter');
   await expect(grid.getByRole('gridcell',{name:'Part · Format'})).toHaveText('BIGINT');

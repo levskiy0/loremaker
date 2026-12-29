@@ -18,8 +18,8 @@ test('node symbols stay centered inside the mask at both widths',async({fixture:
   await expect(node.locator('use')).toHaveAttribute('href','#i-docker');
   for(const width of [1366,390]){
     await page.setViewportSize({width,height:860});
-    const mask=(await node.locator('.la-frame').boundingBox())!;
-    const symbol=(await node.locator('svg.icon').boundingBox())!;
+    // Read both boxes at once. The board keeps the node in frame after a resize.
+    const [mask,symbol]=await node.evaluate(el=>['.la-frame','svg.icon'].map(s=>el.querySelector(s)!.getBoundingClientRect().toJSON()));
     expect(symbol.height).toBeGreaterThan(16);
     expect(symbol.height).toBeLessThan(mask.height);
     expect(Math.abs(symbol.y+symbol.height/2-mask.y-mask.height/2)).toBeLessThan(2);

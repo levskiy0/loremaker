@@ -83,8 +83,8 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       await button('Expand rows of ent-1').click();
       await button('Expand rows of ent-5002').click();
       await panel.getByRole('button',{name:'Reverse order'}).click();
-      await panel.getByLabel('Jump to row by ID').fill(targetId);
-      await panel.getByLabel('Jump to row by ID').press('Enter');
+      await panel.getByLabel('Find row by name').fill(targetId);
+      await panel.getByLabel('Find row by name').press('Enter');
       await expect(port).toHaveAttribute('data-target-slot','row');
       const endpoint=panel.locator('[data-row-id="'+targetId+'"]');
       await expect(endpoint).toBeInViewport();
@@ -96,8 +96,8 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       expect(Math.abs(y-center)).toBeLessThan(2);
       await page.locator('.la-node[data-entity="'+parent+'"]').press('Enter');
       const grid=page.getByRole('region',{name:'Children'});
-      await grid.getByLabel('Jump to row by ID').fill(targetId);
-      await grid.getByLabel('Jump to row by ID').press('Enter');
+      await grid.getByLabel('Find row by name').fill(targetId);
+      await grid.getByLabel('Find row by name').press('Enter');
       const row=grid.locator('[data-row-id="'+targetId+'"]');
       await row.getByRole('gridcell',{name:/ · Name$/}).click();
       await page.keyboard.type('Renamed Ω');
@@ -105,8 +105,8 @@ test('row 4999 in a 5000-child container',async({},info)=>{
       await expect(grid.getByRole('button',{name:'Undo row change'})).toBeEnabled({timeout:30000});
       await expect.poll(async()=>(await published()).name,{timeout:30000}).toBe('Renamed Ω');
       await button('Open in Wiki').click();
-      await grid.getByLabel('Jump to row by ID').fill(targetId);
-      await grid.getByLabel('Jump to row by ID').press('Enter');
+      await grid.getByLabel('Find row by name').fill(targetId);
+      await grid.getByLabel('Find row by name').press('Enter');
       await expect(row).toBeVisible();
       await expect(row).toContainText('Renamed Ω');
       await row.getByRole('gridcell',{name:/ · Name$/}).click();

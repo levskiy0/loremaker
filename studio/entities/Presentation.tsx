@@ -11,7 +11,7 @@ import {useNames,useSchema} from '../schema/controls';
 import {renderTemplate,templateFields} from '../schema/template';
 import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
 import type {Face,Graph,Ref,Summary,Value} from '../host';
-import {More,useFaces,useFields,useRequest,useWindow,useWorkspace} from './data';
+import {More,useFaces,useFields,recordId,useLabels,useRequest,useWindow,useWorkspace} from './data';
 import {resolveType} from './Fields';
 import {Glyph,tint} from './Picture';
 import type {Entity} from './Drafts';
@@ -53,10 +53,11 @@ export function Property({field,origin,file,value,types,resolvedDefault}:{
     {value?.state==='needs_review'?<div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>:
       value?.state==='missing_required'?<span className="lk-error">Required value missing</span>:
       type==='reference'&&isRef(raw)&&raw.id!==project?<Target target={raw}/>:
-        <span className="li-value" data-empty={raw===undefined||undefined}>{type==='reference'&&isRef(raw)?'This project':formatValue(raw,field,types)}{raw!==undefined&&unit&&' '+unit}</span>}
+        <span className="li-value" data-empty={raw===undefined||undefined}>{type==='reference'&&isRef(raw)?'This project':typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&unit&&' '+unit}</span>}
   </Field>;
 }
 
+function Named({id}:{id:string}){return <>{useLabels([id])(id)??compactId(id)}</>}
 function Target({target}:{target:Ref}){
   const {onSelect,openWorkspace}=useWorkspace();
   const local=target.project===useSchema().project;

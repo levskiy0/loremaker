@@ -83,7 +83,7 @@ test('one key across three views',async({fixture:studio})=>{
   await expect(page.getByRole('region',{name:'Outgoing relations'})).toContainText('Weight 4');
   await click('Open in Wiki');
   const article=page.getByRole('article');
-  await expect(article).toContainText('Weapons');
+  await expect(article.getByTitle(/^Weapons · /)).toBeVisible();
   await article.getByRole('button',{name:'Edit',exact:true}).click();
   await page.evaluate(()=>{(window as any).scriptExecutions=0});
   const source='# History\n<script>window.scriptExecutions++</script>\n<img src=x onerror="window.scriptExecutions++">';
@@ -502,7 +502,7 @@ test('node, list and canvas menus target the caller and list scope clamps paging
     parent:'a',category:i===0?'more':'items',order:i+1})));
   await expect(button('Child 0')).toBeVisible();
   const canvas=page.locator('.la-canvas');
-  await canvas.click({button:'right',position:{x:100,y:20}});
+  await canvas.click({button:'right',position:{x:100,y:110}});
   await page.getByRole('menuitem',{name:'Create entity'}).click();
   await expect(input('Entity name')).toHaveValue('');
   await click('Cancel');await click('Discard');
@@ -591,22 +591,24 @@ test('canvas offers both create actions and retains a new entity at its board po
   await expect(page.getByRole('heading',{name:'Placed'})).toBeVisible();
   await click('Close inspector');
   const position=async()=>{const r=(await button('Placed').boundingBox())!;return [r.x+r.width/2,r.y+r.height/2]};
+  // The board shifts back as the inspector leaves.
+  await expect.poll(async()=>Math.abs((await position())[0]-rect.x-point.x)).toBeLessThan(2);
   const [x,y]=await position();
-  expect(Math.abs(x-rect.x-point.x)).toBeLessThan(2);
   expect(Math.abs(y-rect.y-point.y)).toBeLessThan(2);
   const expected=[(x-origin.x)/1.15,(y-origin.y)/1.15];
   await click('Wiki');await click('Graph');
   const [left,top]=await position();
   const now=(await world.boundingBox())!;
-  expect(Math.abs(left-now.x-expected[0])).toBeLessThan(2);
-  expect(Math.abs(top-now.y-expected[1])).toBeLessThan(2);
+  // The zoom level also survives the change of view.
+  expect(Math.abs((left-now.x)/1.15-expected[0])).toBeLessThan(2);
+  expect(Math.abs((top-now.y)/1.15-expected[1])).toBeLessThan(2);
   await button('Placed').press('Shift+F10');
   await page.getByRole('menuitem',{name:'Locate in graph'}).click();
   await click('Close inspector');
-  const located=(await world.boundingBox())!;
-  const [afterX,afterY]=await position();
-  expect(Math.abs(afterX-located.x-expected[0])).toBeLessThan(2);
-  expect(Math.abs(afterY-located.y-expected[1])).toBeLessThan(2);
+  await expect.poll(async()=>{
+    const located=(await world.boundingBox())!,[afterX,afterY]=await position();
+    return Math.hypot((afterX-located.x)/1.15-expected[0],(afterY-located.y)/1.15-expected[1]);
+  }).toBeLessThan(2);
 });
 
 for(const collection of ['list','map']){

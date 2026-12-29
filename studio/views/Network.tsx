@@ -106,7 +106,10 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
       touched=now;
     });
     const off=layout.subscribe(wake);
-    const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(wake);
+    const observer=typeof ResizeObserver==='undefined'?undefined:new ResizeObserver(()=>{
+      camera.resize(surface.current!.clientWidth,surface.current!.clientHeight);
+      wake();
+    });
     observer?.observe(surface.current!);
     wake();
     return ()=>{off();free();observer?.disconnect();cancelAnimationFrame(frame)};

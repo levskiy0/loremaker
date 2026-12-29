@@ -180,7 +180,7 @@ test('a saved reference attribute opens the other project and invalid data stays
         .toEqual({legacy:'seat',upstream:{project:'b',id:'seat'}});
       await click('Close inspector');
       await page.locator('[data-entity="seat"]').first().click();
-      await expect(page.getByTitle(/ · Default · /).filter({hasText:'Base'})).toBeVisible();
+      await expect(page.getByTitle(/^Base · Default · /)).toBeVisible();
       await click('Destination');
       await expect(page.getByRole('dialog')).toContainText('Destination');
       await click('Close');

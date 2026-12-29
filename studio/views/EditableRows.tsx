@@ -8,7 +8,7 @@ import '../kit/grid.css';
 import {DefinitionPicker,useNames,useSchema} from '../schema/controls';
 import {optionKey,optionName} from '../schema/model';
 import {readDocument,type Ref,type Summary,type ResponseFor} from '../host';
-import {More,useRequest,useWindow,useWorkspace} from '../entities/data';
+import {More,useRequest,useWindow,useWorkspace,useLabels} from '../entities/data';
 import {entity,type Entity} from '../entities/Drafts';
 import {formatValue} from '../entities/Presentation';
 import {Reference,resolveType} from '../entities/Fields';
@@ -83,6 +83,7 @@ export function EditableRows({parent,view,columns:configured,compact=false}:Prop
   const options=fields.data?.items.map(binding)??[];
   const cols:Binding[]=bindings??[nameColumn,...(standalone?[categoryColumn]:[]),...options,...(!standalone?[orderColumn]:[])];
   const columns=cols.filter(c=>!hidden.includes(keyOf(c)));
+  const labelOf=useLabels(fields.data?.items.flatMap(({values})=>Object.values(values).map(value=>value.value))??[]);
   const main=narrow?columns.slice(0,2):columns;
   const details=narrow?columns.slice(2):[];
   const dirty=!!(cell||paste);
@@ -247,7 +248,7 @@ export function EditableRows({parent,view,columns:configured,compact=false}:Prop
       const options=field?.options?.map(o=>({id:optionKey(o),name:optionName(o)}));
       const active=cursor.id===id&&cursor.key===key;
       const Tag=detail?'div':'td';
-      const display=resolved?.multiple?'Edit multiple links':resolved?.review?'Needs review':formatValue(value,resolved?.original??field,data?.types);
+      const display=resolved?.multiple?'Edit multiple links':resolved?.review?'Needs review':labelOf(value)??formatValue(value,resolved?.original??field,data?.types);
       return <Tag key={key} role="gridcell" aria-label={label} tabIndex={active?0:-1} data-col={key} data-id={id}
         onKeyDown={keyDown} onFocus={()=>activate({id,key})}
         onClick={e=>{

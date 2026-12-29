@@ -5,7 +5,7 @@ import {builtin,isColumns} from './rowModel';
 import * as Popover from '@radix-ui/react-popover';
 import type {Ref,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
-import {More,useRequest} from '../entities/data';
+import {More,useLabels,useRequest} from '../entities/data';
 import {formatValue} from '../entities/Presentation';
 import type {RowWindow} from './anchors';
 import type {Column} from './registry';
@@ -33,7 +33,16 @@ export function useRowPage(source:Source,client:SessionClient){
   const mismatch=!!seek&&!trail.length&&!!page?.data&&page.data.items[0]?.ref.id!==seek;
   const next=mismatch?undefined:page?.data?.next;
   const jump=(value?:string)=>{setHistory(undefined);move({seek:value?.trim()||undefined,descending})};
-  return {rows:mismatch?[]:page?.data?.items??[],key:key+':'+trail.length,total:page?.data?.total,seek,descending,jump,
+  // Search by name inside this container. An exact ID still works.
+  async function find(text:string){
+    const wanted=text.trim();
+    if(!wanted)return jump();
+    const found=await client.query({type:'search',text:wanted,limit:49}).catch(()=>undefined);
+    const item=found?.items.find(({name,parent,category})=>name?.toLowerCase().includes(wanted.toLowerCase())&&
+      (!source.parent||parent===source.parent)&&(!source.category||category===source.category));
+    jump(item?.ref.id??wanted);
+  }
+  return {find,rows:mismatch?[]:page?.data?.items??[],key:key+':'+trail.length,total:page?.data?.total,seek,descending,jump,
     loading:!page&&!wrong&&!lookup?.error,
     error:wrong||mismatch||lookup?.error?'Row unavailable in this container.':page?.error?'Rows unavailable. Return to the first page.':undefined,
     reverse:()=>move({descending:!descending}),reset:()=>move({}),
@@ -44,8 +53,8 @@ type Page=ReturnType<typeof useRowPage>;
 export function RowNavigation({page,compact}:{page:Page,compact?:boolean}){
   const [id,set]=useState('');
   return <div className="lr-nav">
-    <form onSubmit={event=>{event.preventDefault();page.jump(id)}}>
-      <input type="search" className="lk-input" aria-label="Jump to row by ID" placeholder="Row ID" value={id} onChange={e=>set(e.target.value)}/>
+    <form onSubmit={event=>{event.preventDefault();void page.find(id)}}>
+      <input type="search" className="lk-input" aria-label="Find row by name" placeholder="Find row" value={id} onChange={e=>set(e.target.value)}/>
       <Button type="submit" variant="icon" title="Find row" aria-label="Find row"><LocateFixed size={14}/></Button>
     </form>
     <Button variant="icon" title="Reverse order" aria-label="Reverse order" aria-pressed={!!page.descending}
@@ -66,10 +75,11 @@ function Cells({row,rows,columns}:{row:Summary,rows:Summary[],columns:Column[]})
   const keys=columns.filter(c=>!builtin(c)&&c.type!=='relation').slice(0,4).map(c=>c.key);
   const fields=useRequest(owner&&keys.length?
     {type:'editFields',owner,keys,ids:rows.filter(r=>r.category===owner).map(r=>r.ref.id),compact:true}:undefined);
+  const label=useLabels(fields?.data?.items.flatMap(({values})=>Object.values(values).map(value=>value.value))??[]);
   return fields?.data?.items.map(({field,values,ref})=>{
     const column=columns.find(c=>c.key===field.key&&(!c.origin||c.origin===ref.id));
     if(!column)return null;
-    return <code key={field.key} title={column.label}>{formatValue(values[row.ref.id]?.value,field,fields.data!.types)}</code>;
+    return <code key={field.key} title={column.label}>{label(values[row.ref.id]?.value)??formatValue(values[row.ref.id]?.value,field,fields.data!.types)}</code>;
   });
 }
 
@@ -91,8 +101,11 @@ export function Rows({parent,client,onSelect,columns,collapsed=false,onWindow,po
   useLayoutEffect(()=>{
     onWindow?.({visible,top,descending:page.descending,collapsed:folded,total:page.seek?undefined:page.total});
   },[JSON.stringify(visible),top,page.descending,folded,page.total]);
-  function jump(id:string){fold(false);page.jump(id);showPorts(false)}
   const links=ports;
+  const shownPorts=show?links.slice(offset,offset+pageSize):[];
+  const named=useRequest(shownPorts.length?{type:'page',ids:[...new Set(shownPorts.flatMap(p=>[p.ref.id,p.target]))].slice(0,100)}:undefined);
+  const nameOf=(id:string)=>named?.data?.items.find(item=>item.ref.id===id)?.name??id;
+  function jump(id:string){fold(false);page.jump(id);showPorts(false)}
   const count=(slot:string)=>new Set(links.filter(port=>port.slot===slot).map(p=>p.edge)).size;
   const caption=folded?count('header')+' links':'↑ '+count('top')+' · ↓ '+count('bottom')+' · '+count('row')+' here';
   return <section className="lr-rows" data-row-parent={parent.id} onWheel={e=>e.stopPropagation()}
@@ -107,9 +120,9 @@ export function Rows({parent,client,onSelect,columns,collapsed=false,onWindow,po
         </Button></Popover.Trigger>
         <Popover.Portal><Popover.Content className="lk-kit lk-menu lr-ports" sideOffset={4} collisionPadding={10}>
           <Pager offset={offset} total={links.length} onChange={setOffset} label="endpoints"/>
-          {links.slice(offset,offset+pageSize).map(port=><Button key={port.edge+'/'+port.ref.id+'/'+port.side}
+          {shownPorts.map(port=><Button key={port.edge+'/'+port.ref.id+'/'+port.side}
             onClick={()=>jump(port.ref.id)}>
-            {port.slot} · {port.side} · {port.ref.id} · {port.edge} → {port.target}
+            {port.side==='source'?nameOf(port.ref.id)+' → '+nameOf(port.target):nameOf(port.edge.split('/')[0])+' → '+nameOf(port.ref.id)}
           </Button>)}
         </Popover.Content></Popover.Portal>
       </Popover.Root>}
@@ -117,7 +130,7 @@ export function Rows({parent,client,onSelect,columns,collapsed=false,onWindow,po
     {!folded&&<>
       <div data-row-scroll ref={scroller} onScroll={e=>setScroll(e.currentTarget.scrollTop)}>
         {rows.map(row=><button type="button" key={row.ref.id} data-row-id={row.ref.id} aria-label={'Row '+(row.name??row.ref.id)+' · '+row.ref.id}
-          title={(row.name??row.ref.id)+' · '+row.ref.id} onClick={()=>onSelect(row.ref.id)}>
+          title={row.name??row.ref.id} onClick={()=>onSelect(row.ref.id)}>
           <span>{row.name??row.ref.id}</span>
           {cells?.some(c=>builtin(c)&&c.key==='order')&&<code>{row.order}</code>}
           {editable&&cells&&<Cells columns={cells} row={row} rows={rows}/>}

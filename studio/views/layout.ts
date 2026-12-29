@@ -14,6 +14,14 @@ export type View={x:number,y:number,scale:number,touched:boolean};
 // it, the scene keeps itself in frame.
 export class Camera extends Signal{
   view:View={x:0,y:0,scale:1,touched:false};
+  private size?:{width:number,height:number};
+  // An opened inspector covers part of the board. Keep the rest where it was.
+  resize(width:number,height:number){
+    const old=this.size;
+    this.size={width,height};
+    if(!old||!this.view.touched)return;
+    this.set({x:this.view.x+(old.width-width)/2,y:this.view.y+(old.height-height)/2});
+  }
   set(next:Partial<View>){
     const view={...this.view,...next};
     if(![view.x,view.y,view.scale].every(Number.isFinite))return;

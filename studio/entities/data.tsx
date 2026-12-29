@@ -1,6 +1,6 @@
 import {createContext,useContext,useEffect,useState} from 'react';
 import type {Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
-import {useSchema} from '../schema/controls';
+import {useSchema,useNames} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Drafts} from './Drafts';
@@ -120,4 +120,23 @@ export function useFaces(ids:string[]){
   const second=useRequest(editable&&ids.length>100?{type:'faces',ids:ids.slice(100,200)}:undefined);
   return {faces:new Map([...(first?.data?.items??[]),...(second?.data?.items??[])].map(item=>[item.ref.id,item])),
     loading:editable&&(ids.length>0&&!first||ids.length>100&&!second)};
+}
+
+export const recordId=/^(?:cat|ent)-[0-9a-f]{8}-[0-9a-f-]{27}$/;
+// Values can point at records by reference or by a bare ID. People read names.
+export function useLabels(values:unknown[]) {
+  const {project,editable}=useSchema();
+  const target=(value:unknown)=>typeof value==='string'?value:
+    value&&typeof value==='object'&&'id' in value&&'project' in value&&value.project===project&&typeof value.id==='string'?value.id:undefined;
+  const ids=[...new Set(values.flatMap(value=>{
+    const id=target(value);
+    return id&&(typeof value!=='string'||recordId.test(id))?[id]:[];
+  }))].slice(0,50);
+  const categories=useNames('category',ids.filter(id=>id.startsWith('cat-')));
+  const pages=useRequest(editable&&ids.length?{type:'page',ids}:undefined);
+  const names=new Map(pages?.data?.items.flatMap(item=>item.name?[[item.ref.id,item.name] as const]:[]));
+  return (value:unknown)=>{
+    const id=target(value);
+    return id===undefined||!ids.includes(id)?undefined:names.get(id)??categories.get(id);
+  };
 }

@@ -75,9 +75,9 @@ dialog::backdrop{background:#07091080}
   .ls-name span{max-width:none}
   .ls-dock .ls-name{min-width:0;padding-inline:4px 10px}
   .ls-tools{position:static;gap:0}
-  .ls-tools .lk-button,.ls-tools .lk-icon{min-width:40px;min-height:38px;padding:0 6px}
-  .ls-tools :is([aria-label=Cohorts],[aria-label=Workspace]){display:none}
+  .ls-tools .lk-button,.ls-tools .lk-icon{width:auto;min-width:37px;min-height:38px;padding:0 6px}
   .ls-modes,.ls-tools [aria-label=Create]{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom))}
+  .la-step{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 118px)}
   .ls-modes{left:8px;min-height:52px;border-radius:14px;padding:5px}
   .ls-modes .lk-button{min-height:42px;padding-inline:13px;border-radius:10px}
   .ls-modes svg{display:block}
@@ -96,12 +96,14 @@ dialog::backdrop{background:#07091080}
   .ls-shell .lk-toast{bottom:80px}
 }
 @container main (max-width:365px){
+  .ls-tools .lk-button,.ls-tools .lk-icon{min-width:32px;padding:0 4px}
+  .ls-dock .ls-name{display:none}
   .ls-modes svg{display:none}
 }
 @media(max-width:770px){
   .ls-shell[data-inspect=true]{display:grid;grid-template:minmax(0,1fr) minmax(0,58dvh)/minmax(0,1fr)}
   .ls-shell[data-inspect=true]:has(.la-editor){grid-template-rows:minmax(0,1fr) minmax(0,84dvh)}
-  .ls-shell[data-inspect=true] :is(.ls-modes,.la-rail,.la-zoom,.la-scope,.la-stats,.ls-tools [aria-label=Create]){display:none}
+  .ls-shell[data-inspect=true] :is(.la-step,.la-rail,.la-zoom,.la-scope,.la-stats,.ls-tools [aria-label=Create]){display:none}
   .ls-shell[data-inspect=true] .la-inspector{
     position:relative;z-index:5;width:100%;height:auto;min-height:0;border:0;border-top:1px solid #454b59;
     border-radius:18px 18px 0 0;overflow:hidden;box-shadow:0 -10px 34px #0006;
