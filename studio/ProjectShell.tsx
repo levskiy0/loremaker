@@ -1,13 +1,14 @@
 import {useEffect, useRef, useState} from 'react';
-import {ArrowLeft, BookOpen, Check, Command, FolderOpen, FolderPlus, Network, Pencil, Search, X} from 'lucide-react';
+import {ArrowLeft, Boxes, BookOpen, Check, Command, FolderOpen, FolderPlus, Network, Pencil, Search, X} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Dialog, Drawer, Toast} from './kit/Overlays';
 import {Feedback} from './kit/Collection';
+import {Schema} from './schema/Schema';
 import {Catalog} from './kit/Catalog';
 import {readDocument,type SessionClient,type Manifest,type Page,type Summary} from './host';
 
-type Editor={kind:'project'|'category',base:string,project:string,name:string};
+type Editor={kind:'project'|'category'|'schema',base:string,project:string,name:string};
 type Action={id:string,name:string,run:()=>void};
 function Commands({actions,close}:{actions:Action[],close:()=>void}) {
   const [query,setQuery]=useState('');
@@ -47,7 +48,6 @@ function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClien
   const [error,setError]=useState('');
   const writable=useRef(editable);
   writable.current=editable;
-  const rename=editor.kind==='project';
   const dirty=name.trim()!==editor.name;
   const form=useRef<HTMLInputElement>(null);
   useEffect(()=>{
@@ -73,8 +73,7 @@ function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClien
       // Always use the revision observed when opening the form. A newer
       // manifest can refresh the workspace, never this unsaved draft.
       const {project,base}=editor;
-      const doc=rename?await readDocument(client,{project,id:project},base):
-        {lore:2 as const,id:'cat-'+crypto.randomUUID(),kind:'category',body:''};
+      const doc=await readDocument(client,{project,id:project},base);
       const review=await client.preview([{op:'put',doc:{...doc,name:name.trim()}}],base);
       if(review.counts.blocking||review.counts.review) throw Error('REVIEW_REQUIRED');
       if(!writable.current)throw Error('ACCESS_DENIED');
@@ -87,11 +86,11 @@ function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClien
       setBusy(false);
     }
   }
-  return <Drawer open title={rename?'Rename project':'Create category'} icon={rename?Pencil:FolderPlus}
+  return <Drawer open title="Rename project" icon={Pencil}
     action={busy?'Saving…':'Save'} disabled={!editable||busy||!dirty||!name.trim()}
     error={!busy&&!editable?'Saving is paused. Check project access and wait for the latest revision.':error}
     onOpenChange={()=>{if(!busy)close()}} onSubmit={submit} dirty={dirty}>
-    <Field label={rename?'Project name':'Category name'} htmlFor="record-name">
+    <Field label="Project name" htmlFor="record-name">
       <input data-initial-focus ref={form} id="record-name" className="lk-input" value={name}
         onChange={event=>setName(event.target.value)} readOnly={busy} required/>
     </Field>
@@ -182,7 +181,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     catch{setNotice('Could not open the project. Choose a valid LORE folder containing project.md.')}
   }
   const actions:Action[]=[
-    ...(editable?[{id:'category',name:'Create category',run:()=>edit('category')},{id:'rename',name:'Rename project',run:()=>edit('project')}]:[]),
+    ...(editable?[{id:'category',name:'Create category',run:()=>edit('category')},{id:'rename',name:'Rename project',run:()=>edit('project')},{id:'schema',name:'Schema',run:()=>edit('schema')}]:[]),
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
@@ -227,6 +226,7 @@ export function ProjectShell({client}:{client:SessionClient}){
           <Search size={16}/><input type="search" aria-label="Search entities" placeholder="Search entities" value={search}
             onChange={event=>{setSearch(event.target.value);setCursor(null);setError('')}}/>
         </label>}
+        {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
         <Button variant="icon" aria-label="Commands" title="Commands (⌘ K / Ctrl K)" ref={trigger}
           onClick={()=>setCommands(true)}><Command size={17}/></Button>
       </div>
@@ -254,11 +254,12 @@ export function ProjectShell({client}:{client:SessionClient}){
       {item&&<Inspector item={item} close={()=>setSelected(undefined)}/>}
     </section>}
     {commands&&<Commands actions={actions} close={()=>setCommands(false)}/>}
-    {editor&&<ProjectEditor client={client} editor={editor} editable={editable} close={()=>setEditor(undefined)}
-      saved={next=>{
-        setEditor(undefined);
-        setNotice(editor.kind==='project'?'Project renamed':'Created category “'+next+'”');
-      }}/>}
+    {editor&&(editor.kind==='project'?
+      <ProjectEditor client={client} editor={editor} editable={editable} close={()=>setEditor(undefined)}
+        saved={()=>{setEditor(undefined);setNotice('Project renamed')}}/>:
+      <Schema client={client} project={editor.project} base={editor.base} create={editor.kind==='category'}
+        editable={editable} close={()=>setEditor(undefined)}
+        saved={notice=>{setEditor(undefined);setNotice(notice)}}/>)}
     {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}
   </main>;
 }

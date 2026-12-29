@@ -1,0 +1,283 @@
+import {test,expect} from './session';
+import {join} from 'node:path';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import type {Page} from 'playwright/test';
+const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
+
+function controls(page:Page) {
+  const button=(name:string)=>page.getByRole('button',{name,exact:true});
+  const input=(name:string)=>page.getByRole('dialog').getByLabel(name,{exact:true});
+  const choose=async(label:string,name:string)=>{
+    await page.getByRole('combobox',{name:label,exact:true}).click();
+    await page.getByRole('option',{name,exact:true}).click();
+  };
+  const click=async(name:string)=>button(name).click({timeout:5000});
+  return {button,click,choose,input};
+}
+
+test('Money from within a new product',async({fixture:studio})=>{
+  const {page,root}=studio;
+  const {revisionFor}=require('../../core/v2/commit.cjs');
+  const {sha}=require('../../core/v2/recovery.cjs');
+  const {button,click,input,choose}=controls(page);
+  const docs=async()=>Promise.all((await studio.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
+  const fixture={
+    revisionAfterCancel:async()=>revisionFor(await Promise.all((await studio.markdownFiles()).map(async path=>
+      [path,sha(await readFile(join(root,path)))]))),
+    typeCount:async(name:string)=>(await docs()).filter(d=>d.kind==='type'&&d.name.toLowerCase()===name).length
+  };
+  await click('Create category');
+  await input('Category name').fill('Product');
+  await click('Add field');
+  const callerName=input('Field name');
+  await callerName.fill('Purchase price');
+  await click('New type');
+  await input('Type name').fill('Money');
+  await click('Add field');
+  await input('Field name').fill('Currency');
+  await choose('Field type','Enum');
+  await input('Options').fill('USD,EUR,GBP');
+  await input('Options').press('Enter');
+  await click('Apply field');
+  await click('Add field');
+  await input('Field name').fill('Amount');
+  await choose('Field type','Decimal');
+  await input('Precision').fill('2');
+  await click('Apply field');
+  await button('Move Amount up').press('Enter');
+  await input('Validation').check();
+  await expect(page.getByRole('switch',{name:'Unique'})).toHaveCount(0);
+  await click('Edit Amount');
+  await input('Minimum').fill('0');
+  await click('Apply field');
+  await input('Appearance').check();
+  await input('Display template').fill('{amount} {currency}');
+  await input('Sample Amount').fill('1250.00');
+  await choose('Sample Currency','USD');
+  const preview=page.getByRole('status',{name:'Display preview'});
+  await expect(preview).toHaveText('1,250.00 USD');
+  await input('Display template').fill('{amount.constructor()}');
+  await expect(button('Use type')).toBeDisabled();
+  await input('Display template').fill('{amount} {currency}');
+  await click('Use type');
+  await expect(callerName).toHaveValue('Purchase price');
+  await expect(button('New type')).toBeFocused();
+  await click('Apply field');
+  await click('Add field');
+  await callerName.fill('Selling price');
+  await choose('Field type','Money');
+  await click('Apply field');
+  const beforeReview=await fixture.revisionAfterCancel();
+  await click('Review changes');
+  await expect(button('Confirm changes')).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(button('Review changes')).toBeFocused();
+  expect(await fixture.revisionAfterCancel()).toBe(beforeReview);
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await fixture.typeCount('money')).toBe(1);
+  const documents=await docs(),money=documents.find(d=>d.kind==='type');
+  expect(money.attributes).toMatchObject([{key:'amount',type:'decimal',precision:2,min:'0'},{key:'currency',type:'enum',options:['USD','EUR','GBP']}]);
+  const product=documents.find(d=>d.kind==='category');
+  expect(product.attributes).toMatchObject([{key:'purchase_price',type:money.id},{key:'selling_price',type:money.id}]);
+  await click('Create category');
+  await input('Category name').fill('Books');
+  await choose('Parent category','Product');
+  await expect(button('Purchase price from Product')).toBeVisible();
+  await click('Purchase price from Product');
+  await expect(input('Category name')).toHaveValue('Product');
+  await page.keyboard.press('Escape');
+  await expect(input('Category name')).toHaveValue('Books');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog',{name:'Discard changes?'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(input('Category name')).toHaveValue('Books');
+  await click('Cancel');
+  await click('Discard');
+  expect(await docs()).toEqual(documents);
+});
+
+test('Weapons fields reach Swords without rewriting values, with paged warnings',async({fixture})=>{
+  const {page,root}=fixture;
+  const {button,click,input,choose}=controls(page);
+  const put=async(kind:string,id:string,name:string,extra={})=>{
+    const doc={lore:2,kind,id,name,body:'Keep this article.\n',...extra};
+    const file=join(root,pathFor(doc));
+    await mkdir(join(file,'..'),{recursive:true});
+    await writeFile(file,formatDoc(doc));
+    return file;
+  };
+  await put('category','weapons','Weapons');
+  const swords=await put('category','swords','Swords',{parent:'weapons'});
+  const files=await Promise.all(Array.from({length:55},(_,i)=>put('entity','s-'+i,'Sword '+i,{category:'swords'})));
+  files.push(swords);
+  const snapshot=()=>Promise.all(files.map(file=>readFile(file,'utf8')));
+  const original=await snapshot();
+  await expect(button('Sword 0')).toBeVisible();
+  await click('Schema');
+  await click('Weapons');
+  await click('Add field');
+  await input('Field name').fill('Damage');
+  await choose('Field type','Integer');
+  await input('Required').check();
+  await click('Apply field');
+  await click('Review changes');
+  await expect(page.getByRole('heading',{name:/55 value warnings/})).toBeVisible();
+  await click('Next usages');
+  await expect(page.getByText('51–57 of 57')).toBeVisible();
+  await expect(page.getByText(/s-9\.md/)).toBeVisible();
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await click('Schema');
+  await click('Swords');
+  await expect(button('Damage from Weapons')).toBeVisible();
+  expect(await snapshot()).toEqual(original);
+});
+
+test('search finds a late type and identifies duplicate labels without scanning entity details',async({fixture})=>{
+  const {page,root}=fixture;
+  const {click,input}=controls(page);
+  const folder=join(root,'types');
+  await mkdir(folder);
+  for(let start=0;start<1002;start+=50){
+    await Promise.all(Array.from({length:Math.min(50,1002-start)},(_,offset)=>{
+      const n=start+offset,id='type-'+String(n).padStart(4,'0');
+      return writeFile(join(folder,id+'.md'),formatDoc({lore:2,kind:'type',id,name:n>=1000?'Late type':'Shared',body:''}));
+    }));
+  }
+  const sentinel=join(root,'categories','products');
+  await mkdir(join(sentinel,'objects'),{recursive:true});
+  await writeFile(join(sentinel,'category.md'),formatDoc({lore:2,kind:'category',id:'products',name:'Products',body:''}));
+  await writeFile(join(sentinel,'objects','ready.md'),formatDoc({lore:2,kind:'entity',category:'products',id:'ready',name:'Ready',body:''}));
+  await click('Ready');
+  await click('Schema');
+  await input('Data types').check();
+  await input('Search').fill('Late type');
+  const matches=page.getByRole('button',{name:'Late type'});
+  await expect(matches).toHaveCount(2);
+  await expect(matches.first()).toContainText('type-1000');
+  await expect(matches.last()).toContainText('type-1001');
+  await input('Categories').check();
+  await click('Products');
+  await click('Add field');
+  await input('Field name').fill('Quote');
+  await page.getByRole('combobox',{name:'Field type'}).click();
+  await page.getByRole('searchbox',{name:'Search Field type'}).fill('Late type');
+  await page.getByRole('option',{name:'Late type'}).filter({hasText:'type-1001'}).click();
+  await click('Apply field');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(parseDoc('categories/products/category.md',await readFile(join(sentinel,'category.md'))).attributes[0].type).toBe('type-1001');
+});
+
+test('relation endpoints, inverse, weight and typed edge fields persist through nested menus',async({fixture})=>{
+  const {page,root}=fixture;
+  const {click,input,choose,button}=controls(page);
+  await page.setViewportSize({width:390,height:844});
+  await click('Create category');
+  await input('Category name').fill('Teams');
+  await click('Save');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await click('Schema');
+  await input('Relations').check();
+  await click('New relation');
+  await input('Relation name').fill('Supports');
+  await input('Inverse label').fill('Supported by');
+  for(const label of ['Source','Target']){
+    await choose(label,'Teams');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('combobox',{name:label})).toBeFocused();
+  }
+  await input('4').check();
+  await click('Add field');
+  await input('Field name').fill('Reviewers');
+  await choose('Field type','List');
+  await choose('List item type','Map');
+  await choose('Map value type','Reference');
+  await choose('Target categories','Teams');
+  await page.keyboard.press('Escape');
+  await click('Apply field');
+  await expect(button('Edit Reviewers')).toContainText('List of Map of Reference');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const docs=await Promise.all((await fixture.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
+  const teams=docs.find(d=>d.kind==='category').id;
+  expect(docs.find(d=>d.kind==='relation')).toMatchObject({inverse:'Supported by',source:[teams],target:[teams],weight:4,
+    attributes:[{name:'Reviewers',type:'list',items:{type:'map',values:{type:'reference',target:[teams]}}}]});
+});
+
+test('bundles, child rules and renderer persist, collisions block confirmation',async({fixture})=>{
+  const {page,root}=fixture;
+  const {click,input,choose,button}=controls(page);
+  await click('Schema');
+  await input('Bundles').check();
+  await click('New bundle');
+  await input('Bundle name').fill('Stats');
+  await click('Add field');
+  await input('Field name').fill('Speed');
+  await choose('Field type','Integer');
+  await input('Default').fill('10');
+  await click('Apply field');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await click('Create category');
+  await input('Category name').fill('Ships');
+  await choose('Bundles','Stats');
+  await page.keyboard.press('Escape');
+  await expect(button('Speed from Stats')).toBeVisible();
+  await input('Restrict child categories').check();
+  await choose('Renderer','Card');
+  await click('Add field');
+  await input('Field name').fill('Speed');
+  await click('Apply field');
+  await click('Review changes');
+  await expect(page.getByRole('heading',{name:/Blocking errors/})).toBeVisible();
+  await expect(button('Confirm changes')).toBeDisabled();
+  expect(await fixture.markdownFiles()).toHaveLength(2);
+  await click('Cancel');
+  await click('Remove Speed');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const docs=await Promise.all((await fixture.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
+  const stats=docs.find(d=>d.kind==='field');
+  expect(stats.attributes[0]).toMatchObject({name:'Speed',type:'integer',default:10});
+  expect(docs.find(d=>d.kind==='category')).toMatchObject({bundles:[stats.id],allowedChildren:[],renderer:'card'});
+});
+
+test('discarding an inline caller removes its private types, not a sibling draft',async({fixture})=>{
+  const {page}=fixture;
+  const {click,input,choose,button}=controls(page);
+  await click('Create category');
+  await input('Category name').fill('Store');
+  await click('Add field');
+  await input('Field name').fill('Kept');
+  await choose('Field type','Integer');
+  await input('Default').fill('10');
+  await click('Apply field');
+  await click('Add field');
+  await input('Field name').fill('Discarded');
+  await click('New type');
+  await input('Type name').fill('Temporary');
+  await click('Use type');
+  await click('Cancel');
+  await click('Discard');
+  await click('Edit Kept');
+  await expect(input('Default')).toHaveValue('10');
+  await page.getByRole('combobox',{name:'Field type'}).click();
+  await expect(page.getByRole('option',{name:'Temporary'})).toHaveCount(0);
+  await page.getByRole('option',{name:'Text',exact:true}).click();
+  await expect(input('Default')).toHaveValue('');
+  await input('Field name').fill('Renamed');
+  await expect(input('Field key')).toHaveValue('kept');
+  await click('Apply field');
+  await expect(button('Edit Renamed')).toContainText('Text');
+  await click('Review changes');
+  await click('Confirm changes');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await fixture.markdownFiles()).toHaveLength(2);
+});

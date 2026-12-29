@@ -951,3 +951,97 @@ test('draining the final restricted delta releases its slot without another minu
   assert.equal((await reader.query({ type: 'page' })).items[0].name, 'Last change');
   off();
 });
+
+test('definition pages are fresh, grant and query bound, and contain only stable summaries', async t => {
+  const f = fixture(t, [
+    ...Array.from({ length: 53 }, (_, n) => doc('category', 'c-' + n)),
+    doc('category', 'last', { name: 'Щука', parent: 'c-0', body: 'Private' }),
+    doc('type', 'cost'), doc('field', 'bundle'), doc('relation', 'buys'),
+    entity('apple', { category: 'last' })
+  ]);
+  const session = await f.open();
+  const q = { type: 'definitions', kind: 'category' };
+  await assert.rejects(session.query(q), { code: 'INDEX_PENDING' });
+  await session.ready();
+  const first = await session.query(q);
+  assert.equal(first.items.length, 50);
+  assert.equal(first.complete, false);
+  const tail = await session.query({ ...q, cursor: first.next });
+  assert.equal(tail.complete, true);
+  assert.equal(tail.next, null);
+  assert.equal(new Set([...first.items, ...tail.items].map(item => item.ref.id)).size, 54);
+  assert.deepEqual(tail.items.at(-1), { ref: ref('last'), name: 'Щука', parent: 'c-0' });
+  assert.deepEqual((await session.query({ ...q, text: 'щук' })).items, tail.items.slice(-1));
+  assert.deepEqual((await session.query({ ...q, ids: ['last','apple'] })).items, tail.items.slice(-1));
+  for (const kind of ['type','field','relation']) assert.equal((await session.query({ ...q, kind })).items.length, 1);
+  await assert.rejects(session.query({ ...q, kind: 'entity' }), { code: 'INVALID_QUERY' });
+  for (const overrides of [{ kind: 'type' }, { limit: 1 }, { text: 'Щука' }]) {
+    await assert.rejects(session.query({ ...q, ...overrides, cursor: first.next }), { code: 'CURSOR_EXPIRED' });
+  }
+  f.profile.epoch++;
+  await assert.rejects(session.query({ ...q, cursor: first.next }), { code: 'CURSOR_EXPIRED' });
+  const { next } = await session.query(q);
+  f.write(doc('category', 'added'));
+  await session.verify();
+  await assert.rejects(session.query({ ...q, cursor: next }), { code: 'CURSOR_EXPIRED' });
+  for (const change of [{ allowedFields: ['name'] }, { operations: ['read'] },
+    { allowedDocuments: { shop: ['last'] } }, { allowedCategories: ['last'] }, { audiences: ['public'] }]) {
+    const restricted = await f.open({ ...f.profile, ...change });
+    for (const text of ['Щука','unknown']) {
+      await assert.rejects(restricted.query({ ...q, text }), { code: 'ACCESS_DENIED' });
+    }
+  }
+  f.profile.allowedFields = [];
+  await assert.rejects(session.query({ ...q, cursor: next }), { code: 'ACCESS_DENIED' });
+});
+
+test('preview pages keep the same review and commit only the definition', async t => {
+  const f = fixture(t, [doc('category', 'items'), ...Array.from({ length: 53 }, (_, i) => entity('e-' + i))]);
+  const session = await f.open();
+  await session.ready();
+  const { revision } = await session.query({ type: 'manifest' });
+  const ops = put(doc('category', 'items', { attributes: [{ key: 'a', name: 'A', type: 'integer', required: true }] }));
+  const first = await session.preview(ops, revision);
+  assert.equal(first.review.length, 50);
+  const { dispatch } = require('../core/session.cjs');
+  const tail = await dispatch(session, 'preview', { ops, base: revision, offset: 50, limit: 50 });
+  assert.equal(tail.reviewId, first.reviewId);
+  assert.equal(tail.review.length, 3);
+  assert.equal(tail.preview.length, 4);
+  assert.equal(new Set([...first.review,...tail.review].map(issue => issue.ref.id)).size, 53);
+  for (const page of [{ offset: -1 }, { limit: 101 }]) {
+    await assert.rejects(dispatch(session, 'preview', { ops, base: revision, ...page }), { code: 'INVALID_QUERY' });
+  }
+  await session.commit(first.reviewId);
+  assert.deepEqual((await session.query({ type: 'get', ref: ref('items') })).header.attributes, ops[0].doc.attributes);
+});
+
+test('definition fields include parent and bundle origins without exposing values, late searches continue', async t => {
+  const fields = Array.from({ length: 51 }, (_, i) => ({ name: 'Field ' + i, key: 'f' + i, type: 'integer', default: 42 }));
+  const f = fixture(t, [
+    ...Array.from({ length: 1000 }, (_, n) => doc('category', 'c-' + n)),
+    doc('category', 'weapons', { attributes: fields }),
+    doc('field', 'size', { key: 'size', type: 'integer' }),
+    doc('field', 'measure', { bundles: ['size'] }),
+    doc('category', 'swords', { parent: 'weapons', bundles: ['measure'] })
+  ]);
+  const session = await f.open();
+  await session.ready();
+  const q = { type: 'definitionFields', parent: 'swords' };
+  const first = await session.query(q);
+  assert.equal(first.items.length, 50);
+  const last = await session.query({ ...q, cursor: first.next });
+  assert.equal(last.items.length, 2);
+  const items = [...first.items, ...last.items];
+  assert.deepEqual(items.find(item => item.key === 'f50'), {
+    name: 'Field 50', key: 'f50', type: 'integer', ref: ref('weapons'), origin: 'weapons'
+  });
+  assert.equal(items.find(item => item.key === 'size').ref.id, 'size');
+  const search = { type: 'definitions', kind: 'category', text: 'weapons' };
+  const page = await session.query(search);
+  assert.equal(page.items.length, 0);
+  assert.ok(page.next);
+  assert.deepEqual((await session.query({ ...search, cursor: page.next })).items.map(item => item.ref.id), ['weapons']);
+  f.profile.operations = ['read'];
+  await assert.rejects(session.query(q), { code: 'ACCESS_DENIED' });
+});

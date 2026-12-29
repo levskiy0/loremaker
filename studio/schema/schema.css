@@ -1,0 +1,32 @@
+.ls-schema{overflow-wrap:anywhere}
+.ls-schema h3{font-size:14px;letter-spacing:-.1px;font-weight:560;margin:17px 0 9px}
+.ls-schema p,.ls-schema small,.ls-schema li{font-size:13px;color:var(--lk-muted)}
+.ls-schema p{margin:8px 0 13px}
+.ls-schema small{display:block;font-size:12px;line-height:1.5}
+.ls-schema ul{list-style:none;padding:0;margin-block:8px}
+.ls-schema li{padding:6px 0;border-bottom:1px solid var(--lk-divider);color:var(--lk-secondary)}
+.ls-schema output{display:block;font-size:18px;color:var(--lk-accent);font-variant-numeric:tabular-nums;margin-top:15px}
+.ls-schema .lk-segmented{margin:12px 0 15px}
+.ls-schema .lk-segmented label{padding-inline:6px;flex:1 1 auto;white-space:nowrap}
+.ls-schema .ls-heading,.ls-schema .ls-line,.ls-schema .ls-end{display:flex;align-items:center;gap:8px}
+.ls-schema .ls-heading{justify-content:space-between;margin:10px 0}
+.ls-schema .ls-heading h3{margin:0}
+.ls-schema .ls-line{flex-wrap:wrap;gap:5px 18px;margin:8px 0}
+.ls-schema .ls-end{justify-content:flex-end}
+.ls-schema .ls-end .lk-button{color:var(--lk-accent)}
+.ls-schema .ls-inner{padding-left:12px;border-left:1px solid var(--lk-border);margin-block:8px}
+.ls-schema .ls-section{margin-top:16px;padding-top:6px;border-top:1px solid var(--lk-divider)}
+.ls-schema .ls-definition{gap:2px;flex-wrap:nowrap;margin:0}
+.ls-schema .lk-button.ls-expand{width:100%;justify-content:space-between;text-align:left;padding:9px 5px;color:var(--lk-text)}
+.ls-schema .ls-definition .ls-expand{flex:1}
+.ls-schema .ls-expand svg{color:var(--lk-muted)}
+.ls-schema .ls-warnings h3{color:#f3c48a}
+.ls-schema .lk-error li{color:var(--lk-error)}
+.ls-schema .lk-pages{margin:8px 0}
+.ls-schema .ls-warnings ul{max-height:22dvh;overflow:auto}
+@media(max-width:420px){.ls-schema .lk-segmented label{padding-inline:4px;font-size:12px}}
+/* Keep callers mounted for focus restoration without stacking visible sheets. */
+body>dialog.lk-sheet:has(.ls-schema):has(~dialog.lk-sheet[open]){visibility:hidden}
+body>dialog.lk-sheet:has(.ls-schema):has(~dialog.lk-sheet[open])::backdrop{background:transparent}
+@media(max-width:520px){.ls-tools button[aria-label="Schema"] span{display:none}}
+.lk-options .lk-option-detail{display:block;color:var(--lk-muted);font-size:11px;line-height:1.35}

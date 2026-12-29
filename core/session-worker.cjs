@@ -8,6 +8,7 @@ const { fingerprint } = require('./v2/recovery.cjs');
 const { openIndex, sessionCache } = require('./index/store.cjs');
 const { readScope, compileScope, fail } = require('./query/access.cjs');
 const { page, section, summaries } = require('./query/page.cjs');
+const { definitions, definitionFields, canReadDefinitions } = require('./query/definitions.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
 const { neighbors, impact } = require('./query/graph.cjs');
@@ -101,13 +102,15 @@ function lookup(ref) {
     const result = { revision, item };
     // A raw header can include arbitrary nested references, hidden fields
     // and links. Only an unrestricted editor gets that representation.
-    if (!grant.restricted && grant.allFields && scope.operations.includes('preview')) result.header = header;
+    if (canReadDefinitions(grant, scope)) result.header = header;
     return result;
   });
 }
 
 function read({ type, ...params }) {
   switch (type) {
+    case 'definitionFields': return definitionFields(index, scope, params);
+    case 'definitions': return definitions(index, scope, params);
     case 'search': return search(index, scope, params);
     case 'context': return context(index, scope, params);
     case 'page': return page(index, scope, params);
@@ -122,10 +125,10 @@ function read({ type, ...params }) {
   }
 }
 
-async function write({ type, ops, reviewId }) {
+async function write({ type, ops, reviewId, offset, limit }) {
   if (type === 'preview') {
     review = undefined;
-    const diff = await index.read(() => previewPatch(index, request.revision, ops));
+    const diff = await index.read(() => previewPatch(index, request.revision, ops, { offset, limit }));
     if (!diff.counts.blocking) review = diff;
     // Validation errors may include local paths. Only typed issue data crosses.
     return { ...diff, blocking: diff.blocking.map(({ message, ...issue }) => issue) };

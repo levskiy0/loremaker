@@ -5,9 +5,13 @@ export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null
 export type Header = {lore:2,id:string,kind:string,name?:string,[key:string]:unknown};
 export type Operation = {op:'put',doc:Header & {body:string}} |
   {op:'move',id:string,category:string,parent:string|null} | {op:'remove',id:string,acknowledgeBrokenShortcuts?:boolean};
+export type FieldSummary = {ref:Ref,origin:string,name:string,key:string,type:string};
+export type DefinitionKind = 'category'|'type'|'relation'|'field';
 type Cursor = {cursor?:string|null};
 export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'manifest',retry?:boolean} |
+  ({type:'definitionFields',parent?:string,bundles?:string[]} & Cursor) |
+  ({type:'definitions',kind:DefinitionKind,text?:string,ids?:string[],limit?:number} & Cursor) |
   ({type:'page',category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
   ({type:'search',text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
   {type:'context',text:string,filters?:Record<string,unknown>,asOf?:string,receiver?:string,maxTokens?:number} |
@@ -24,14 +28,15 @@ export type Page<T=Summary> = Result & {items:T[],next:string|null,complete:bool
 type Graph = Result & {nodes:Summary[],edges:{id:string,source:Ref,target:Ref,family:string,type?:string,weight?:number}[],
   paths:Ref[][],next:string|null,complete:boolean,reason?:string,total:number|null};
 type Responses = {
-  manifest:Manifest, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
+  manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
   get:Result & {item:Summary & {kind:string},header?:Header}, section:Omit<Page<string>,'total'>,
   neighbors:Graph,impact:Graph
 };
 export type ResponseFor<Q extends Query> = Responses[Q['type']] & {requestId:string};
+export type Issue = {code:string,ref?:Ref,file?:string,path?:string,raw?:unknown};
 export type Review = {reviewId:string,base:string,touchedPaths:string[],counts:Record<string,number>,
-  blocking:{code:string}[],review:{code:string}[],preview:Ref[]};
+  blocking:Issue[],review:Issue[],preview:Ref[]};
 type Receipt = {revision:string};
 type Launcher = {
   open:()=>Promise<unknown>,home:()=>Promise<boolean>,browser:()=>Promise<unknown>,
@@ -40,7 +45,7 @@ type Launcher = {
 export interface SessionClient {
   desktop?:Launcher;
   query<Q extends Query>(query:Q,signal?:AbortSignal,slot?:string):Promise<ResponseFor<Q>>;
-  preview(ops:Operation[],base:string):Promise<Review>;
+  preview(ops:Operation[],base:string,page?:{offset?:number,limit?:number}):Promise<Review>;
   commit(reviewId:string):Promise<Receipt>;
   cancel(requestId:string):Promise<boolean>;
   subscribe(fn:(event:Delta)=>void):()=>void;
@@ -210,9 +215,9 @@ export async function connectHost():Promise<SessionClient> {
         signal?.removeEventListener('abort',cancel);
       }
     },
-    async preview(ops,base) {
+    async preview(ops,base,page) {
       check(digest(base) && ops.length>0 && ops.length<=100);
-      const value=await call('preview',{ops,base});
+      const value=await call('preview',{...page,ops,base});
       check(record(value) && value.base===base && digest(value.reviewId) && record(value.counts) &&
         typeof value.counts.blocking==='number' && Array.isArray(value.blocking));
       return value as Review;

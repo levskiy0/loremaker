@@ -1,0 +1,125 @@
+import {createContext,useContext,useEffect,useId,useState,type ReactNode,type ComponentProps} from 'react';
+import {createPortal} from 'react-dom';
+import {Button,Combobox,Field,MultiSelect,type Option} from '../kit/Controls';
+import {Confirmation,Drawer,type DrawerProps} from '../kit/Overlays';
+import type {DefinitionKind,Page,SessionClient} from '../host';
+import {asList,type Definition} from './model';
+import './schema.css';
+
+type Context={
+  client?:SessionClient,base:string,project:string,editable:boolean,
+  staged:Definition[],stage:(doc:Definition)=>void,dirty:(id:string,value:boolean)=>void
+};
+export const SchemaContext=createContext<Context>({base:'',project:'',editable:true,staged:[],stage:()=>{},dirty:()=>{}});
+export function useSchema(){return useContext(SchemaContext)}
+export function message(error:unknown) {
+  return /STALE_BASE|CONFLICT|INDEX_PENDING|UNREVIEWED_PATCH|CURSOR_EXPIRED/.test(String(error))?
+    'The project changed. Your draft is still here. Reopen to load the latest version.':
+    'Unavailable. Check your project access and try again.';
+}
+
+// Portal drawers out of the caller's form. The caller stays mounted and the
+// native modal restores its original trigger, including after nested Escape.
+export function Sheet({dirty,onClose,onSubmit,busy,...props}:DrawerProps & {busy?:boolean}){
+  const [confirm,setConfirm]=useState(false);
+  const {dirty:mark}=useSchema();
+  const id=useId();
+  useEffect(()=>{if(dirty)mark(id,true);return ()=>mark(id,false)},[id,mark,dirty]);
+  return createPortal(<>
+    <Drawer {...props} dirty={dirty} open onOpenChange={()=>{if(!busy)dirty?setConfirm(true):onClose()}}
+      onSubmit={event=>{event.stopPropagation();if(!busy)onSubmit?.(event)}}>
+      <div className="ls-schema" inert={busy}>{props.children}</div>
+    </Drawer>
+    {confirm&&<Confirmation title="Discard changes?" action="Discard" onCancel={()=>setConfirm(false)} onConfirm={onClose}>
+      <p>Unsaved changes in this editor will be lost.</p>
+    </Confirmation>}
+  </>,document.body);
+}
+export function TextField({label,value,onChange,initial,error,...props}:{
+  label:string,value?:string|number,onChange:(text:string)=>void,initial?:boolean,error?:string
+}&Omit<ComponentProps<'input'>,'onChange'|'value'>){
+  const id=useId();
+  return <Field label={label} htmlFor={id} error={error}>
+    <input id={id} data-initial-focus={initial||undefined} className="lk-input" value={value??''} onChange={e=>onChange(e.target.value)}
+      aria-invalid={!!error} aria-describedby={error?id+'-error':undefined} {...props}/>
+  </Field>;
+}
+export function Select({label,value,options,onChange}:{label:string,value?:string,options:Option[],onChange:(id:string)=>void}){
+  const id=useId();
+  return <Field label={label} htmlFor={id}>
+    <Combobox id={id} label={label} value={value??''} options={options} onChange={onChange}/>
+  </Field>;
+}
+const option=({name,ref}:Page['items'][number])=>({id:ref.id,name:name??ref.id,detail:ref.id});
+export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
+  const {client,base,editable}=useSchema();
+  const [text,setText]=useState('');
+  const [cursors,setCursors]=useState<(string|null)[]>([null]);
+  const cursor=cursors.at(-1);
+  const [result,setResult]=useState<Page>();
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    setResult(undefined);
+    setError('');
+    if(!client||!enabled||!editable)return;
+    const abort=new AbortController();
+    async function read(session:SessionClient){
+      // Rare matches can fall beyond an empty scan window. Keep the original
+      // cursor in history so Back returns to the preceding *visible* page.
+      let after=cursor;
+      for(let empty=0;!abort.signal.aborted;empty++){
+        const page=await session.query({type:'definitions',kind,text,cursor:after,limit},abort.signal);
+        if(abort.signal.aborted)return;
+        if(page.revision!==base)throw Error('STALE_BASE');
+        if(!text.trim()||page.items.length||!page.next||empty===3){setResult(page);return}
+        after=page.next;
+      }
+    }
+    read(client).catch(e=>{if(!abort.signal.aborted)setError(message(e))});
+    return ()=>abort.abort();
+  },[client,enabled,editable,base,cursor,kind,text,limit]);
+  const next=result?.next;
+  return {items:result?.items??[],text,search:(value:string)=>{setText(value);setCursors([null])},
+    previous:cursor?()=>setCursors(cursors.slice(0,-1)):undefined,
+    next:next?()=>setCursors([...cursors,next]):undefined,
+    status:!editable?'Editing paused.':error||(!result&&client?'Loading…':undefined)};
+}
+export function useNames(kind:DefinitionKind,ids:string[]){
+  const {client,base,editable}=useSchema();
+  const query=JSON.stringify([...new Set(ids)].slice(0,50));
+  const [names,setNames]=useState<Map<string,string>>(new Map());
+  useEffect(()=>{
+    const ids:string[]=JSON.parse(query);
+    setNames(new Map());
+    if(!ids.length||!client||!editable)return;
+    const abort=new AbortController();
+    client.query({type:'definitions',kind,ids},abort.signal).then(result=>{
+      if(!abort.signal.aborted&&result.revision===base)setNames(new Map(result.items.map(item=>[item.ref.id,item.name??item.ref.id])));
+    },()=>{ /* Stable IDs remain visible when names are unavailable. */ });
+    return ()=>abort.abort();
+  },[client,base,editable,kind,query]);
+  return names;
+}
+export function DefinitionPicker({label,kind,value,onChange,options=[],exclude,placeholder,multiple}:{
+  label:string,kind:DefinitionKind,options?:Option[],exclude?:string,placeholder?:string
+}&({multiple?:false,value?:string,onChange:(id:string)=>void}|{multiple:true,value:string[],onChange:(ids:string[])=>void})){
+  const id=useId();
+  const [open,setOpen]=useState(false);
+  const remote=useDefinitions(kind,open,Math.max(1,50-options.length));
+  const selected=asList(value);
+  const names=useNames(kind,selected.filter(id=>!options.some(item=>item.id===id)));
+  const local=remote.previous?[]:options.filter(item=>item.name.toLowerCase().includes(remote.text.toLowerCase().trim()));
+  const display=selected.slice(0,50).map(id=>options.find(o=>o.id===id)?.name??names.get(id)??id).join(', ')+(selected.length>50?'…':'');
+  const common={id,label,placeholder,open,onOpenChange:setOpen,remote:{...remote,display},
+    options:[...local,...remote.items.filter(item=>item.ref.id!==exclude).map(option)]};
+  return <Field label={label} htmlFor={id}>
+    {multiple?<MultiSelect {...common} value={value} onChange={onChange}/>:
+      <Combobox {...common} value={value??''} onChange={onChange}/>}
+  </Field>;
+}
+export function Navigation({previous,next}:{previous?:()=>void,next?:()=>void}){
+  return previous||next?<div className="lk-pages">
+    <Button disabled={!previous} onClick={previous}>Previous</Button>
+    <Button disabled={!next} onClick={next}>Next</Button>
+  </div>:null;
+}

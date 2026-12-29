@@ -7,6 +7,12 @@ import { EdgeEditor, Feedback, GraphLegend } from './Collection';
 import { Switch } from './Inputs';
 import { JsonEditor, jsonError } from './JsonEditor';
 import { Dialog, Drawer, Menu } from './Overlays';
+import { CategoryEditor } from '../schema/CategoryEditor';
+import { RelationEditor } from '../schema/RelationEditor';
+import { TypeBuilder } from '../schema/TypeBuilder';
+import { SchemaReview } from '../schema/SchemaReview';
+import { SchemaContext, useSchema } from '../schema/controls';
+import type { Definition } from '../schema/model';
 
 export default {
   title:'LORE/Kit',
@@ -137,3 +143,42 @@ export const Offline = ()=><Feedback state="Offline">Only local documents are av
 export const Stale = ()=><Feedback state="Stale">A newer revision is available.</Feedback>;
 export const Forbidden = ()=><Feedback state="Forbidden">You need permission to open this folder.</Feedback>;
 export const ErrorState = ()=><Feedback state="Error">The document format is invalid.</Feedback>;
+
+function DefinitionExample({initial}:{initial:Definition}){
+  const [draft,setDraft]=useState(initial);
+  const [open,setOpen]=useState(true);
+  const [staged,setStaged]=useState<Definition[]>([]);
+  const context=useSchema();
+  const props={onCancel:()=>setOpen(false),onSave:(doc:Definition)=>{setDraft(doc);setOpen(false)}};
+  return <SchemaContext.Provider value={{...context,staged,stage:doc=>setStaged(previous=>[...previous,doc])}}>
+    <Button variant="secondary" onClick={()=>setOpen(true)}>Edit {draft.name}</Button>
+    {open&&(draft.kind==='type'?<TypeBuilder draft={draft} {...props}/>:
+      draft.kind==='relation'?<RelationEditor draft={draft} {...props}/>:<CategoryEditor category={draft} {...props}/>)}
+  </SchemaContext.Provider>;
+}
+export function CompositeType(){
+  return <DefinitionExample initial={{lore:2,kind:'type',id:'type-money',name:'Money',type:'composite',body:'',
+    display:'{amount} {currency}',attributes:[
+      {key:'amount',name:'Amount',type:'decimal',precision:2},
+      {key:'currency',name:'Currency',type:'enum',options:['USD','EUR','GBP']}
+    ]}}/>;
+}
+export function CategoryFields(){
+  return <DefinitionExample initial={{lore:2,kind:'category',id:'weapons',name:'Weapons',body:'',
+    attributes:[{key:'damage',name:'Damage',type:'integer',default:10}]}}/>;
+}
+export function RelationFields(){
+  return <DefinitionExample initial={{lore:2,kind:'relation',id:'supplies',name:'Supplies',body:'',
+    inverse:'Supplied by',weight:3,attributes:[{key:'quantity',name:'Quantity',type:'integer',min:1}]}}/>;
+}
+export function DefinitionReview(){
+  const [open,setOpen]=useState(true);
+  const ref={project:'workshop',id:'sword'};
+  return <>
+    <Button onClick={()=>setOpen(true)}>Review changes</Button>
+    {open&&<SchemaReview summary="Weapons" diff={{reviewId:'example',base:'example',counts:{affected:1,blocking:0,review:1},
+      touchedPaths:['categories/weapons/category.md'],blocking:[],preview:[ref],
+      review:[{code:'NEEDS_REVIEW',ref,path:'damage',file:'categories/swords/objects/sword.md'}]}}
+      onCancel={()=>setOpen(false)} onConfirm={()=>setOpen(false)}/>}
+  </>;
+}

@@ -24,6 +24,11 @@ const variant = (type, fields = {}) => z.strictObject({
 const querySchema = z.discriminatedUnion('type', [
   variant('manifest', { retry: z.boolean().optional() }),
   variant('search', searchFields),
+  variant('definitions', {
+    kind: z.enum(['category', 'type', 'relation', 'field']), text: z.string().max(256).optional(),
+    ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
+  }),
+  variant('definitionFields', { parent: id.optional(), bundles: z.array(id).max(100).optional(), cursor }),
   variant('context', contextFields),
   variant('page', {
     category: id.optional(), parent: id.nullable().optional(), ids: z.array(id).max(1000).optional(),
@@ -37,7 +42,8 @@ const querySchema = z.discriminatedUnion('type', [
   })
 ]);
 const bodies = {
-  preview: z.strictObject({ ops: z.array(z.unknown()).min(1).max(100), base: digest }),
+  preview: z.strictObject({ ops: z.array(z.unknown()).min(1).max(100), base: digest,
+    offset: z.int().nonnegative().optional(), limit: z.int().min(1).max(100).optional() }),
   commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId })
 };
 const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoch', 'allowedDocuments',
@@ -58,7 +64,7 @@ async function dispatch(session, operation, body, signal) {
     if (operation === 'query') return await session.query(body, signal);
     if (!Object.hasOwn(bodies, operation)) fail('INVALID_QUERY');
     const input = checked(bodies[operation], body);
-    if (operation === 'preview') return await session.preview(input.ops, input.base);
+    if (operation === 'preview') return await session.preview(input.ops, input.base, { offset: input.offset, limit: input.limit });
     if (operation === 'commit') return await session.commit(input.reviewId);
     return { cancelled: session.cancel(input.requestId) };
   } catch (error) {
@@ -291,6 +297,8 @@ async function connect(info, profile, options = {}) {
     if (signal?.aborted) fail('ABORTED');
     if (Array.isArray(input?.ids) && input.ids.length > 1000) fail('INVALID_QUERY');
     const { requestId, fresh, ...q } = checked(querySchema, input);
+    const definitions = q.type === 'definitions' || q.type === 'definitionFields';
+    if (definitions) grant('preview', token);
     const key = requestId ?? Symbol();
     if (key === 'index' || Buffer.byteLength(JSON.stringify(q)) > 1024 * 1024) fail('INVALID_QUERY');
     if (requests.size >= 32 || requests.has(key)) fail('BUSY');
@@ -316,7 +324,7 @@ async function connect(info, profile, options = {}) {
         result = { version: 2, project, ...current, editable };
       } else {
         const current = status();
-        const requireFresh = q.type === 'context' || fresh || !broad || current.complete;
+        const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
         result = await work(q, controller.signal, requireFresh, current.revision, token);
       }
       grant('read', token);
@@ -339,13 +347,13 @@ async function connect(info, profile, options = {}) {
     request?.abort();
     return !!request;
   }
-  async function preview(ops, base) {
+  async function preview(ops, base, { offset, limit } = {}) {
     const token = grant('preview');
-    checked(bodies.preview, { ops, base });
+    checked(bodies.preview, { ops, base, offset, limit });
     if (Buffer.byteLength(JSON.stringify(ops)) > 16 * 1024 * 1024) fail('INVALID_QUERY');
     review = undefined;
     if (dormant) await ready();
-    const diff = await work({ type: 'preview', ops }, undefined, true, base, token);
+    const diff = await work({ type: 'preview', ops, offset, limit }, undefined, true, base, token);
     if (!diff.counts.blocking) review = { reviewId: diff.reviewId, base, paths: [...diff.touchedPaths] };
     return diff;
   }

@@ -45,11 +45,12 @@ export function DateInput({label,value,onChange,error,disabled,required,min,max}
   </Field>;
 }
 
-export type Option<T extends string = string> = { id:T, name:string, color?:string };
+export type Option<T extends string = string> = { id:T, name:string, color?:string, detail?:string };
 type PickerProps<T extends string> = {
   label:string, options:readonly Option<T>[],
   open?:boolean, onOpenChange?:(open:boolean)=>void,
-  placeholder?:string, disabled?:boolean, id?:string, initialFocus?:boolean
+  placeholder?:string, disabled?:boolean, id?:string, initialFocus?:boolean,
+  remote?:{search:(text:string)=>void,previous?:()=>void,next?:()=>void,status?:string,display?:string}
 };
 type Multiple<T extends string> = { value:readonly T[], onChange:(value:T[])=>void };
 type ComboProps<T extends string> = PickerProps<T> & (
@@ -89,7 +90,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
   const selected = options.find(item=>isSelected(item.id));
   const display = props.multiple?options.filter(item=>isSelected(item.id)).map(item=>item.name).join(', '):selected?.name;
   const query = search.trim().toLowerCase();
-  const results = open ? options.filter(item=>item.name.toLowerCase().includes(query)) : [];
+  const results = open ? props.remote ? options : options.filter(item=>item.name.toLowerCase().includes(query)) : [];
   const start = selected ? options.indexOf(selected) : 0;
   const cursor = Math.min(requested ?? start,Math.max(0,results.length-1));
   const offset = pageStart(cursor);
@@ -107,6 +108,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
   function toggle(next:boolean, text='') {
     if (props.open===undefined) setLocalOpen(next);
     props.onOpenChange?.(next);
+    props.remote?.search(next?text:'');
     if (next) {
       setSearch(text);
       setCursor(text ? 0 : start);
@@ -133,7 +135,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
           }
         }}>
         <Swatch color={selected?.color}/>
-        <span className="lk-current" data-empty={!props.value.length}>{display || placeholder}</span>
+        <span className="lk-current" data-empty={!props.value.length}>{props.remote?.display || display || placeholder}</span>
         <ChevronDown size={14}/>
       </button>
     </Popover.Trigger>
@@ -144,7 +146,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
           <input type="search" autoComplete="off" spellCheck={false}
             aria-label={'Search '+label} placeholder={'Search '+label.toLowerCase()+'…'}
             aria-controls={listId} aria-activedescendant={active} value={search}
-            onChange={e=>{setSearch(e.target.value);setCursor(0)}}
+            onChange={e=>{setSearch(e.target.value);props.remote?.search(e.target.value);setCursor(0)}}
             onKeyDown={e=>{
               if (e.nativeEvent.isComposing) return;
               if (e.key==='Enter') {
@@ -154,6 +156,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
                 e.preventDefault();
                 if (results.length) setCursor((cursor+(e.key==='ArrowDown'?1:-1)+results.length)%results.length);
               } else if (e.key==='Tab') {
+                if(props.remote && (props.remote.next||props.remote.previous))return;
                 toggle(false);
                 trigger.current?.focus();
               }
@@ -162,14 +165,19 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
         <div id={listId} role="listbox" aria-multiselectable={props.multiple} aria-label={label} className="lk-options">
           {results.slice(offset,offset+pageSize).map((item,i)=>
             <div role="option" key={item.id} id={listId+'-'+(offset+i)}
+              aria-label={item.detail?item.name:undefined} aria-description={item.detail}
               aria-selected={isSelected(item.id)} aria-posinset={offset+i+1} aria-setsize={results.length}
               data-active={offset+i===cursor} onPointerMove={()=>setCursor(offset+i)}
               onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>
-              <Swatch color={item.color}/><span>{item.name}</span>
+              <Swatch color={item.color}/><span>{item.name}{item.detail&&<small className="lk-option-detail">{item.detail}</small>}</span>
               {isSelected(item.id) && <Check size={16}/>}
             </div>)}
         </div>
-        {!results.length && <div className="lk-empty" role="status">No matches</div>}
+        {(props.remote?.status||!results.length) && <div className="lk-empty" role="status">{props.remote?.status||(props.remote?.next?'Continue to the next page.':'No matches')}</div>}
+        {props.remote && (props.remote.previous||props.remote.next) && <div className="lk-pages">
+          <Button disabled={!props.remote.previous} onClick={()=>{props.remote?.previous?.();setCursor(0)}}>Previous</Button>
+          <Button disabled={!props.remote.next} onClick={()=>{props.remote?.next?.();setCursor(0)}}>Next</Button>
+        </div>}
         <Pager offset={offset} total={results.length} onChange={setCursor}/>
       </Popover.Content>
     </Popover.Portal>}
