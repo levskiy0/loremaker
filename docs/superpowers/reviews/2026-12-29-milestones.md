@@ -8,7 +8,7 @@ This record separates the reviewer’s decisions from tests run by the developme
 | --- | --- | --- |
 | R0 | Review sequence and acceptance rules | REVISE, then AGREE on revision 2 |
 | R1 | Home covers, isolated from Markdown and the index | PASS WITH OPEN ISSUES at `65dd190`, then PASS at `23cf7ec` |
-| R1b | 01, 02, 04, 05.1, 05.2, 05.3 in order | REVISE, then AGREE on criteria. 01 passed. Five separate decisions pending |
+| R1b | 01, 02, 04, 05.1, 05.2, 05.3 in order | REVISE, then AGREE on criteria. 01 passed. 02 passed with open issues. Four separate decisions pending |
 | R2a | 05.4 table integrity and authorization | Pending R1b |
 | R2b | 05.4 geometry, keyboard and windowing | Pending R1b and R2a |
 | R3 | 00, 10, 11, earlier UI and 03 search and citations | Pending separate reviews |
@@ -41,7 +41,7 @@ Each profile stores a cropped 768 × 384 WebP independently of project content. 
 | Boundary | Observable requirements | External verdict |
 | --- | --- | --- |
 | 01 | Validate paths, sizes, identities, inheritance and preview bases. Interrupt each publication transition. A second recovery must be a no-op, either with complete old or new bytes, or with recoverable human and project versions in a reported conflict. Preserve v1 input bytes and identify conversion losses. | FAIL at `da8bfe2`, then PASS at `b0514a4` |
-| 02 | Compare the rebuild with Markdown. Exercise missing, corrupt and stale indexes. Check host grants at publication and delivery, hidden data in counts and errors, pending work and revocation. Verify explicit limits on both hosts. | Pending |
+| 02 | Compare the rebuild with Markdown. Exercise missing, corrupt and stale indexes. Check host grants at publication and delivery, hidden data in counts and errors, pending work and revocation. Verify explicit limits on both hosts. | PASS WITH OPEN ISSUES at `0ee4a46`, then FAIL after the first repair, then PASS WITH OPEN ISSUES at `44d7f9a` |
 | 04 | A dirty session is volatile before a durable receipt. Exercise crash and reload on both sides, save failures, conflicts, host refusal and navigation. Check keyboard, focus, labels, contrast and errors against applicable WCAG 2.2 AA criteria. | Pending |
 | 05.1 | Verify cross-project references and removal or revocation without metadata disclosure. | Pending |
 | 05.2 | Compare cohort membership and counts against an independent oracle with hidden data excluded. | Pending |
@@ -62,6 +62,14 @@ On `b0514a4` the reviewer closed all four findings after inspecting the diff, tw
 - The earlier recovery tests simulated process termination and manual conflicts. They did not exercise power failure or network filesystems.
 
 The importer keeps original text and reports a warning for numeric fields that cannot round-trip without digit loss. A hidden directory counts once. Skipped names are omitted. A special file at a managed Markdown path still blocks input validation.
+
+## R1b/02 · Working set and repair
+
+The reviewer found that an idle session could forget reported corruption and reattach to the damaged index. The team reproduced this failure. A durable marker now requires a full rebuild after reopening. A second reader also checks whether the index file has been replaced. Private writer state is kept separate from the disposable index.
+
+On `44d7f9a` the reviewer accepted the recovery changes and flagged one diagnostic issue. A failed save through session dispatch can still report `SESSION_FAILED` instead of `WRITER_STATE_CORRUPT`. The manifest may continue to advertise editing until refresh. The write fails without reporting success.
+
+The team ran 467 tests on each of Node 22.18 and 26.14, compared 18 query windows per host and caught 38 targeted mutations. In a synthetic run over 10,000 entities, p95 was 7.67 ms and p99 was 8.61 ms after the first 100 reads. Process RSS rose from 88.2 MiB at read 100 to 110.7 MiB at read 5,000. These observations describe one workload. If storage refuses the corruption marker, only the current process remembers the failure. Marker overflow and writer damage arising mid-transaction still need dedicated tests.
 
 ## R2 · Accepted criteria
 
