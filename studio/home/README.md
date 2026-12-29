@@ -28,6 +28,16 @@ Open **Attributes and tags** in the inspector or Wiki, or choose **Edit** from a
 
 Press Enter or comma to add a tag. Leaving the tag field also applies it. The numbered controls set a relation’s weight from 1 to 5. Use **Save** or **Create** to apply changes to the current draft. In a desktop folder or a single-project preview, save the project separately to write those changes to disk.
 
+## Booking API
+
+Create an **Architecture** project or visit **UI kit → Booking API** for a temporary copy. Previously saved projects keep their existing data. Select **Booking API** to browse its four methods. Open **Create booking** to inspect the required header, request fields and JSON, then choose **409** to see the seat conflict. Follow the links to **Capacity service** or **Seat ledger**. The examples are local documentation. Selecting an operation sends no HTTP request.
+
+Each method is an editable entity in **API methods** with a service as its parent. The list and detail views read the same six category fields. Use **Edit** in the inspector or **Attributes and tags** in Wiki. Parameters are an array of objects containing name, in, type, description and required. Responses map status codes to a title, optional headers and optional JSON body. Omit the body for 204. Unrecognized JSON is displayed as source. In an unbuilt direct-file preview, method attributes remain available as plain text.
+
+## Database columns
+
+Select **…** at the end of a row to see column actions. Set **Reference** to **None** to remove the foreign key alone. **Delete column** previews the affected links and requires confirmation. **Undo** restores the last column edit, including removed links. An authored Wiki mention, child entity or other required reference must be resolved before deletion.
+
 ## Integration and checks
 
 `npm run home:build` type-checks the source and bundles production assets under the ignored `prototype/build/` directory. Hosts can load `home.css` and `home.js` via local script and link tags, including on file URLs. Call `LoreHome.mount(element, adapter)` to render the library. It returns an unmount callback. The `HomeAdapter` contract in [library.ts](./library.ts) supplies metadata, starters, location and actions. A host opens the editor on successful creation, folder selection or project selection. Rejected promises show errors in Home. The browser-specific v1 bridge lives in [main.tsx](./main.tsx).

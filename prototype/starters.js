@@ -11,24 +11,73 @@ const Starters = (() => {
     options:'', ref:'', cost:'', needs:'', rank:'', description:''
   });
 
+  function architecture() {
+    const param=(name,location,type,description,required=true)=>({name,in:location,type,required,description});
+    const bookingId=param('bookingId','path','string','Booking number returned by POST /bookings.');
+    const confirmed={bookingId:'bk_204',sailingId:'sl_82',seatId:'12A',status:'confirmed'};
+    const unauthorized={title:'Unauthorized',body:{code:'UNAUTHORIZED',message:'Provide a valid access token.'}};
+    const missing={title:'Not found',body:{code:'BOOKING_NOT_FOUND',message:'No booking matches bk_204.'}};
+    const conflict={title:'Conflict',body:{code:'SEAT_TAKEN',message:'Seat 12A is no longer available. Choose another seat.'}};
+    const methods=[
+      {
+        id:'availability',name:'Check availability',description:'List open seats on a sailing. Availability can change before checkout.',
+        httpMethod:'GET',route:'/sailings/{sailingId}/availability',authorization:'Bearer · bookings:read',
+        parameters:[param('sailingId','path','string','Sailing identifier, for example sl_82.'),
+          param('deck','query','integer','Limit results to one deck. Omit to search all decks.',false)],
+        responses:{200:{title:'OK',body:{sailingId:'sl_82',seats:['12A','12B'],available:2}},401:unauthorized,
+          404:{title:'Not found',body:{code:'SAILING_NOT_FOUND',message:'No sailing matches sl_82.'}}}
+      },
+      {
+        id:'create-booking',name:'Create booking',description:'Reserve one seat for the signed-in passenger. Reuse the same key when retrying an identical request.',
+        httpMethod:'POST',route:'/bookings',authorization:'Bearer · bookings:write',
+        parameters:[param('Idempotency-Key','header','string','Unique per booking attempt. Repeat the key to retrieve the original result.'),
+          param('sailingId','body','string','Sailing to book.'),param('seatId','body','string','Seat from the availability response.')],
+        requestBody:{sailingId:'sl_82',seatId:'12A'},
+        responses:{201:{title:'Created',headers:{Location:'/bookings/bk_204'},body:confirmed},
+          400:{title:'Bad request',body:{code:'MISSING_FIELD',message:'seatId is required.'}},401:unauthorized,409:conflict}
+      },
+      {
+        id:'read-booking',name:'Get booking',description:'Look up the passenger’s booking and current seat assignment.',
+        httpMethod:'GET',route:'/bookings/{bookingId}',authorization:'Bearer · bookings:read',
+        parameters:[bookingId],responses:{200:{title:'OK',body:confirmed},401:unauthorized,404:missing}
+      },
+      {
+        id:'cancel-booking',name:'Cancel booking',description:'Release the seat before boarding. Repeating a successful cancellation also returns 204.',
+        httpMethod:'DELETE',route:'/bookings/{bookingId}',authorization:'Bearer · bookings:write',
+        parameters:[bookingId],responses:{204:{title:'No content'},401:unauthorized,404:missing,
+          409:{title:'Conflict',body:{code:'BOARDING_STARTED',message:'Cancellation closed when boarding began.'}}}
+      }
+    ];
+    const fields=Object.entries({httpMethod:'HTTP method',route:'Route',authorization:'Authorization',
+      parameters:'Parameters',requestBody:'Request body',responses:'Responses'}).map(([key,name])=>({
+        ...columnField(key,name,'текст',''),group:'methods',
+        ...(key==='httpMethod'?{type:'вариант',options:'GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS'}:{})
+      }));
+    return {
+      groups:[
+        group('services','Services','Service','#96aaff'),
+        group('stores','Data stores','Store','#73cdb5'),
+        group('methods','API methods','API method','#7bc5f6')
+      ],
+      objects:[
+        entity('booking','services','Booking API','Check availability, reserve a seat and manage a passenger’s booking.'),
+        entity('capacity','services','Capacity service','Checks the remaining seats on each sailing.'),
+        entity('ledger','stores','Seat ledger','Holds one row per seat and departure.'),
+        ...methods.map(m=>entity(m.id,'methods',m.name,m.description,'booking'))
+      ],
+      fields,
+      values:methods.flatMap(({id,name,description,...data})=>Object.entries(data).map(([key,value])=>({
+        owner:id,key,value:typeof value==='string'?value:JSON.stringify(value,null,2)
+      }))),
+      links:[link('booking','checks availability','capacity'),link('booking','reserves a seat','ledger'),
+        link('capacity','reads','ledger'),link('availability','queries','capacity'),
+        link('create-booking','rechecks','capacity'),link('create-booking','reserves','ledger'),
+        link('read-booking','reads','ledger'),link('cancel-booking','releases','ledger')]
+    };
+  }
   const starters = {
     blank: { name:'Blank', build:() => ({}) },
-    architecture: {
-      name:'Architecture',
-      build:() => ({
-        groups:[
-          group('services', 'Services', 'Service', '#96aaff'),
-          group('stores', 'Data stores', 'Store', '#73cdb5')
-        ],
-        objects:[
-          entity('booking', 'services', 'Booking API', 'Reserves a seat and returns a booking number.'),
-          entity('capacity', 'services', 'Capacity service', 'Checks the remaining seats on each sailing.'),
-          entity('ledger', 'stores', 'Seat ledger', 'Holds one row per seat and departure.')
-        ],
-        links:[link('booking', 'checks availability', 'capacity'), link('booking', 'reserves a seat', 'ledger'),
-          link('capacity', 'reads', 'ledger')]
-      })
-    },
+    architecture: { name:'Architecture', build:architecture },
     database: {
       name:'Database',
       build:() => ({

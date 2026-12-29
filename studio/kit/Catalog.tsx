@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ArrowUpRight, CheckSquare, CircleDot, Database, Hash, House, Menu, PanelRight,
+  ArrowUpRight, Braces, CheckSquare, CircleDot, Database, Hash, House, Menu, PanelRight,
   PanelRightOpen, RotateCcw, Search, Table2, TextCursorInput, ToggleRight, X
 } from 'lucide-react';
 import { Button } from './Controls';
@@ -11,7 +11,8 @@ import './catalog.css';
 
 const examples = [
   {name:'Entity editor',icon:PanelRightOpen,href:'?kit=entity'},
-  {name:'Inspector',icon:PanelRight,href:'?kit=inspector'}
+  {name:'Inspector',icon:PanelRight,href:'?kit=inspector'},
+  {name:'Booking API',icon:Braces,href:'?kit=api'}
 ];
 const sections = [
   {id:'table',name:'Editable table',icon:Table2,keywords:'database orders grid rows columns sql key reference'},

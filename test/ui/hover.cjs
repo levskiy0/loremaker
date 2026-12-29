@@ -87,7 +87,9 @@ async function check(browser, url, model, width, reducedMotion) {
       await page.mouse.move(cx, cy);
       await unchanged();
       expect(await target.evaluate(el => el.matches(':hover'))).toBe(true);
-      await expect(board.locator('#edges line[opacity="0.92"]')).toHaveCount(2);
+      const id=model.objects[1].id;
+      const adjacent=model.links.filter(l=>l.from===id||l.to===id);
+      await expect(board.locator('#edges line[opacity="0.92"]')).toHaveCount(adjacent.length);
       if (model.title === 'Dense') await expect(lines).toHaveCount(lineCount + 1);
       if (model.title === 'Story') {
         await expect(node('Brass ticket')).toHaveClass(/\bfaint\b/);

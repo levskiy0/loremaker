@@ -120,7 +120,8 @@ export function Grid<T extends Row>({rows,columns,label,title,compact,selected=[
                 onFocus={()=>{focusedRow.current=c.detail?row.id:undefined}}>{render(row,c)}</td>)}
               {expandable && <td className="lk-expand">
                 <Button variant="icon" aria-expanded={expanded===row.id} aria-label={detailLabel?.(row) ?? 'Details for '+row.name}
-                  title={'Details for '+row.name} onClick={()=>expand(expanded===row.id?undefined:row.id)}>
+                  title={'Details for '+row.name} onFocus={()=>{focusedRow.current=undefined}}
+                  onClick={()=>expand(expanded===row.id?undefined:row.id)}>
                   <Ellipsis size={18}/>
                 </Button>
               </td>}

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { Columns, type ColumnsProps } from './ProjectColumns';
 import { Inspector, type InspectorProps } from './Inspector';
+import { ApiReference, type ApiProps } from './ApiReference';
 import { showDrawer } from '../kit/Overlays';
 import { EntityDrawer, type EntityDrawerProps } from './EntityDrawer';
 import { SchemaDrawer, type SchemaDrawerProps } from './SchemaDrawer';
@@ -24,6 +25,11 @@ export function mountInspector(element:HTMLElement) {
 }
 
 export { applyColumn, columnData } from './columns';
+export function mountApi(element:HTMLElement,data:ApiProps) {
+  const root=createRoot(element);
+  root.render(createElement(ApiReference,data));
+  return ()=>root.unmount();
+}
 export function mountColumns(element:HTMLElement) {
   const root = createRoot(element);
   return {

@@ -60,7 +60,8 @@ async function directNumbers(browser) {
     const field = {group:'services',type:'число',kind:'Property',unit:'',min:'0.5',max:'5',
       options:'',initial:'1',cost:'1',needs:'',rank:'',ref:'',description:''};
     model.fields.push({...field,key:'score',name:'Score',cost:''},{...field,key:'rank',name:'Rank'});
-    model.values.push({owner:'booking',key:'score',value:'+2'},{owner:'booking',key:'rank',value:'2'});
+    const apiValues=[...model.values];
+    model.values.unshift({owner:'booking',key:'score',value:'+2'},{owner:'booking',key:'rank',value:'2'});
     await page.goto(pathToFileURL(path.resolve(__dirname,'../../prototype/index.html')).href);
     await page.evaluate(files=>localStorage.setItem('lore.folders.v1',JSON.stringify({files})),[...Lore.pack(model)]);
     await page.reload();
@@ -90,7 +91,7 @@ async function directNumbers(browser) {
     await score.clear();
     await button(dialog,'Save').click();
     await expect(dialog).toBeHidden();
-    expect((await saved()).values).toEqual([{owner:'booking',key:'rank',value:'3'}]);
+    expect((await saved()).values).toEqual([{owner:'booking',key:'rank',value:'3'},...apiValues]);
     console.log('Direct file keeps explicit numeric spelling and validates integer ranks with fractional minima');
   } finally { await page.close(); }
 }

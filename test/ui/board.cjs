@@ -19,7 +19,7 @@ async function checkZoomSwitch(browser) {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(app.url, { waitUntil:'domcontentloaded' });
-    for (const [view, selector, count] of [['clusters','.heading',2], ['overview','.node',3]]) {
+    for (const [view, selector, count] of [['clusters','.heading',3], ['overview','.node',7]]) {
       for (let i=0; i<3; i++) await page.locator('#larger').click();
       await expect(page.locator('#scale')).toHaveText('173%');
       await page.locator('#'+view).click();
@@ -37,7 +37,7 @@ async function checkZoomSwitch(browser) {
     await page.locator('#projectButton').click();
     await page.locator('#source').click();
     const md = page.locator('#md');
-    await md.fill((await md.inputValue()).replace('- Порядок: 1','- Порядок: 4'));
+    await md.fill((await md.inputValue()).replace('- Порядок: 1','- Порядок: 8'));
     await page.locator('dialog [type=submit]').click();
     await expect(page.locator('#viewport .node').last()).toHaveAccessibleName('Booking API');
     await expect(page.locator('#viewport .node:visible')).toHaveCount(1);
@@ -50,7 +50,7 @@ async function checkZoomSwitch(browser) {
     await page.getByRole('textbox',{name:'Description'}).fill('Revised description');
     await page.locator('dialog [type=submit]').click();
     await expect(page.locator('dialog')).toBeHidden();
-    await expect(page.locator('#categoryCount')).toHaveText('0 / 2');
+    await expect(page.locator('#categoryCount')).toHaveText('0 / 3');
     await expect(board.locator('.node:visible')).toHaveCount(1);
     await expect(board.locator('.node:visible')).toHaveAccessibleName('Booking API');
     expect(errors).toEqual([]);
@@ -75,18 +75,18 @@ async function checkRootRefresh(browser) {
     const board = page.locator('#viewport');
     const node = name=>board.getByRole('button',{name,exact:true});
     await page.locator('#overview').click();
-    await expect(page.locator('#categoryCount')).toHaveText('2 / 2');
+    await expect(page.locator('#categoryCount')).toHaveText('3 / 3');
     model.objects.push({id:'export',group:'jobs',name:'Export',art:'26'},
       {id:'owner',group:'jobs',name:'Owner',art:'4'});
     await writeProject(root,{files:[...Lore.pack(model)],revision:original.revision});
-    await expect(board.locator('.node')).toHaveCount(5);
-    await expect(page.locator('#categoryCount')).toHaveText('3 / 3');
-    await expect(board.locator('.node:visible')).toHaveCount(5);
+    await expect(board.locator('.node')).toHaveCount(9);
+    await expect(page.locator('#categoryCount')).toHaveText('4 / 4');
+    await expect(board.locator('.node:visible')).toHaveCount(9);
     await expect(node('Export').locator('use')).toHaveAttribute('href','#i-rosette');
     await expect(node('Owner').locator('.portrait')).toBeVisible();
     await expect(node('Booking API').locator('use')).toHaveAttribute('href','#i-circle-dot');
     await page.locator('#clusters').click();
-    await expect(board.locator('.heading use[href="#i-layers-intersect-2"]')).toHaveCount(3);
+    await expect(board.locator('.heading use[href="#i-layers-intersect-2"]')).toHaveCount(4);
     console.log('Overview includes newly populated roots and shows neutral icons or authored artwork');
   } finally {
     await page?.close();

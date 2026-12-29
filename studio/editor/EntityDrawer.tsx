@@ -123,6 +123,9 @@ export function EntityDrawer({ title, create, initial, addRelation, categories, 
             };
             return <Field key={scope(f)} htmlFor={inputId} label={f.name} error={error}>
               {f.options ? <Combobox id={inputId} label={f.name} value={value(f)} options={f.options} onChange={change}/> :
+                f.group==='methods' && !f.numeric && ['parameters','requestBody','responses'].includes(f.key) ?
+                <textarea className="lk-input la-json" id={inputId} aria-label={f.name} spellCheck={false} rows={7}
+                  value={value(f)} placeholder={f.hint} onChange={e=>change(e.currentTarget.value)}/> :
                 <input id={inputId} className="lk-input" type={f.numeric?'number':'text'} placeholder={f.hint}
                   min={f.min || undefined} max={f.max || undefined} step="any"
                   aria-invalid={!!error} aria-describedby={error?inputId+"-error":undefined} aria-label={f.name} value={value(f)}

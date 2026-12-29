@@ -103,7 +103,7 @@ async function journey(browser,url,width,record,probe) {
     const board = page.locator('#viewport');
     const node = role(board,'button','Capacity service');
     await expect(node).toBeInViewport();
-    await expect(board.locator('.node:visible')).toHaveCount(3);
+    await expect(board.locator('.node:visible')).toHaveCount(7);
     await shot('graph');
 
     async function edit() {

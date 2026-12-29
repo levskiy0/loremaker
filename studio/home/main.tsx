@@ -57,10 +57,11 @@ type BrowserEditor = {
 
 export function browser(element:HTMLElement, editor:BrowserEditor) {
   const kit = new URLSearchParams(location.search).get('kit');
-  if (kit==='inspector') {
-    const model = editor.starters.create('Temporary database','database');
+  if (kit==='inspector'||kit==='api') {
+    const api=kit==='api';
+    const model = api?editor.starters.create('Ferry services','architecture'):editor.starters.create('Temporary database','database');
     element.hidden = true;
-    editor.example(model,'orders-user',()=>location.replace('?kit'));
+    editor.example(model,api?'booking':'orders-user',()=>location.replace('?kit'));
     return;
   }
   if (kit!==null) {
@@ -112,4 +113,4 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
   showHome();
 }
 
-export { applyColumn, columnData, commitCell, mountColumns, mountInspector, showEntity, showSchema } from '../editor/main';
+export { applyColumn, columnData, commitCell, mountColumns, mountApi, mountInspector, showEntity, showSchema } from '../editor/main';

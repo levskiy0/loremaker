@@ -18,6 +18,28 @@ const nodes=w.objects.map((o,i)=>[esc(o.name),roots.findIndex(g=>g.id===Lore.anc
   ...(demoSeeds[art(i)]||[600+Math.sin(i)*400,325+Math.cos(i)*210,15,1])]);
 const tint=i=>categories[nodes[i][1]][2];
 const index=new Map(w.objects.map((o,i)=>[o.id,i]));
+const studio=window.LoreHome||window.LoreEditor;
+// Read contracts from the same category fields as the entity editor. A legacy
+// or differently typed schema keeps the normal attribute presentation.
+const contractKeys=['httpMethod','route','authorization','parameters','requestBody','responses'];
+const contracts=new Map(),endpoints=new Map();
+if(studio?.mountApi){
+  const schema=w.fields.filter(f=>f.group==='methods'&&contractKeys.includes(f.key)&&
+    (f.type==='текст'||f.key==='httpMethod'&&f.type==='вариант'));
+  if(schema.length===contractKeys.length)for(const o of w.objects){
+    if(!Lore.ancestry(w,o.group).includes('methods'))continue;
+    const method={id:o.id,name:o.name,...Object.fromEntries(schema.map(f=>[f.key,Lore.get(w,o,f)]))};
+    contracts.set(o.id,method);
+    if(!o.parent)continue;
+    if(!endpoints.has(o.parent))endpoints.set(o.parent,[]);
+    endpoints.get(o.parent).push(method);
+  }
+}
+function apiFor(id){
+  if(contracts.has(id)||endpoints.has(id))
+    return {method:contracts.get(id),methods:endpoints.get(id)||[],onSelect:key=>choose(index.get(key),true)};
+}
+const articleFields=o=>Lore.fields(w,o.group).filter(f=>!contracts.has(o.id)||!contractKeys.includes(f.key));
 // Markdown order and disk deletions can change every index on the next mount.
 const entityId=i=>i===null?null:w.objects[i].id;
 const surviving=keys=>keys.filter(key=>index.has(key)).map(key=>index.get(key));
@@ -28,7 +50,7 @@ for(const [child,o] of w.objects.entries()){
 // A draft remount rebuilds link arrays. Use stable endpoints and relation data across mounts.
 const edgeKey=([a,b,...data])=>JSON.stringify([w.objects[a].id,w.objects[b].id,...data]);
 const prose=s=>esc(s).replace(/\[\[([\p{L}\d_-]+)\]\]/gu,(match,id)=>index.has(id)?ref(index.get(id)):match);
-const facts=w.objects.map(o=>[prose(o.description),Lore.fields(w,o.group).flatMap(f=>{
+const facts=w.objects.map(o=>[prose(o.description),articleFields(o).flatMap(f=>{
   const val=Lore.get(w,o,f);
   if(val==='')return [];
   const value=f.type==='ссылка'?ref(index.get(val)):esc(f.type==='да/нет'?booleanLabel(val):val)+(f.unit?' '+esc(f.unit):'')+(f.max?' of '+esc(f.max):'');
@@ -793,8 +815,8 @@ function paintCategoryLinks(){
 function thumbnail(i){
   return portrait(i)||'<span class="mark" style="--tint:'+tint(i)+'"></span>';
 }
-const studio=window.LoreHome||window.LoreEditor;
 const inspector=panels?.inspector??studio?.mountInspector?.($('inspector'));
+let unmountApi;
 let dictionary=panels?.dictionary;
 if(inspector&&!panels){
   $('close').remove();
@@ -820,7 +842,7 @@ function columnsFor(id){
 function inspectorData(i){
   const o=w.objects[i],parents=[];
   for(let parent=o.parent;parent;parent=w.objects[index.get(parent)].parent)parents.unshift(target(parent));
-  const fields=Lore.fields(w,o.group).flatMap(f=>{
+  const fields=articleFields(o).flatMap(f=>{
     const raw=Lore.get(w,o,f);
     if(raw==='')return [];
     const kind={'ссылка':'reference','да/нет':'boolean','вариант':'choice','число':'number'}[f.type]||'text';
@@ -835,9 +857,10 @@ function inspectorData(i){
     (out?outgoing:incoming).push({target:target(out?to:from),verb,weight:+weight,visible:shown.has(links[n])});
   });
   for(const rows of [outgoing,incoming])rows.sort((a,b)=>Number(b.visible)-Number(a.visible));
-  const columns=columnsFor(o.id);
+  const columns=columnsFor(o.id),api=apiFor(o.id);
   const displayed=new Set(columns?.rows.map(row=>row.id));
-  return {columns,entity:target(o.id),tags:Lore.tags(o.tags),description:richText(o.description),
+  for(const method of api?.methods||[])displayed.add(method.id);
+  return {columns,api,entity:target(o.id),tags:Lore.tags(o.tags),description:richText(o.description),
     history:richText(o.history),parents,fields,outgoing,incoming,
     children:w.objects.filter(child=>child.parent===o.id&&!displayed.has(child.id)).map(child=>target(child.id)),
     quests:questsFor(o).map(({id,name})=>({id,name})),
@@ -1161,7 +1184,7 @@ function setWiki(open,article){
   $('wiki').hidden=!wiki;
   viewport.closest('.stage').classList.toggle('reading',wiki);
   pressed('wikiMode',wiki);
-  if(!open){dictionary?.dispose();dictionary=null;return}
+  if(!open){dictionary?.dispose();dictionary=null;unmountApi?.();unmountApi=null;return}
   stopSimulation();panel(false);options(false);
   pressed('network',false);pressed('clusters',false);
   // A restored article can belong to a category hidden on the graph.
@@ -1177,8 +1200,9 @@ function ref(i){return '<button data-index="'+i+'" style="--tint:'+tint(i)+'">'+
 function readArticle(i){
   focusId=i;
   const [title,type]=nodes[i],data=facts[i]||[],[description,fields=[],history]=data;
-  const columns=columnsFor(w.objects[i].id);
+  const columns=columnsFor(w.objects[i].id),api=apiFor(w.objects[i].id);
   const displayed=new Set(columns?.rows.map(row=>row.id));
+  for(const method of api?.methods||[])displayed.add(method.id);
   const related=links.filter(([a,b,,,owns])=>(a===i||b===i)&&!(owns&&a===i&&displayed.has(entityId(b))));
   const rows=related.map(([a,b,label,weight=1,ownership])=>{
     const verb=label?label:('link');
@@ -1201,19 +1225,23 @@ function readArticle(i){
     // Child edits leave the article itself intact, including any pending
     // click on its actions. Authored references should show renamed targets.
     for(const link of art.querySelectorAll('[data-index]'))link.textContent=w.objects[link.dataset.index].name;
+    if(api&&!unmountApi)unmountApi=studio.mountApi($('apiReference'),api);
     dictionary.render(columns);
     return;
   }
   // Adding and removing records can renumber article links. Rebuild the prose
   // but retain the editable grid, its page and the pending new-cell focus.
   const existing=retained&&$('dictionary');
+  unmountApi?.();unmountApi=null;
   if(!existing){dictionary?.dispose();dictionary=null}
   art.innerHTML='<div class="crumbs">'+[esc(w.title),...path.map(id=>esc(Lore.byId(w.groups,id).name))].join(icon('chevron-right'))+'</div>'+
     '<div class="lead">'+portrait(i)+'<div><small>'+esc(Lore.byId(w.groups,w.objects[i].group).single)+'</small><h2>'+title+'</h2><p>'+intro+'</p></div></div>'+actions(i)+
+    (api?'<div id="apiReference"></div>':'')+
     (fields.length?'<dl>'+fields.map(([a,b])=>'<div><dt>'+a+'</dt><dd>'+b+'</dd></div>').join('')+'</dl>':'')+
     (history?'<h3>History</h3><p>'+history+'</p>':'')+
     (columns?'<div id="dictionary"></div>':'')+
-    (columns&&!related.length?'':'<h3>Links <small>'+related.length+'</small></h3><ul>'+rows.join('')+'</ul>');
+    ((columns||api)&&!related.length?'':'<h3>Links <small>'+related.length+'</small></h3><ul>'+rows.join('')+'</ul>');
+  if(api)unmountApi=studio.mountApi($('apiReference'),api);
   if(columns){
     if(existing)$('dictionary').replaceWith(existing);
     else dictionary=studio.mountColumns($('dictionary'));
@@ -1263,6 +1291,7 @@ return {
   },
   dispose(inline){
     observer.disconnect();stopSimulation();lifetime.abort();
+    unmountApi?.();
     if(inline)return {inspector,dictionary,table:entityId(focusId),length:w.objects.length};
     inspector?.dispose();dictionary?.dispose();
   },

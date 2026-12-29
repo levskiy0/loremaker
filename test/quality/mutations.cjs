@@ -154,7 +154,7 @@ const mutations = [
         await expect(caption).toBeVisible();
         const before = await caption.boundingBox();
         await node.hover();
-        await expect(page.locator('#edges line[opacity="0.92"]')).toHaveCount(2);
+        await expect(page.locator('#edges line[opacity="0.92"]')).toHaveCount(4);
         expect(await caption.boundingBox(),message).toEqual(before);
       });
     }
