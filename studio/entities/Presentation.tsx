@@ -64,6 +64,7 @@ function PropertyValue({field,value,types,resolvedDefault}:{field:Attribute,valu
   const raw=value?.shared?resolvedDefault??field.default:value?.value;
   if(value?.state==='needs_review')return <div className="la-review">Needs review <code>{JSON.stringify(value.raw)}</code></div>;
   if(value?.state==='missing_required')return <span className="lk-error">Required value missing</span>;
+  if(Array.isArray(raw)&&raw.length&&raw.every(isRef))return <span className="li-value">{raw.map((ref,i)=><Target key={i} target={ref}/>)}</span>;
   if(field.type==='reference'&&isRef(raw))return raw.id===project?<span className="li-value">This project</span>:<Target target={raw}/>;
   return <span className="li-value" data-empty={raw===undefined||undefined}>
     {typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&field.unit&&' '+field.unit}</span>;

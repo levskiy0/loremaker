@@ -30,7 +30,9 @@ function initial(field:Descriptor):unknown{
   }
 }
 
-export function Reference({label,hint,value,onChange,exclude,target,names,resolved,initialOpen,onClose,placeholder}:{
+export function Reference({label,hint,value,onChange,exclude,target,names,resolved,initialOpen,onClose,placeholder,chip}:{
+  // Shown as a chip inside a table cell. Another project is chosen elsewhere.
+  chip?:{open?:()=>void,clear?:()=>void,elsewhere?:()=>void,muted?:boolean},
   placeholder?:string,
   initialOpen?:boolean,onClose?:()=>void,
   label:string,value?:Ref,onChange:(next?:Ref)=>void,exclude?:string,target?:string|string[],names?:Map<string,string>,resolved?:Resolved,hint?:string
@@ -73,19 +75,30 @@ export function Reference({label,hint,value,onChange,exclude,target,names,resolv
   const projectLabel=title??choices.find(item=>item.id===selected)?.name??compactId(selected);
   if(allowProject&&!list.previous&&projectLabel.toLowerCase().includes(text.toLowerCase()))
     options.unshift({id:selected,name:projectLabel});
+  const elsewhere=chip?.elsewhere&&(choices.length>1||!!projects.next);
+  if(elsewhere)options.push({id:':elsewhere',name:'From another project…'});
   const id=useId();
   const display=value?.project===project?(value.id===project?'This project':names?.get(value.id)??(current?.data?.items[0]?qualified(current.data.items[0]):current?.data?'Missing record':'…')):
     value?linked?.state==='ready'?linked.name??compactId(value.id):compactId(value.id):undefined;
   const unavailable=list.error||list.data&&'state' in list.data&&list.data.state!=='ready';
   const switching=!!value&&selected!==value.project;
   const cancel=()=>{setBrowse(undefined);toggle(false);search('')};
+  const status=unavailable?'Unavailable':!onlyProject&&!list.data?'Loading…':undefined;
+  if(chip){
+    const box=<Combobox label={label} placeholder={placeholder} value={value?.project===selected?value.id:''} options={options} open={open} onOpenChange={toggle}
+      onChange={id=>id===':elsewhere'?chip.elsewhere!():onChange({project:selected,id})} remote={{search,display,next:list.next,previous:list.previous,status}}/>;
+    return value?<span className="lk-tag lp-chip" data-default={chip.muted||undefined}>{box}
+      {chip.open&&<button type="button" aria-label={'Open '+display} title={'Open '+display} onClick={chip.open}><ArrowUpRight size={13}/></button>}
+      {chip.clear&&<button type="button" aria-label={'Remove '+display} title="Remove" onClick={chip.clear}><X size={13}/></button>}</span>:
+      <span className="lp-chip" data-empty>{box}</span>;
+  }
   const picker=<Field label={label} hint={hint} htmlFor={id}>
-    <div className="la-line lk-joined" title={value&&!switching?address(value):undefined}>
+    <div className="la-line lk-joined" >
       <Combobox id={id} label={label} placeholder={placeholder} initialFocus={switching} value={value?.project===selected?value.id:''}
         options={options} open={open} onOpenChange={toggle}
         onChange={id=>{onChange({project:selected,id});setBrowse(undefined)}} remote={{search,
           display:switching?undefined:display,next:list.next,previous:list.previous,
-          status:unavailable?'Unavailable':!onlyProject&&!list.data?'Loading…':undefined}}/>
+          status}}/>
       {value&&!switching&&<Button variant="icon" aria-label={'Clear '+label}
         onClick={()=>{onChange();setBrowse(undefined)}}><X size={14}/></Button>}
     </div>

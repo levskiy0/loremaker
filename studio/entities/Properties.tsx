@@ -2,10 +2,12 @@ import {Fragment,useEffect,useRef,useState,type KeyboardEvent,type ReactNode} fr
 import {CalendarDays,CheckSquare,CircleDot,Hash,Link2,List,Pencil,RotateCcw,Type} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
 import {Checkbox} from '../kit/Inputs';
-import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
 import type {EditField,Value} from '../host';
 import type {useAttributes} from '../presentations/data';
-import {resolveType} from './Fields';
+import {Reference,resolveType} from './Fields';
+import {descriptor,optionKey,optionName,type Attribute,type Definition} from '../schema/model';
+import {useSchema} from '../schema/controls';
+import type {Ref} from '../host';
 import {ValueEdit} from './Direct';
 import {useWorkspace} from './data';
 
@@ -46,7 +48,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
   const [changed,only]=useState(false);
   const [cell,edit]=useState<{key:string,raw:string,error?:string}>();
   const table=useRef<HTMLTableElement>(null);
-  const {notice,undone}=useWorkspace();
+  const {notice,undone,onSelect,openWorkspace}=useWorkspace(),{project}=useSchema();
   const [opened,open]=useState<string>();
   const [ahead,setAhead]=useState<Record<string,{value:unknown,over:string}>>({});
   const flat=(value?:Value)=>JSON.stringify([value?.explicit,value?.value])??'';
@@ -97,6 +99,20 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
       if(text)edit({key,raw:String(value??''),error:(e as Error).message});else notice((e as Error).message);
     }
   }
+  // One link or a row of them, changed right where they stand.
+  const linksOf=(field:Attribute)=>field.type==='reference'?{target:field.target,many:false}:
+    field.type==='list'&&descriptor(field.items).type==='reference'?{target:descriptor(field.items).target,many:true}:undefined;
+  function chips({field,value}:Row,raw:unknown){
+    const {target,many}=linksOf(field)!,refs=(many?Array.isArray(raw)?raw:[]:raw===undefined?[]:[raw]) as Ref[];
+    const put=(next:Ref[])=>void save(field.key,many?next.length||field.required?next:undefined:next[0]);
+    const same=(a:Ref,b:Ref)=>a.id===b.id&&a.project===b.project;
+    const elsewhere=()=>open(field.key),visit=(ref:Ref)=>ref.project===project?ref.id!==project&&onSelect(ref.id):openWorkspace(ref);
+    return <div className="lk-tags lp-links-cell">{refs.map((ref,at)=><Reference key={ref.project+'/'+ref.id} label={many?field.name+' '+(at+1):field.name} value={ref} target={target}
+        onChange={next=>{if(next)put(refs.map((old,i)=>i===at?next:old).filter((item,i,all)=>all.findIndex(other=>same(item,other))===i))}}
+        chip={{elsewhere,muted:!value?.explicit,open:()=>visit(ref),...value?.explicit&&(many||!field.required)&&{clear:()=>put(refs.filter((_,i)=>i!==at))}}}/>)}
+      {(many||!refs.length)&&<Reference label={many?'Add to '+field.name:field.name} placeholder={many?'+ Add':'+ Choose'} target={target} chip={{elsewhere}}
+        onChange={next=>{if(next&&!refs.some(ref=>same(ref,next)))put([...refs,next])}}/>}</div>;
+  }
   function finish(field:Attribute,before:string,next?:string){
     if(!cell||cell.key!==field.key)return;
     if(cell.raw!==before){
@@ -126,8 +142,9 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
     if(usable&&field.type==='boolean')return <Checkbox hideLabel label={name} checked={raw===true} mixed={raw===undefined} onChange={next=>void save(key,next)}/>;
     if(usable&&field.options)return <Combobox label={name} value={text} options={field.options.map(o=>({id:optionKey(o),name:optionName(o)}))}
       onChange={next=>void save(key,next)}/>;
+    if(usable&&linksOf(field))return chips(row,raw);
     const shown=show(item,value);
-    if(!usable||kindOf(field.type)==='link'&&raw!==undefined)return shown;
+    if(!usable)return shown;
     return <button type="button" className="lp-cell" data-prop={key} aria-label={'Edit '+name} onClick={()=>typed?edit({key,raw:text}):open(opened===key?undefined:key)} aria-expanded={typed?undefined:opened===key}
       onKeyDown={e=>{
         const next=e.key==='ArrowDown'?visible[index+1]:e.key==='ArrowUp'?visible[index-1]:undefined;
@@ -152,9 +169,9 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask}
           <th scope="row"><Icon size={14} aria-label={label}/><span>{field.name}</span></th>
           <td>{control(row,index)}</td>
           {wide&&<><td><small>{single[row.kind]}</small></td><td><small title={'Defined in '+item.origin}>{value?.explicit?'Set here':value?.value!==undefined||value?.shared?'Default':'Empty'}</small></td></>}
-          <td>{attributes.editable&&(row.kind==='link'&&value?.value!==undefined||value?.state==='needs_review')&&<Button variant="icon" aria-label={'Change '+field.name} title="Change"
+          <td>{attributes.editable&&value?.state==='needs_review'&&<Button variant="icon" aria-label={'Change '+field.name} title="Change"
             aria-expanded={below} onClick={()=>open(below?undefined:field.key)}><Pencil size={13}/></Button>}
-          {row.kind!=='link'&&value?.explicit&&attributes.editable&&!field.required&&<Button variant="icon" aria-label={'Reset '+field.name}
+          {!linksOf(field)&&value?.explicit&&attributes.editable&&!field.required&&<Button variant="icon" aria-label={'Reset '+field.name}
             title={field.default!==undefined?'Use the default':'Clear the value'} onClick={()=>void save(field.key,undefined)}><RotateCcw size={13}/></Button>}</td>
         </tr>
         {below&&<tr className="lp-open"><td colSpan={wide?5:3}><ValueEdit field={item.field} types={types}
