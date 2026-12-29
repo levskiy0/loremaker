@@ -28,6 +28,8 @@ settings and the checkout's dependencies.
 | --- | --- |
 | inheritance | Indexed columns inherit the SQL type and default from Columns. |
 | ownership | An existing category ID cannot own an entity. |
+| view-editor | A checkbox cannot overwrite a text field through an incompatible view. |
+| wiki-json | Formatting an API request preserves the literal 9007199254740993 after saving the Wiki article. |
 | save | An obsolete revision cannot overwrite a newer project on disk. |
 | home | Page two of Home excludes the 50 newer records. |
 | decimal | Type `+2,5` in the catalog and press Tab. Cancel a new draft with Escape to recover the committed `2.5`. |
@@ -62,9 +64,10 @@ Chrome build for reproductions, or review a separate set for another platform.
 Each fresh context uses English (US), UTC, dark mode, reduced motion and device
 scale 1. Chrome uses software rendering and sRGB. Screenshots wait for images,
 fonts and layout and hide the text caret. The widths are 390, 1024 and 1440
-CSS pixels with height 844. After Home artwork loads, the test hides the document
-for two frames and restores its visibility before capture. This forces a full
-repaint of the rounded tile borders.
+CSS pixels with height 844. After Home artwork loads, after the compact grid
+updates and when opening a method directly, the test hides the document for
+two frames and restores its visibility before capture. This forces a full
+repaint of rounded borders and small icons.
 
 | Screenshots at each width | Journey |
 | --- | --- |
@@ -74,8 +77,10 @@ repaint of the rounded tile borders.
 | `picker`, `history` | Check keyboard focus in the parent picker. Scroll to History while Save stays fixed. |
 | `inspector` | Create a Database project and inspect the outgoing foreign key on `orders.user_id`. |
 | `compact`, `wiki` | Open the parent table and expand the row. Edit its SQL type and verify the same ID and reference in the Wiki. |
+| `method`, `article-edit` | Follow a direct link to Create booking and switch to inline Wiki editing with three JSON editors. |
+| `related` | Open a method's related entities in the table editor. |
 
-`npm run test:visual` compares all 30 screenshots. The PNG comparison allows
+`npm run test:visual` compares all 39 screenshots. The PNG comparison allows
 at most eight changed pixels per image, each differing by only one step per
 RGBA channel, to accommodate border rounding. A size change always fails.
 The report lives in `.cache/quality/visual/<platform>/report.json`. Mismatches

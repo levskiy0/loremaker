@@ -51,6 +51,18 @@ async function journey(browser,url,width,record,probe) {
   const combo = name=>role(drawer,'combobox',name);
   const button = name=>role(drawer,'button',name);
   const save = button('Save');
+  // A partial raster can change the rounding of tile borders and small
+  // SVG icons. Repaint the assembled screen once before comparing it.
+  async function repaint() {
+    await page.evaluate(async ()=>{
+      await document.fonts.ready;
+      const {style} = document.documentElement;
+      const opacity = style.opacity;
+      style.opacity = '0';
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      style.opacity = opacity;
+    });
+  }
   async function shot(name) {
     await page.mouse.move(1,1);
     await page.evaluate(async ()=>{
@@ -58,7 +70,7 @@ async function journey(browser,url,width,record,probe) {
       await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
     });
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-    if (await drawer.isVisible()) {
+    if (await drawer.isVisible() && name!=='related') {
       expect(await drawer.boundingBox()).toEqual({x:Math.max(0,width-456),y:0,width:Math.min(width,456),height});
       expect(await drawer.locator('.lk-body').evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
       await expect(save).toBeInViewport({ratio:1});
@@ -86,16 +98,7 @@ async function journey(browser,url,width,record,probe) {
       image.src = el.getAttribute('src') || el.getAttribute('href');
       await image.decode();
     })));
-    // Force one full Home repaint. Partial rasterization can round tile borders
-    // differently even after all artwork and system fonts have loaded.
-    await page.evaluate(async ()=>{
-      await document.fonts.ready;
-      const {style} = document.documentElement;
-      const visibility = style.visibility;
-      style.visibility = 'hidden';
-      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-      style.visibility = visibility;
-    });
+    await repaint();
     await shot('home');
     await role(page,'button','Architecture').click();
     await page.getByLabel('Project name').fill('Reservations');
@@ -194,6 +197,10 @@ async function journey(browser,url,width,record,probe) {
     await expect(role(panel,'combobox','Reference for orders.user_id')).toHaveText('users.id');
     await expect(role(panel,'button','Undo')).toBeEnabled();
     await grid(panel);
+    await expect(column(panel)).toBeFocused();
+    await page.mouse.move(1,1);
+    await repaint();
+    await expect(column(panel)).toBeFocused();
     await shot('compact');
 
     await role(panel,'button','Open in Wiki').click();
@@ -203,6 +210,22 @@ async function journey(browser,url,width,record,probe) {
     await expect(role(article,'combobox','Reference for orders.user_id')).toHaveText('users.id');
     await grid(article);
     await shot('wiki');
+    await page.goto(url+'?kit=api#method-create-booking');
+    await expect(article.locator('.la-request pre')).toContainText('sl_82');
+    await expect(role(article,'button','Edit')).toBeInViewport({ratio:1});
+    await repaint();
+    await shot('method');
+    await role(article,'button','Edit').click();
+    const form=page.locator('#wikiEditor');
+    await expect(form.locator('.cm-content')).toHaveCount(3);
+    await expect(role(form,'button','Save')).toBeInViewport({ratio:1});
+    expect(await form.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+    await shot('article-edit');
+    await role(form,'button','Cancel').click();
+    await role(article,'button','View as table').click();
+    await expect(drawer.locator('.lc-root')).toBeVisible();
+    await expect(role(drawer,'button','Save')).toBeInViewport({ratio:1});
+    await shot('related');
   } finally {
     await page.close();
   }
@@ -234,8 +257,14 @@ async function main({update,probe}) {
         console.log('Updated',name);
         continue;
       }
-      if (!fs.existsSync(file)) throw Error('No approved baseline at '+file+'. See test/quality/README.md.');
       const output = path.join(artifacts,name);
+      if (!fs.existsSync(file)) {
+        fs.mkdirSync(output,{recursive:true});
+        fs.writeFileSync(path.join(output,'actual.png'),image);
+        results.push({name,passed:false,missing:true});
+        console.error('No approved baseline at '+file+'. Review '+output+'/actual.png. See test/quality/README.md.');
+        continue;
+      }
       const result = compare(fs.readFileSync(file),image,output);
       results.push({name,...result});
       console.log(name,result.diffPixels,'different pixels',result.passed?'':output);

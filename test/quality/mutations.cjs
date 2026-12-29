@@ -123,6 +123,40 @@ const mutations = [
     }
   },
   {
+    id:'view-editor', file:'prototype/lore.js',
+    from:'allowed.get(c.key)?.includes(c.type)', to:'allowed.has(c.key)',
+    assertion:'Custom table headers cannot bind a checkbox to a SQL type string',
+    check(message) {
+      const model = Starters.create('Inventory','database');
+      model.views=[{id:'columns',name:'Fields',source:'category',owner:'',group:'columns',
+        columns:[{key:'name',label:'Name',type:'text'},{key:'attr:columns/sqlType',label:'SQL type',type:'checkbox'}]}];
+      assert.throws(()=>Lore.pack(model),expectedError(/Check column/),message);
+    }
+  },
+  {
+    id:'wiki-json', file:'studio/kit/JsonEditor.tsx', browser:true,
+    from:'const formatted=format(source);', to:'const formatted=JSON.stringify(JSON.parse(source),null,2);',
+    assertion:'Formatting JSON in Wiki preserves a reference larger than the JS safe integer limit',
+    async check(message) {
+      await withPage(async (page,expect,url)=>{
+        await page.goto(url+'?kit=api#method-create-booking');
+        const article=page.locator('#article');
+        await article.getByRole('button',{name:'Edit',exact:true}).click();
+        const editor=page.locator('#wikiEditor');
+        const field=editor.getByRole('textbox',{name:'Request body',exact:true});
+        await field.press('ControlOrMeta+a');
+        await page.keyboard.insertText('{"ref":9007199254740993}');
+        await editor.getByRole('button',{name:'Expand Request body'}).click();
+        await page.getByRole('dialog').getByRole('button',{name:'Format JSON'}).click();
+        await page.keyboard.press('Escape');
+        await editor.getByRole('button',{name:'Save',exact:true}).click();
+        const body=article.locator('.la-request pre');
+        await expect(body).toBeVisible();
+        expect(await body.innerText(),message).toContain('9007199254740993');
+      });
+    }
+  },
+  {
     id:'weight', file:'prototype/editor.js', browser:true,
     from:'{...l,verb:l.verb.trim()}', to:"{...l,verb:l.verb.trim(),weight:'2'}",
     assertion:'The relation keeps weight 5 after saving and reopening',
