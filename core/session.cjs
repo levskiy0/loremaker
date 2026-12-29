@@ -12,6 +12,9 @@ const { compileScope, fail } = require('./query/access.cjs');
 const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
+const { sheetFields, sheetQuery } = require('./workspace/sheets.cjs');
+const { schemaGraphFields } = require('./query/schema-graph.cjs');
+const { assetFields, assetQuery, changes, changeAsset } = require('./assets/library.cjs');
 const { acquire } = require('./session-pool.cjs');
 const { createProposals } = require('./planning/proposals.cjs');
 const { createRuns } = require('./scenarios/run.cjs');
@@ -52,6 +55,9 @@ const querySchema = z.discriminatedUnion('type', [
   variant('aggregate', { view: z.unknown() }),
   variant('widget', { widget: z.unknown(), cursor, limit: z.int().min(1).max(100).optional() }),
   variant('dashboards', { cursor }), variant('dashboard', { ref }), variant('version', { ref }),
+  variant('schemaWindow', schemaGraphFields),
+  ...Object.entries(assetFields).map(([type, fields]) => variant(type, fields)),
+  ...Object.entries(sheetFields).map(([type, fields]) => variant(type, fields)),
   variant('definitions', {
     kind: z.enum(['category', 'type', 'relation', 'field', 'cohort']), text: z.string().max(256).optional(),
     ids: z.array(id).max(100).optional(), limit: z.int().min(1).max(100).optional(), cursor
@@ -85,7 +91,8 @@ const bodies = {
   commit: z.strictObject({ reviewId: digest }), cancel: z.strictObject({ requestId }),
   review: z.strictObject({ proposalId: id }), revert: z.strictObject({ proposalId: id }),
   decide: z.strictObject({ proposalId: id, digest, decision: z.enum(['approve', 'reject']) }),
-  action: operations.decision
+  action: operations.decision,
+  asset: changes
 };
 // Reads that need more than 'read'. The editor's human grant holds 'commit'.
 const gates = {
@@ -97,6 +104,7 @@ const forbidden = ['scope', 'principal', 'roots', 'root', 'path', 'grant', 'epoc
 const publicCodes = new Set(['INDEX_PENDING', 'INDEX_FAILED', 'SESSION_FAILED', 'WORKER_FAILED', 'CLOSED',
   'ACCESS_DENIED', 'NOT_FOUND', 'INVALID_QUERY', 'FILTER_LIMIT', 'ABORTED', 'CONFLICT', 'CURSOR_EXPIRED',
   'STALE_BASE', 'UNREVIEWED_PATCH', 'BUSY', 'ROOT_LIMIT',
+  'ASSET_TYPE', 'ASSET_INVALID', 'ASSET_TOO_LARGE', 'HEADER_TOO_LARGE',
   'FORBIDDEN', 'INVALID_OP', 'INVALID_PROPOSAL', 'INVALID_CITATION',
   ...domains.flatMap(d => d.codes), ...operations.errorCodes]);
 function checked(schema, value) {
@@ -118,6 +126,7 @@ async function dispatch(session, operation, body, signal) {
     if (operation === 'revert') return await session.revert(input.proposalId);
     if (operation === 'decide') return await session.decide(input.proposalId, input.digest, input.decision);
     if (operation === 'action') return await session.action(input);
+    if (operation === 'asset') return await session.asset(input);
     return { cancelled: session.cancel(input.requestId) };
   } catch (error) {
     fail(publicCodes.has(error.code) ? error.code : 'SESSION_FAILED');
@@ -437,7 +446,8 @@ async function connect(info, profile, options = {}, local = false) {
     if (signal?.aborted) fail('ABORTED');
     if (Array.isArray(input?.ids) && input.ids.length > 1000) fail('INVALID_QUERY');
     const { requestId, fresh, ...q } = checked(querySchema, input);
-    const definitions = q.type === 'definitions' || q.type === 'definitionFields' || q.type === 'editFields' || q.type === 'faces';
+    const definitions = q.type === 'definitions' || q.type === 'definitionFields' || q.type === 'editFields' || q.type === 'faces' ||
+      q.type === 'schemaWindow';
     if (definitions) grant('preview', token);
     if (Object.hasOwn(gates, q.type) && !gates[q.type].some(op => scope.operations.includes(op))) fail('ACCESS_DENIED');
     const key = requestId ?? Symbol();
@@ -474,6 +484,14 @@ async function connect(info, profile, options = {}, local = false) {
         if (status().revision !== result.revision) fail('INDEX_PENDING');
       } else if (ops.handles(q)) {
         result = ops.query(q);
+      } else if (Object.hasOwn(sheetFields, q.type)) {
+        const current = status();
+        const primary = query => work(query, controller.signal, true, current.revision, token);
+        result = await sheetQuery(q, { project, primary, registry, signal: controller.signal });
+      } else if (Object.hasOwn(assetFields, q.type)) {
+        const current = status();
+        const primary = query => work(query, controller.signal, true, current.revision, token);
+        result = await assetQuery(q, { project, primary, registry, signal: controller.signal });
       } else {
         const current = status();
         const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
@@ -524,13 +542,18 @@ async function connect(info, profile, options = {}, local = false) {
     project, ready, status, principal: () => scope.principal, authorize: needed => grant(needed),
     work: (query, revision, token, permit, paths) => work(query, undefined, true, revision, token, paths, permit)
   });
+  // An upload is its own reviewed commit and retires any pending preview.
+  async function asset(input) {
+    grant('commit');
+    return changeAsset(input, { root, preview, commit, verify: () => ready(true) });
+  }
   try {
     for (const folder of options.workspace ?? []) await attach(folder);
   } catch (error) {
     await close();
     throw error;
   }
-  return { query, preview, commit, action, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
+  return { query, preview, commit, action, asset, subscribe, deliveryGuard, close, ready, retry, cancel, verify: () => ready(true),
     attach, registry, refreshTarget: id => shared.refreshTarget(id), ...proposals };
 }
 

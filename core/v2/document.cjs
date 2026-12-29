@@ -33,6 +33,63 @@ function pathFor({ kind, id, category }) {
   }
 }
 
+const isRef = value => !!value && typeof value === 'object' && Object.keys(value).length === 2 &&
+  [value.project, value.id].every(key => typeof key === 'string' && stableKey.test(key));
+const isObject = value => !!value && typeof value === 'object' && !Array.isArray(value);
+const optional = (value, valid) => value === undefined || valid(value);
+const isKey = value => typeof value === 'string' && stableKey.test(value);
+
+const isAsset = value => isObject(value) && Object.keys(value).length === 2 &&
+  [value.collection, value.id].every(isKey);
+
+// An item names a plain file in its own folder, never a path.
+function checkCollection({ items = [] }) {
+  const ids = new Set();
+  if (!Array.isArray(items)) fail('INVALID_ASSET', 'Expected a list of items');
+  for (const item of items) {
+    if (!isObject(item) || !isKey(item.id) || ids.has(item.id) || typeof item.path !== 'string' ||
+        !/^[a-z0-9][a-z0-9_-]*\.(?:png|webp|jpe?g|svg)$/.test(item.path) ||
+        !optional(item.name, value => typeof value === 'string') ||
+        !optional(item.tags, value => Array.isArray(value) && value.every(tag => typeof tag === 'string'))) {
+      fail('INVALID_ASSET', 'Expected a unique ID and an image file name in the collection folder');
+    }
+    ids.add(item.id);
+  }
+}
+
+// Unknown keys stay. Check only what navigation and rendering depend on.
+function checkSheet({ order, cohort, view, placements = [], links = [] }) {
+  if (!optional(order, Number.isFinite) || !optional(cohort, isKey) || !optional(view, isObject)) {
+    fail('INVALID_SHEET', 'Expected a numeric order, a cohort ID and a view map');
+  }
+  const parents = new Map();
+  const place = 'Expected unique placement IDs, entity references and finite coordinates';
+  if (!Array.isArray(placements)) fail('INVALID_PLACEMENT', place);
+  for (const item of placements) {
+    if (!isObject(item) || !optional(item.id, isKey) || parents.has(item.id) || !isRef(item.ref) ||
+        !optional(item.x, Number.isFinite) || !optional(item.y, Number.isFinite) ||
+        !optional(item.asset, isAsset)) fail('INVALID_PLACEMENT', place);
+    if (item.id !== undefined) parents.set(item.id, item.parentPlacement);
+  }
+  const checked = new Set();
+  for (const start of parents.keys()) {
+    const chain = new Set();
+    for (let key = start; key !== undefined && !checked.has(key); key = parents.get(key)) {
+      if (chain.has(key) || !parents.has(key)) fail('INVALID_PLACEMENT', 'Expected an acyclic parent placement');
+      chain.add(key);
+    }
+    for (const key of chain) checked.add(key);
+  }
+  if (!Array.isArray(links)) fail('INVALID_LINK', 'Expected a list of links');
+  for (const link of links) {
+    if (!isObject(link) || !optional(link.id, isKey) || !optional(link.to, isRef) || !optional(link.focus, isRef) ||
+        !optional(link.label, value => typeof value === 'string') ||
+        !optional(link.fromPlacement, key => parents.has(key))) {
+      fail('INVALID_LINK', 'Expected a destination reference and a placement on this sheet');
+    }
+  }
+}
+
 function checkHeader(header) {
   if (header.lore !== 2) fail('VERSION', 'Expected lore: 2');
   if (Object.hasOwn(header, 'body')) fail('INVALID_HEADER', 'Write the article after the closing delimiter');
@@ -44,6 +101,11 @@ function checkHeader(header) {
     }
   }
   if (header.kind === 'proposal') checkProposal(header);
+  if (header.kind === 'sheet') checkSheet(header);
+  if (header.kind === 'collection') checkCollection(header);
+  if ((header.kind === 'entity' || header.kind === 'category') && !optional(header.asset, isAsset)) {
+    fail('INVALID_ASSET', 'Expected a collection ID and an asset ID');
+  }
   return pathFor(header);
 }
 

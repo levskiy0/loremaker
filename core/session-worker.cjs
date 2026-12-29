@@ -19,6 +19,9 @@ const proposals = require('./planning/proposals.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
 const { neighbors, impact, links } = require('./query/graph.cjs');
+const { schemaWindow } = require('./query/schema-graph.cjs');
+const { assetReads } = require('./assets/library.cjs');
+const { sheetReads } = require('./workspace/sheets.cjs');
 const { previewPatch, changesFor } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview, revised } = require('./v2/commit.cjs');
 const domains = [
@@ -129,7 +132,10 @@ function lookup(ref) {
 }
 
 function read({ type, relay, ...params }) {
+  if (Object.hasOwn(sheetReads, type)) return sheetReads[type](index, scope, params);
+  if (Object.hasOwn(assetReads, type)) return assetReads[type](index, scope, params);
   switch (type) {
+    case 'schemaWindow': return schemaWindow(index, scope, params);
     case 'editFields': return editFields(index, scope, params);
     case 'faces': return faces(index, scope, params);
     case 'describe': return profiles.describe(index, scope, params);
@@ -206,7 +212,7 @@ parentPort.on('message', async message => {
       if (!editor) scope = issue(message.scope, message.owner);
       owner = message.owner;
     }
-    const result = editor ? await write(message.query) : read(message.query);
+    const result = await (editor ? write(message.query) : read(message.query));
     if (message.query.relay?.next) result.relay = message.query.relay.next;
     parentPort.postMessage({ result });
   } catch (error) {

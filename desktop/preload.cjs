@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('loreDesktop', {
   v2: {
     query:operation('query'), preview:operation('preview'),
     commit:operation('commit'), cancel:operation('cancel'), action:operation('action'),
+    asset:operation('asset'), review:operation('review'), decide:operation('decide'), revert:operation('revert'),
     subscribe(callback) {
       const listener = (_, event) => {if(binding && event.binding===binding) callback(event.delta);};
       ipcRenderer.on('project:v2:events', listener);

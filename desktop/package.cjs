@@ -15,7 +15,7 @@ async function build(){
       optionsForFile:()=>({hardenedRuntime:false,entitlements:[]})}:undefined,
     // Ship runtime trees only. Never copy the workspace, test profiles,
     // source catalog, local secrets or the packager's output into the app.
-    ignore:[/^\/(?!(?:package\.json|bin|brand|core|desktop|dist|examples|mcp|node_modules|prototype|sketches)(?:\/|$))/,
+    ignore:[/^\/(?!(?:package\.json|bin|brand|core|desktop|dist|examples|mcp|node_modules|prototype|sketches|templates)(?:\/|$))/,
       /^\/dist\/(?!studio(?:\/|$))/, /^\/dist\/studio\/(?!index\.html$|manifest\.json$|assets(?:\/|$))/,
       /\/(?:\.env(?:\..*)?|\.cache|\.storybook|@storybook|__tests__|tests?|test-results|secrets?)(?:\/|$)/,
       /\.(?:pem|p12|key|sqlite|log)$/i, /(?:\/tests?\.[cm]?js|\.test-d\.ts)$/,

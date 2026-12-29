@@ -242,6 +242,8 @@ function createRuns() {
       return { ...query, state: entry.state };
     },
     keep(query, result, owner) {
+      // Other reads have a state of their own, such as an image or a widget.
+      if (!query.type.startsWith('scenario')) return;
       if (query.type === 'scenarioReset') runs.delete(query.run);
       const { state } = result;
       if (!state) return;

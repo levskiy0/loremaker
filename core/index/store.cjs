@@ -225,6 +225,10 @@ function catalog(db, stagingProject, cacheDir) {
     WHERE e.project=? AND e.parent=? ORDER BY e.position,e.id`);
   const uses = prepare('SELECT source,field FROM usages WHERE project=? AND target=? ORDER BY source,field');
   const candidates = prepare('SELECT id FROM unique_values WHERE project=? AND origin=? AND field=? AND digest=? ORDER BY id');
+  const assetUses = prepare(`SELECT id, header->>'$.asset.id' AS asset, NULL AS placement FROM documents
+      WHERE project=? AND kind IN ('category','entity') AND header->>'$.asset.collection'=?
+    UNION ALL SELECT d.id, p.value->>'$.asset.id', p.value->>'$.id' FROM documents d,
+      json_each(d.header,'$.placements') p WHERE d.project=? AND d.kind='sheet' AND p.value->>'$.asset.collection'=?`);
   const local = () => stagingProject ?? meta.get()?.project;
   function header(id) {
     const row = find.get(id);
@@ -270,6 +274,9 @@ function catalog(db, stagingProject, cacheDir) {
       for (const { source, field } of uses.iterate(project, id)) {
         yield field ? { project, id: source, field } : { project, id: source };
       }
+    },
+    *assetUsages(collection) {
+      yield* assetUses.iterate(local(), collection, local(), collection);
     },
     *uniqueCandidates(origin, field, value, type) {
       const project = local();
