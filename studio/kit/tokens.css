@@ -9,6 +9,7 @@
    scrollbar-width or scrollbar-color overrides Chromium's thumb states. */
 @media (forced-colors:none) {
   @supports selector(::-webkit-scrollbar) {
+    :root{--lk-scroll-native:auto}
     ::-webkit-scrollbar{width:12px;height:12px}
     ::-webkit-scrollbar-track,::-webkit-scrollbar-corner{background:transparent}
     ::-webkit-scrollbar-button{display:none}

@@ -1,5 +1,12 @@
 *{box-sizing:border-box}
 :root{color-scheme:dark;--bg:#15171d;--muted:#93999f;--line:#373a44}
+/* The standalone preview also works without the compiled UI kit. */
+@media (forced-colors:none) {
+  :where(#tree,#categoryList,dialog section,.file-list nav,#gameSide,#reading,.drawer){
+    scrollbar-color:var(--lk-scroll-native,#677187 transparent);
+    scrollbar-width:var(--lk-scroll-native,thin);
+  }
+}
 body{margin:0;color:#f2f3f4;background:var(--bg);font:14px -apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 [hidden]{display:none!important}
 button,input{border:0;padding:0;color:inherit;font:inherit;background:transparent}
