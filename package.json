@@ -10,7 +10,8 @@
   },
   "scripts": {
     "studio:build": "tsc -p tsconfig.json && vite build studio --config vite.config.ts",
-    "kit:build": "cross-env XDG_CONFIG_HOME=$npm_config_local_prefix/dist/.config storybook build --disable-telemetry -o dist/storybook",
+    "kit:build": "cross-env XDG_CONFIG_HOME=\"$npm_config_local_prefix/dist/.config\" storybook build --disable-telemetry -o dist/storybook",
+    "test:kit:browser": "npm run kit:build && node test/ui/kit-browser.cjs",
     "test:ui": "vitest run test/ui/*.test.tsx",
     "home:build": "tsc -p studio/home && node studio/home/build.mjs",
     "home": "npm run home:build && node bin/lore.cjs home",

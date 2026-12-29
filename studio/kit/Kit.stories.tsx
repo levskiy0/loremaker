@@ -64,6 +64,31 @@ export function Disabled() {
   </Field>;
 }
 
+export function InitiallyOpen() {
+  const [layer,setLayer] = useState<'dialog'|'drawer'>();
+  const [expanded,setExpanded] = useState(false);
+  const [category,setCategory] = useState('service');
+  const [template,setTemplate] = useState('None');
+  function show(which:'dialog'|'drawer') {
+    setExpanded(true);
+    setLayer(which);
+  }
+  function close() { setLayer(undefined) }
+  return <>
+    <Button variant="primary" onClick={()=>show('dialog')}>Pick category</Button>
+    <Button onClick={()=>show('drawer')}>Edit template</Button>
+    <Dialog title="Choose a category" open={layer==='dialog'} onOpenChange={close}>
+      <Combobox label="Category" options={categories} value={category} onChange={setCategory}
+        open={expanded} onOpenChange={setExpanded}/>
+    </Dialog>
+    <Drawer icon={FileText} title="Edit template" open={layer==='drawer'} onOpenChange={close}>
+      <Menu label="Use template" open={expanded} onOpenChange={setExpanded}
+        commands={[{name:'Services',items:targets.map(item=>({name:item.name,run:()=>setTemplate(item.name)}))}]}/>
+      <p>Current template · {template}</p>
+    </Drawer>
+  </>;
+}
+
 export function Invalid() {
   const [date,setDate] = useState('');
   return <DateInput label="Review date" value={date} onChange={setDate}

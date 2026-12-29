@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { Check, ChevronDown, Plus, Search, X, type LucideIcon } from 'lucide-react';
 import './tokens.css';
@@ -65,12 +65,24 @@ function Swatch({color}:{color?:string}) {
   return color ? <span className="lk-swatch" style={{backgroundColor:color}}/> : null;
 }
 
+// A trigger mounted already open has no DOM node until commit. Portalling to
+// the body before then would leave the popup outside a native modal's top layer.
+export function usePopoverContainer(trigger:RefObject<HTMLElement|null>, open:boolean) {
+  const [container,setContainer] = useState<HTMLElement>();
+  useLayoutEffect(()=>{
+    const node = trigger.current;
+    setContainer(open && node ? node.closest('dialog') ?? node.ownerDocument.body : undefined);
+  },[trigger,open]);
+  return container;
+}
+
 export function Combobox<T extends string = string>(props:ComboProps<T>) {
   const {id,label,options,placeholder='Choose…',disabled,initialFocus} = props;
   const listId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [localOpen,setLocalOpen] = useState(false);
   const open = props.open ?? localOpen;
+  const container = usePopoverContainer(trigger,open);
   const [search,setSearch] = useState('');
   const [requested,setCursor] = useState<number>();
   const isSelected = (id:T)=>props.multiple?props.value.includes(id):id===props.value;
@@ -83,14 +95,15 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
   const offset = pageStart(cursor);
   const active = results[cursor] ? listId+'-'+cursor : undefined;
   useLayoutEffect(()=>{
-    if (!open) {
+    // A controlled caller can reject a typed open request without changing open.
+    if (!open && (search || requested!==undefined)) {
       setSearch('');
       setCursor(undefined);
     }
-  },[open]);
+  },[open,search,requested]);
   useLayoutEffect(()=>{
-    if (active) document.getElementById(active)?.scrollIntoView({block:'nearest'});
-  },[active,search]);
+    if (active && container) container.ownerDocument.getElementById(active)?.scrollIntoView({block:'nearest'});
+  },[active,search,container]);
   function toggle(next:boolean, text='') {
     if (props.open===undefined) setLocalOpen(next);
     props.onOpenChange?.(next);
@@ -124,7 +137,7 @@ export function Combobox<T extends string = string>(props:ComboProps<T>) {
         <ChevronDown size={14}/>
       </button>
     </Popover.Trigger>
-    {open && <Popover.Portal container={trigger.current?.closest('dialog')}>
+    {open && container && <Popover.Portal container={container}>
       <Popover.Content role="presentation" className="lk-kit lk-menu" sideOffset={5} align="end" collisionPadding={10}>
         <div className="lk-search">
           <Search size={16}/>

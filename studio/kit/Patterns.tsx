@@ -1,7 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ArrowLeft, ChevronDown, ChevronRight, Folder, FolderOpen, X } from 'lucide-react';
-import { Button, type Option } from './Controls';
+import { Button, usePopoverContainer, type Option } from './Controls';
 
 function destination(key:string,index:number,count:number,vertical=false) {
   if (key==='Home') return 0;
@@ -146,6 +146,7 @@ export function Menu({label,commands,disabled,split,open:controlled,onOpenChange
   const open = controlled ?? localOpen;
   const [trail,setTrail] = useState<number[]>([]);
   const ref = useRef<HTMLButtonElement>(null);
+  const container = usePopoverContainer(ref,open);
   const list = useRef<HTMLDivElement>(null);
   const cursor = useRef(0);
   let items = commands;
@@ -191,7 +192,7 @@ export function Menu({label,commands,disabled,split,open:controlled,onOpenChange
           }
         }}>{!split && label}<ChevronDown size={15}/></Button>
       </Popover.Trigger>
-      <Popover.Portal container={ref.current?.closest('dialog')}>
+      {open && container && <Popover.Portal container={container}>
         <Popover.Content ref={list} role="menu" aria-label={label} className="lk-kit lk-menu lk-commands"
           sideOffset={5} collisionPadding={10} align="end" onOpenAutoFocus={e=>{e.preventDefault();move(cursor.current)}}
           onEscapeKeyDown={e=>{if (trail.length) {e.preventDefault();back()}}}
@@ -212,7 +213,7 @@ export function Menu({label,commands,disabled,split,open:controlled,onOpenChange
           </Button>)}
           {!!trail.length && <Button role="menuitem" tabIndex={-1} onClick={back}><ArrowLeft size={15}/>Back</Button>}
         </Popover.Content>
-      </Popover.Portal>
+      </Popover.Portal>}
     </Popover.Root>;
 }
 

@@ -6,6 +6,8 @@ Run `npm run kit:build` to build the standalone catalog in `dist/storybook`. Ser
 
 The **Catalog** story shares the editor examples below. **Default** opens the category picker in a dialog. In **Active**, open **Use template** with Enter, then press Right to enter the submenu. Escape returns to the parent command, then the trigger, then the page. **Relations** and **Legend** show controlled graph inputs. **Structured Data** uses the same CodeMirror editor as the API fields.
 
+Run `npm run test:kit:browser` with local Chrome or set `CHROMIUM_PATH`. This builds Storybook and checks the **Initially Open** story in native modal dialogs, including keyboard focus and Escape. It also checks local-only loading and visible scrollbars at 390, 1024 and 1440 px.
+
 ## Home catalog
 
 Run `npm run home -- --no-open` and open the [interactive UI kit](http://localhost:4242/home/?kit). The same catalog opens at `?kit=overview`. Press Cmd K or Ctrl K to find a component. Enter opens the first match. The examples live in memory and never open the project library or a folder. **Reset examples** or a reload restores the initial controls.

@@ -123,13 +123,44 @@ test('multi-select retains the other stable IDs when filtering and toggling with
   await waitFor(()=>expect(screen.getByRole('combobox')).toHaveFocus());
 });
 
-test('the caller can keep a controlled picker closed',async()=>{
+test('an open request rejected by the caller leaves no filter for the next open',async()=>{
   const user = userEvent.setup();
-  render(<Combobox label="Category" options={categories} value="db" open={false} onChange={()=>{}}/>);
+  const picker = (open:boolean)=><Combobox label="Category" options={categories} value="db"
+    open={open} onChange={()=>{}}/>;
+  const view = render(picker(false));
   await user.tab();
-  await user.keyboard('{Enter}');
+  await user.keyboard('{Enter}f');
   expect(screen.getByRole('combobox')).toHaveAttribute('aria-expanded','false');
   expect(screen.queryByRole('listbox')).toBeNull();
+  view.rerender(picker(true));
+  const search = screen.getByRole('searchbox');
+  expect(search).toHaveValue('');
+  expect(document.getElementById(search.getAttribute('aria-activedescendant')!)).toHaveAccessibleName('Databases');
+});
+
+test('typing still filters the first render when the caller accepts opening',async()=>{
+  const user = userEvent.setup();
+  render(<CategoryPicker/>);
+  await user.tab();
+  await user.keyboard('{Enter}b');
+  expect(screen.getByRole('searchbox')).toHaveValue('b');
+  expect(screen.getByRole('option')).toHaveAccessibleName('Databases');
+});
+
+test('an initially open picker belongs to the native dialog that owns its trigger',()=>{
+  render(<Dialog title="Choose category" open onOpenChange={()=>{}}>
+    <Combobox label="Category" options={categories} value="db" open onChange={()=>{}}/>
+  </Dialog>);
+  expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('searchbox'));
+  expect(screen.getByRole('searchbox')).toHaveFocus();
+});
+
+test('an initially open menu belongs to the drawer that owns its trigger',()=>{
+  render(<Drawer title="Create" icon={FileText} open onOpenChange={()=>{}}>
+    <Menu label="Templates" open commands={[{name:'Guide',run:()=>{}}]}/>
+  </Drawer>);
+  expect(screen.getByRole('dialog')).toContainElement(screen.getByRole('menu'));
+  expect(screen.getByRole('menuitem',{name:'Guide'})).toHaveFocus();
 });
 
 test.each([
