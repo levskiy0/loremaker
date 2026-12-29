@@ -1,6 +1,6 @@
 const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
-const { readScope, continuation, fail } = require('../query/access.cjs');
+const { readScope, continuation, compileScope, fail } = require('../query/access.cjs');
 const { summaries } = require('../query/page.cjs');
 const { terms, tokens, fold } = require('./terms.cjs');
 
@@ -281,6 +281,10 @@ function retrieve(context, q, query, fts5) {
 // that window leaves truncated=true, complete=false and total=null: clients
 // can narrow an overly broad query without mistaking it for an exhaustive one.
 function search(index, scope, input = {}) {
+  return readSearch(index, scope, input);
+}
+
+function readSearch(index, scope, input, exact) {
   const parsed = schema.safeParse(input);
   if (!parsed.success) fail('INVALID_QUERY');
   const { cursor, ...q } = parsed.data;
@@ -320,6 +324,7 @@ function search(index, scope, input = {}) {
         next = resume.next(q.text ? { offset: offset + items.length } : { after: { id: last.id, position: last.position } });
         break;
       }
+      if (row.tier >= 6) exact?.add(item);
       items.push(item);
     }
     return { items, next, complete: !next && !truncated, truncated, revision,
@@ -327,6 +332,38 @@ function search(index, scope, input = {}) {
   }, cursor, 'search');
 }
 
+// Host-only experiment on one bounded page. A host changing principals or
+// grants supplies a live scope getter. Neither settings nor model inputs
+// are accepted from the public query. Do not hold a transaction across IPC.
+async function rankedSearch(index, scope, input, profile, signal) {
+  if (signal?.aborted) return { hits: [], candidates: [], mode: 'lexical', reason: 'cancelled' };
+  const currentScope = typeof scope === 'function' ? scope : () => scope;
+  const issued = compileScope(currentScope());
+  const exact = new WeakSet();
+  const page = readSearch(index, issued, input, exact);
+  const candidates = page.items;
+  const lexical = { hits: candidates, candidates, mode: 'lexical', revision: page.revision };
+  if (!profile?.enabled || !input.text?.trim()) {
+    if (profile?.reason) lexical.reason = profile.reason;
+    return lexical;
+  }
+  // Compare capability fingerprints, including epoch, even for hosts
+  // returning a fresh object per call. Fail closed on revocation.
+  const identity = grant => readScope(index, grant, context => context.grant.key);
+  const scopeKey = identity(issued);
+  function current() {
+    try { return index.revision === page.revision && identity(currentScope()) === scopeKey; }
+    catch { return false; }
+  }
+  const result = await require('./rerank.cjs').rerank(candidates, input.text, {
+    ...profile, current, scopeKey, exact: hit => exact.has(hit)
+  }, signal);
+  if (!current() || signal?.aborted) {
+    return { hits: [], candidates: [], mode: 'lexical', reason: signal?.aborted ? 'cancelled' : 'stale' };
+  }
+  return { ...lexical, ...result };
+}
+
 // The evidence reader uses the same bounded, scoped window inside its
 // transaction. Passage keys stay private to this generation of the index.
-module.exports = { search, searchFields, parseSearch: parse, rankedPassages: retrieve };
+module.exports = { search, rankedSearch, searchFields, parseSearch: parse, rankedPassages: retrieve };
