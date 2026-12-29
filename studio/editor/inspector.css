@@ -56,16 +56,17 @@
 .li-columns .lk-grid[data-compact=true] td{vertical-align:middle}
 .li-columns .lk-grid[data-compact=true] th[data-field=name]{padding-left:30px}
 .li-columns .lk-grid[data-compact=true] .lk-visit{min-height:32px}
-.li-columns .lk-grid[data-compact=true] .lk-typed input[type=text]{padding-inline:23px 3px}
+.li-columns .lk-grid[data-compact=true] .lk-typed input[type=text]{padding-left:23px}
 .li-columns .lk-grid[data-compact=true] .lk-typed>svg{left:4px}
 .li-columns .lk-grid[data-compact=true] .lk-grid-name input{padding-inline:6px 2px}
-@container column-list (max-width:385px){
+@container column-list (max-width:424px){
   .li-columns .lk-grid-keys .lk-fk span,.li-columns .lk-grid-keys .lk-fk svg:first-child{display:none}
 }
-@container column-list (max-width:330px){
+@container column-list (max-width:392px){
   .li-columns .lk-grid[data-compact=true] .lk-typed>svg,.li-columns .lk-grid-keys .lk-pk svg{display:none}
   .li-columns .lk-grid[data-compact=true] .lk-typed input[type=text]{padding-left:5px}
-  .li-columns .lk-grid[data-compact=true] [data-field=sqlType]{width:66px}
+  .li-columns .lk-grid[data-compact=true] [data-field=sqlType]{width:88px}
+  .li-columns .lk-grid-keys{margin-inline:1px 3px}
 }
 .li-columns .lk-grid[data-compact=false] table{min-width:0}
 .li-columns .lk-grid[data-compact=false] [data-field=name]{width:25%}
@@ -96,7 +97,7 @@ body>[data-radix-popper-content-wrapper]:has(.lk-menu){z-index:25!important}
 @media(max-width:1160px){
   .li-columns .lk-grid[data-compact=false] [data-field=sqlType]{width:21%}
   .li-columns .lk-grid[data-compact=false] .lk-typed>svg{left:4px}
-  .li-columns .lk-grid[data-compact=false] .lk-typed input[type=text]{padding-inline:23px 2px}
+  .li-columns .lk-grid[data-compact=false] .lk-typed input[type=text]{padding-left:23px}
   .li-columns .lk-reference .lk-button.lk-fk svg:first-child{display:none}
   .li-columns .lk-grid[data-compact=false] td{padding-inline:3px}
   .li-columns .lk-grid[data-compact=false] [data-field=defaultValue]{width:11%}

@@ -74,3 +74,14 @@
 .lk-grid .lk-pk{background:#efa43d1c;color:#f4bd70}
 .lk-kit .lk-grid .lk-typed input[type=text]{padding-left:28px}
 .lk-typed[data-type=bigint]>svg{color:#f4bd70}
+.lk-kit .lk-sql-cell button{position:absolute;inset:0 0 0 auto;width:24px;display:grid;place-items:center;color:var(--lk-muted)}
+.lk-sql-cell button:hover,.lk-sql-cell button[aria-expanded=true]{color:var(--lk-accent)}
+.lk-sql-cell button[aria-expanded=true] svg{transform:rotate(180deg)}
+.lk-kit .lk-grid .lk-typed .lk-sql-cell input[type=text]{padding-right:24px}
+.lk-sql-menu{width:min(264px,calc(100vw - 24px))}
+.lk-sql-hint{padding:11px 14px;color:var(--lk-secondary);font-size:12px;border-bottom:1px solid var(--lk-divider)}
+.lk-sql-menu .lk-options [role=option]:hover{background:var(--lk-hover)}
+.lk-sql-menu .lk-options [role=option] svg:first-child{margin-left:0;color:var(--lk-muted)}
+.lk-sql-menu .lk-options [role=option] span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lk-sql-menu .lk-options [role=option][aria-selected=true] svg:first-child{color:var(--lk-accent)}
+.lk-sql-menu code{font:13px/1.4 ui-monospace,Menlo,monospace}

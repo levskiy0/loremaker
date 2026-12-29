@@ -62,6 +62,69 @@ async function compactRows(panel) {
     expect(await input.evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
   }
 }
+async function sqlPicker(browser,url,width) {
+  const page = await open(browser,url+'?kit=inspector',width);
+  try {
+    const panel=page.locator('#drawer'), article=page.locator('#article');
+    const field=scope=>role(scope,'combobox','Type for orders.user_id');
+    const list=role(page,'listbox','SQL types');
+    await button(panel,'orders').click();
+    const type=field(panel);
+    await type.click();
+    await expect(list).toBeInViewport({ratio:1});
+    await expect(role(list,'option','BIGINT')).toHaveAttribute('aria-selected','true');
+    await shot(page,'sql-type');
+    const toggle=button(panel,'SQL types for orders.user_id');
+    await toggle.click();
+    await expect(list).toBeHidden();
+    await expect(type).toBeFocused();
+    await type.press('ArrowUp');
+    const last=role(list,'option','BYTEA');
+    await expect(last).toBeInViewport({ratio:1});
+    await expect(type).toHaveAttribute('aria-activedescendant',await last.getAttribute('id'));
+    await type.press('Escape');
+    await expect(type).toHaveValue('BIGINT');
+    await toggle.click();
+    await expect(list).toBeVisible();
+    await role(list,'option','VARCHAR').click();
+    await expect(type).toBeFocused();
+    await expect(type).toHaveValue('VARCHAR');
+    await expect(list).toBeHidden();
+    await button(panel,'Undo').click();
+    await expect(type).toHaveValue('BIGINT');
+    await enter(type,'INTEGER');
+    await expect(type).toHaveValue('INTEGER');
+    expect(await type.evaluate(el=>parseFloat(getComputedStyle(el).paddingRight)))
+      .toBeGreaterThanOrEqual((await toggle.boundingBox()).width);
+    await compactRows(panel);
+    await type.fill('jsonb');
+    await expect(role(list,'option','JSONB')).toBeVisible();
+    await type.press('ArrowDown');
+    await type.press('Enter');
+    await expect(type).toHaveValue('JSONB');
+    await type.fill('varchar(255)');
+    await expect(role(list,'option','Use varchar(255)')).toBeVisible();
+    await type.press('Escape');
+    await expect(list).toBeHidden();
+    await expect(type).toHaveValue('JSONB');
+    await expect(type).toBeFocused();
+    await type.fill('numeric(12, 2)');
+    await role(list,'option','Use numeric(12, 2)').click();
+    await button(panel,'Open in Wiki').click();
+    const wiki=field(article);
+    await expect(wiki).toHaveValue('numeric(12, 2)');
+    await wiki.click();
+    await expect(role(list,'option','numeric(12, 2)')).toHaveAttribute('aria-selected','true');
+    await wiki.fill('custom.SchemaType[]');
+    await wiki.press('Tab');
+    await expect(list).toBeHidden();
+    await expect(wiki).toHaveValue('custom.SchemaType[]');
+    await button(article,'Undo').click();
+    await expect(wiki).toHaveValue('numeric(12, 2)');
+    await bounds(article);
+    console.log('SQL presets, keyboard, custom type, undo and Wiki passed at',width);
+  } finally {await page.close()}
+}
 async function project(browser,url) {
   const page = await open(browser,url);
   try {
@@ -75,7 +138,7 @@ async function project(browser,url) {
     await expect(page.getByText('orders.user_id').first()).toBeVisible();
     const user = panel.locator('[data-row=orders-user]');
     const name = input(user,'Name for orders.user_id');
-    const type = input(user,'Type for orders.user_id');
+    const type = role(user,'combobox','Type for orders.user_id');
     await expect(type).toHaveValue('BIGINT');
     await expect(user).toContainText('FK');
     await expect(user).toContainText('users.id');
@@ -106,7 +169,7 @@ async function project(browser,url) {
     await expect(fk).toBeFocused();
     await expect(panel).toBeVisible();
     await enter(name,'orders.顧客','Tab');
-    const renamed = input(user,'Type for orders.顧客');
+    const renamed = role(user,'combobox','Type for orders.顧客');
     await expect(renamed).toBeFocused();
     await enter(renamed,'NUMERIC(18,2)');
     await expect(renamed).toBeFocused();
@@ -114,7 +177,7 @@ async function project(browser,url) {
     await enter(input(panel,'Default for orders.顧客'),'0');
     await button(panel,'Open in Wiki').click();
     await expect(role(article,'heading','orders')).toBeVisible();
-    await expect(input(article,'Type for orders.顧客')).toHaveValue('NUMERIC(18,2)');
+    await expect(role(article,'combobox','Type for orders.顧客')).toHaveValue('NUMERIC(18,2)');
     await expect(input(article,'Default for orders.顧客')).toHaveValue('0');
     await expect(role(article,'combobox','Reference for orders.顧客')).toHaveText('users.id');
     const add = button(article,'Add column');
@@ -153,7 +216,7 @@ async function project(browser,url) {
     await button(page.getByRole('listitem'),'Orders').click();
     await inspect(page,'orders');
     await expect(input(user,'Name for orders.顧客')).toHaveValue('orders.顧客');
-    await expect(input(user,'Type for orders.顧客')).toHaveValue('NUMERIC(18,2)');
+    await expect(role(user,'combobox','Type for orders.顧客')).toHaveValue('NUMERIC(18,2)');
     await expect(button(panel,'Undo')).toBeDisabled();
     await button(panel,'Open in Wiki').click();
     await expect(article.locator('[data-row="'+id+'"]')).toContainText('users.id');
@@ -180,14 +243,14 @@ async function conflict(browser,url) {
     const other = await open(context,url);
     await button(other.getByRole('listitem'),'Concurrent').click();
     await inspect(other,'orders');
-    await enter(input(main,'Type for orders.user_id'),'SMALLINT');
+    await enter(role(main,'combobox','Type for orders.user_id'),'SMALLINT');
     await button(main,'Home').click();
     await expect(button(main.getByRole('listitem'),'Concurrent')).toBeVisible();
-    await enter(input(other,'Type for orders.user_id'),'BOOLEAN');
+    await enter(role(other,'combobox','Type for orders.user_id'),'BOOLEAN');
     await expect(other.getByRole('alert')).toContainText(/another tab/i);
     await button(main.getByRole('listitem'),'Concurrent').click();
     await inspect(main,'orders');
-    await expect(input(main,'Type for orders.user_id')).toHaveValue('SMALLINT');
+    await expect(role(main,'combobox','Type for orders.user_id')).toHaveValue('SMALLINT');
     await button(main,'Home').click();
     await button(main,'Architecture').click();
     await main.getByLabel('Project name').fill('Database');
@@ -247,11 +310,11 @@ async function directNavigation(browser,url) {
   try {
     const panel = page.locator('#drawer'), article = page.locator('#article');
     await button(panel,'orders').click();
-    await input(panel,'Type for orders.user_id').fill('INT8');
+    await role(panel,'combobox','Type for orders.user_id').fill('INT8');
     await button(page.locator('#viewport'),'orders.id').click();
     await expect(role(panel,'heading','orders.id')).toBeVisible();
     await button(panel,'orders').click();
-    await expect(input(panel,'Type for orders.user_id')).toHaveValue('INT8');
+    await expect(role(panel,'combobox','Type for orders.user_id')).toHaveValue('INT8');
     await button(panel,'Open in Wiki').click();
     await input(article,'Name for orders.user_id').fill('orders.customer');
     await button(page.locator('#tree'),'users').click();
@@ -275,7 +338,7 @@ async function filteredWiki(browser,url) {
     await tree.locator('summary').filter({hasText:'Tables'}).click();
     const orders = button(tree,'orders');
     await orders.click();
-    const type = input(article,'Type for orders.user_id');
+    const type = role(article,'combobox','Type for orders.user_id');
     await enter(type,'INTEGER');
     await expect(role(article,'heading','orders')).toBeVisible();
     await expect(orders).toHaveAttribute('aria-current','page');
@@ -340,17 +403,17 @@ async function temporary(browser,url) {
     await panel.getByRole('button',{name:/orders\.user_id/}).click();
     await button(panel,'orders').click();
     await panel.getByTitle('Details for orders.user_id').click();
-    const type = input(panel,'Type for orders.user_id');
+    const type = role(panel,'combobox','Type for orders.user_id');
     await enter(type,'DATE');
     await expect(type).toBeFocused();
     await bounds(panel);
     await shot(page,'details');
     await button(panel,'Open in Wiki').click();
-    await expect(input(article,'Type for orders.user_id')).toHaveValue('DATE');
+    await expect(role(article,'combobox','Type for orders.user_id')).toHaveValue('DATE');
     await bounds(article);
     await shot(page,'wiki');
     await button(article,'Undo').click();
-    await expect(input(article,'Type for orders.user_id')).toHaveValue('BIGINT');
+    await expect(role(article,'combobox','Type for orders.user_id')).toHaveValue('BIGINT');
     await button(article,'Add column').click();
     await expect(input(article,'Name for orders.new_column')).toBeFocused();
     await button(article,'Undo').press('Enter');
@@ -418,10 +481,10 @@ async function legacy(browser) {
     const panel = page.locator('#drawer');
     await button(panel,'Open in Wiki').click();
     const article = page.locator('#article');
-    await expect(input(article,'Type for orders.user_id')).toHaveValue('varchar(27)');
+    await expect(role(article,'combobox','Type for orders.user_id')).toHaveValue('varchar(27)');
     await expect(article.locator('[data-field=key],[data-field=nullable],[data-field=defaultValue]')).toHaveCount(0);
     await expect(article.getByText('PK')).toHaveCount(0);
-    await enter(input(article,'Type for orders.user_id'),'timestamp with time zone');
+    await enter(role(article,'combobox','Type for orders.user_id'),'timestamp with time zone');
     const reference = role(article,'combobox','Reference for orders.user_id');
     await expect(reference).toHaveText('users.id · users-id');
     await reference.click();
@@ -446,7 +509,7 @@ async function legacy(browser) {
     await expect(reference).toHaveText('users.id · alternate');
     await choose(page,reference,'orders.id');
     await expect(button(article,'Undo')).toBeEnabled();
-    await input(article,'Type for orders.user_id').fill('integer');
+    await role(article,'combobox','Type for orders.user_id').fill('integer');
     await button(article,'Attributes and tags').click();
     const dialog = page.getByRole('dialog');
     await input(dialog,'Description').fill('Updated');
@@ -515,6 +578,7 @@ async function legacy(browser) {
   let browser;
   try {
     browser = await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'});
+    for (const width of [1440,390,1024]) await sqlPicker(browser,app.url,width);
     await deleteOnDisk(browser);
     await deletion(browser,app.url);
     await resizeWiki(browser,app.url);

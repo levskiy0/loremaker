@@ -259,9 +259,9 @@ async function check(browser,url,width) {
     const panel = page.locator('#drawer'), wiki = page.locator('#article');
     await expect(panel.getByRole('heading',{name:'orders.user_id',exact:true})).toBeVisible();
     await panel.getByRole('button',{name:'orders',exact:true}).press('Enter');
-    await draft(panel.getByRole('textbox',{name:'Type for orders.user_id'}),'INTEGER');
+    await draft(panel.getByRole('combobox',{name:'Type for orders.user_id'}),'INTEGER');
     await button('Open in Wiki').press('Enter');
-    await expect(wiki.getByRole('textbox',{name:'Type for orders.user_id'})).toHaveValue('INTEGER');
+    await expect(wiki.getByRole('combobox',{name:'Type for orders.user_id'})).toHaveValue('INTEGER');
     await wiki.getByRole('button',{name:/^Open users\.id/}).press('Enter');
     await expect(wiki.getByRole('heading',{name:'users.id',exact:true})).toBeVisible();
     expect(await page.evaluate(async()=>[await indexedDB.databases(),localStorage.length,sessionStorage.length])).toEqual([[],0,0]);

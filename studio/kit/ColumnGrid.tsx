@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ArrowUpRight, CalendarDays, Fingerprint, Hash, KeyRound, Link2, ToggleLeft, Type } from 'lucide-react';
+import { ArrowUpRight, KeyRound, Link2 } from 'lucide-react';
+import { SqlTypeCell, sqlIcon } from './SqlTypeCell';
 import { Button, Combobox, type Option } from './Controls';
 import { Checkbox } from './Inputs';
 import { Grid, TextCell, type GridColumn, type GridProps } from './Grid';
@@ -17,9 +18,6 @@ type Props = Omit<GridProps<Column>,'columns'|'label'|'addLabel'> & {
 
 const sqlTypes = ['uuid','integer','decimal','text','boolean','timestamp','date','json'];
 const keys = [{id:'',name:'None'},{id:'PK',name:'PK'},{id:'FK',name:'FK'},{id:'UQ',name:'UQ'}];
-const typeIcons = new Map([
-  ['uuid',Fingerprint],['integer',Hash],['bigint',Hash],['decimal',Hash],['boolean',ToggleLeft],['timestamp',CalendarDays],['date',CalendarDays]
-]);
 function includeCurrent(options:Option[],id:string) {
   return options.some(o=>o.id===id)?options:[{id,name:id||'None'},...options];
 }
@@ -81,11 +79,11 @@ export function ColumnGrid({onEdit,targets:choices,hidden=[],types=sqlTypes,keyO
     </>},
     {id:'sqlType',label:'Type',render:row=>{
       const type = row.sqlType.toLowerCase();
-      const Icon = typeIcons.get(type) ?? Type;
+      const Icon = sqlIcon(type);
       return cell(row,'sqlType',<div className="lk-typed" data-type={type}>
         <Icon size={15}/>
-        {types==='text' ? <TextCell label={'Type for '+row.name} value={row.sqlType}
-          placeholder="—" commit={sqlType=>edit(row,{sqlType})}/> :
+        {types==='text' ? <SqlTypeCell column={row.name} value={row.sqlType}
+          commit={sqlType=>edit(row,{sqlType})}/> :
           <Combobox label={'Type for '+row.name} value={row.sqlType}
             options={includeCurrent(types.map(id=>({id,name:id})),row.sqlType)}
             onChange={sqlType=>change(row,'sqlType',{sqlType})}/>}

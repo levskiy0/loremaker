@@ -79,13 +79,14 @@ repaint of rounded borders and small icons.
 | `fields`, `entity` | Define a numeric Timeout field. Reopen Capacity service with tags, a parent and a weighted relation. |
 | `picker`, `history` | Check keyboard focus in the parent picker. Scroll to History while Save stays fixed. |
 | `inspector` | Create a Database project and inspect the outgoing foreign key on `orders.user_id`. |
+| `sql-types` | Open the editable type picker in the compact table and dismiss it without changing the column. |
 | `compact`, `wiki` | Open the parent table and expand the row. Edit its SQL type and verify the same ID and reference in the Wiki. |
 | `method`, `article-edit` | Follow a direct link to Create booking and switch to inline Wiki editing with three JSON editors. |
 | `related` | Open a method's related entities in the table editor. |
 | `appearance` | Open the image picker for Tess and preview the hexagon shape for Characters. |
 | `icons` | Switch to the offline icon catalog and preview Docker on the same node. |
 
-`npm run test:visual` compares all 45 screenshots. The PNG comparison allows
+`npm run test:visual` compares all 48 screenshots. The PNG comparison allows
 at most eight changed pixels per image, each differing by only one step per
 RGBA channel, to accommodate border rounding. A size change always fails.
 The report lives in `.cache/quality/visual/<platform>/report.json`. Mismatches

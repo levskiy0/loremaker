@@ -191,7 +191,13 @@ async function journey(browser,url,width,record,probe) {
     await shot('inspector');
 
     await role(panel,'button','orders').click();
-    const column = scope=>role(scope.locator('[data-row="orders-user"]'),'textbox','Type for orders.user_id');
+    const column = scope=>role(scope.locator('[data-row="orders-user"]'),'combobox','Type for orders.user_id');
+    await expect(column(panel)).toHaveValue('BIGINT');
+    await column(panel).click();
+    await expect(role(page,'listbox','SQL types')).toBeInViewport({ratio:1});
+    await expect(role(page,'option','VARCHAR')).toBeVisible();
+    await shot('sql-types');
+    await column(panel).press('Escape');
     await expect(column(panel)).toHaveValue('BIGINT');
     await panel.getByTitle('Details for orders.user_id').click();
     await column(panel).fill('INTEGER');

@@ -161,7 +161,7 @@ async function run(){
     await title('Orders');
     await expect(page.locator('#viewport')).toContainText('users');
     await page.locator('#details').click();
-    const sql=page.getByRole('textbox',{name:'Type for users.id',exact:true});
+    const sql=page.getByRole('combobox',{name:'Type for users.id',exact:true});
     const dirty=async value=>{
       if(process.platform==='darwin'){
         await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isDocumentEdited())).toBe(value);

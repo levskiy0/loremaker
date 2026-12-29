@@ -101,7 +101,7 @@ const mutations = [
           await page.locator('#details').click();
           await expect(page.locator('#drawer').getByRole('heading',{name:'orders',exact:true})).toBeVisible();
         };
-        const type = scope=>page.locator(scope+' [data-row="orders-user"]').getByRole('textbox',{name:'Type for orders.user_id'});
+        const type = scope=>page.locator(scope+' [data-row="orders-user"]').getByRole('combobox',{name:'Type for orders.user_id'});
         await page.goto(url);
         await button('Database').click();
         await page.getByLabel('Project name').fill('Orders');
