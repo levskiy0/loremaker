@@ -31,7 +31,8 @@ function count(size) {
     assert.ok(categories.has(doc.category));
     assert.equal(Buffer.byteLength(doc.body), entities % 1000 === 0 ? 65536 : 1024);
     const targets = new Set();
-    for (const { target } of doc.relations) {
+    for (const { target, weight } of doc.relations) {
+      assert.ok(Number.isInteger(weight) && weight >= 1 && weight <= 5);
       assert.equal(target.project, project);
       assert.notEqual(target.id, doc.id);
       targets.add(target.id);

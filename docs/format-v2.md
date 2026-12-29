@@ -93,3 +93,115 @@ relations:
 ---
 References the account that placed the order.
 ```
+
+## Defining fields and values
+
+A category may declare one `parent` category. Its `attributes` list adds fields
+to the inherited schema. Each field needs a stable string `key` without dots, a
+display `name` and a `type`. Rename the label by editing only `name`. Keys must
+be unique across the category chain and its selected bundles. Unrelated
+categories can reuse a key.
+
+For example, save this composite in `types/type-money.md`.
+
+```markdown
+---
+lore: 2
+kind: type
+id: type-money
+name: Money
+attributes:
+  - {key: amount, name: Amount, type: decimal, precision: 2, min: "0", required: true}
+  - {key: currency, name: Currency, type: enum, options: [USD, EUR, GBP], default: USD}
+---
+```
+
+A category can bind that type several times. The following lines belong in a
+category's header.
+
+```yaml
+attributes:
+  - {key: purchase_price, name: Purchase price, type: type-money}
+  - {key: selling_price, name: Selling price, type: type-money}
+  - key: revisions
+    name: Revisions
+    type: list
+    items: {type: map, values: type-money}
+  - {key: supplier, name: Supplier, type: reference, target: vendor}
+```
+
+Store only explicit values in an entity's `attributes` mapping.
+
+```yaml
+attributes:
+  selling_price: {amount: "1299.00", currency: USD}
+  revisions: [{retail: {amount: "1199.00"}}]
+  supplier: {project: shop, id: vendor-a}
+```
+
+- Use `text`, `markdown`, `boolean`, `integer`, `number`, `decimal`, `url`,
+  `date` or `datetime`. Use absolute URLs, calendar dates such as `2026-09-30`
+  and timestamps with an explicit offset such as `2026-09-30T11:20:00+02:00`.
+  Numeric fields accept inclusive `min` and `max`. Quote decimal values and
+  fractional bounds. Decimal `precision` limits fractional digits without
+  rounding. Use `unit` for a unit label.
+- An `enum` has distinct string `options` or entries such as
+  `{key: USD, name: US dollar}`. Store the key. A separate `kind: type`
+  document with `options` defines a named enum. A type with `attributes`
+  defines a composite, also available inline as `type: composite`.
+- A `list` has ordered `items`. A `map` has string keys and typed `values`.
+  Either descriptor can be a type name or a nested mapping beginning with
+  `type`. A `reference` stores exactly `{project, id}` and defaults to an
+  entity target. Set `target` to a category ID to restrict it to that branch,
+  or to `project` for manifests. A project reference repeats the manifest ID
+  in both positions.
+- A file in `fields/` with `kind: field` can declare one field directly
+  using `key`, `name` and `type`, or a bundle using an `attributes` list.
+  Opt in with `bundles: [stock, shipping]` on a category, another bundle or
+  a relation. Bundle IDs, category parents and nested types must be acyclic.
+- An explicit value wins over a `default`, including zero, false and empty
+  lists. A missing optional composite leaves all of its members unset.
+  Set `required: true` to flag missing values. Set `unique: true` on a
+  category field to require distinct values across the defining category
+  and its descendants, including when the category opts into a bundle.
+  A changed definition leaves explicit values untouched. An incompatible
+  value needs review and stays out of typed results until corrected or cleared.
+
+## Ownership and relations
+
+An entity's optional `parent` is a local entity ID. Its `order` can specify
+the numeric order among siblings. An owning category's `allowedChildren`
+lists permitted category branches. The parent category passes this setting
+down unless a child category supplies a new list. An empty list disallows all
+children. Omit the setting throughout the chain for unrestricted ownership.
+An entity cannot contain itself, directly or indirectly.
+
+A `kind: relation` definition may restrict `source` and `target` to a category
+ID, the kind `entity` or `project`, or a list of these. Both are unrestricted
+by default. The definition's `attributes` list types the edge's own values.
+Each outgoing edge needs a stable `id` distinct at its source, a relation ID
+in `type`, a `target` reference and an integer `weight` from 1 through 5.
+Cycles are allowed unless the relation definition sets `acyclic: true`.
+
+## Reading typed values
+
+Compile definitions with `compileSchema` from `core/v2/schema.cjs`. Include
+the manifest to identify local targets. Pass a category ID to `fields`.
+Use `resolve(entity, 'selling_price.amount')` for a nested path,
+`'revisions.0.retail.amount'` for a list and map, or an array of segments
+for map keys containing dots. The result gives the defining category in
+`origin`, an `explicit` flag and one of `valid`, `unset`, `missing_required`
+or `needs_review`. Only valid results carry a typed `value`. The host may
+pass `{editor: true}` after checking edit permission to inspect incompatible
+`raw` data. Pass `{catalog}` to check reference targets during resolution.
+
+`validate(entity, catalog)` reports issues with codes and paths. Supply a
+scoped catalog with `get(id)` for local documents, `children(id)` for directly
+owned entities and `usages(id)` for references to users of a definition,
+including direct category members. A catalog can provide `projectId` when
+the manifest is omitted. Without either ID the catalog is local only.
+Cross-project lookups use `getRef({project, id})` on the authorized catalog.
+An unavailable external target stays unresolved. An indexed catalog can
+supply `uniqueCandidates(categoryId, path, value)` returning candidate
+references in that branch. Otherwise validation checks category usages
+lazily, only for fields declaring uniqueness.

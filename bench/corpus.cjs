@@ -18,7 +18,7 @@ function article(index, name, sku) {
 function weightGenerator(seed) {
   return () => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    return 1 + (seed >>> 29);
+    return 1 + Math.floor(seed * 5 / 2 ** 32);
   };
 }
 
