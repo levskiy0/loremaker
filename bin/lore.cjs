@@ -14,24 +14,34 @@ function openURL(url) {
 
 async function main(){
   const {positionals:[cmd,dir,...extra],values}=parseArgs({allowPositionals:true, options:{
-    port:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
+    port:{type:'string'},out:{type:'string'},'no-open':{type:'boolean'},json:{type:'boolean'},help:{type:'boolean',short:'h'}
   }});
   if (!cmd||values.help){
-    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--port 4000] [--no-open] [--json]\nlore mcp <project>\nlore validate <project>');
+    console.log('lore home [--port 4242] [--no-open]\nlore preview [project] [--port 4000] [--no-open] [--json]\nlore mcp <project>\nlore validate <project>\nlore init <dir>\nlore import-v1 <dir> --out <empty-dir>');
     return;
   }
-  if(extra.length)throw Error('Укажи одну папку проекта.');
+  if(extra.length)throw Error('Specify one project directory.');
+  if(values.out!==undefined&&cmd!=='import-v1')throw Error('Only import-v1 accepts --out.');
   const root=path.resolve(dir||'.');
+  if(cmd==='init'){
+    if(!dir)throw Error('Usage: lore init <dir>');
+    console.log(JSON.stringify(await require('../core/v2/import.cjs').initProject(root)));
+    return;
+  }
+  if(cmd==='import-v1'){
+    if(!dir||!values.out)throw Error('Usage: lore import-v1 <dir> --out <empty-dir>');
+    console.log(JSON.stringify(await require('../core/v2/import.cjs').importV1(root,values.out)));
+    return;
+  }
   if(cmd==='mcp'){
     if(!dir)throw Error('Укажи папку проекта для MCP.');
     return require('../mcp/server.cjs').startMcp(root);
   }
   if(cmd==='validate'){
-    const {model,revision}=await require('../core/project.cjs').readProject(root);
-    console.log(JSON.stringify({valid:true,title:model.title,revision,objects:model.objects.length,links:model.links.length}));
+    console.log(JSON.stringify(await require('../core/v2/import.cjs').validateProject(root)));
     return;
   }
-  if(!['preview','home'].includes(cmd))throw Error('Use home, preview, validate or mcp.');
+  if(!['preview','home'].includes(cmd))throw Error('Use home, preview, init, import-v1, validate or mcp.');
   const launcher=cmd==='home';
   if(launcher&&dir!==undefined)throw Error('Home does not accept a project directory.');
   const port=Number(values.port??(launcher?4242:0));

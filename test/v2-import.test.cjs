@@ -1,0 +1,314 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
+const Lore = require('../prototype/lore.js');
+const Starters = require('../prototype/starters.js');
+const { readProject } = require('../core/project.cjs');
+const { parseDoc, pathFor, formatDoc } = require('../core/v2/document.cjs');
+const { revisionFor } = require('../core/v2/commit.cjs');
+
+function fixture(t) {
+  const parent = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-copy-'));
+  const prev = process.env.LORE_STATE_DIR;
+  process.env.LORE_STATE_DIR = path.join(parent, 'state');
+  t.after(() => {
+    if (prev === undefined) delete process.env.LORE_STATE_DIR;
+    else process.env.LORE_STATE_DIR = prev;
+    fs.rmSync(parent, { recursive: true, force: true });
+  });
+  return name => path.join(parent, name);
+}
+
+function cli(...args) {
+  const output = execFileSync(process.execPath, [path.join(__dirname, '../bin/lore.cjs'), ...args], { stdio: 'pipe' });
+  return JSON.parse(output);
+}
+
+function put(root, key, bytes) {
+  const file = path.join(root, key);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, bytes);
+}
+
+function draft(root, model) {
+  for (const [file, text] of Lore.pack(model)) put(root, file, text);
+}
+
+function files(root) {
+  return fs.readdirSync(root, { recursive: true }).sort().filter(p => fs.statSync(path.join(root, p)).isFile());
+}
+
+function digest(root) {
+  const hash = createHash('sha256');
+  for (const p of files(root)) hash.update(JSON.stringify(p)).update(fs.readFileSync(path.join(root, p)));
+  return hash.digest('hex');
+}
+
+function inspect(root) {
+  const docs = new Map(), hashes = new Map();
+  for (const p of files(root).filter(p => p.endsWith('.md'))) {
+    const bytes = fs.readFileSync(path.join(root, p));
+    const d = parseDoc(p, bytes);
+    if (!d) continue;
+    assert.ok(!docs.has(d.id));
+    docs.set(d.id, d);
+    hashes.set(p, createHash('sha256').update(bytes).digest('hex'));
+  }
+  const list = [...docs.values()];
+  const edges = (d, role) => d.relations.filter(r => docs.get(r.type).role === role);
+  const entities = list.filter(d => d.kind === 'entity' && d.legacy?.role === 'object');
+  return {
+    get: id => docs.get(id), edges, project: list.find(d => d.kind === 'project'),
+    entities: entities.length, links: entities.reduce((sum, d) => sum + edges(d, 'link').length, 0),
+    revision: revisionFor(hashes)
+  };
+}
+
+test('copy existing examples', async t => {
+  const at = fixture(t);
+  const copies = {};
+  for (const name of ['approval', 'sea-of-glass']) {
+    const root = at(name), dest = at(name + '-copy');
+    fs.cpSync(path.join(__dirname, '../examples', name), root, { recursive: true });
+    const note = Buffer.from('\uFEFF# 手記\r\n\r\n~~~js\r\nconst answer = 42\r\n~~~\r\n');
+    put(root, 'categories/notes/category.md', note);
+    const sourceBefore = digest(root);
+    const original = await readProject(root);
+    const legacy = cli('validate', root);
+    assert.equal(legacy.revision, original.revision);
+    fs.mkdirSync(dest);
+    const { receipt, idMap, warnings, counts } = cli('import-v1', root, '--out', dest);
+    assert.deepEqual(warnings, []);
+    const result = inspect(dest);
+    const checked = cli('validate', dest);
+    assert.equal(checked.valid, true);
+    assert.deepEqual(checked.counts, counts);
+    assert.equal(checked.revision, result.revision);
+    assert.equal(receipt.revision, result.revision);
+    assert.deepEqual(result.project.modules, []);
+    assert.equal(result.project.name, original.model.title);
+    assert.deepEqual(fs.readFileSync(path.join(dest, 'categories/notes/category.md')), note);
+    for (const obj of original.model.objects) {
+      const d = result.get(idMap.objects[obj.id]);
+      assert.equal(d.legacy.id, obj.id);
+      assert.equal(d.name, obj.name);
+      assert.ok(d.body.includes(obj.description) && d.body.includes(obj.history));
+      assert.equal(d.art, obj.art);
+      assert.deepEqual(d.tags, Lore.tags(obj.tags));
+      const expected = original.model.links.filter(l => l.from === obj.id);
+      assert.deepEqual(result.edges(d, 'link').map(r => [r.attributes.verb, r.target, r.weight]),
+        expected.map(l => [l.verb, { project: result.project.id, id: idMap.objects[l.to] }, +l.weight]));
+    }
+    assert.equal(digest(root), sourceBefore);
+    copies[name] = { ...result, idMap, counts };
+  }
+  const { approval, 'sea-of-glass': game } = copies;
+  assert.deepEqual([approval.entities, game.entities, game.links], [6, 72, 255]);
+  const { idMap, get, edges, counts } = game;
+  assert.deepEqual([counts.scenarios, counts.steps, counts.ends, counts.trees, counts.ranks], [2, 7, 2, 1, 9]);
+  assert.deepEqual([counts.totalEntities, counts.totalLinks], [93, 285]);
+  const first = get(idMap.quests.stamp), second = get(idMap.quests.signal);
+  assert.deepEqual([edges(second, 'requires-completion')[0].target.id, second.attributes.minLevel], [first.id, 3]);
+  assert.equal(second.attributes.levelField, 'level');
+  assert.equal(second.attributes.subject.id, idMap.objects.mara);
+  assert.equal(second.attributes.coins, 80);
+  const listen = get(idMap.scenes.listen);
+  assert.equal(edges(second, 'start')[0].target.id, listen.id);
+  assert.deepEqual([listen.parent, listen.order], [second.id, 1]);
+  assert.equal(get(idMap.scenes.decode).order, 2);
+  const branches = edges(listen, 'transition');
+  assert.deepEqual(branches.map(e => e.target.id), [idMap.scenes.decode, idMap.scenes.climb]);
+  assert.deepEqual([branches[0].attributes.key, branches[0].attributes.min], ['hearing', 2]);
+  assert.equal(edges(get(idMap.scenes.decode), 'transition')[0].target.id, idMap.ends.signal);
+  const hearing = get(idMap.ranks['people/hearing']);
+  assert.equal(hearing.parent, idMap.trees.people);
+  assert.deepEqual([hearing.attributes.cost, hearing.attributes.maxRank, hearing.attributes.field], [1, 2, 'hearing']);
+  const prereq = edges(hearing, 'prerequisite')[0];
+  assert.deepEqual([prereq.target.id, prereq.attributes.rank], [idMap.ranks['people/int'], 2]);
+  assert.equal(edges(hearing, 'article')[0].target.id, idMap.objects.hearing);
+  assert.equal(get(idMap.groups.swords).parent, idMap.groups.items);
+});
+
+test('init and import blank v1 projects without placeholder records', async t => {
+  const at = fixture(t);
+  const blank = at('Empty notebook');
+  const receipt = cli('init', blank);
+  assert.deepEqual(files(blank), ['project.md']);
+  assert.equal(inspect(blank).project.name, 'Empty notebook');
+  assert.equal(cli('validate', blank).revision, receipt.revision);
+  const { initProject, importV1 } = require('../core/v2/import.cjs');
+  await initProject(at('another'), '海 ⚓');
+  assert.equal(inspect(at('another')).project.name, '海 ⚓');
+  draft(at('v1'), Starters.create('Blank'));
+  await importV1(at('v1'), at('v2'));
+  assert.deepEqual(files(at('v2')), ['project.md']);
+  assert.equal(cli('validate', at('v2')).objects, 0);
+});
+
+test('Home draft preserves ownership separately from inheritance and links, Unicode, old hashes and images', async t => {
+  const at = fixture(t), root = at('source');
+  const model = Starters.create('Catalog 🪶', 'database');
+  model.groups[1].parent = 'tables';
+  model.objects.push({ ...model.objects[0], id: 'Ü魚', name: 'Ü魚', tags: '#C#, #原稿', description: '# Hello\n\n## 手記' });
+  model.fields.push({ ...model.fields[0], key: 'color', name: 'Color', type: Lore.types[3],
+    options: '#red, #blue', initial: '#red' });
+  model.values.push({ owner: 'orders-user', key: 'color', value: 'blue' });
+  draft(root, model);
+  const image = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  put(root, 'art/image.png', image);
+  const { importV1 } = require('../core/v2/import.cjs');
+  const { idMap } = await importV1(root, at('copy'));
+  const again = await importV1(root, at('copy2'));
+  assert.deepEqual(again.idMap, idMap);
+  const { get, project } = inspect(at('copy'));
+  assert.notEqual(project.id, inspect(at('copy2')).project.id);
+  const column = get(idMap.objects['orders-user']);
+  assert.equal(column.parent, idMap.objects.orders);
+  assert.equal(get(column.category).parent, idMap.groups.tables);
+  assert.deepEqual(column.relations.map(r => r.target.id), [idMap.objects['users-id']]);
+  assert.equal(get(idMap.objects['orders-id']).attributes.primaryKey, true);
+  assert.equal(get(column.category).attributes.find(a => a.key === 'nullable').default, false);
+  assert.equal(column.attributes.color, 'blue');
+  const options = get(column.category).attributes.find(a => a.key === 'color');
+  assert.deepEqual(options.options, ['#red', '#blue', 'blue']);
+  assert.equal(options.default, '#red');
+  assert.equal(get(idMap.objects['Ü魚']).body, '# Hello\n\n## 手記');
+  assert.deepEqual(fs.readFileSync(at('copy/art/image.png')), image);
+});
+
+test('refuse occupied destinations, overlaps, aliased paths and collisions without damaging files', async t => {
+  const at = fixture(t), root = at('source');
+  const { importV1, initProject } = require('../core/v2/import.cjs');
+  draft(root, Starters.create('Example', 'story'));
+  put(at('busy'), 'keep.md', 'Do not replace');
+  const before = digest(root), busy = digest(at('busy'));
+  fs.symlinkSync(root, at('alias'), 'dir');
+  for (const dir of ['source', 'source/new/deep', 'alias/new', 'busy', '.']) {
+    await assert.rejects(importV1(root, at(dir)), /empty|overlap|independent/i);
+  }
+  assert.ok(!fs.existsSync(at('source/new')));
+  await assert.rejects(initProject(at('busy'), 'Busy'), /empty/i);
+  assert.equal(digest(root), before);
+  assert.equal(digest(at('busy')), busy);
+  const { idMap } = await importV1(root, at('clean'));
+  const collision = 'categories/' + idMap.groups.items + '/category.md';
+  put(root, collision, 'Unrelated note');
+  await assert.rejects(importV1(root, at('collision')), /collision/i);
+  assert.equal(fs.readFileSync(path.join(root, collision), 'utf8'), 'Unrelated note');
+  assert.ok(!fs.existsSync(at('collision')) || !files(at('collision')).length);
+  fs.symlinkSync(at('busy/keep.md'), at('source/unsafe.md'));
+  await assert.rejects(importV1(root, at('unsafe')), /link|unsafe/i);
+});
+
+test('validate detects marked errors and pending saves, preserves manual edits and original v1 behavior', async t => {
+  const at = fixture(t);
+  const { importV1 } = require('../core/v2/import.cjs');
+  draft(at('old'), Starters.create('Old'));
+  cli('init', at('new'));
+  for (const dir of ['old', 'new']) {
+    put(at(dir), '.lore-write.lock', 'unknown owner');
+    assert.throws(() => cli('validate', at(dir)), /pending|conflict|busy/i);
+    assert.equal(fs.readFileSync(at(dir + '/.lore-write.lock'), 'utf8'), 'unknown owner');
+  }
+  await assert.rejects(importV1(at('old'), at('another')), /pending|conflict|busy/i);
+  fs.unlinkSync(at('new/.lore-write.lock'));
+  const root = at('new');
+  put(root, 'notes.md', '# ordinary');
+  const original = inspect(root).project;
+  const save = d => put(root, pathFor(d), formatDoc(d));
+  const category = { lore: 2, kind: 'category', name: 'Items', id: 'items', body: '' };
+  save(category);
+  save({ ...category, kind: 'entity', id: 'one', category: 'items', parent: 'gone' });
+  assert.throws(() => cli('validate', root), /PARENT_MISSING/);
+  save({ ...category, kind: 'entity', id: 'one', category: 'items' });
+  const before = digest(root);
+  assert.equal(cli('validate', root).revision, inspect(root).revision);
+  assert.equal(digest(root), before);
+  save({ ...category, kind: 'sheet' });
+  assert.throws(() => cli('validate', root), /DUPLICATE_ID/);
+  put(root, 'project.md', formatDoc(original).toString().replace('lore: 2', 'lore: 7'));
+  assert.throws(() => cli('validate', root), /VERSION/);
+});
+
+test('validate reports existing incompatible and missing required values separately from corruption', t => {
+  const at = fixture(t);
+  const root = at('shop');
+  cli('init', root);
+  const category = { lore: 2, kind: 'category', name: 'Items', id: 'items', body: '', attributes: [
+    { key: 'amount', name: 'Amount', type: 'text', default: 'none' },
+    { key: 'sku', name: 'SKU', type: 'text', required: true }
+  ] };
+  const entity = { lore: 2, kind: 'entity', category: 'items', name: 'One', id: 'one', body: '', attributes: { amount: 150 } };
+  for (const d of [category, entity]) put(root, pathFor(d), formatDoc(d));
+  const before = digest(root);
+  const checked = cli('validate', root);
+  assert.equal(checked.valid, true);
+  assert.deepEqual(checked.review.map(i => [i.code, i.file, i.path]), [
+    ['NEEDS_REVIEW', pathFor(entity), 'amount'], ['MISSING_REQUIRED', pathFor(entity), 'sku']
+  ]);
+  assert.equal(checked.reviewCounts.review, 2);
+  assert.equal(digest(root), before);
+  entity.attributes.unknown = 42;
+  put(root, pathFor(entity), formatDoc(entity));
+  assert.throws(() => cli('validate', root), /UNKNOWN_FIELD/);
+});
+
+test('retain large v1 numbers without rounding and warn about reserved field keys', async t => {
+  const at = fixture(t), model = Starters.create('Sales', 'database');
+  const key = 'constructor';
+  model.fields.push({ ...model.fields[0], key, type: Lore.types[0], name: 'Invoice', initial: '000012' });
+  model.values.push({ owner: 'orders-id', key, value: '9007199254740993' });
+  draft(at('sales'), model);
+  const { importV1 } = require('../core/v2/import.cjs');
+  const { idMap, warnings } = await importV1(at('sales'), at('v2'));
+  const { get } = inspect(at('v2'));
+  const item = get(idMap.objects['orders-id']);
+  const amount = get(item.category).attributes.find(f => f.name === 'Invoice');
+  assert.notEqual(amount.key, key);
+  assert.equal(amount.legacy.key, key);
+  assert.equal(item.attributes[amount.key], '9007199254740993');
+  assert.ok(warnings.some(w => w.includes('constructor')));
+});
+
+test('unmanaged images can exceed the managed Markdown limit', async t => {
+  const at = fixture(t), source = at('images');
+  draft(source, Starters.create('Image notes'));
+  const image = Buffer.alloc(3 * 1024 * 1024, 0xa9);
+  put(source, 'images/travel.jpeg', image);
+  const { importV1 } = require('../core/v2/import.cjs');
+  await importV1(source, at('copy'));
+  assert.deepEqual(fs.readFileSync(at('copy/images/travel.jpeg')), image);
+});
+
+test('validate excludes pending proposals and large ordinary notes from the revision but reserves each document ID', t => {
+  const at = fixture(t), root = at('drafts');
+  const { revision } = cli('init', root);
+  const proposal = { lore: 2, kind: 'proposal', id: 'draft', name: 'Idea', body: 'Draft' };
+  put(root, pathFor(proposal), formatDoc(proposal));
+  put(root, 'categories/notes/sources.md', '# Plain text\n' + 'a'.repeat(2100000));
+  assert.equal(cli('validate', root).revision, revision);
+  const sheet = { ...proposal, kind: 'sheet' };
+  put(root, pathFor(sheet), formatDoc(sheet));
+  assert.throws(() => cli('validate', root), /DUPLICATE_ID/);
+});
+
+test('import rejects private state in source and copied note redirection through symlink directories', async t => {
+  const at = fixture(t), root = at('input');
+  draft(root, Starters.create('Unchanged'));
+  const before = digest(root);
+  const { importV1 } = require('../core/v2/import.cjs');
+  process.env.LORE_STATE_DIR = at('input/.private');
+  await assert.rejects(importV1(root, at('out')), /independent/i);
+  assert.deepEqual(fs.readdirSync(root), ['project.md']);
+  assert.equal(digest(root), before);
+  process.env.LORE_STATE_DIR = at('state');
+  put(at('private'), 'hidden.md', 'Personal');
+  fs.symlinkSync(at('private'), at('input/notes'), 'dir');
+  await assert.rejects(importV1(root, at('out')), /unsafe|link/i);
+  assert.equal(fs.readlinkSync(at('input/notes')), at('private'));
+  assert.equal(fs.existsSync(at('out')), false);
+});

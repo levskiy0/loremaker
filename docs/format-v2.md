@@ -1,5 +1,73 @@
 # Editing a LORE v2 folder
 
+## Create or import a project
+
+Run these commands from the repository root. Choose either a new blank
+project or a copy of a v1 folder. Each destination must be empty or absent.
+
+```sh
+node bin/lore.cjs init ./Notebook
+node bin/lore.cjs import-v1 ./examples/approval --out ./Purchases
+node bin/lore.cjs validate ./Purchases
+```
+
+`init` uses the folder name and writes only the manifest. It prints the
+commit receipt as JSON. A host can pass a display name explicitly to
+`await initProject(directory, name)` in `core/v2/import.cjs`.
+
+`import-v1` reads the source without writing to it. Keep the source,
+destination and private state separate. A destination inside the source,
+an ancestor of it or an alias of either will fail. To roll back, reopen
+the untouched v1 source. Edits in the copy stay in the copy.
+
+The command and `await importV1(source, destination)` return a receipt,
+`idMap`, `warnings` and `counts`. Each copy has a fresh project ID. Converted
+records have deterministic IDs and retain the original ID in `legacy.id`.
+For example, `idMap.objects["orders-user"]` identifies a column. Its
+`parent` points to its table. Its category can inherit fields from another
+category independently. Its outgoing link still points to the other column.
+
+| Map | Key | Converted record |
+| --- | --- | --- |
+| `groups`, `objects` | Category or object ID | Category or ordinary entity |
+| `quests`, `scenes` | Quest or scene ID | Scenario or owned step |
+| `ends` | Quest ID | End step for choices with an empty target |
+| `trees`, `ranks` | Category ID or `category/field` | Progression tree or owned rank definition |
+
+Both features remain off. A scenario has a `start` edge to its first step.
+When a `requires-completion` edge is present, the earlier scenario must be
+complete **and** the subject's `levelField` must meet `minLevel`. Ordered
+`transition` edges preserve the response label, subject field and minimum.
+A rank binds to a subject field and records its own cost and maximum. A
+`prerequisite` edge records the required rank. Import evaluates no conditions.
+
+Use `legacy.role` on entities and `role` on relation definitions to distinguish
+records. The game keeps its 72 objects and 255 original links. Two scenarios,
+seven steps, two end steps, one tree and nine ranks bring the totals to 93
+entities and 285 edges. The purchase example keeps six objects and six links.
+Tags, portrait numbers, article text and history travel with the object.
+The adapter preserves old choice spellings including leading hashes. It warns
+about reserved keys, unsupported constraints and large integers kept as text.
+
+Unmanaged notes (`.md`, `.markdown`, `.txt`) and common local images
+(PNG, JPEG, GIF, WebP, AVIF and SVG) copy byte for byte at the same relative
+paths. Hidden entries are ignored. Other file types produce warnings.
+Links and collisions with project records stop the copy. Unmanaged files
+copy before the document transaction. After interruption inspect the
+destination for leftover files and use a fresh destination for a retry.
+
+`validate` detects the manifest version. V1 keeps its original output.
+For v2, validation checks the published documents under a temporary writer
+lock, reconciles the private revision and leaves the authored bytes alone.
+Existing incompatible or missing required values appear in `review` (first
+50) and `reviewCounts`. Structural errors or pending writes fail validation.
+Draft proposals reserve their IDs and stay outside the published revision.
+The initial CLI scan covers up to 50,000 entries, 64 directory levels and
+64 MiB of Markdown for v2 validation or of visible files for a v1 import.
+The v1 reader's existing limits also apply.
+
+## Manifest
+
 An empty project needs only `project.md`. Start with a unique project ID and a
 name. A new project uses a lowercase `project-` prefix and a fresh UUID. The
 first graph needs no sheet file until you save it.
