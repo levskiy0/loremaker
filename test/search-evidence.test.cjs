@@ -103,6 +103,31 @@ test('return policy at a point in time', async t => {
   assert.throws(() => f.ask(), { code: 'INDEX_PENDING' });
 });
 
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(engine + ' never substitutes a piece of a punctuated identity for a policy', async t => {
+    const f = await fixture(t, [
+      policy('full', { sku: 'A+10' }), policy('short', { sku: 'A', window: '2 days' }),
+      policy('other', { sku: 'A#10', window: '14 days' })
+    ], mapping, fts5);
+    const ask = (text, sku) => f.ask({ ...request, text, filters: { region: 'EU', ...sku && { sku } } });
+    for (const text of ['What is the window for A+10?', 'A+10', 'Window for “a+10”?']) {
+      assert.deepEqual(ask(text).evidence.map(item => item.quote), ['30 days']);
+    }
+    assert.equal(ask('Window for A#10?').evidence[0].quote, '14 days');
+    assert.equal(ask('A+11?').status, 'insufficient_evidence');
+    assert.equal(ask('Does A+11 have a return window?').status, 'insufficient_evidence');
+    assert.equal(ask('Does X+11 have a return window?').status, 'insufficient_evidence');
+    assert.equal(ask('Can I get a refund for NONEXISTENT?').status, 'insufficient_evidence');
+    assert.equal(ask('A').evidence[0].quote, '2 days');
+    assert.equal(ask('A?').evidence[0].quote, '2 days');
+    assert.equal(ask('A+10 vs A?').status, 'clarify');
+    assert.equal(ask('Window?', 'A+10').evidence[0].quote, '30 days');
+    assert.equal(ask('Window?', 'A').evidence[0].quote, '2 days');
+    assert.equal(ask('Window?', 'A+11').status, 'insufficient_evidence');
+  });
+}
+
 test('checks every eligible ID independently of the lexical and evidence caps', async t => {
   const f = await fixture(t, Array.from({ length: 257 }, (_, n) =>
     policy('p' + String(n).padStart(3, '0'), { window: n === 256 ? '2 days' : '30 days' })));
@@ -255,6 +280,59 @@ test('compares offsets and fractional instants without rounding; arbitrary mappi
   assert.equal(ask(last).status, 'insufficient_evidence');
 });
 
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(engine + ' checks the named type of a generic citation before watcher delivery', async t => {
+    const type = { kind: 'type', id: 'windows', options: ['thirty', 'sixty'] };
+    const f = await fixture(t, [type, category({ type: 'windows' }), policy('one', { window: 'thirty' })], null, fts5);
+    const ask = () => f.ask({ text: 'thirty' });
+    assert.equal(ask().complete, true);
+    f.write({ ...type, options: ['sixty'] });
+    assert.throws(ask, { code: 'INDEX_PENDING' });
+  });
+
+  test(engine + ' verifies just the inherited binding and nested type path of a generic citation', async t => {
+    const docs = [
+      { kind: 'category', id: 'policies', parent: 'ancestor' },
+      { kind: 'category', id: 'ancestor', parent: 'base' },
+      { kind: 'category', id: 'base', bundles: ['outer'] },
+      { kind: 'field', id: 'outer', bundles: ['inner'] },
+      { kind: 'field', id: 'inner', key: 'rules', type: 'list', items: 'rule' },
+      { kind: 'type', id: 'rule', attributes: [
+        { key: 'region', name: 'Region', type: 'map', values: 'windows' },
+        { key: 'other', name: 'Other', type: 'unrelated' }
+      ] },
+      { kind: 'type', id: 'windows', options: ['thirty', 'sixty'] }
+    ];
+    const other = { kind: 'type', id: 'unrelated', options: ['first', 'second'] };
+    const f = await fixture(t, [...docs, other, {
+      kind: 'entity', id: 'one', category: 'policies', attributes: { rules: [{ region: { 'E.U': 'thirty' } }] }
+    }], null, fts5);
+    const grant = { ...f.scope, allowedDocuments: { shop: ['one'] }, allowedCategories: ['policies'] };
+    const watcher = f.watch();
+    assert.equal((await watcher.flush()).state, 'ready');
+    f.write({ ...other, options: ['first'] });
+    const result = f.ask({ text: 'thirty' }, grant);
+    assert.equal(result.evidence[0].fieldPath, 'rules.0.region.E\\.U');
+    assert.equal(result.evidence[0].origin, null);
+    assert.equal(result.evidence[0].quote, 'thirty');
+    assert.doesNotMatch(JSON.stringify(result), /ancestor|base|outer|inner|windows|unrelated/);
+    for (const doc of docs) {
+      const receivers = new Map([['reader', { id: 'reader', count(text) {
+        if (text.includes('thirty')) f.write({ ...doc, name: 'Changed' });
+        return text.length;
+      } }]]);
+      assert.throws(() => f.ask({ text: 'thirty', receiver: 'reader' }, grant, receivers),
+        { code: 'INDEX_PENDING' }, doc.id);
+      // Only the dependency under test may have a changed filesystem fingerprint.
+      f.write(doc);
+      watcher.enqueue(pathFor(doc));
+      assert.equal((await watcher.flush()).state, 'ready');
+      assert.equal(f.ask({ text: 'thirty' }, grant).status, 'ok');
+    }
+  });
+}
+
 test('generic context skips physical cuts and never borrows an out-of-scope tag', async t => {
   const f = await fixture(t, [
     policy('split', {}, { body: ' '.repeat(65536) + 'warranty if approved' }),
@@ -363,6 +441,15 @@ for (const fts5 of [true, false]) {
     const original = f.ask({ text: 'warranty' });
     assert.equal(original.evidence[0].heading, 'Warranty');
     assert.equal(original.truncated, false);
+  });
+
+  test(engine + ' keeps a complete heading before an unindexed terminal heading', async t => {
+    const f = await fixture(t, [policy('whole', {}, {
+      body: '## Warranty\n## ' + 'x'.repeat(65521) + ' only if sealed\n'
+    })], null, fts5);
+    const result = f.ask({ text: 'warranty' });
+    assert.deepEqual(result.evidence.map(item => item.quote), ['Warranty']);
+    assert.equal(result.truncated, false);
   });
 }
 

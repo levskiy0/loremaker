@@ -3,7 +3,7 @@ const path = require('node:path');
 const { z } = require('zod');
 const { readScope, fail } = require('../query/access.cjs');
 const { isSafeKey } = require('../v2/document.cjs');
-const { isId } = require('../v2/value.cjs');
+const { isId, splitPath } = require('../v2/value.cjs');
 const { read } = require('../v2/recovery.cjs');
 const { fold } = require('./terms.cjs');
 const { searchFields, parseSearch, rankedPassages } = require('./lexical.cjs');
@@ -46,14 +46,14 @@ function sources(index, access) {
   const { db, project, grant } = access;
   const locate = db.prepare('SELECT path,hash FROM documents WHERE project=? AND id=?');
   const dependencies = new Set([project]);
-  const origins = new WeakMap();
-  function citation(id, quote, heading, fieldPath, origin) {
+  const bindings = new WeakMap();
+  function citation(id, quote, heading, fieldPath, origin, binding) {
     const { path, hash } = locate.get(project, id);
     const visible = grant.field('category');
     const item = { ref: { project, id }, path: visible ? path : null, heading, revision: hash, quote };
     if (fieldPath !== undefined) {
       item.fieldPath = fieldPath;
-      origins.set(item, origin);
+      if (binding) bindings.set(item, binding);
       item.origin = visible && access.document(origin) ? origin : null;
     } else item.origin = origin;
     return item;
@@ -61,7 +61,14 @@ function sources(index, access) {
   function verify(evidence) {
     for (const item of evidence) {
       dependencies.add(item.ref.id);
-      if (origins.has(item)) dependencies.add(origins.get(item));
+      // Mapped answers check the whole eligibility record together. For
+      // generic hits, follow just the attributes that fit the final budget.
+      const binding = bindings.get(item);
+      if (binding) {
+        const [key, ...path] = splitPath(item.fieldPath);
+        const record = new Map([[key, { origin: binding.origin, path }]]);
+        if (!bindingDefinitions(index, binding.category, record, dependencies)) fail('INDEX_PENDING');
+      }
     }
     try {
       const root = index.root;
@@ -80,18 +87,35 @@ const insufficient = (excluded = false) => ({ items: [], status: 'insufficient_e
 
 // Scalar facets identify the category that attached the definition. A
 // bundle can attach through several other bundles, so retain the actual
-// binding path as well as the named enum, without compiling every schema.
-function policyDefinitions(index, category, record, dependencies) {
+// binding path and named types without compiling every schema.
+function bindingDefinitions(index, category, record, dependencies) {
   const fields = new Set(record.keys());
   const needed = origin => [...fields].some(key => record.get(key).origin === origin);
-  const named = index.db.prepare("SELECT 1 FROM documents WHERE kind='type' AND id=?");
+  const named = index.db.prepare("SELECT header FROM documents WHERE kind='type' AND id=?");
+  // An indexed scalar can sit under named composites, lists and maps.
+  // Follow the escaped path through the actual member and item types.
+  function types(field, path = []) {
+    for (let i = 0; i <= path.length; i++) {
+      if (!field || i > 16) return false;
+      const type = typeof field === 'string' ? field : field.type;
+      const doc = named.get(type);
+      if (doc) {
+        dependencies.add(type);
+        field = JSON.parse(doc.header);
+      }
+      if (i === path.length) return true;
+      if (type === 'list') field = field.items;
+      else if (type === 'map') field = field.values;
+      else field = field.attributes?.find(child => child.key === path[i]);
+    }
+  }
   const pending = [{ id: category }];
   const seen = new Set();
   while (pending.length && fields.size) {
     const current = pending.pop();
     if (seen.has(current.id) || current.origin && !needed(current.origin)) continue;
     // Bound work even for deep or very wide inheritance. An unresolved
-    // definition path cannot support a confident policy response.
+    // definition path cannot support a confident response.
     if (seen.size >= 256) return false;
     seen.add(current.id);
     const doc = index.header(current.id);
@@ -101,7 +125,7 @@ function policyDefinitions(index, category, record, dependencies) {
     for (const field of attributes) {
       if (!fields.delete(field.key)) continue;
       for (let step = current; step; step = step.parent) dependencies.add(step.id);
-      if (named.get(field.type)) dependencies.add(field.type);
+      if (!types(field, record.get(field.key).path)) return false;
     }
     if (needed(origin)) for (const id of doc.bundles ?? []) {
       if (pending.length >= 256) return false;
@@ -109,6 +133,17 @@ function policyDefinitions(index, category, record, dependencies) {
     }
   }
   return fields.size === 0;
+}
+
+// A lexical group may be just one fragment of a SKU such as A+10.
+// Strip surrounding quotes and sentence marks, never internal punctuation.
+function identityKeys(text) {
+  const keys = new Set([text]);
+  for (const word of text.split(/\s+/u)) {
+    const key = word.replace(/^[\p{Ps}\p{Pi}"'`]+|[\p{Pe}\p{Pf}"'`.,:;!?。！？、，]+$/gu, '');
+    if (key) keys.add(key);
+  }
+  return keys;
 }
 
 // Seek the complete scoped identity posting, independently of lexical
@@ -127,8 +162,7 @@ function policy(index, access, source, map, q, query) {
     fail('INVALID_QUERY');
   }
   const explicit = Object.hasOwn(filters, identity);
-  const keys = explicit ? [fold(String(filters[identity]).trim())] :
-    new Set([query.exact, ...query.groups.map(group => group.exact)]);
+  const keys = explicit ? [fold(String(filters[identity]).trim())] : identityKeys(query.exact);
   const members = access.scoped ? 'temp.permitted e' : 'entities e';
   const join = grant.direct ? members + ' CROSS JOIN postings p' : 'postings p CROSS JOIN ' + members;
   const ids = db.prepare(`SELECT p.id, d.path FROM ${join}
@@ -173,7 +207,7 @@ function policy(index, access, source, map, q, query) {
     }
     const group = JSON.stringify([term, ...dimensions.map(get)]);
     const answer = get(value);
-    first ??= { group, answer, verified: policyDefinitions(index, category, record, source.dependencies) };
+    first ??= { group, term, answer, verified: bindingDefinitions(index, category, record, source.dependencies) };
     if (group !== first.group) ambiguous = true;
     const dissent = !conflict && answer !== first.answer;
     if (dissent) conflict = true;
@@ -192,6 +226,9 @@ function policy(index, access, source, map, q, query) {
   if (first && !first.verified) return { ...insufficient(true), truncated: true };
   if (ambiguous) return { items: [], status: 'clarify' };
   if (!first || excluded && !conflict) return insufficient(excluded);
+  // In prose a single letter can be an ordinary word. Require a direct
+  // lookup or explicit filter before treating it as the only identity.
+  if (!explicit && /\s/u.test(query.exact) && /^\p{L}\p{M}*$/u.test(first.term)) return insufficient();
   function verify() {
     scan();
     // A newly created policy has no posting yet. Notice additions and
@@ -208,7 +245,7 @@ function headingCuts(db, project) {
     AND kind='heading' AND rowid<? ORDER BY rowid DESC LIMIT 1 OFFSET ?`);
   const later = db.prepare(`SELECT 1 FROM passages WHERE project=? AND id=? AND part=?
     AND kind='heading' AND rowid>? LIMIT 1`);
-  return ({ id, kind, part, source }, chunk, prev, next) => {
+  return ({ id, kind, part, source }, chunk, prev, next, quote) => {
     if (prev && !/[\r\n\u2028\u2029]$/.test(Buffer.from(prev).toString())) {
       const marker = /^ {0,3}#{1,6}[ \t]+([^\r\n]+)/.exec(chunk.toString());
       // The first heading starts mid-line. For a dependent body, skip
@@ -222,7 +259,9 @@ function headingCuts(db, project) {
     const text = chunk.toString();
     for (const hit of text.matchAll(/^ {0,3}#{1,6}[ \t]+([^\r\n]+)/gm)) {
       if (hit.index + hit[0].length === text.length && hit[1].trim() && !/[\u2028\u2029]$/.test(hit[1])) {
-        return !later.get(project, id, part, source);
+        // An oversized terminal label may have produced no indexed row.
+        const label = hit[1].replace(/[ \t]+#+[ \t]*$/, '').trim();
+        return label === quote && !later.get(project, id, part, source);
       }
     }
     return false;
@@ -240,7 +279,8 @@ function lexical(index, access, source, q, query) {
   const passage = db.prepare('SELECT value FROM passages WHERE rowid=?');
   const label = db.prepare(`SELECT value FROM passages WHERE project=? AND id=? AND rowid<?
     AND kind='heading' ORDER BY rowid DESC LIMIT 1`);
-  const facet = db.prepare('SELECT origin FROM facets WHERE project=? AND id=? AND field=? AND explicit=1');
+  const facet = db.prepare(`SELECT f.origin,e.category FROM facets f JOIN entities e ON e.id=f.id
+    WHERE f.project=? AND f.id=? AND f.field=? AND f.explicit=1`);
   const clipped = headingCuts(db, project);
   const edges = db.prepare(`SELECT text,
     (SELECT substr(p.text,-3) FROM chunks p WHERE p.project=c.project AND p.id=c.id AND p.part=c.part-1) AS prev,
@@ -260,7 +300,7 @@ function lexical(index, access, source, q, query) {
       const chunk = Buffer.from(text.buffer, text.byteOffset, text.byteLength);
       const cut = kind === 'body' && (prev && bytes.equals(chunk.subarray(0, bytes.length)) ||
         next && bytes.equals(chunk.subarray(-bytes.length)));
-      if (cut || clipped(row, chunk, prev, next)) {
+      if (cut || clipped(row, chunk, prev, next, quote)) {
         truncated = true;
         continue;
       }
@@ -275,9 +315,10 @@ function lexical(index, access, source, q, query) {
         heading = text;
       }
     }
-    const attribute = kind === 'attribute';
-    const origin = attribute ? facet.get(project, id, field).origin : kind;
-    const item = source.citation(id, quote, heading, attribute ? field : undefined, origin);
+    const binding = kind === 'attribute' && facet.get(project, id, field);
+    if (kind === 'attribute' && !binding) fail('INDEX_PENDING');
+    const item = binding ? source.citation(id, quote, heading, field, binding.origin, binding)
+      : source.citation(id, quote, heading, undefined, kind);
     if (part >= 0) item.part = part;
     items.push(item);
   }

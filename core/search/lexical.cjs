@@ -1,5 +1,6 @@
 const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
+const { sha } = require('../v2/recovery.cjs');
 const { readScope, continuation, compileScope, fail } = require('../query/access.cjs');
 const { summaries } = require('../query/page.cjs');
 const { terms, tokens, fold } = require('./terms.cjs');
@@ -66,19 +67,20 @@ function filters(context, q) {
     narrow = !db.prepare(probe + ' LIMIT 1 OFFSET ?').get(...args, seekLimit);
   }
   if (q.tags?.length) {
-    // Hidden tag assignments must never switch the candidate order.
-    // For an already narrow grant, retain the entity-first lookup. For a
-    // broader selection, compare only eligible membership counts, capped
-    // at the smallest seen so far. The tag index proves absence immediately.
+    // Keep the entity-first lookup on small grants. For multiple tags on
+    // broad grants, raw counts can prove a tag is rare, but cannot prove
+    // it is common among permitted entities.
+    const tags = [...new Set(q.tags)];
+    const intersect = context.scoped && !narrow && tags.length > 1;
     let seed, smallest = seekLimit + 1;
-    const scoped = context.scoped || q.category;
+    const scoped = !intersect && (context.scoped || q.category);
     const join = scoped ? ' CROSS JOIN ' + selection + ' ON e.id=t.id' : '';
     const membership = scoped && where.length ? ' AND ' + where.join(' AND ') : '';
     const probe = narrow
       ? db.prepare('SELECT 1 FROM tags INDEXED BY tagged WHERE project=? AND tag=? LIMIT 1')
       : db.prepare('SELECT count(*) AS n FROM (SELECT 1 FROM tags t INDEXED BY tagged' + join +
           ' WHERE t.project=? AND t.tag=?' + membership + ' LIMIT ?)');
-    for (const tag of q.tags) {
+    for (const tag of tags) {
       if (narrow) {
         if (!probe.get(project, tag)) return;
         continue;
@@ -93,10 +95,30 @@ function filters(context, q) {
       where.push('seed.project=? AND seed.tag=?');
       args.push(project, seed);
     }
-    for (const tag of q.tags) {
+    const hasTag = 'EXISTS (SELECT 1 FROM tags t WHERE t.project=? AND t.id=e.id AND t.tag=?)';
+    const structural = where.slice();
+    const values = args.slice();
+    for (const tag of tags) {
       if (tag === seed) continue;
-      where.push('EXISTS (SELECT 1 FROM tags t WHERE t.project=? AND t.id=e.id AND t.tag=?)');
+      where.push(hasTag);
       args.push(project, tag);
+    }
+    if (intersect && !seed) {
+      // Every raw list is long and may be almost entirely denied. Seek
+      // memberships from the permitted side once, before passage probes.
+      const from = ' FROM ' + selection + ' WHERE ';
+      const matches = db.prepare('SELECT e.id' + from + where.join(' AND ') + ' LIMIT ?')
+        .all(...args, seekLimit + 1);
+      if (!matches.length) return;
+      if (matches.length <= seekLimit) {
+        // A small intersection alone must not switch the capped window
+        // from term order to ID order. At least one tag must itself be rare.
+        const broad = db.prepare('SELECT 1' + from + [...structural, hasTag].join(' AND ') + ' LIMIT 1 OFFSET ?');
+        if (tags.some(tag => !broad.get(...values, project, tag, seekLimit))) {
+          return { selection, where: ['e.id IN (SELECT value FROM json_each(?))'],
+            args: [JSON.stringify(matches.map(row => row.id))], narrow: true };
+        }
+      }
     }
   }
   return { selection, where, args, narrow };
@@ -298,9 +320,14 @@ function readSearch(index, scope, input, exact) {
       (q.category === undefined || grant.field('category') && grant.category(q.category)) &&
       (!q.tags?.length || grant.field('tags'));
     const offset = resume.state?.offset ?? 0;
-    let rows = [], truncated = false;
+    let rows = [], truncated = false, window;
     if (allowed && q.text) {
       const result = retrieve(context, q, query, index.generation.fts5);
+      // Restoring the same Markdown restores its revision, but FTS rowids
+      // can change which matches fit before the cap. Never reuse an offset
+      // against a different ordered window.
+      window = sha(JSON.stringify([result.truncated, result.rows.map(row => [row.id, row.rank])]));
+      if (resume.state && resume.state.window !== window) fail('CURSOR_EXPIRED');
       rows = result.rows.slice(offset);
       truncated = result.truncated;
     } else if (allowed) rows = browse(context, q, resume.state?.after);
@@ -321,7 +348,8 @@ function readSearch(index, scope, input, exact) {
       bytes += Buffer.byteLength(JSON.stringify(item));
       if (items.length === q.limit || (items.length && bytes > 1024 * 1024)) {
         const last = rows[items.length - 1];
-        next = resume.next(q.text ? { offset: offset + items.length } : { after: { id: last.id, position: last.position } });
+        next = resume.next(q.text ? { offset: offset + items.length, window }
+          : { after: { id: last.id, position: last.position } });
         break;
       }
       if (row.tier >= 6) exact?.add(item);

@@ -245,14 +245,23 @@ function catalog(db, stagingProject, cacheDir) {
   };
 }
 
+// IF NOT EXISTS on a virtual table left by another runtime succeeds even
+// when this SQLite build cannot read or update that table.
+function supportsFts5(db) {
+  return !!db.prepare("SELECT 1 FROM pragma_module_list WHERE name='fts5'").get();
+}
+
 function openIndex(cacheDir, root, cacheKiB) {
   const file = cacheFile(cacheDir, root);
   const db = connect(file, true, cacheKiB);
   try {
     const current = db.prepare('PRAGMA user_version').get().user_version;
     if (current > version) conflict('Newer index version');
-    if (current !== version) throw Object.assign(new Error('Full rebuild required'), { code: 'INDEX_REBUILD_REQUIRED' });
-    return catalog(db, undefined, path.dirname(file));
+    const reader = current === version && catalog(db, undefined, path.dirname(file));
+    if (!reader || reader.generation.fts5 && !supportsFts5(db)) {
+      throw Object.assign(new Error('Full rebuild required'), { code: 'INDEX_REBUILD_REQUIRED' });
+    }
+    return reader;
   } catch (e) { db.close(); throw e; }
 }
 
@@ -274,6 +283,7 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
     const index = catalog(db, project);
     if (index.root && (index.root !== root || index.generation.projectId !== project)) conflict('Cache identity mismatch');
     const old = index.generation;
+    if (fts5 && !supportsFts5(db)) fts5 = false;
     if (reset && fts5) {
       try {
         db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(project UNINDEXED,id UNINDEXED,part UNINDEXED,text,tokenize='unicode61')");

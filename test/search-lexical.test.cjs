@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { execFileSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 const { pathFor, formatDoc } = require('../core/v2/document.cjs');
 const { buildIndex } = require('../core/index/worker.cjs');
@@ -208,6 +209,32 @@ test('search pages have stable ties, capped limits and validation before executi
   }
 });
 
+test('ranked continuations cannot repeat an FTS hit after editing and restoring the same bytes', async t => {
+  const docs = Array.from({ length: 257 }, (_, i) =>
+    entity('r' + String(i).padStart(3, '0'), { body: 'uniquebar' }));
+  const f = await fixture(t, true, docs);
+  const watcher = f.watch();
+  await watcher.flush();
+  async function edit(doc, suffix = '') {
+    f.write({ ...doc, body: doc.body + suffix });
+    watcher.enqueue(pathFor(doc));
+    assert.equal((await watcher.flush()).state, 'ready');
+  }
+  const grant = { ...f.scope, audiences: '*' };
+  const ask = cursor => f.find('uniquebar', { limit: 1, cursor }, grant);
+  await edit(docs[0], ' ');
+  const first = ask();
+  assert.ok(first.truncated && first.next);
+  assert.deepEqual(identifiers(first), ['r001']);
+  assert.deepEqual(identifiers(ask(first.next)), ['r002']);
+  await edit(docs[256], ' ');
+  await edit(docs[256]);
+  const restored = ask();
+  assert.equal(restored.revision, first.revision);
+  assert.deepEqual(identifiers(restored), ['r000']);
+  assert.throws(() => ask(first.next), { code: 'CURSOR_EXPIRED' });
+});
+
 test('session runs search on its scoped worker with the codec project ID, revision and request ID', async t => {
   const project = 'p'.repeat(300);
   const f = await fixture(t, true, [entity('one', { name: 'Alpha' }), entity('two', { name: 'Alpha', audience: 'staff' })], project);
@@ -240,6 +267,51 @@ for (const fts5 of [true, false]) {
     }
   });
 }
+
+test('a runtime without FTS5 rebuilds an existing FTS cache and keeps prose searchable on edits', async t => {
+  const doc = entity('one', { body: 'warranty' });
+  const f = await fixture(t, true, [doc]);
+  assert.ok(f.index.db.prepare("SELECT 1 FROM sqlite_schema WHERE name='search'").get());
+  // Simulate a SQLite build without the module in the host and each worker.
+  // IF NOT EXISTS succeeds for an existing virtual table even in that build.
+  const preload = path.join(f.cacheDir, 'without-fts.cjs');
+  fs.writeFileSync(preload, String.raw`
+    const proto = require('node:sqlite').DatabaseSync.prototype;
+    for (const method of ['prepare', 'exec']) {
+      const original = proto[method];
+      proto[method] = function (sql, ...args) {
+        if (!/CREATE VIRTUAL TABLE IF NOT EXISTS search/i.test(sql) &&
+            /\b(?:FROM|INTO|TABLE|JOIN)\s+search\b|USING\s+fts5\b/i.test(sql)) {
+          throw Error('no such module: fts5');
+        }
+        sql = sql.replace(/pragma_module_list/gi, "(SELECT * FROM pragma_module_list WHERE name!='fts5')")
+          .replace(/PRAGMA module_list/i, "SELECT * FROM pragma_module_list WHERE name!='fts5'");
+        return original.call(this, sql, ...args);
+      };
+    }
+  `);
+  execFileSync(process.execPath, ['--require', preload, '-e', `
+    const assert = require('node:assert/strict');
+    const { openIndex } = require('./core/index/store.cjs');
+    const { openSession } = require('./core/session.cjs');
+    const [cacheDir, profile, file] = process.argv.slice(1);
+    const scope = JSON.parse(profile);
+    assert.throws(() => openIndex(cacheDir), { code: 'INDEX_REBUILD_REQUIRED' });
+    (async () => {
+      const session = await openSession(scope.roots.shop, scope, { cacheDir });
+      try {
+        await session.ready();
+        const query = async text => (await session.query({ type: 'search', text, fresh: true })).items.map(i => i.ref.id);
+        assert.deepEqual(await query('warranty'), ['one']);
+        require('node:fs').appendFileSync(file, ' replacement');
+        await session.verify();
+        assert.deepEqual(await query('replacement'), ['one']);
+      } finally { await session.close(); }
+    })();
+  `, f.cacheDir, JSON.stringify(f.scope), f.file(doc)], { cwd: path.join(__dirname, '..') });
+  assert.equal(f.index.generation.fts5, false);
+  assert.deepEqual(identifiers(f.find('replacement')), ['one']);
+});
 
 for (const version of [1, 2]) {
   test('upgrades an obsolete v' + version + ' cache without relying on new postings or passages', async t => {
@@ -430,6 +502,69 @@ test('rare tag lookups visit few unrelated entities even on broad searches', asy
     }
   }
 });
+
+for (const fts5 of [true, false]) {
+  const engine = fts5 ? 'FTS5' : 'postings';
+  test(engine + ' scopes dense tag probes before walking denied membership lists', async t => {
+    const docs = Array.from({ length: 256 }, (_, i) => entity('a' + String(i).padStart(3, '0'), { name: 'azzz' }));
+    docs.push(entity('z', { name: 'azaa' }));
+    const f = await fixture(t, fts5, docs);
+    const { db } = f.index;
+    // Pad the permitted set with nonmatching rows. A virtual column counts
+    // real ID reads on tag scans while indexed membership seeks stay cheap.
+    let denied = 0;
+    db.function('member', { deterministic: true }, id => {
+      if (id.startsWith('denied-')) denied++;
+      return id;
+    });
+    db.exec(`CREATE TEMP TABLE entities AS SELECT * FROM main.entities;
+      CREATE UNIQUE INDEX temp.entity_id ON entities(id);
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<7680)
+        INSERT INTO entities(project,id,category,position) SELECT 'shop','extra-'||i,'items',i FROM n;
+      CREATE TEMP TABLE tags(project TEXT,raw TEXT,tag TEXT,id TEXT AS (member(raw)) VIRTUAL,
+        PRIMARY KEY(project,raw,tag)) WITHOUT ROWID;
+      CREATE INDEX temp.tagged ON tags(project,tag,raw);
+      CREATE UNIQUE INDEX temp.lookup ON tags(project,id,tag);`);
+    const grant = compileScope({ ...f.scope, audiences: '*', allowedCategories: ['items'] }, f.index, 'page');
+    const tags = Array.from({ length: 12 }, (_, i) => 'label-' + i);
+    const add = db.prepare(`INSERT INTO tags SELECT 'shop','denied-'||id,? FROM entities`);
+    for (const tag of tags) {
+      add.run(tag);
+      db.prepare("INSERT INTO tags VALUES('shop','z',?)").run(tag);
+    }
+    denied = 0;
+    assert.deepEqual(identifiers(f.find('z', { tags }, grant)), ['z']);
+    assert.ok(denied < 4096, 'read ' + denied + ' denied tag IDs');
+    const direct = { ...f.scope, allowedDocuments: { shop: ['z', 'a000'] } };
+    assert.deepEqual(identifiers(f.find('', { tags }, direct)), ['z']);
+    assert.deepEqual(identifiers(f.find('z', { tags: [...tags, 'absent'] }, direct)), []);
+
+    // Each individual tag contains 4097 permitted members. Only the 257
+    // real documents overlap. The prefix cap must still follow term order.
+    db.exec(`INSERT INTO tags SELECT 'shop',id,'east' FROM entities WHERE id NOT LIKE 'extra-%' OR position<=3840;
+      INSERT INTO tags SELECT 'shop',id,'west' FROM entities WHERE id NOT LIKE 'extra-%' OR position>3840;`);
+    function pages() {
+      const result = [];
+      let cursor;
+      do {
+        const page = f.find('az', { tags: ['east', 'west'], limit: 100, cursor }, grant);
+        assert.ok(page.truncated && !page.complete && page.total === null);
+        result.push(...page.items.map(hit => [id(hit), hit.rank]));
+        cursor = page.next;
+        assert.ok(result.length <= 256);
+      } while (cursor);
+      assert.equal(new Set(result.map(([id]) => id)).size, 256);
+      return result;
+    }
+    assert.ok(pages().some(([id]) => id === 'z'));
+    db.exec("DELETE FROM tags WHERE raw='extra-1' AND tag='east'");
+    const narrow = pages();
+    assert.ok(!narrow.some(([id]) => id === 'z'));
+    add.run('east');
+    add.run('west');
+    assert.deepEqual(pages(), narrow);
+  });
+}
 
 test('a 257-document grant seeks permitted IDs before reading matching passages', async t => {
   const permitted = Array.from({ length: 257 }, (_, i) => 'visible-' + i);
