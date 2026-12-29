@@ -169,6 +169,8 @@ async function journey(browser,url,width,record,probe) {
     await expect(text('History')).toBeInViewport({ratio:1});
     expect(await drawer.locator('.lk-body').evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
     expect(await save.boundingBox()).toEqual(footer);
+    await repaint();
+    await expect(text('History')).toBeFocused();
     await shot('history');
     await page.keyboard.press('Escape');
     await expect(drawer).toBeHidden();
