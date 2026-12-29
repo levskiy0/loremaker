@@ -34,6 +34,40 @@ async function check(browser,url) {
   }
   try {
     await page.goto(url);
+    await create('Story','Timetable');
+    await page.locator('#wikiMode').click();
+    await button(wiki,'View as table').click();
+    const ori = field('Name for Ori');
+    const ticket = field('Name for Brass ticket');
+    const geometry = input=>input.evaluate(el=>{
+      const {x,width} = el.getBoundingClientRect();
+      return {x,width};
+    });
+    for (const width of [1328,1024,390]) {
+      await page.setViewportSize({width,height:844});
+      const idle = await geometry(ori);
+      await ticket.fill('Brass ticket draft');
+      expect(await geometry(ticket)).toEqual(idle);
+      expect(await geometry(ori)).toEqual(idle);
+      await ticket.press('Escape');
+      await expect(ticket).toHaveValue('Brass ticket');
+      await expect(panel.getByRole('columnheader')).toHaveText(['Name','Category','Description','']);
+      await expect(rows.locator('[data-field=category]')).toHaveText(['Characters','Items']);
+      expect(await panel.locator('.lc-body').evaluate(el=>el.scrollWidth-el.clientWidth)).toBe(0);
+    }
+    await ticket.press('Tab');
+    const description = field('Description for Brass ticket');
+    const details = button(panel,'Details for Brass ticket');
+    await expect(description).toBeFocused();
+    const box = await geometry(description);
+    expect(box.x+box.width).toBeLessThanOrEqual((await geometry(details)).x);
+    await details.click();
+    await panel.locator('.lk-grid-scroll').evaluate(el=>el.scrollLeft=el.scrollWidth);
+    await expect(panel.getByRole('button',{name:/Unlink Tess.*Brass ticket/})).toBeInViewport({ratio:1});
+    await click('Cancel');
+    await page.setViewportSize({width:1240,height:850});
+    await button(page,'Home').click();
+
     await create('Blank project','Roster');
     await action('tableViews');
     await expect(field('Category name')).toBeFocused();
@@ -62,7 +96,7 @@ async function check(browser,url) {
     await click('Move Active up');
     await click('Columns');
     await choose('Category','All categories');
-    await expect(panel.getByRole('columnheader')).toHaveText(['Employee']);
+    await expect(panel.getByRole('columnheader')).toHaveText(['Employee','Category']);
     await choose('Category','Employees');
     await expect(panel.getByRole('columnheader')).toHaveText(['Employee','Active','Years','Lead']);
     await click('Paste rows');

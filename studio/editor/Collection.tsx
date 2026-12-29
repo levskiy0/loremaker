@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { Button, Combobox, type Option } from '../kit/Controls';
 import { Checkbox } from '../kit/Inputs';
-import { Grid, TextCell } from '../kit/Grid';
+import { Grid, TextCell, type GridColumn } from '../kit/Grid';
 import { Confirmation } from '../kit/Overlays';
 import {
   addRows, ancestry, attrKey, available, builtins, choices, discardRow, editCell, editors,
@@ -312,7 +312,6 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
         <ArrowUpRight size={15}/>
       </Button>
       {editor}
-      {!v.group && <small>{p.groups.find(g=>g.id===row.group)?.name}</small>}
       {!existing.has(row.id) && <Button variant="icon" data-discard-row={row.id} title="Discard new row"
         aria-label={'Discard row '+row.name} onClick={()=>discardNewRow(row.id)}><Trash2 size={14}/></Button>}
     </div>;
@@ -328,6 +327,13 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
         <Unlink size={14}/>Unlink {l.from===owner?name:row.name} → {l.verb || 'related to'} → {l.to===owner?name:row.name}
       </Button>)}
     </div>;
+  }
+  const gridColumns:GridColumn<Entity>[] = v?.columns.map(c=>({id:c.key,label:c.label,render:row=>cell(row,c)})) ?? [];
+  // Category identifies mixed rows without changing saved columns or paste order.
+  if (v && !v.group) {
+    const nameIndex = gridColumns.findIndex(c=>c.id==='name');
+    gridColumns.splice(nameIndex+1,0,{id:'category',label:'Category',
+      render:row=><small>{p.groups.find(g=>g.id===row.group)?.name}</small>});
   }
   const sources:Option[] = [
     ...(owner?[{id:'related',name:'Related'},{id:'children',name:'Children'}]:[]),
@@ -402,7 +408,7 @@ export function Collection({project,owner,validate,onSave,onClose}:CollectionPro
             <Grid<Entity> key={[v.id,v.group,v.source].join('/')} label={rows.length===1?'row':'rows'} rows={rows} onAdd={v.group?addRow:undefined}
               rowActions={v.source!=='category'?rowActions:undefined}
               title={<strong>{v.source==='related'?'Links and children':v.source==='children'?'Children':categories.find(g=>g.id===v.group)?.name ?? 'All entities'}</strong>}
-              columns={v.columns.map(c=>({id:c.key,label:c.label,render:row=>cell(row,c)}))}/>
+              columns={gridColumns}/>
           </div>}
       </> : <div className="lk-empty">No table views. Create a view or save to finish.</div>}
     </div>

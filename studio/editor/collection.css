@@ -46,22 +46,26 @@ dialog.lk-collection-dialog {
 .lc-column-add{border-top:1px solid var(--lk-divider);padding-top:12px}
 .lc-tools{gap:5px;flex-wrap:wrap}
 .lc-tools .lk-button:last-child{margin-left:auto}
+.lc-root .lk-grid{--lc-action-width:28px;--lc-category-width:136px}
 .lc-root .lk-grid .lk-grid-bar{padding:9px 12px}
 .lc-root .lk-grid .lk-grid-bar strong{overflow-wrap:anywhere;font-size:14px}
 .lc-root .lk-grid table{min-width:100%;width:100%;table-layout:auto}
 .lc-root .lk-grid th[data-field]{width:auto;min-width:165px}
-.lc-root .lk-grid th[data-field=name]{padding-left:43px;min-width:312px}
+.lc-root .lk-grid th[data-field=name]{padding-left:calc(15px + var(--lc-action-width));min-width:312px}
+.lc-root .lk-grid th[data-field=category]{width:var(--lc-category-width);min-width:var(--lc-category-width)}
+.lc-root .lk-grid td[data-field=category]{padding-inline:15px}
 .lc-root .lk-grid td[data-field]{max-width:0}
 .lc-root .lk-grid .lk-expand{min-width:40px}
-.lc-root .lk-grid .lk-grid-scroll{max-height:48dvh;scroll-padding-top:38px}
+.lc-root .lk-grid .lk-grid-scroll{container-type:inline-size;max-height:48dvh;scroll-padding-top:38px}
 .lc-root .lk-grid thead{position:sticky;top:0;z-index:1}
 .lc-root .lk-grid input[type=text]{font-family:inherit;font-size:14px;line-height:1.4}
 .lc-root .lk-grid input[type=text]:focus{outline:none}
 .lc-name{gap:0}
-.lc-name .lk-button{width:28px}
+.lc-root .lc-name .lk-button{width:var(--lc-action-width)}
+.lc-root tbody:has([data-discard-row]) .lc-name:not(:has([data-discard-row])){padding-right:var(--lc-action-width)}
 .lc-root .lc-name [data-discard-row]{color:var(--lk-muted)}
 .lc-root .lc-name [data-discard-row]:hover{color:var(--lk-error)}
-.lc-links{flex-wrap:wrap;padding:6px}
+.lc-links{flex-wrap:wrap;padding:6px;position:sticky;left:7px;max-width:calc(100cqi - 14px)}
 .lc-links .lk-button{max-width:100%;overflow-wrap:anywhere}
 .lc-paste textarea{font:13px/1.5 ui-monospace,monospace;tab-size:12;white-space:pre}
 .lc-preview{overflow:auto;scrollbar-width:thin}
@@ -81,8 +85,13 @@ dialog.lk-collection-dialog {
   .lc-root>footer span{display:none}
   .lc-group{flex-wrap:wrap}
   .lc-root .lk-button,.lc-root .lk-combo,.lc-root .lk-input,.lc-root .lk-grid input[type=text]{min-height:38px}
-  .lc-root .lk-icon,.lc-name .lk-button{width:36px}
-  .lc-root .lk-grid th[data-field=name]{padding-left:50px;min-width:240px}
+  .lc-root .lk-icon{width:36px}
+  .lc-root .lk-grid{--lc-action-width:36px;--lc-category-width:108px}
+  .lc-root .lk-grid th[data-field=name]{min-width:240px}
+  .lc-root .lk-grid th[data-field=name]:has(+[data-field=category]){min-width:clamp(176px,calc(100cqi - var(--lc-category-width) - 40px),240px)}
+  .lc-root .lk-grid .lk-grid-scroll:has(.lk-expand){scroll-padding-right:42px}
+  .lc-root .lk-grid .lk-expand{position:sticky;right:0;box-shadow:-5px 0 8px -6px #0009}
+  .lc-root .lk-grid td.lk-expand{background:var(--lk-panel)}
   .lc-column-add .lk-button{font-size:12px;padding-inline:4px}
   .lc-root .lc-tools .lk-button{padding-inline:7px}
 }
@@ -91,6 +100,5 @@ dialog.lk-collection-dialog {
   .lc-root .lc-tools .lk-button:last-child{margin-left:0}
   .lc-tools .lk-button{flex:1 0 auto}
 }
-.lc-name small{max-width:40%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding-right:5px}
 .lc-root textarea.lc-multiline{font:13px/1.4 ui-monospace,monospace;background:transparent;resize:vertical}
 .lc-root textarea.lc-multiline:focus{background:#15171e}
