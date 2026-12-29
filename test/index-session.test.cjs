@@ -598,18 +598,25 @@ test('event slots include pending connections and disconnects during setup free 
     await until(() => entered === 16);
     overflow = await get('/api/v2/events');
     await overflow.body.cancel();
-  } finally {
     hold = false;
     ctrl.abort();
-    try { await Promise.all(closed); }
-    finally { resume.resolve(); }
+    await Promise.all(closed);
+    assert.equal(subscriptions, 0);
+    // A stalled manifest must not block a new live listener.
+    const replacement = await get('/api/v2/events');
+    await replacement.body.cancel();
+    await closed.at(-1);
+    assert.equal(replacement.status, 200);
+  } finally {
+    ctrl.abort();
+    resume.resolve();
   }
   assert.deepEqual(await Promise.all(clients), Array(16).fill('AbortError'));
   await until(() => finished === 16);
-  assert.equal(subscriptions, 0);
+  assert.equal(subscriptions, 1);
   const reopened = await get('/api/v2/events');
   await reopened.body.cancel();
-  assert.equal(subscriptions, 1);
+  assert.equal(subscriptions, 2);
   assert.deepEqual([overflow.status, reopened.status], [429, 200]);
 });
 
