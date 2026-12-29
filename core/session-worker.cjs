@@ -19,7 +19,8 @@ const { neighbors, impact, links } = require('./query/graph.cjs');
 const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
 const domains = [
-  require('./templates/apply.cjs')
+  require('./templates/apply.cjs'),
+  require('./scenarios/definition.cjs')
 ];
 
 const { root, cacheDir, project, editor } = workerData;

@@ -14,7 +14,8 @@ const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { acquire } = require('./session-pool.cjs');
 const domains = [
-  require('./templates/apply.cjs')
+  require('./templates/apply.cjs'),
+  require('./scenarios/definition.cjs')
 ];
 
 const id = z.string().refine(isId);
