@@ -176,13 +176,16 @@ async function coverFailures(browser,url){
     const initial=await stored();
     expect(initial.length).toBe(1);
     await open(page);
-    for(const file of [
-      {name:'oversize.png',mimeType:'image/png',buffer:Buffer.alloc(10*1024*1024+1)},
-      {name:'wrong.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')},
-      {name:'truncated.png',mimeType:'image/png',buffer:Buffer.from('89504e470d0a1a0a0000000d494844520000001000000010','hex')}
+    const padded=await sample(page);
+    padded.buffer=Buffer.concat([padded.buffer],10*1024*1024+1);
+    for(const [file,reason] of [
+      [padded,'10 MB'],
+      [{name:'wrong.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg/>')},'PNG, JPEG or WebP'],
+      [{name:'truncated.png',mimeType:'image/png',buffer:Buffer.from('89504e470d0a1a0a0000000d494844520000001000000010','hex')},'Cannot read'],
+      [{name:'too-large.png',mimeType:'image/png',buffer:Buffer.from('89504e470d0a1a0a0000000d494844520000271000002710','hex')},'40 megapixels']
     ]){
       await input(page).setInputFiles(file);
-      await expect(page.getByRole('alert')).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText(reason);
       await expect(button(page,'Save cover')).toBeDisabled();
     }
     await button(page,'Cancel').click();
