@@ -20,7 +20,8 @@ const { previewPatch } = require('./v2/patch.cjs');
 const { commitPatch, ownsReview } = require('./v2/commit.cjs');
 const domains = [
   require('./templates/apply.cjs'),
-  require('./scenarios/definition.cjs')
+  require('./scenarios/definition.cjs'),
+  require('./scenarios/run.cjs')
 ];
 
 const { root, cacheDir, project, editor } = workerData;

@@ -1,0 +1,191 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { formatDoc, pathFor } = require('../core/v2/document.cjs');
+const { openSession } = require('../core/session.cjs');
+const { compileFlow } = require('../core/scenarios/definition.cjs');
+const { startRun, advance } = require('../core/scenarios/run.cjs');
+const { doc, ref, to, choice, step, flow, world } = require('./domain-fixtures.cjs');
+
+const inputs = [{ key: 'orderId', name: 'Order ID', type: 'text', required: true },
+  { key: 'age', type: 'integer', unit: 'day' }];
+const policy = doc('entity', 'eu', { category: 'policy', attributes: { windowDays: 14 } });
+const refund = flow('refund', { inputs }, [
+  step('start', { type: 'start' }, to('ask')),
+  step('ask', { type: 'input', inputs: ['orderId'] }, to('window')),
+  step('window', { type: 'condition', when: { op: 'lte', left: { input: 'age' },
+    right: { field: { ref: ref('eu'), path: 'windowDays' } } } }, to('ok', 'true'), to('up', 'false')),
+  step('ok', { type: 'end', result: 'eligible' }),
+  step('up', { type: 'end', result: 'escalate' })
+]);
+const talk = flow('talk', { outputs: [{ key: 'caseId', type: 'text' }] }, [
+  step('start', { type: 'start' }, to('out')),
+  step('out', { type: 'output', outputs: { caseId: { value: 'R-1' } } }, to('end')),
+  step('end', { type: 'end' })
+]);
+const desk = flow('desk', { variables: [{ key: 'case', type: 'text' }], outputs: [{ key: 'caseId', type: 'text' }] }, [
+  step('start', { type: 'start' }, to('menu')),
+  step('menu', { type: 'choice' }, choice('call', 'open', { label: 'Open a case' }), choice('end', 'leave')),
+  step('call', { type: 'subscenario', call: ref('talk'), outputs: { caseId: 'case' } }, to('out')),
+  step('out', { type: 'output', outputs: { caseId: { input: 'case' } } }, to('end')),
+  step('end', { type: 'end' })
+]);
+
+function runner(flows, root, extra = {}) {
+  const catalog = world({ flows, records: [policy], ...extra });
+  const context = { catalog, definition: compileFlow(ref(root), catalog), id: 'run-1' };
+  assert.deepEqual(context.definition.issues, []);
+  return { catalog, context, start: (given, mode = 'simulation') => startRun(context.definition, undefined, given, mode, context) };
+}
+const event = (run, id, type, payload) => ({ id, step: run.step, type, payload });
+
+test('refund request, dialog and guardrails', () => {
+  const r = runner([refund], 'refund');
+  const missing = r.start({ age: 3 });
+  assert.deepEqual(missing.waiting.inputs.map(i => i.name), ['Order ID']);
+  const statuses = [missing.status, r.start({ orderId: 'A1', age: 14 }).outcome, r.start({ orderId: 'A1', age: 15 }).outcome];
+  assert.deepEqual(statuses, ['waiting_input', 'eligible', 'escalate']);
+
+  // A missing age is unknown: it pauses on the condition and takes neither branch.
+  const noAge = r.start({ orderId: 'A1' });
+  assert.deepEqual([noAge.status, noAge.step, noAge.waiting.inputs[0].key], ['waiting_input', 'refund-window', 'age']);
+  assert.throws(() => advance(noAge, event(noAge, 'e1', 'input', { age: 'soon' }), r.context), { code: 'INVALID_INPUT' });
+  assert.throws(() => advance(noAge, event(noAge, 'e1', 'input', { age: { value: 2, unit: 'hour' } }), r.context),
+    { code: 'INVALID_INPUT' });
+  assert.throws(() => advance(noAge, { id: 'e1', step: 'refund-ask', type: 'input', payload: {} }, r.context),
+    { code: 'STALE_STEP' });
+  assert.equal(advance(noAge, event(noAge, 'e1', 'input', { age: 2 }), r.context).run.outcome, 'eligible');
+
+  const d = runner([desk, talk], 'desk');
+  const paused = d.start({});
+  assert.deepEqual([paused.status, paused.choices], ['waiting_choice',
+    [{ key: 'open', label: 'Open a case' }, { key: 'leave' }]]);
+  assert.throws(() => advance(paused, event(paused, 'c0', 'choice', 'nope'), d.context), { code: 'INVALID_CHOICE' });
+  const once = advance(paused, event(paused, 'c1', 'choice', 'open'), d.context);
+  const callResult = once.run;
+  assert.equal(callResult.output.caseId, 'R-1');
+  assert.ok(callResult.trace.some(t => t.flow === 'talk'));
+  const replayed = advance(once.run, event(paused, 'c1', 'choice', 'open'), d.context);
+  assert.equal(replayed.run.trace.length, once.run.trace.length);
+  assert.equal(paused.trace.length, 1);
+
+  d.catalog.put({ ...talk[2], step: { type: 'output', outputs: { caseId: { value: 'R-2' } } } });
+  const changed = advance(paused, event(paused, 'c2', 'choice', 'open'),
+    { ...d.context, definition: compileFlow(ref('desk'), d.catalog) }).run;
+  assert.equal(changed.status, 'review_required');
+});
+
+test('simulated actions stay local and interactive actions stop unavailable', () => {
+  const send = flow('send', { variables: [{ key: 'sent', type: 'boolean' }], outputs: [{ key: 'sent', type: 'boolean' }] }, [
+    step('start', { type: 'start' }, to('mail')),
+    step('mail', { type: 'action', action: { name: 'email.send', simulate: { sent: true } } }, to('out')),
+    step('out', { type: 'output', outputs: { sent: { input: 'sent' } } }, to('end')),
+    step('end', { type: 'end' })
+  ]);
+  const r = runner([send], 'send');
+  const simulated = r.start({});
+  assert.deepEqual([simulated.status, simulated.output, simulated.completed.length], ['completed', { sent: true }, 1]);
+  const live = r.start({}, 'interactive');
+  assert.equal(live.status, 'unavailable');
+  assert.deepEqual(live.pendingAction, { run: 'run-1', step: 'send-mail', name: 'email.send' });
+  assert.equal(live.completed.length, 0);
+  assert.throws(() => advance(live, event(live, 'x', 'input', {}), r.context), { code: 'RUN_NOT_WAITING' });
+});
+
+test('loops need input and runs are bounded', () => {
+  const chain = (id, length, last) => Array.from({ length }, (_, i) =>
+    step(`n${i}`, { type: 'step' }, to(i + 1 < length ? `n${i + 1}` : last)));
+  const long = flow('long', {}, [step('start', { type: 'start' }, to('n0')), ...chain('long', 101, 'end'),
+    step('end', { type: 'end' })]);
+  const loop = flow('loop', { inputs: [{ key: 'again', type: 'boolean' }] }, [
+    step('start', { type: 'start' }, to('ask')),
+    step('ask', { type: 'input', inputs: ['again'] }, to('n0')),
+    ...chain('loop', 60, 'check'),
+    step('check', { type: 'condition', when: { op: 'eq', left: { input: 'again' }, right: { value: true } } },
+      to('ask', 'true'), to('end', 'false')),
+    step('end', { type: 'end' })
+  ]);
+  const nested = Array.from({ length: 9 }, (_, i) => flow(`f${i}`, {}, [
+    step('start', { type: 'start' }, to(i < 8 ? 'call' : 'end')),
+    ...i < 8 ? [step('call', { type: 'subscenario', call: ref(`f${i + 1}`) }, to('end'))] : [],
+    step('end', { type: 'end' })
+  ]));
+  const stepLimit = runner([long], 'long').start({});
+  const r = runner([loop], 'loop');
+  let run = r.start({ again: true });
+  // The prefilled value passes the input once. Each later visit asks again.
+  assert.equal(run.status, 'waiting_input');
+  for (let i = 0; run.status === 'waiting_input' && i < 40; i++) {
+    run = advance(run, event(run, 'e' + i, 'input', { again: true }), r.context).run;
+  }
+  const stops = [stepLimit.stop, run.stop, runner(nested, 'f0').start({}).stop];
+  assert.deepEqual(stops, ['STEP_LIMIT', 'RUN_LIMIT', 'STACK_LIMIT']);
+  assert.ok(run.trace.length <= 1001);
+});
+
+test('session runs are private, replayable, gated by the module and never write', async t => {
+  const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-run-'));
+  const root = path.join(base, 'root');
+  const catalog = world({ flows: [refund, desk, talk], records: [policy] });
+  const docs = [...catalog.definitions(), ...['refund', 'desk', 'talk'].flatMap(id => [catalog.get(id), ...catalog.children(id)]),
+    policy];
+  const write = d => {
+    const file = path.join(root, pathFor(d));
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, formatDoc(d));
+  };
+  docs.forEach(write);
+  const profile = { principal: 'editor', roots: { demo: root }, allowedCategories: '*', allowedFields: '*',
+    audiences: '*', operations: ['read', 'preview', 'commit'], epoch: 1 };
+  const sessions = [];
+  t.after(async () => {
+    await Promise.all(sessions.map(s => s.close()));
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  const open = async scope => {
+    const session = await openSession(root, scope, { cacheDir: path.join(base, 'index') });
+    sessions.push(session);
+    await session.ready();
+    return session;
+  };
+  const session = await open(profile);
+  const ask = q => session.query({ fresh: true, ...q });
+  const snapshot = () => fs.readdirSync(root, { recursive: true }).filter(n => n.endsWith('.md')).sort()
+    .map(n => [n, fs.readFileSync(path.join(root, n), 'utf8')]);
+  const before = snapshot();
+
+  const checked = await ask({ type: 'scenarioValidate', flow: ref('desk') });
+  assert.deepEqual([checked.valid, Object.keys(checked.flows).sort()], [true, ['desk', 'talk']]);
+  const started = await ask({ type: 'scenarioStart', flow: ref('desk') });
+  assert.equal(started.run.status, 'waiting_choice');
+  assert.equal(started.state, undefined);
+  const choose = { type: 'scenarioChoose', run: started.run.id, eventId: 'c1', step: started.run.step, choice: 'open' };
+  const chosen = await ask(choose);
+  assert.equal(chosen.run.output.caseId, 'R-1');
+  assert.equal((await ask(choose)).run.trace.length, chosen.run.trace.length);
+  assert.equal((await ask({ type: 'scenarioInspect', run: started.run.id })).run.status, 'completed');
+  const again = await ask({ type: 'scenarioRestart', run: started.run.id });
+  assert.deepEqual([again.run.status, again.run.trace.length], ['waiting_choice', 1]);
+  assert.notEqual(again.run.id, started.run.id);
+  await ask({ type: 'scenarioReset', run: started.run.id });
+  await assert.rejects(ask({ type: 'scenarioInspect', run: started.run.id }), { code: 'NOT_FOUND' });
+  assert.deepEqual(snapshot(), before);
+
+  // A policy the caller cannot read is unknown, not a failed comparison.
+  const limited = await open({ ...profile, principal: 'support', operations: ['read'],
+    allowedCategories: ['scenario', 'step'] });
+  const hidden = await limited.query({ type: 'scenarioStart', flow: ref('refund'), fresh: true,
+    inputs: { orderId: 'A1', age: 1 } });
+  assert.deepEqual([hidden.run.status, hidden.run.step], ['waiting_input', 'refund-window']);
+  await assert.rejects(limited.query({ type: 'scenarioInspect', run: again.run.id }), { code: 'NOT_FOUND' });
+
+  const off = await ask({ type: 'features', set: { scenarios: false } });
+  const diff = await session.preview(off.ops, await session.ready());
+  await session.commit(diff.reviewId);
+  await session.ready();
+  const stopped = await ask({ type: 'scenarioChoose', run: again.run.id, eventId: 'c9', step: again.run.step, choice: 'open' });
+  assert.deepEqual([stopped.run.status, stopped.run.stop], ['stopped', 'FEATURE_DISABLED']);
+  await assert.rejects(ask({ type: 'scenarioStart', flow: ref('desk') }), { code: 'FEATURE_DISABLED' });
+});

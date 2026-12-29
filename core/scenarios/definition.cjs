@@ -238,7 +238,7 @@ function moduleRead(index, scope, module, fn) {
   return readScope(index, scope, context => {
     // Flow data lives in free header keys which field grants cannot describe.
     if (!context.grant.allFields) fail('ACCESS_DENIED');
-    if (!index.header(index.projectId).modules?.includes(module)) fail('FEATURE_DISABLED');
+    if (module && !index.header(index.projectId).modules?.includes(module)) fail('FEATURE_DISABLED');
     return { ...fn(scopedCatalog(index, context), context), revision: context.revision };
   });
 }

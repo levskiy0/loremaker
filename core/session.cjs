@@ -13,9 +13,11 @@ const { searchFields } = require('./search/lexical.cjs');
 const { contextFields } = require('./search/evidence.cjs');
 const { createRegistry } = require('./workspace/registry.cjs');
 const { acquire } = require('./session-pool.cjs');
+const { createRuns } = require('./scenarios/run.cjs');
 const domains = [
   require('./templates/apply.cjs'),
-  require('./scenarios/definition.cjs')
+  require('./scenarios/definition.cjs'),
+  require('./scenarios/run.cjs')
 ];
 
 const id = z.string().refine(isId);
@@ -132,6 +134,7 @@ async function connect(info, profile, options = {}, local = false) {
   if (options.registry && (!local || !options.registry.belongsTo(root, project))) fail('ACCESS_DENIED');
   const registry = options.registry ?? createRegistry(project, local, root);
   const listeners = new Set(), requests = new Map(), waits = new Set();
+  const runs = createRuns();
   let idleWatch, idleTimer;
   let closed, dormant, opening, scope, owner, broad, review, warmTimer, shared;
   function grant(operation = 'read', expected) {
@@ -305,6 +308,7 @@ async function connect(info, profile, options = {}, local = false) {
     if (cursors && (query.type === 'search' || query.type === 'section')) {
       query = { ...query, relay: { previous: query.cursor && cursors.get(query.cursor) } };
     }
+    query = runs.attach(query, token);
     let result;
     try {
       result = await shared.work({ query, owner: token, scope, signal, check, revision, paths }, write);
@@ -315,6 +319,7 @@ async function connect(info, profile, options = {}, local = false) {
     const current = check();
     if (write || query.type === 'warm') return result;
     if (result.revision !== revision) fail('INDEX_PENDING');
+    runs.keep(query, result, token);
     if (result.relay) {
       cursors.put(result.next, result.relay);
       delete result.relay;
