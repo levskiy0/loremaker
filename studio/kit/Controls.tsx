@@ -234,10 +234,10 @@ export function TagInput({ id, value, onChange, label='Tags', item='tag', pendin
   </div>;
 }
 
-type WeightProps = { value:string, onChange:(value:string)=>void };
-export function Weight({ value, onChange }:WeightProps) {
+type WeightProps = { label?:string, value:string, onChange:(value:string)=>void };
+export function Weight({ label="Weight", value, onChange }:WeightProps) {
   const id = useId();
-  return <div className="lk-weight" role="radiogroup" aria-label="Weight">
+  return <div className="lk-weight" role="radiogroup" aria-label={label}>
     {['1','2','3','4','5'].map(n=>
       <label key={n}>
         <input type="radio" name={id} value={n} checked={value===n} onChange={()=>onChange(n)}/>

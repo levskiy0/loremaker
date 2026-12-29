@@ -44,7 +44,7 @@ kbd{font:12px -apple-system,BlinkMacSystemFont,Arial,sans-serif}
 .tools>[role=group]::before{content:"";width:25px;height:1px;background:#41454f;margin:4px 0}
 .tools .tool{width:38px;height:38px;flex:none;position:relative}
 .tools .icon{width:20px;height:20px}
-.tools button[aria-haspopup]::after{content:"";position:absolute;bottom:4px;right:4px;border:2.5px solid transparent;border-bottom-color:currentColor;border-right-color:currentColor;opacity:.8}
+.tools button[aria-haspopup]:not([aria-haspopup=dialog])::after{content:"";position:absolute;bottom:4px;right:4px;border:2.5px solid transparent;border-bottom-color:currentColor;border-right-color:currentColor;opacity:.8}
 #tools #depth::after{display:none}
 #depthValue{position:absolute;bottom:2px;right:2px;background:#374367;box-shadow:0 0 0 1px #242730;border-radius:4px;min-width:14px;line-height:14px;color:#dde5ff;font-size:10px;font-weight:650}
 #toolTip{position:absolute;z-index:15;border:1px solid #3e4351;box-shadow:0 4px 14px #0003;background:#292d37;border-radius:7px;pointer-events:none;padding:8px 11px;font-size:12px;font-weight:520;overflow-wrap:anywhere;max-width:min(245px,70cqw)}

@@ -70,7 +70,10 @@ async function database(browser,url,width) {
     await shot(page,'database');
 
     await edit.focus();
-    await page.locator('#weight').dispatchEvent('input');
+    // Trigger a real graph refresh without moving keyboard focus into the popover.
+    const weight = page.locator('#options input[type=radio][value="3"]');
+    await weight.evaluate(el=>el.click());
+    await expect(weight).toBeChecked();
     await expect(edit).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();

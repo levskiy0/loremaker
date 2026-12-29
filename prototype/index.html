@@ -437,19 +437,19 @@ SOFTWARE.
         </div>
         <div id="displayTools" role="group" aria-label="Display">
           <button class="tool" id="names" aria-label="Labels" data-tip="Node labels" data-key="L"><svg class="icon" aria-hidden="true"><use href="#i-tag"/></svg></button>
-          <button class="tool" id="settings" aria-label="Graph settings" aria-controls="options"><svg class="icon" aria-hidden="true"><use href="#i-adjustments-horizontal"/></svg></button>
+          <button class="tool" id="settings" aria-label="Graph settings" aria-haspopup="dialog" aria-controls="options"><svg class="icon" aria-hidden="true"><use href="#i-adjustments-horizontal"/></svg></button>
         </div>
       </div>
       <div id="toolTip" role="tooltip" hidden></div>
       <div class="popover" id="boardMenu" role="menu" hidden></div>
-      <div class="dock options" id="options" hidden>
+      <div class="dock options" id="options" role="dialog" aria-label="Graph view" hidden>
         <strong>Graph view</strong>
         <label><input id="grid" type="checkbox" checked>Dot grid</label>
         <label><input id="bridges" type="checkbox" checked>Between categories</label>
         <label><input id="verbs" type="checkbox" checked>Show actions on arrows</label>
         <label for="weight">Minimum weight <output id="minimum">2</output></label>
         <input id="weight" type="range" min="1" max="5" value="2">
-        <small>Reveal weaker links on individual nodes.</small>
+        <small>Click the active node to see weaker links.</small>
       </div>
       <div class="popover" id="depthMenu" role="listbox" aria-label="Graph depth" hidden>
         <div class="menu-title" aria-hidden="true">Graph depth</div>

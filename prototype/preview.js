@@ -123,6 +123,10 @@ if(empty){
 let simulation=null, levels=new Map(), eligibleLinks=[], minorCount=0;
 let groupHover=-1;
 let depth=restored?.depth??2;
+const display={
+  weight:String(restored?.weight??2),bridges:restored?.bridges??true,
+  grid:restored?.grid??true,verbs:restored?.verbs??true
+};
 if(restored){
   expanded=restored.expanded;
   trail=restored.trail.filter(step=>step.id===null||index.has(step.id)).map(step=>({...step,
@@ -130,11 +134,7 @@ if(restored){
     visible:surviving(step.visible),
     edges:links.filter(edge=>step.edges.has(edgeKey(edge)))
   }));
-  $('weight').value=$('minimum').value=restored.weight;
-  $('bridges').checked=restored.bridges;
-  $('verbs').checked=restored.verbs;
-  $('grid').checked=restored.grid;
-  viewport.classList.toggle('bare',!restored.grid);
+  viewport.classList.toggle('bare',!display.grid);
   $('scene').classList.toggle('no-names',!restored.names);
 }
 const reduceMotion=matchMedia('(prefers-reduced-motion: reduce)');
@@ -391,7 +391,7 @@ function overview(){
 
 // Breadth-first traversal from the selected object. Include links among neighbors.
 function neighborhood(){
-  const threshold=+$('weight').value;
+  const threshold=+display.weight;
   const previous=trail.at(-1);
   const near=eligibleLinks.filter(([a,b])=>a===center||b===center);
   const primary=near.filter(edge=>(edge[3]??1)>=threshold||
@@ -425,7 +425,7 @@ function refresh(reset=true){
   const eligible=i=>i===center||selected.includes(typeOf(i))||(restoring&&saved.focus===entityId(i));
   visible=ids.filter(eligible);
   eligibleLinks=links.filter(([a,b])=>eligible(a)&&eligible(b)&&
-    ($('bridges').checked||typeOf(a)===typeOf(b)));
+    (display.bridges||typeOf(a)===typeOf(b)));
   edges=eligibleLinks;
   const local=center!==null;
   aggregate=grouped&&!local&&selected.length===all.length;
@@ -437,7 +437,7 @@ function refresh(reset=true){
       visible=[...new Set([...visible,...surviving(restored.visible).filter(eligible),focusId])];
       const shown=new Set(visible);
       edges=eligibleLinks.filter(edge=>shown.has(edge[0])&&shown.has(edge[1])&&
-        (edges.includes(edge)||edge[3]>=+$('weight').value));
+        (edges.includes(edge)||edge[3]>=+display.weight));
     }
   }
   if(!empty&&!visible.includes(focusId))focusId=center??visible[0];
@@ -691,7 +691,7 @@ function prepareLinks(){
   const svg=tag=>document.createElementNS('http://www.w3.org/2000/svg',tag);
   const incident=hover===null?[]:eligibleLinks.filter(edge=>
     (edge[0]===hover||edge[1]===hover)&&base.coords[edge[0]]&&base.coords[edge[1]]&&!edges.includes(edge));
-  const minimum=+$('weight').value;
+  const minimum=+display.weight;
   for(const [a,b,relation,weight=1,ownership] of edges.concat(incident)){
     const active=a===focus||b===focus,primary=a===focusId||b===focusId;
     if(!local&&weight<minimum&&!active&&!primary)continue;
@@ -740,7 +740,7 @@ function paintLinks(){
   positionHint();
   if(!base.links||base.links.hover!==hover||base.links.focusId!==focusId)prepareLinks();
   const {w:boardWidth,coords,links:{segments,labels}}=base;
-  const local=center!==null,verbs=$('verbs').checked&&boardWidth>=530;
+  const local=center!==null,verbs=display.verbs&&boardWidth>=530;
   const descriptions=[],extra=[];
   for(const {a,b,line,arrow,primary,label,color} of segments){
     const [x,y,ra]=coords[a],[u,v,rb]=coords[b];
@@ -1012,15 +1012,39 @@ $('select').onclick=()=>selectTool(false);
 $('hand').onclick=()=>selectTool(true);
 $('names').onclick=()=>{pressed('names',!$('scene').classList.toggle('no-names'));render()};
 function options(open){
-  $('options').hidden=!open;
+  const popup=$('options');
+  popup.hidden=!open;
   $('settings').setAttribute('aria-expanded',open);
-  if(open)placeToolPopup($('settings'),$('options'));
+  if(open){
+    hideTip();
+    placeToolPopup($('settings'),popup);
+    popup.querySelector('input')?.focus({preventScroll:true});
+  }
+}
+function closeSettings(){
+  options(false);
+  $('settings').focus({preventScroll:true});
+}
+function updateDisplay(patch){
+  Object.assign(display,patch);
+  if('grid' in patch)viewport.classList.toggle('bare',!display.grid);
+  if('verbs' in patch)render();
+  if('weight' in patch)expanded=false;
+  if('weight' in patch||'bridges' in patch)refresh(false);
 }
 $('settings').onclick=()=>options($('options').hidden);
-$('grid').onchange=()=>viewport.classList.toggle('bare',!$('grid').checked);
-$('verbs').onchange=()=>render();
-$('weight').oninput=()=>{$('minimum').value=$('weight').value;expanded=false;refresh(false)};
-$('bridges').onchange=()=>refresh(false);
+const unmountSettings=studio?.mountGraphSettings?.($('options'),{
+  initial:{...display},onChange:updateDisplay,onClose:closeSettings
+});
+if(!unmountSettings){
+  // The standalone HTML preview can also run without a compiled bundle.
+  for(const name of ['grid','bridges','verbs']){
+    $(name).checked=display[name];
+    $(name).onchange=()=>updateDisplay({[name]:$(name).checked});
+  }
+  $('weight').value=$('minimum').value=display.weight;
+  $('weight').oninput=()=>updateDisplay({weight:$('minimum').value=$('weight').value});
+}
 function focusSearch(){
   if(matchMedia('(max-width:979px)').matches)panel(false);
   $('query').focus();
@@ -1052,15 +1076,15 @@ listen(document,'pointerdown',e=>{
 });
 listen(document,'keydown',e=>{
   if(document.querySelector('dialog[open]')||!$('game').hidden||!$('projectMenu').hidden)return;
-  if(e.defaultPrevented||e.target.closest('.lk-menu'))return;
-  if(e.key!=='Escape'&&e.target.closest('.li-columns'))return;
+  if(e.defaultPrevented||e.target.closest('.lk-menu:not(#options)'))return;
+  if(e.key!=='Escape'&&e.target.closest('.li-columns,#options'))return;
   if(openMenu){
     if(e.key==='Escape'){e.preventDefault();closeMenu(true)}
     return;
   }
   if(e.key==='Escape'){
     if(!$('matches').hidden)$('matches').hidden=true;
-    else if(!$('options').hidden){options(false);$('settings').focus({preventScroll:true})}
+    else if(!$('options').hidden)closeSettings();
     else if(!tip.hidden&&!trail.length)hideTip();
     else if(!$('drawer').hidden)dismissInspector();
     else if(wiki)return;
@@ -1164,8 +1188,7 @@ function layout(kind=aggregate?'category':'entity',id,location){
       visible:visible.map(entityId),depth,expanded,
       trail:trail.map(step=>({...step,id:entityId(step.id),focus:entityId(step.focus),
         visible:step.visible.map(entityId),edges:new Set(step.edges.map(edgeKey))})),
-      weight:$('weight').value,bridges:$('bridges').checked,verbs:$('verbs').checked,
-      grid:$('grid').checked,names:!$('scene').classList.contains('no-names')
+      ...display,names:!$('scene').classList.contains('no-names')
     }:null};
 }
 const board=mountBoard({
@@ -1372,6 +1395,7 @@ return {
     for(const url of urls.values())URL.revokeObjectURL(url);
     unmountEditor?.();
     unmountApi?.();
+    unmountSettings?.();
     if(inline)return {inspector,dictionary,table:entityId(focusId),length:w.objects.length};
     inspector?.dispose();dictionary?.dispose();
   },

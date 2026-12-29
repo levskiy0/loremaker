@@ -4,6 +4,7 @@ import { flushSync } from 'react-dom';
 import { Columns, type ColumnsProps } from './ProjectColumns';
 import { Inspector, type InspectorProps } from './Inspector';
 import { ApiReference, type ApiProps } from './ApiReference';
+import { GraphSettings, type GraphSettingsProps } from '../kit/GraphSettings';
 import { showDrawer } from '../kit/Overlays';
 import { EntityDrawer, type EntityDrawerProps } from './EntityDrawer';
 import { SchemaDrawer, type SchemaDrawerProps } from './SchemaDrawer';
@@ -47,6 +48,13 @@ export function showArticle(article:HTMLElement,props:Omit<EntityDrawerProps,'on
 
 export function showSchema(dialog:HTMLDialogElement, props:Omit<SchemaDrawerProps,'onClose'>) {
   showDrawer(dialog, createElement(SchemaDrawer,{...props, onClose:()=>dialog.close()}));
+}
+
+export function mountGraphSettings(element:HTMLElement, props:GraphSettingsProps) {
+  const root=createRoot(element);
+  element.className='lk-kit lk-menu lk-graph-settings';
+  root.render(createElement(GraphSettings,props));
+  return ()=>root.unmount();
 }
 
 export function mountInspector(element:HTMLElement) {

@@ -122,4 +122,4 @@ export function browser(element:HTMLElement, editor:BrowserEditor) {
   showHome();
 }
 
-export { applyColumn, columnData, commitCell, mountColumns, mountApi, mountInspector, showEntity, showSchema, showCollection, showArticle, showAppearance } from '../editor/main';
+export { applyColumn, columnData, commitCell, mountColumns, mountApi, mountInspector, mountGraphSettings, showEntity, showSchema, showCollection, showArticle, showAppearance } from '../editor/main';
