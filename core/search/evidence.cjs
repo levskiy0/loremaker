@@ -78,6 +78,39 @@ function sources(index, access) {
 
 const insufficient = (excluded = false) => ({ items: [], status: 'insufficient_evidence', excluded });
 
+// Scalar facets identify the category that attached the definition. A
+// bundle can attach through several other bundles, so retain the actual
+// binding path as well as the named enum, without compiling every schema.
+function policyDefinitions(index, category, record, dependencies) {
+  const fields = new Set(record.keys());
+  const needed = origin => [...fields].some(key => record.get(key).origin === origin);
+  const named = index.db.prepare("SELECT 1 FROM documents WHERE kind='type' AND id=?");
+  const pending = [{ id: category }];
+  const seen = new Set();
+  while (pending.length && fields.size) {
+    const current = pending.pop();
+    if (seen.has(current.id) || current.origin && !needed(current.origin)) continue;
+    // Bound work even for deep or very wide inheritance. An unresolved
+    // definition path cannot support a confident policy response.
+    if (seen.size >= 256) return false;
+    seen.add(current.id);
+    const doc = index.header(current.id);
+    if (doc.kind === 'category' && doc.parent) pending.push({ id: doc.parent, parent: current });
+    const origin = current.origin ?? doc.id;
+    const attributes = doc.kind === 'field' && doc.key !== undefined ? [doc] : doc.attributes ?? [];
+    for (const field of attributes) {
+      if (!fields.delete(field.key)) continue;
+      for (let step = current; step; step = step.parent) dependencies.add(step.id);
+      if (named.get(field.type)) dependencies.add(field.type);
+    }
+    if (needed(origin)) for (const id of doc.bundles ?? []) {
+      if (pending.length >= 256) return false;
+      pending.push({ id, parent: current, origin });
+    }
+  }
+  return fields.size === 0;
+}
+
 // Seek the complete scoped identity posting, independently of lexical
 // ranking. A built-in and a same-named attribute can share a posting key.
 // Stream IDs in stable order and retain only a bounded set of witnesses.
@@ -140,7 +173,7 @@ function policy(index, access, source, map, q, query) {
     }
     const group = JSON.stringify([term, ...dimensions.map(get)]);
     const answer = get(value);
-    first ??= { group, answer };
+    first ??= { group, answer, verified: policyDefinitions(index, category, record, source.dependencies) };
     if (group !== first.group) ambiguous = true;
     const dissent = !conflict && answer !== first.answer;
     if (dissent) conflict = true;
@@ -156,6 +189,7 @@ function policy(index, access, source, map, q, query) {
     if (dissent) items.splice(1, 0, item);
     else items.push(item);
   });
+  if (first && !first.verified) return { ...insufficient(true), truncated: true };
   if (ambiguous) return { items: [], status: 'clarify' };
   if (!first || excluded && !conflict) return insufficient(excluded);
   function verify() {
@@ -166,6 +200,18 @@ function policy(index, access, source, map, q, query) {
   }
   return { items, status: conflict ? 'conflict' : 'ok', truncated, excluded, verify };
 }
+
+// The index recognizes ATX headings inside each physical part. Check the
+// real line boundaries too. A mid-line marker is not a heading and a
+// clipped last line may have a qualifier in the next part.
+function headingEdge(chunk, first, heading) {
+  const start = first ? 0 : Math.max(chunk.lastIndexOf(10), chunk.lastIndexOf(13)) + 1;
+  const match = /^ {0,3}#{1,6}[ \t]+([^\r\n]+)/.exec(chunk.toString('utf8', start));
+  if (!match) return false;
+  const label = match[1].replace(/[ \t]+#+[ \t]*$/, '').trim();
+  return Array.from(label).slice(0, 256).join('') === heading;
+}
+const midline = byte => byte && byte[0] !== 10 && byte[0] !== 13;
 
 function lexical(index, access, source, q, query) {
   const parsed = lexicalFilters.safeParse(q.filters ?? {});
@@ -179,9 +225,10 @@ function lexical(index, access, source, q, query) {
   const label = db.prepare(`SELECT value FROM passages WHERE project=? AND id=? AND rowid<?
     AND kind='heading' ORDER BY rowid DESC LIMIT 1`);
   const facet = db.prepare('SELECT origin FROM facets WHERE project=? AND id=? AND field=? AND explicit=1');
-  const edges = db.prepare(`SELECT substr(text,1,?) AS head, substr(text,-?) AS tail,
-    EXISTS(SELECT 1 FROM chunks WHERE project=? AND id=? AND part=?) AS more
-    FROM chunks WHERE project=? AND id=? AND part=?`);
+  const edges = db.prepare(`SELECT text,
+    (SELECT substr(p.text,-1) FROM chunks p WHERE p.project=c.project AND p.id=c.id AND p.part=c.part-1) AS prev,
+    (SELECT substr(n.text,1,1) FROM chunks n WHERE n.project=c.project AND n.id=c.id AND n.part=c.part+1) AS next
+    FROM chunks c WHERE project=? AND id=? AND part=?`);
   const items = [];
   let truncated = result.truncated;
   for (const row of result.rows) {
@@ -191,14 +238,18 @@ function lexical(index, access, source, q, query) {
     let heading = kind === 'heading' ? quote : row.heading;
     // The search snippet and the physical chunk boundary can both split a
     // condition. Cite a whole authored passage or omit it altogether.
-    if (kind === 'body') {
-      const { head, tail, more } = edges.get(bytes.length, bytes.length, project, id, part + 1, project, id, part);
-      if (part > 0 && bytes.equals(head) || more && bytes.equals(tail)) {
+    if (kind === 'body' || kind === 'heading') {
+      const { text, prev, next } = edges.get(project, id, part);
+      const chunk = Buffer.from(text.buffer, text.byteOffset, text.byteLength);
+      const cut = kind === 'body'
+        ? prev && bytes.equals(chunk.subarray(0, bytes.length)) || next && bytes.equals(chunk.subarray(-bytes.length))
+        : midline(next) && headingEdge(chunk, false, row.heading);
+      if (cut || midline(prev) && headingEdge(chunk, true, row.heading)) {
         truncated = true;
         continue;
       }
       // Search stores at most 256 display characters on the body row.
-      if (heading && Array.from(heading).length === 256) {
+      if (kind === 'body' && heading && Array.from(heading).length === 256) {
         const full = label.get(project, id, row.source);
         const text = full && Buffer.from(full.value).toString('utf8');
         if (!text?.startsWith(heading)) {

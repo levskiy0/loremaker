@@ -199,6 +199,43 @@ test('a newly added competitor invalidates the old answer before watcher deliver
   assert.throws(() => f.ask(), { code: 'INDEX_PENDING' });
 });
 
+for (const edited of ['ancestor', 'base', 'outer', 'inner', 'markets']) {
+  test('verifies the inherited policy definition at ' + edited + ' after fitting', async t => {
+    const docs = {
+      ancestor: { kind: 'category', id: 'ancestor', parent: 'base' },
+      base: { kind: 'category', id: 'base', bundles: ['outer'] },
+      outer: { kind: 'field', id: 'outer', bundles: ['inner'] },
+      inner: { kind: 'field', id: 'inner', key: 'region', name: 'Region', type: 'markets' },
+      markets: { kind: 'type', id: 'markets', options: ['EU', 'US'] }
+    };
+    const schema = category();
+    schema.parent = 'ancestor';
+    schema.attributes = schema.attributes.filter(a => a.key !== 'region');
+    const unrelated = { kind: 'field', id: 'unused', key: 'warehouse', name: 'Warehouse', type: 'text' };
+    schema.bundles = ['unused'];
+    const f = await fixture(t, [schema, ...Object.values(docs), unrelated, policy('one')]);
+    const scope = { ...f.scope, allowedDocuments: { shop: ['one', 'policies'] }, allowedCategories: ['policies'] };
+    f.write({ ...unrelated, name: 'Another warehouse' });
+    assert.equal(f.ask(request, scope).status, 'ok');
+    const receivers = new Map([['reader', { id: 'reader', count(text) {
+      if (text.includes('30 days')) f.write({ ...docs[edited], name: 'Revised', ...edited === 'markets' && { options: ['US'] } });
+      return text.length;
+    } }]]);
+    assert.throws(() => f.ask({ ...request, receiver: 'reader' }, scope, receivers), { code: 'INDEX_PENDING' });
+  });
+}
+
+test('an inherited eligibility change invalidates policy evidence before the watcher runs', async t => {
+  const schema = category();
+  schema.parent = 'base';
+  const base = { kind: 'category', id: 'base', attributes: schema.attributes.filter(a => a.key === 'region') };
+  schema.attributes = schema.attributes.filter(a => a.key !== 'region');
+  const f = await fixture(t, [base, schema, policy('one')]);
+  assert.equal(f.ask().status, 'ok');
+  f.write({ ...base, attributes: [{ key: 'region', name: 'Region', type: 'integer' }] });
+  assert.throws(() => f.ask(), { code: 'INDEX_PENDING' });
+});
+
 test('compares offsets and fractional instants without rounding; arbitrary mappings preserve false and zero', async t => {
   const data = { kind: 'category', id: 'rules', attributes: [
     { key: 'code', name: 'Code', type: 'text' }, { key: 'visible', name: 'Visible', type: 'boolean' },
@@ -239,6 +276,51 @@ test('a condition at the end of a long heading survives lexical display clipping
   const result = f.ask({ text: 'refund' });
   assert.equal(result.evidence[0].heading, heading);
   assert.equal(result.evidence[0].quote.trim(), 'Refund denied.');
+});
+
+for (const fts5 of [true, false]) {
+  test((fts5 ? 'FTS5' : 'postings') + ' omits physically split headings and dependent passages', async t => {
+    const prefix = '## Refunds ';
+    const pad = 'x'.repeat(65536 - prefix.length - 1) + '\n';
+    const f = await fixture(t, [
+      policy('cut', {}, { body: pad + prefix + 'only on weekdays\nRefundable if unused.\n## Separate\nExchanges.' })
+    ], null, fts5);
+    for (const text of ['refunds', 'weekdays', 'refundable']) {
+      const result = f.ask({ text });
+      assert.equal(result.truncated, true);
+      assert.equal(result.complete, false);
+      assert.deepEqual(result.evidence, []);
+    }
+    const independent = f.ask({ text: 'exchanges' });
+    assert.equal(independent.evidence[0].heading, 'Separate');
+  });
+}
+
+test('a chunk starting mid-line cannot turn indentation into a heading or qualify the next paragraph', async t => {
+  const f = await fixture(t, [policy('offset', {}, {
+    body: 'x'.repeat(65536) + '   ## Rebates\nReimbursable on request.'
+  })], null);
+  for (const text of ['rebates', 'reimbursable']) {
+    const result = f.ask({ text });
+    assert.deepEqual(result.evidence, []);
+    assert.equal(result.truncated, true);
+  }
+});
+
+test('preserves whole headings at EOF and on both sides of physical newline boundaries', async t => {
+  const near = '## Delivery';
+  const pad = 'x'.repeat(65536 - near.length - 1) + '\n';
+  const f = await fixture(t, [
+    policy('newline', {}, { body: pad + near + '\r\nOvernight.' }),
+    policy('eof', {}, { body: pad + '## Warranty' }),
+    policy('whole', {}, { body: 'x'.repeat(65535) + '\n   ## Returns\nMail the item.' })
+  ], null);
+  for (const heading of ['Delivery', 'Warranty', 'Returns']) {
+    const result = f.ask({ text: heading });
+    assert.equal(result.evidence[0].heading, heading);
+    assert.equal(result.evidence[0].quote, heading);
+    assert.equal(result.truncated, false);
+  }
 });
 
 test('requires every mapped field grant without leaking the excluded key or value', async t => {
