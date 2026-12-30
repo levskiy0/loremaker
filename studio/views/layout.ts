@@ -12,6 +12,11 @@ export const minScale=.2,maxScale=2.5;
 export type View={x:number,y:number,scale:number,touched:boolean};
 // The camera never enters React state or the simulation. Until a person moves
 // it, the scene keeps itself in frame.
+// How much of a board the bar with the page name covers, down to its last row.
+export function below(surface:HTMLElement,least:number){
+  const bar=surface.closest('.la-main')?.querySelector('.lp-head[data-floating]');
+  return bar?Math.max(least,bar.getBoundingClientRect().bottom-surface.getBoundingClientRect().top+18):least;
+}
 export class Camera extends Signal{
   view:View={x:0,y:0,scale:1,touched:false};
   private size?:{width:number,height:number};

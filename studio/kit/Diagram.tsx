@@ -2,8 +2,8 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,t
 import {Maximize,Minus,Plus} from 'lucide-react';
 import {TooltipButton} from './Overlays';
 import {Button} from './Controls';
-import {Camera} from '../views/layout';
-import {layered,type Spot} from './layered';
+import {below,Camera} from '../views/layout';
+import {gap,layered,type Spot} from './layered';
 import './diagram.css';
 
 export type DiagramNode={id:string,width:number,height:number,label:string,content:ReactNode,tone?:string,color?:string,shape?:string,
@@ -30,6 +30,20 @@ export function route(points:Spot[],direction:'right'|'down'):string{
     last=point;
   }
   return path;
+}
+
+// The place of a label on its line, at a share of the free strip after the box.
+// Past that strip other boxes begin, and they would cover the text.
+export function labelAt(start:Spot,end:Spot,share:number,direction:'right'|'down'):Spot{
+  const turn=(at:Spot)=>direction==='right'?at:{x:at.y,y:at.x},a=turn(start),b=turn(end),length=b.x-a.x;
+  if(length<=0)return {x:(start.x+end.x)/2,y:(start.y+end.y)/2};
+  const wanted=Math.min(length,gap.layer)*share;
+  let low=0,high=1;
+  for(let step=0;step<20;step++){
+    const t=(low+high)/2;
+    if(length*(1.5*t-1.5*t*t+t*t*t)<wanted)low=t;else high=t;
+  }
+  return turn({x:a.x+wanted,y:a.y+(b.y-a.y)*(3*low*low-2*low**3)});
 }
 
 // Boxes and arrows with an automatic layout: schemas, flows, plans and trees.
@@ -65,7 +79,7 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
   function fit(){
     const box=surface.current;
     if(!box||!box.clientWidth)return;
-    const small=box.clientWidth<736,inset=small?{x:18,top:112,bottom:84}:{x:48,top:128,bottom:84};
+    const small=box.clientWidth<736,inset={x:small?18:48,top:below(box,small?112:128),bottom:84};
     const width=box.clientWidth-inset.x*2-(small?0:aside),height=box.clientHeight-inset.top-inset.bottom;
     // Text has to stay readable. A larger picture starts at its first layer.
     const scale=Math.max(small?.5:.62,Math.min(1,width/placed.width,height/placed.height));
@@ -184,12 +198,11 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
           const a=byId.get(edge.from),b=byId.get(edge.to),p=placed.points.get(edge.from),q=placed.points.get(edge.to);
           if(!a||!b||!p||!q)return null;
           const lane=placed.routes.get(edge.id)??[],start=edgeOf(a,p,1,direction,edge.port),end=lane[0]??edgeOf(b,q,-1,direction);
-          // Labels sit near the source, where parallel branches are apart. Going
-          // down they are side by side, so every other one stands lower.
+          // Going down, branches start side by side, so each stands lower than the last.
           const beside=direction==='down'?edges.filter(item=>item.from===edge.from&&item.label):[];
-          const along=beside.length>1?.7:.5,deep=beside.length>1?beside.indexOf(edge)%2?.74:.27:.5;
+          const at=labelAt(start,end,beside.length>1?(beside.indexOf(edge)%4+.5)/Math.min(4,beside.length):.5,direction);
           return <span key={edge.id} className="lg-label" data-tone={edge.tone??(lead===edge.from||lead===edge.to?'active':undefined)}
-            style={{left:start.x+(end.x-start.x)*along,top:start.y+(end.y-start.y)*deep}}>{edge.label}</span>;
+            style={{left:at.x,top:at.y}}>{edge.label}</span>;
         })}
         {nodes.map(node=>{
           const at=placed.points.get(node.id)!;

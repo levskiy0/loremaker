@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode,type PointerEvent} from 'react';
 import {contains,Scene,type Model,type SceneNode} from './Scene';
-import type {Camera,Layout,View} from './layout';
+import {below,type Camera,type Layout,type View} from './layout';
 import type {Point} from '../entities/data';
 
 export type Menu={node?:SceneNode,point?:Point,trigger:HTMLElement,x:number,y:number};
@@ -48,7 +48,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
     let frame=0;
     function insets(){
       const small=surface.current!.clientWidth<736;
-      return small?{top:70,right:18,bottom:132,left:56}:{top:92,right:30,bottom:84,left:84};
+      return small?{top:below(surface.current!,70),right:18,bottom:132,left:66}:{top:below(surface.current!,92),right:30,bottom:84,left:84};
     }
     function target(){
       const {clientWidth:w,clientHeight:h}=surface.current!;

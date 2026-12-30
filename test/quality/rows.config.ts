@@ -4,6 +4,6 @@ import studio from '../../playwright.config';
 export default defineConfig({
   ...studio,
   testDir: '.',
-  testMatch: 'rows.spec.ts',
+  testMatch: ['rows.spec.ts','screens.spec.ts'],
   outputDir: '../../dist/rows-results'
 });

@@ -158,7 +158,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
   const columnsOf=(category?:string)=>grouped?[nameColumn,...(known.get(category??'')??[]).filter(c=>visibleIn(category!,c)).slice(0,24)]:columns;
   const slots=grouped?Math.max(1,...outline.entries.map(entry=>entry.kind==='row'?columnsOf(entry.item.category).length:entry.kind==='folder'&&entry.open?columnsOf(entry.folder.id).length:1)):columns.length;
   const widthKey=(i:number)=>!i?'name':grouped?'#'+i:scope+'/'+keyOf(columns[i]);
-  const widthAt=(i:number)=>config.widths[widthKey(i)]??(!i?tight?190:300:grouped?180:naturalWidth(columns[i]));
+  const widthAt=(i:number)=>config.widths[widthKey(i)]??(!i?tight?200:300:grouped?180:naturalWidth(columns[i]));
   const main=narrow?columns.slice(0,2):columns;
   const details=narrow?columns.slice(2):[];
   const groups=grouped?kinds.map(kind=>({scope:kind.id,name:kind.name,columns:known.get(kind.id)??[],shown:(c:Binding)=>visibleIn(kind.id,c)})).filter(group=>group.columns.length):
@@ -411,7 +411,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
           if(standalone&&e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('input,button,select,label'))begin();
         }}>
         {detail&&<small>{column.label}</small>}
-        {key==='name'&&entry&&<span className="lr-lead" style={{paddingLeft:20*entry.depth}}>
+        {key==='name'&&entry&&<span className="lr-lead" style={{paddingLeft:(tight?12:20)*entry.depth}}>
           {branch?<Button variant="icon" tabIndex={-1} aria-expanded={entry.open} aria-label={(entry.open?'Collapse ':'Expand ')+name}
             onClick={()=>outline.toggle(entry.key)}>{entry.open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</Button>:<i/>}
           <Face id={id} peers={entry.peers}/></span>}
@@ -445,7 +445,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
       </Tag>;
     }
     return <>
-      <tr data-row-id={id} aria-selected={selection===id} aria-level={entry&&entry.depth+1} aria-expanded={branch?entry.open:undefined}>
+      <tr data-row-id={id} style={entry&&{'--lead':(tight?12:20)*entry.depth+60+'px'} as React.CSSProperties} aria-selected={selection===id} aria-level={entry&&entry.depth+1} aria-expanded={branch?entry.open:undefined}>
         {line.map(c=>render(c))}{slots>line.length&&!narrow&&<td role="presentation" colSpan={slots-line.length}/>}
         <td className="lr-actions">
           {entry&&editable&&<Button variant="icon" className="lr-hint" aria-label={'Add inside '+name} title={'Add inside '+name} disabled={locked}

@@ -128,7 +128,7 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 .la-table .lr-actions .lk-button{color:var(--lk-muted)}
 .lr-label{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .la-table .lr-value{display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.la-table .lr-lead~.lr-value{max-width:calc(100% - 72px)}
+.la-table .lr-lead~.lr-value{max-width:calc(100% - var(--lead,72px))}
 .lr-grip{position:absolute;z-index:1;right:-1px;top:0;bottom:0;width:11px;cursor:col-resize;touch-action:none}
 .lr-grip::after{content:'';position:absolute;right:0;top:7px;bottom:7px;width:2px;border-radius:2px;background:transparent}
 :is(th,.lr-folder td):hover>.lr-grip::after{background:#ffffff2e}

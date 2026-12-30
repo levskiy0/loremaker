@@ -1,4 +1,4 @@
-import {test,expect,find} from './session';
+import {test,expect,find,openRecords} from './session';
 import type {Page} from 'playwright/test';
 import {readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -34,24 +34,55 @@ test('the database board draws a line for every foreign key',async({example})=>{
   await expect(page.getByText('8 nodes · 9 links')).toBeVisible();
 });
 
-test('a long process fits the window and its answers stay apart',async({example})=>{
+const apart=(a:Box,b:Box)=>a.x+a.width<=b.x+1||b.x+b.width<=a.x+1||a.y+a.height<=b.y+1||b.y+b.height<=a.y+1;
+type Box={x:number,y:number,width:number,height:number};
+for(const [demo,name,phone] of [['emberfall','The dark lighthouse',false],['emberfall','Into the Quiet Deep',false],['northlight','Pay a supplier',false],['emberfall','The dark lighthouse',true],['northlight','Pay a supplier',true]] as const)
+  test('the process “'+name+'” is seen whole and every answer stays readable'+(phone?' on a phone':''),async({example})=>{
+    const {page}=await example(demo);
+    await open(page,name);
+    if(phone)await page.setViewportSize({width:390,height:844});
+    await expect(page.locator('.lg-box').first()).toBeVisible();
+    await page.waitForTimeout(150);
+    const window=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
+    const bar=await boxOf(page.locator('.lp-head[data-floating]'));
+    const boxes=await Promise.all((await page.locator('.lg-box').all()).map(boxOf)),labels=await Promise.all((await page.locator('.lg-label').all()).map(boxOf));
+    for(const box of boxes){
+      expect(box.y).toBeGreaterThan(bar.y+bar.height);
+      expect(box.y+box.height).toBeLessThan(window.height);
+      expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThan(window.width);
+    }
+    expect(labels.length).toBeGreaterThan(1);
+    for(const [i,a] of labels.entries()){
+      for(const b of labels.slice(i+1))expect(apart(a,b),JSON.stringify([a,b])).toBe(true);
+      for(const box of boxes)expect(apart(a,box),'a box covers a label '+JSON.stringify([a,box])).toBe(true);
+    }
+  });
+
+test('names stay readable: whole words in a phone table, dots instead of a sideways scroll in the tree',async({example})=>{
+  const {page}=await example('northlight');
+  await openRecords(page);
+  await page.setViewportSize({width:390,height:844});
+  for(const name of ['Supplier debts','Owner capital']){
+    const text=page.getByRole('gridcell',{name:name+' · Name'}).locator('.lr-value');
+    await expect(text).toBeVisible();
+    // A cell that is too narrow swaps the whole name for three dots.
+    const {cell,value}=await text.evaluate(node=>({cell:node.closest('td')!.getBoundingClientRect().right,value:node.getBoundingClientRect().right}));
+    expect(value).toBeLessThan(cell);
+    expect(await text.evaluate(node=>node.scrollWidth<=node.clientWidth+1)).toBe(true);
+  }
+  await page.setViewportSize({width:1440,height:900});
+  const market=(await example('market')).page;
+  const long=market.getByRole('treeitem',{name:'The price is copied at checkout'});
+  await expect(long).toBeVisible();
+  expect(await long.evaluate(node=>{const tree=node.closest('.lb-tree')!;return tree.scrollWidth-tree.clientWidth})).toBe(0);
+});
+
+test('dates of a plan stand in one column, with or without linked records',async({example})=>{
   const {page}=await example('emberfall');
-  await open(page,'The dark lighthouse');
-  const last=page.getByRole('button',{name:/^The light stays dark/}).last();
-  await expect(last).toBeVisible();
-  const window=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
-  for(const step of await page.locator('.lg-box').all()){
-    const box=await boxOf(step);
-    expect(box.y).toBeGreaterThan(60);
-    expect(box.y+box.height).toBeLessThan(window.height);
-    expect(box.x+box.width).toBeLessThan(window.width);
-  }
-  const labels=await Promise.all((await page.locator('.lg-label').all()).map(boxOf));
-  expect(labels.length).toBeGreaterThan(3);
-  for(const [i,a] of labels.entries())for(const b of labels.slice(i+1)){
-    const apart=a.x+a.width<=b.x+1||b.x+b.width<=a.x+1||a.y+a.height<=b.y+1||b.y+b.height<=a.y+1;
-    expect(apart,JSON.stringify([a,b])).toBe(true);
-  }
+  await open(page,'Demo in spring');
+  const right=await page.locator('.lt-due').evaluateAll(all=>all.map(node=>Math.round(node.getBoundingClientRect().right)));
+  expect(right.length).toBeGreaterThan(3);
+  expect(new Set(right).size).toBe(1);
 });
 
 test('the title of a kanban and of a calendar stands on one line with its tools',async({example})=>{
