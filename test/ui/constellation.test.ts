@@ -36,6 +36,17 @@ describe('the way to a skill',()=>{
     expect(wayTo(any,'goal',false)).toEqual({path:['start','a','b','goal'],cost:4});
     expect(wayTo(any.map(item=>item.node==='dear'?{...item,rank:1}:item),'goal',false)).toEqual({path:['goal'],cost:1});
   });
+  it('compares choices by all their steps and passes over what is shut',()=>{
+    const list=(extra:Record<string,Partial<RankNode>>={})=>[node('a',[],{maxRank:3}),node('b',[{node:'a',rank:3}],extra.b),node('c',[],{cost:3,...extra.c}),
+      node('goal',[{node:'b',group:'any'},{node:'c',group:'any'}])];
+    expect(wayTo(list(),'goal',false)).toEqual({path:['c','goal'],cost:4});
+    expect(wayTo(list({c:{cost:5}}),'goal',false)).toEqual({path:['a','a','a','b','goal'],cost:5});
+    expect(wayTo(list({c:{reasons:[{code:'CONDITION'}]}}),'goal',false)).toEqual({path:['a','a','a','b','goal'],cost:5});
+    // Of two ways for one price the shorter wins.
+    const even=[node('s'),node('x',['s']),node('y',['x']),node('z',['s'],{cost:2}),node('goal',['y','z'])];
+    expect(wayTo(even,'goal',true)).toEqual({path:['s','z','goal'],cost:4});
+    expect(wayTo([node('s'),node('alone',['gone'])],'alone',true)).toEqual({blocked:'alone'});
+  });
   it('raises a learned skill by one rank and stops at the highest',()=>{
     expect(wayTo([node('a',[],{rank:1,maxRank:3})],'a',true)).toEqual({path:['a'],cost:1});
     expect(wayTo([node('a',[],{rank:3,maxRank:3})],'a',true)).toBeUndefined();
@@ -52,15 +63,37 @@ describe('places of a constellation',()=>{
     const loose=settle([node('x',['y']),node('y',['x']),node('p'),node('q')]);
     expect(loose.size).toBe(4);expect(closest(loose)).toBeGreaterThan(60);
   });
+  it('draws joined branches without tangling their lines',()=>{
+    // A ring of six around the start, each joined to the next, and an end over every second pair.
+    const loop=Array.from({length:6},(_,i)=>node('m'+i,i?['s','m'+(i-1)]:['s'])),list=[node('s'),...loop,...[0,2,4].map(i=>node('e'+i,['m'+i,'m'+(i+1)]))];
+    const spots=settle(list),lines=list.flatMap(item=>item.prerequisites.map(need=>[item.node,need.node]));
+    const side=(a:string,b:string,c:string)=>{const [p,q,r]=[a,b,c].map(id=>spots.get(id)!);return Math.sign((q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x))};
+    const crossed=lines.flatMap(([a,b],i)=>lines.slice(i+1).filter(([c,d])=>new Set([a,b,c,d]).size===4&&side(a,b,c)!==side(a,b,d)&&side(c,d,a)!==side(c,d,b)));
+    expect(crossed).toEqual([]);
+    expect(closest(spots)).toBeGreaterThan(90);
+    for(const [a,b] of lines)expect(Math.hypot(spots.get(a)!.x-spots.get(b)!.x,spots.get(a)!.y-spots.get(b)!.y)).toBeLessThan(260);
+  });
+  it('lays out a very large tree in no time',()=>{
+    const from=performance.now();
+    expect(settle([node('s'),...Array.from({length:239},(_,i)=>node('n'+i,[i<6?'s':'n'+Math.floor(i/3)]))]).size).toBe(240);
+    expect(performance.now()-from).toBeLessThan(400);
+  });
   it('keeps saved places and finds room for a new skill beside its neighbour',()=>{
     const kept=Object.fromEntries([...settle(wide)].map(([id,at])=>[id,[at.x,at.y] as [number,number]]));
     const spots=settle([...wide,node('new',['s'])],kept);
     for(const [id,[x,y]] of Object.entries(kept))expect(spots.get(id)).toEqual({x,y});
     expect(closest(spots)).toBeGreaterThan(60);
+    // Close to the skill it belongs to, even when that side is crowded.
+    const beside=settle([node('a'),node('b',['a']),node('c',['a']),node('new',['a'])],{a:[0,0],b:[132,0],c:[900,0]}).get('new')!;
+    expect(Math.round(Math.hypot(beside.x,beside.y))).toBe(132);expect(Math.hypot(beside.x-132,beside.y)).toBeGreaterThanOrEqual(130);
+    // A stranger goes under everything else, not on top of it.
+    const stranger=settle([node('a'),node('low'),node('new')],{a:[0,0],low:[0,500]}).get('new')!;
+    expect(Math.round(Math.hypot(stranger.x,stranger.y-500))).toBe(132);
   });
 });
 it('adds up what the learned ranks give',()=>{
   const damage=(value:number)=>({key:'damage',name:'Damage',unit:'%',value});
   const sum=totals([node('a',[],{rank:2,gives:[damage(5)]}),node('b',[],{rank:1,gives:[damage(.1),{key:'speed',name:'Speed',value:-2}]}),node('c',[],{gives:[damage(99)]})]);
   expect(sum.map(gainText)).toEqual(['+10.1% Damage','−2 Speed']);
+  expect(gainText({key:'air',name:'Air',unit:'s',value:3})).toBe('+3 s Air');
 });

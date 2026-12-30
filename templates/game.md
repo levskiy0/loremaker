@@ -251,6 +251,19 @@ documents:
     role: rank
     color: "#e2a55e"
     symbol: sparkles
+    attributes:
+      - key: sight
+        name: Sight
+        type: integer
+        unit: "%"
+      - key: calm
+        name: Calm
+        type: integer
+        unit: "%"
+      - key: oil
+        name: Oil saved
+        type: integer
+        unit: "%"
   - kind: relation
     id: rel-needs
     name: Needs
@@ -571,6 +584,9 @@ samples:
     order: 0
     step:
       type: start
+      speaker:
+        project: "@project"
+        id: "@npc-mira"
     relations:
       - id: then-1
         type: "@rel-then"
@@ -578,7 +594,7 @@ samples:
           project: "@project"
           id: "@qst-lighthouse-climb"
         weight: 1
-    body: '"The lamp was fine," says Mira. "Somebody took the lens. Go and look before the tide does."'
+    body: The lamp was fine. Somebody took the lens. Go and look before the tide does.
   - kind: entity
     id: qst-lighthouse-climb
     name: How do you go up?
@@ -629,6 +645,9 @@ samples:
     order: 3
     step:
       type: step
+      speaker:
+        project: "@project"
+        id: "@npc-warden"
     relations:
       - id: then-1
         type: "@rel-then"
@@ -636,7 +655,7 @@ samples:
           project: "@project"
           id: "@qst-lighthouse-mira"
         weight: 1
-    body: '"It called them down. I will not let it call anyone else." Signed by the Warden.'
+    body: It called them down. I will not let it call anyone else.
   - kind: entity
     id: qst-lighthouse-mira
     name: What do you tell Mira?
@@ -645,6 +664,9 @@ samples:
     order: 4
     step:
       type: choice
+      speaker:
+        project: "@project"
+        id: "@npc-mira"
     relations:
       - id: then-1
         type: "@rel-then"
@@ -662,7 +684,7 @@ samples:
         weight: 1
         outcome: hide
         label: Only that the lens is gone
-    body: She already has her coat on.
+    body: Well? What is up there? I already have my coat on.
   - kind: entity
     id: qst-lighthouse-truth
     name: Mira sits down
@@ -671,11 +693,13 @@ samples:
     order: 5
     step:
       type: action
+      speaker:
+        project: "@project"
+        id: "@npc-mira"
       action:
         name: Mira knows
         simulate:
-          told:
-            value: true
+          told: true
     relations:
       - id: then-1
         type: "@rel-then"
@@ -683,7 +707,7 @@ samples:
           project: "@project"
           id: "@qst-lighthouse-result"
         weight: 1
-    body: She is quiet for a long time. Then she hands you her own key. In the second quest she comes along.
+    body: Then I owe him a word. Take my key, and next time I come along.
   - kind: entity
     id: qst-lighthouse-hide
     name: Mira nods
@@ -692,11 +716,13 @@ samples:
     order: 6
     step:
       type: action
+      speaker:
+        project: "@project"
+        id: "@npc-mira"
       action:
         name: Mira does not know
         simulate:
-          told:
-            value: false
+          told: false
     relations:
       - id: then-1
         type: "@rel-then"
@@ -704,7 +730,7 @@ samples:
           project: "@project"
           id: "@qst-lighthouse-result"
         weight: 1
-    body: She does not believe you. In the second quest you go alone.
+    body: Only gone. Of course. Then go after it alone, if you must.
   - kind: entity
     id: qst-lighthouse-result
     name: Remember the choice
@@ -836,6 +862,9 @@ samples:
     order: 2
     step:
       type: step
+      speaker:
+        project: "@project"
+        id: "@npc-mira"
     relations:
       - id: then-1
         type: "@rel-then"
@@ -843,7 +872,7 @@ samples:
           project: "@project"
           id: "@qst-deep-warden"
         weight: 1
-    body: '"You could have asked me," she tells the Warden. He lowers his lamp.'
+    body: You could have asked me. All these years, and you could have asked.
   - kind: entity
     id: qst-deep-alone
     name: The Warden waits
@@ -852,6 +881,9 @@ samples:
     order: 3
     step:
       type: step
+      speaker:
+        project: "@project"
+        id: "@npc-warden"
     relations:
       - id: then-1
         type: "@rel-then"
@@ -859,7 +891,7 @@ samples:
           project: "@project"
           id: "@qst-deep-warden"
         weight: 1
-    body: '"She sent a courier," he says. "Of course she did."'
+    body: She sent a courier. Of course she did.
   - kind: entity
     id: qst-deep-warden
     name: The lens is on the table
@@ -868,6 +900,9 @@ samples:
     order: 4
     step:
       type: choice
+      speaker:
+        project: "@project"
+        id: "@npc-warden"
     relations:
       - id: then-1
         type: "@rel-then"
@@ -901,7 +936,7 @@ samples:
         weight: 1
         outcome: leave
         label: Leave it with him
-    body: He does not try to stop you. The first answer needs trust 3 in Port Ember.
+    body: Take it. I will not stop you.
   - kind: entity
     id: qst-deep-home
     name: Two lamps return
@@ -1093,6 +1128,328 @@ samples:
         attributes:
           rank: 2
     body: Room for Mira.
+  - kind: entity
+    id: tree-lantern
+    name: Lantern constellation
+    category: "@cat-tree"
+    order: 3
+    progression:
+      points: 9
+      subjectCategory: "@cat-hero"
+      look: web
+      builds:
+        - id: build-watcher
+          name: Watcher
+          points: 9
+          steps:
+            - "@tree-lantern-spark"
+            - "@tree-lantern-glass"
+            - "@tree-lantern-far"
+            - "@tree-lantern-truth"
+            - "@tree-lantern-harbour"
+    body: A constellation opens from any learned neighbour. Press **Builder** to plan a whole path before spending a point.
+  - kind: entity
+    id: tree-lantern-spark
+    name: First spark
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 0
+    symbol: flame
+    attributes:
+      sight: 5
+    progression:
+      maxRank: 1
+      cost: 0
+    body: Every lampwright starts here.
+  - kind: entity
+    id: tree-lantern-wick
+    name: Trimmed wick
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 1
+    symbol: droplet
+    attributes:
+      oil: 5
+    progression:
+      maxRank: 1
+      cost: 1
+    relations:
+      - id: edge-23
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-spark"
+        weight: 2
+        attributes:
+          rank: 1
+    body: The flame stops smoking.
+  - kind: entity
+    id: tree-lantern-glass
+    name: Clean glass
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 2
+    symbol: eye
+    attributes:
+      sight: 5
+    progression:
+      maxRank: 1
+      cost: 1
+    relations:
+      - id: edge-24
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-spark"
+        weight: 2
+        attributes:
+          rank: 1
+    body: Light goes further.
+  - kind: entity
+    id: tree-lantern-breath
+    name: Held breath
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 3
+    symbol: heart
+    attributes:
+      calm: 5
+    progression:
+      maxRank: 1
+      cost: 1
+    relations:
+      - id: edge-25
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-spark"
+        weight: 2
+        attributes:
+          rank: 1
+    body: The flame does not shake when you do.
+  - kind: entity
+    id: tree-lantern-oil
+    name: Whale oil
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 4
+    symbol: flask-conical
+    attributes:
+      oil: 8
+    progression:
+      maxRank: 2
+      cost: 1
+    relations:
+      - id: edge-26
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-wick"
+        weight: 2
+        attributes:
+          rank: 1
+    body: Burns longer with every rank.
+  - kind: entity
+    id: tree-lantern-far
+    name: Far light
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 5
+    symbol: compass
+    attributes:
+      sight: 8
+    progression:
+      maxRank: 2
+      cost: 1
+    relations:
+      - id: edge-27
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-glass"
+        weight: 2
+        attributes:
+          rank: 1
+    body: Shows the next reef early.
+  - kind: entity
+    id: tree-lantern-quiet
+    name: Quiet hands
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 6
+    symbol: feather
+    attributes:
+      calm: 8
+    progression:
+      maxRank: 2
+      cost: 1
+    relations:
+      - id: edge-28
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-breath"
+        weight: 2
+        attributes:
+          rank: 1
+    body: The lantern makes no sound.
+  - kind: entity
+    id: tree-lantern-patience
+    name: A keeper’s patience
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 7
+    symbol: hourglass
+    attributes:
+      oil: 15
+      calm: 5
+    progression:
+      maxRank: 1
+      cost: 2
+      size: notable
+    relations:
+      - id: edge-29
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-oil"
+        weight: 2
+        attributes:
+          rank: 1
+      - id: edge-30
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-far"
+        weight: 2
+        attributes:
+          rank: 1
+    body: The lantern lasts a whole night.
+  - kind: entity
+    id: tree-lantern-truth
+    name: Honest light
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 8
+    symbol: scan-eye
+    attributes:
+      sight: 20
+    progression:
+      maxRank: 1
+      cost: 2
+      size: notable
+    relations:
+      - id: edge-31
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-far"
+        weight: 2
+        attributes:
+          rank: 1
+      - id: edge-32
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-quiet"
+        weight: 2
+        attributes:
+          rank: 1
+    body: Footprints show who left them.
+  - kind: entity
+    id: tree-lantern-storm
+    name: Storm flame
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 9
+    symbol: cloud-lightning
+    attributes:
+      calm: 15
+    progression:
+      maxRank: 1
+      cost: 2
+      size: notable
+    relations:
+      - id: edge-33
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-quiet"
+        weight: 2
+        attributes:
+          rank: 1
+      - id: edge-34
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-oil"
+        weight: 2
+        attributes:
+          rank: 1
+    body: No wind puts it out.
+  - kind: entity
+    id: tree-lantern-harbour
+    name: The whole harbour
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 10
+    symbol: castle
+    attributes:
+      sight: 30
+    progression:
+      maxRank: 1
+      cost: 3
+      size: keystone
+    relations:
+      - id: edge-35
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-patience"
+        weight: 2
+        attributes:
+          rank: 1
+      - id: edge-36
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-truth"
+        weight: 2
+        attributes:
+          rank: 1
+    body: Every lamp in Port Ember answers yours.
+  - kind: entity
+    id: tree-lantern-deep
+    name: A light for the Deep
+    category: "@cat-rank"
+    parent: "@tree-lantern"
+    order: 11
+    symbol: moon
+    attributes:
+      calm: 30
+      sight: -10
+    progression:
+      maxRank: 1
+      cost: 3
+      size: keystone
+    relations:
+      - id: edge-37
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-truth"
+        weight: 2
+        attributes:
+          rank: 1
+      - id: edge-38
+        type: "@rel-needs"
+        target:
+          project: "@project"
+          id: "@tree-lantern-storm"
+        weight: 2
+        attributes:
+          rank: 1
+    body: The Quiet Deep looks back, and does not call.
   - kind: sheet
     id: sheet-map
     name: World map

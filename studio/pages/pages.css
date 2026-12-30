@@ -85,3 +85,8 @@
 @container main (max-width:460px){.lo-grid[data-small]{gap:8px}.lo-page>section{margin-top:24px}}
 .lo-about .lrt-text[data-full] .tiptap:has(>p.is-editor-empty:only-child){min-height:1.7em}
 .lb-pages .lb-row[data-folder] .lb-name>svg:last-child{color:var(--lk-muted);margin-left:-4px}
+.lo-grid>li:has(.lo-run){position:relative}
+.lo-grid>li:has(.lo-run) .lo-card{padding-bottom:16px}
+.lk-kit .lo-run{position:absolute;right:9px;bottom:9px;min-height:30px;padding:0 10px;background:#ffffff0f;font-size:13px}
+.lk-kit .lo-run:hover{background:var(--lk-primary);color:white}
+.lo-grid>li:has(.lo-run) small{margin-top:9px}

@@ -225,3 +225,28 @@ test('session runs are private, replayable, gated by the module and never write'
   assert.deepEqual([stopped.run.status, stopped.run.stop], ['stopped', 'FEATURE_DISABLED']);
   await assert.rejects(ask({ type: 'scenarioStart', flow: ref('desk') }), { code: 'FEATURE_DISABLED' });
 });
+
+test('a step keeps its speaker, and a reference elsewhere is left out', () => {
+  const { compileFlow } = require('../core/scenarios/definition.cjs');
+  const speak = speaker => flow('talk', {}, [step('a', { type: 'start', speaker }, to('b')), step('b', { type: 'end' })]);
+  const of = speaker => compileFlow(ref('talk'), world({ flows: [speak(speaker)], people: [{ id: 'ann' }] })).flows.talk.steps['talk-a'].speaker;
+  assert.deepEqual(of(ref('ann')), ref('ann'));
+  assert.deepEqual([of(undefined), of('ann'), of({ project: 'other', id: 'ann' }), of({ project: 'demo', id: 7 })], [undefined, undefined, undefined, undefined]);
+});
+
+test('an assumed value of the wrong kind is reported before the first run', () => {
+  const act = simulate => compileFlow(ref('act'), world({ flows: [flow('act', { variables: [{ key: 'told', type: 'boolean' }] }, [
+    step('a', { type: 'start' }, to('b')), step('b', { type: 'action', action: { name: 'Tell', simulate } }, to('c')), step('c', { type: 'end' })])] }));
+  const codes = simulate => act(simulate).issues.map(i => [i.code, i.step ?? i.node, i.detail].filter(Boolean));
+  assert.deepEqual(act({ told: true }).issues, []);
+  assert.equal(act({ told: { value: true } }).valid, false);
+  assert.equal(codes({ told: { value: true } })[0][0], 'WRONG_VALUE');
+  assert.equal(codes({ other: 1 })[0][0], 'UNDECLARED_VARIABLE');
+});
+
+test('a rehearsal may skip what the process needs first, a real run may not', () => {
+  const requires = { op: 'eq', left: { value: 1 }, right: { value: 2 } };
+  const catalog = world({ flows: [flow('gate', { requires }, [step('a', { type: 'start' }, to('b')), step('b', { type: 'end' })])] });
+  const status = (mode, force) => startRun(compileFlow(ref('gate'), catalog), undefined, {}, mode, { catalog, force }).status;
+  assert.deepEqual([status('simulation'), status('simulation', true), status('interactive', true)], ['blocked', 'completed', 'blocked']);
+});

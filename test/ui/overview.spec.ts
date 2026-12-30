@@ -32,11 +32,11 @@ test('the overview tells what the project is about and leads to everything in it
 });
 test('processes and skill trees have one shared page each, single ones stay in the tree',async({example})=>{
   const {page}=await example('emberfall');
-  for(const [name,items,create] of [['Quests',['The dark lighthouse','Into the Quiet Deep'],'New process'],['Upgrade trees',['Ash’s skills','Kestrel upgrades'],'New skill tree']] as const){
+  for(const [name,items,create] of [['Quests',['The dark lighthouse','Into the Quiet Deep'],'New process'],['Upgrade trees',['Ash’s skills','Kestrel upgrades','Lantern constellation'],'New skill tree']] as const){
     await pages(page).getByRole('button',{name,exact:true}).click();
     await expect(pages(page).getByRole('listitem').filter({hasText:name})).toHaveAttribute('aria-current','page');
     await expect(page.getByRole('heading',{name,level:1})).toBeVisible();
-    await expect(page.getByRole('list',{name}).getByRole('button')).toHaveCount(items.length);
+    await expect(page.getByRole('list',{name}).getByRole('listitem')).toHaveCount(items.length);
     for(const item of items){
       await expect(page.getByRole('list',{name}).getByRole('button',{name:new RegExp('^'+item)})).toBeVisible();
       await expect(pages(page).getByRole('button',{name:item,exact:true})).toHaveCount(0);
@@ -46,7 +46,7 @@ test('processes and skill trees have one shared page each, single ones stay in t
   await page.getByRole('button',{name:'New skill tree'}).click();
   await expect(page.getByRole('heading',{name:'New skill tree',level:1})).toBeVisible();
   await pages(page).getByRole('button',{name:'Upgrade trees',exact:true}).click();
-  await expect(page.getByRole('list',{name:'Upgrade trees'}).getByRole('button')).toHaveCount(3);
+  await expect(page.getByRole('list',{name:'Upgrade trees'}).getByRole('listitem')).toHaveCount(4);
 });
 test('a project without processes has no empty lines for them, and the overview fits a phone',async({example})=>{
   const {page}=await example('market');

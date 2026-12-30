@@ -8,6 +8,9 @@ parent: qst-lighthouse
 order: 4
 step:
   type: choice
+  speaker:
+    project: project-emberfall
+    id: npc-mira
 relations:
   - id: then-1
     type: rel-then
@@ -26,4 +29,4 @@ relations:
     outcome: hide
     label: Only that the lens is gone
 ---
-She already has her coat on.
+Well? What is up there? I already have my coat on.

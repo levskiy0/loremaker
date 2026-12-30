@@ -84,6 +84,7 @@ export function explainIssue({code,step,detail}:FlowIssue,flow:Flow):string{
     case 'UNKNOWN_TARGET':return 'An arrow leads to a step that is not in this process.';
     case 'MISSING_INPUT':return 'Choose what to ask for.';
     case 'UNDECLARED_VARIABLE':return '“'+value(detail)+'” is not in the list of values.';
+    case 'WRONG_VALUE':return 'The assumed “'+value(detail)+'” does not fit its kind.';
     case 'INVALID_EXPRESSION':return detail==='TYPE_MISMATCH'?'The condition compares two different kinds of values.':detail==='UNDECLARED_INPUT'?'The condition uses a value that was removed.':'Finish the condition.';
     case 'RECURSIVE_CALL':return 'This process ends up calling itself.';
     case 'UNKNOWN_FLOW':return 'Choose which process to run here.';

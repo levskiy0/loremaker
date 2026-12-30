@@ -6,8 +6,9 @@ To see one from the command line, copy its folder first: `cp -R examples/market 
 ## Emberfall: a small game
 
 1. Open **World map**. Places, people and items are grouped by category. Drag a card and its neighbours follow.
-2. Open **The dark lighthouse** and press **Try it**. You read the quest as text and choose answers. A closed answer says what it needs.
+2. Open **Quests** and press **Play** on **The dark lighthouse**. It runs as a conversation: characters speak, you answer. A closed answer says what it needs, and **One answer back** tries another way.
 3. Open **Ash’s skills** and spend points. Locked skills say what they wait for.
+4. Open **Lantern constellation** and press **Builder**. Hover over a far star to see the way and its price, click to take the whole way, then save the build under a name.
 
 ## Market Database: tables and keys
 

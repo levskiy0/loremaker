@@ -5,7 +5,7 @@ import {Menu,type Command} from './kit/Patterns';
 import {Confirmation} from './kit/Overlays';
 import {Resizer,useWidth} from './kit/Resizer';
 import {Glyph} from './entities/Picture';
-import {useFaces,useKept,useRequest,useWorkspace} from './entities/data';
+import {useFaces,useKept,useRequest,useSteady,useWorkspace} from './entities/data';
 import {useSchema} from './schema/controls';
 import {flipped,setHidden,useHidden} from './views/visibility';
 import {inside,type Folder as Category} from './schema/tree';
@@ -37,7 +37,8 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
   const [picked,setPicked]=useState<Subject[]>([]),anchor=useRef<string>(undefined);
   const [moving,setMoving]=useState<Subject[]>();
   const [target,aim]=useState<string>();
-  const {editable,project}=useSchema();
+  // Saving takes a moment. Rows stay movable meanwhile.
+  const {editable:now,project}=useSchema(),editable=useSteady(now);
   const outline=useOutline('folders',client,'side'),{places}=outline,placing=usePlaceActions();
   // The open process or skill tree is a record of this tree as well.
   const selection=chosen??(view==='Page'&&(opened?.kind==='flow'||opened?.kind==='tree')?opened.id:undefined);
@@ -186,6 +187,7 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     const commands:Command[]=several?[{name:'Move '+picked.length+' records to…',run:()=>setMoving(picked)},{name:'Clear the choice',run:()=>setPicked([])}]:
       item?[{name:'Open in Wiki',run:()=>{onSelect(id,'Wiki');onVisit()}},{name:'Show on the graph',run:()=>{onSelect(id,'Graph');onVisit()}}]:
       category?[{name:'Open as table',run:()=>{openFolder(category.id);onVisit()}}]:[];
+    if(item&&kind&&!several&&item.children)commands.unshift({name:kind==='flow'?'Play':'Open the builder',run:()=>{openPage({kind,id:item.ref.id,run:true});onVisit()}});
     if(ids.length)commands.push({name:'Show only this on the graph',run:()=>setHidden(project,outline.folders.flatMap(inside).filter(id=>!ids.includes(id)))});
     if(editable&&!several){
       if(category)commands.push({name:'New folder inside',run:()=>void addPlace('records',category.id)});

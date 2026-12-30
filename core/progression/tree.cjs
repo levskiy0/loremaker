@@ -286,10 +286,13 @@ function appearance(catalog, tree) {
   let schema;
   return id => {
     const doc = catalog.get(id);
-    const face = { art: doc.art, symbol: doc.symbol, asset: doc.asset };
-    if (Object.values(face).every(value => value === undefined)) {
-      for (let at = catalog.get(doc.category); at && !face.symbol && !face.asset; at = catalog.get(at.parent)) {
-        Object.assign(face, { symbol: at.symbol, asset: at.asset });
+    // Only what is there, so a reply reads the same in a browser and on the desktop.
+    const pictured = doc => Object.fromEntries(['art', 'symbol', 'asset'].flatMap(key => doc[key] === undefined ? [] : [[key, doc[key]]]));
+    let face = pictured(doc);
+    if (!Object.keys(face).length) {
+      for (let at = catalog.get(doc.category); at && !face.symbol && !face.asset; at = at.parent && catalog.get(at.parent)) {
+        const { art: _, ...own } = pictured(at);
+        face = own;
       }
     }
     schema ??= compileSchema(catalog.definitions());
@@ -298,7 +301,7 @@ function appearance(catalog, tree) {
       const field = fields.get(key);
       if (!['integer', 'number', 'decimal'].includes(field?.type) || ['maxRank', 'cost'].includes(key)) return [];
       const number = Number(value);
-      return value === '' || value === null || !number ? [] : [{ key, name: field.def.name ?? key, unit: field.def.unit, value: number }];
+      return value === '' || value === null || !number ? [] : [{ key, name: field.def.name ?? key, ...field.def.unit !== undefined && { unit: field.def.unit }, value: number }];
     });
     const size = { ...doc.attributes, ...doc.progression }.size;
     return { face, ...typeof doc.description === 'string' && { description: doc.description.slice(0, 1000) },

@@ -8,7 +8,7 @@ const { openSession } = require('../core/session.cjs');
 const { compileTree, availability, upgrade, walk, undo, award, newProgress } = require('../core/progression/tree.cjs');
 const { compileFlow } = require('../core/scenarios/definition.cjs');
 const { startRun } = require('../core/scenarios/run.cjs');
-const { doc, ref, to, step, flow, world } = require('./domain-fixtures.cjs');
+const { doc, ref, field, definitions, to, step, flow, world } = require('./domain-fixtures.cjs');
 
 const tree = doc('entity', 'support', { category: 'tree', progression: { subjectCategory: 'person', points: 3 } });
 function rank(id, data, ...needs) {
@@ -96,12 +96,9 @@ test('scenario conditions read ranks and completions of the subject', () => {
   assert.equal(startRun(definition, ref('ann'), {}, 'simulation', { catalog }).status, 'waiting_input');
 });
 
-test('trials never write; a saved purchase is a reviewed patch of one subject', async t => {
+async function opened(t, docs) {
   const base = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-rank-'));
   const root = path.join(base, 'root');
-  const catalog = setup();
-  const docs = [...catalog.definitions(), ...[tree, ...nodes].map(d => catalog.get(d.id)), catalog.get('ann'),
-    catalog.get('bob')];
   for (const d of docs) {
     const file = path.join(root, pathFor(d));
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -115,6 +112,13 @@ test('trials never write; a saved purchase is a reviewed patch of one subject', 
     fs.rmSync(base, { recursive: true, force: true });
   });
   await session.ready();
+  return { root, session };
+}
+
+test('trials never write; a saved purchase is a reviewed patch of one subject', async t => {
+  const catalog = setup();
+  const { root, session } = await opened(t, [...catalog.definitions(), ...[tree, ...nodes].map(d => catalog.get(d.id)), catalog.get('ann'),
+    catalog.get('bob')]);
   const at = { tree: ref('support'), subject: ref('ann') };
   const ask = (type, extra) => session.query({ type, ...at, ...extra, fresh: true });
   const files = () => fs.readdirSync(root, { recursive: true }).filter(n => n.endsWith('.md')).sort()
@@ -128,6 +132,8 @@ test('trials never write; a saved purchase is a reviewed patch of one subject', 
   }
   assert.deepEqual([trial.points, trial.ranks], [1, { basics: 1, policy: 1 }]);
   assert.equal((await ask('progression')).progress.points, 3);
+  // An empty value would vanish on the way to a browser and stay on the desktop.
+  for (const reply of [await ask('progression'), await ask('progression', { subject: undefined })]) assert.deepStrictEqual(JSON.parse(JSON.stringify(reply)), reply);
   await assert.rejects(ask('progressionUpgrade', { node: 'refunds', commandId: 't9', trial }),
     { code: 'INSUFFICIENT_POINTS' });
   const writesInTrial = files().filter(([name, text], i) => before[i][1] !== text).length;
@@ -221,4 +227,26 @@ test('without a person their own conditions stay open, but conditions on the tre
   const state = (id, subject) => availability(compiled, newProgress(compiled, subject), id, { catalog, subject }).state;
   assert.deepEqual([state('old'), state('old', ref('ann')), state('old', ref('bob'))], ['ready', 'locked', 'ready']);
   assert.equal(state('gate'), 'locked');
+});
+
+test('a drawn skill shows its own picture, or that of its category, its numbers and its size', async t => {
+  const gives = [field('speed', 'integer', { name: 'Speed', unit: '%' }), field('air', 'number'), field('note', 'text'), field('maxRank', 'integer')];
+  const star = (id, data, size) => ({ ...rank(id, { maxRank: 1, cost: 1, ...size && { size } }), ...data });
+  const custom = [...definitions.filter(d => d.id !== 'rank'), doc('category', 'rank', { role: 'rank', parent: 'top', attributes: gives }), doc('category', 'top', { symbol: 'star' })];
+  const drawn = async (look, progression = {}) => {
+    const { session } = await opened(t, [...custom, doc('entity', 'support', { category: 'tree', progression: { points: 3, ...look && { look }, ...progression } }),
+      star('own', { symbol: 'moon', attributes: { speed: 4, air: -1.5, note: '7', maxRank: 2 }, description: 'Bright' }, 'keystone'),
+      star('plain', { attributes: { speed: 0 } }, 'huge')]);
+    const reply = await session.query({ type: 'progression', tree: ref('support'), fresh: true });
+    return { ...reply, by: Object.fromEntries(reply.nodes.map(n => [n.node, n])) };
+  };
+  const web = await drawn('web', { places: { own: [1, 2], gone: [3, 4], plain: [5] }, builds: [
+    { id: 'good', name: 'Good', points: 2, steps: ['own'] }, { id: 'bad', name: 'No steps', points: 2 }, { id: 'worse', points: 1, steps: [] }, 'text'] });
+  assert.deepEqual(web.by.own.face, { symbol: 'moon' });
+  assert.deepEqual(web.by.plain.face, { symbol: 'star' });
+  assert.deepEqual(web.by.own.gives, [{ key: 'speed', name: 'Speed', unit: '%', value: 4 }, { key: 'air', name: 'air', value: -1.5 }]);
+  assert.deepEqual([web.by.own.size, web.by.own.description, web.by.plain.size, 'gives' in web.by.plain], ['keystone', 'Bright', undefined, false]);
+  assert.deepEqual([web.tree.places, web.tree.builds], [{ own: [1, 2] }, [{ id: 'good', name: 'Good', points: 2, steps: ['own'] }]]);
+  const cards = await drawn();
+  assert.deepEqual([cards.by.own.size, 'places' in cards.tree, 'builds' in cards.tree], [undefined, false, false]);
 });

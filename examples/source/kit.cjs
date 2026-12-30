@@ -119,16 +119,16 @@ function processes(p, names = {}) {
   };
   return { process };
 }
-function trees(p, many = 'Skill trees', one = 'Skills') {
+function trees(p, many = 'Skill trees', one = 'Skills', attributes = []) {
   p.category('cat-tree', many, { role: 'tree', color: '#59c7a7', symbol: 'trending-up', allowedChildren: ['cat-rank'] });
-  p.category('cat-rank', one, { role: 'rank', color: '#e2a55e', symbol: 'sparkles' });
+  p.category('cat-rank', one, { role: 'rank', color: '#e2a55e', symbol: 'sparkles', attributes });
   p.relation('rel-needs', 'Needs', { role: 'prerequisite', source: 'cat-rank', target: 'cat-rank',
     attributes: [field('rank', 'Rank', 'integer', { min: 1, default: 1 })] });
-  // Each skill: [key, name, max rank, cost, [[needed key, rank]], what it gives]
+  // Each skill: [key, name, max rank, cost, [[needed key, rank]], what it gives, { size, ...entity data }]
   const tree = (id, title, points, skills, article, data) => {
-    p.entity(id, title, 'cat-tree', { ...data, progression: { points, subjectCategory: 'cat-hero' } }, article);
-    skills.forEach(([key, name, maxRank, cost, needs, gives], order) => p.entity(id + '-' + key, name, 'cat-rank', {
-      parent: id, order, progression: { maxRank, cost },
+    p.entity(id, title, 'cat-tree', { ...data, progression: { points, subjectCategory: 'cat-hero', ...data?.progression } }, article);
+    skills.forEach(([key, name, maxRank, cost, needs, gives, { size, ...extra } = {}], order) => p.entity(id + '-' + key, name, 'cat-rank', {
+      parent: id, order, ...extra, progression: { maxRank, cost, ...(size && { size }) },
       links: needs.map(([need, rank]) => ['rel-needs', id + '-' + need, { rank }])
     }, gives));
   };

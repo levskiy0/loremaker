@@ -8,6 +8,9 @@ parent: qst-lighthouse
 order: 0
 step:
   type: start
+  speaker:
+    project: project-emberfall
+    id: npc-mira
 relations:
   - id: then-1
     type: rel-then
@@ -16,4 +19,4 @@ relations:
       id: qst-lighthouse-climb
     weight: 1
 ---
-"The lamp was fine," says Mira. "Somebody took the lens. Go and look before the tide does."
+The lamp was fine. Somebody took the lens. Go and look before the tide does.

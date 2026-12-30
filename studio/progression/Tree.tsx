@@ -3,7 +3,7 @@ import {BookOpen,Check,Coins,Hammer,ImagePlus,Lock,Plus,RotateCcw,Settings2,Spar
 import {Button,Combobox,Field} from '../kit/Controls';
 import {NumberInput,RadioGroup} from '../kit/Inputs';
 import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
-import {useFaces,useKept,useRequest,useWorkspace} from '../entities/data';
+import {useFaces,useKept,useRequest,useSteady,useWorkspace} from '../entities/data';
 import {Glyph,hasPicture,Picture,PicturePicker} from '../entities/Picture';
 import type {Entity} from '../entities/Drafts';
 import {Article} from '../entities/Article';
@@ -27,13 +27,13 @@ import {diameter,gainText,settle,wayTo} from './web';
 import '../flow/flow.css';
 import './tree.css';
 
-export function Tree({id}:{id:string}){
-  const {client,update,write,notice,onSelect}=useWorkspace(),{project,editable}=useSchema();
+export function Tree({id,play}:{id:string,play?:boolean}){
+  const {client,update,write,notice,onSelect}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const ref={project,id};
   const [who,setWho]=useState<string>(),[real,setReal]=useState(false),[trial,setTrial]=useState<Progression>();
   const [picked,pick]=useState<string>(),[panel,setPanel]=useState<'skill'|'settings'|'summary'>(),[choosing,choose]=useState(false),[busy,setBusy]=useState(false);
   // A build starts from nothing. It belongs to nobody, or tries a person on.
-  const [building,build]=useState(false),[hover,point]=useState<string>();
+  const [building,build]=useState(!!play),[hover,point]=useState<string>();
   const subject=who?{project,id:who}:undefined;
   const drawn=useRequest({type:'progression',tree:ref,subject,...building&&{trial:{}}}),kept=useKept(drawn?.data,project+'/'+id+'/'+(who??'')+building,drawn?.error);
   // A rehearsal lives here only. Changing the tree itself starts it over.

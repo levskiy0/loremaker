@@ -3,7 +3,8 @@ import type {Placement,View} from '../views/registry';
 
 // Everything that opens as a page of its own, beside the graph and the wiki.
 export type PageKind='board'|'dashboard'|'schedule'|'plan'|'schema'|'proposals'|'flow'|'tree'|'home'|'flows'|'trees';
-export type Page={kind:PageKind,id?:string};
+// `run` opens a process already playing and a skill tree in its builder.
+export type Page={kind:PageKind,id?:string,run?:boolean};
 
 export type SheetLink={id:string,to:Ref,label?:string,focus?:Ref,fromPlacement?:string};
 export type SheetDoc={ref:Ref,name?:string,order?:number,cohort?:string,placements:Placement[],links:SheetLink[],
@@ -32,7 +33,7 @@ export type ProposalReview={revision:string,id:string,name:string,state:Proposal
 export type Decision={id:string,state:'approved'|'rejected'|'conflict'|'pending',digest?:string};
 
 export type Variable={key:string,name?:string,type:string,unit?:string,required?:boolean,options?:(string|{key:string,name?:string})[]};
-export type FlowStep={id:string,name?:string,description?:string,kind:string,when?:unknown,result?:string,call?:Ref,inputs?:unknown,outputs?:unknown,
+export type FlowStep={id:string,name?:string,description?:string,kind:string,speaker?:Ref,when?:unknown,result?:string,call?:Ref,inputs?:unknown,outputs?:unknown,
   action?:{name?:string,simulate?:Record<string,unknown>},
   transitions:{id:string,to:string,outcome:string,label?:string,when?:unknown,order:number}[]};
 export type Flow={id:string,name?:string,start?:string,requires?:unknown,inputs:Variable[],variables:Variable[],outputs:Variable[],

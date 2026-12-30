@@ -24,6 +24,7 @@
     "preview": "npm run studio:build && node bin/lore.cjs preview",
     "mcp": "node bin/lore.cjs mcp",
     "test": "node --test prototype/project.test.js test/*.test.cjs",
+    "test:desktop:core": "ELECTRON_RUN_AS_NODE=1 electron --test test/*.test.cjs",
     "test:mutations": "npm run home:build && node test/quality/mutate.cjs",
     "test:screens": "npm run studio:build && playwright test --config test/quality/rows.config.ts --project=browser --workers=4 screens",
     "test:screens:update": "SCREENS=update npm run test:screens",

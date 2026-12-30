@@ -49,3 +49,31 @@
 .lw-run,.lw-run section{display:grid;gap:10px;min-width:0}
 .lw-run h3{margin:12px 0 0;font-size:15px}
 .lw-todo ul{margin:0;padding:0;list-style:none;line-height:1.55}
+.lk-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.lw-box .li-glyph{width:36px;height:36px;border-radius:50%;flex:none}
+.lw-feed{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:14px}
+.la-side .lw-feed>li{display:grid;gap:10px;padding:0;border:0;min-width:0}
+.lw-line{display:grid;gap:3px;min-width:0;font-size:14px}
+.lw-line[data-speaker]{grid-template-columns:36px minmax(0,1fr);gap:10px;align-items:start}
+.lw-line .li-glyph{width:36px;height:36px;border-radius:50%}
+.lw-bubble{justify-self:start;max-width:100%;display:grid;gap:3px;padding:9px 13px;border-radius:4px 14px 14px;background:#ffffff0f}
+.lw-bubble b{font-size:12.5px;font-weight:590;color:var(--lk-accent)}
+.lw-line .ld-reading{padding:0;max-width:none;font-size:14px;line-height:1.55}
+.lw-line .ld-reading p{margin:0}.lw-line .ld-reading p+p{margin-top:8px}
+.lw-line strong,.lk-kit .lw-link{font-size:13px;font-weight:550;color:var(--lk-secondary)}
+.lk-kit .lw-link{justify-self:start;padding:0;background:none;text-align:left;cursor:pointer}
+.lk-kit .lw-link:hover{color:var(--lk-text);text-decoration:underline;text-underline-offset:3px}
+.lw-bubble h3.lw-quiet{font-size:12px;font-weight:450;color:var(--lk-muted)}
+.lw-own{justify-self:end;max-width:88%;padding:8px 13px;border-radius:14px 14px 4px;background:#3d4b94;color:white;font-size:14px;line-height:1.45;overflow-wrap:anywhere}
+.la-side .lw-feed>li.lw-aside{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--lk-muted)}
+.lk-kit .lw-aside .lw-link{font-size:12.5px;font-weight:450;color:var(--lk-muted)}
+.lw-aside span:last-child:not(:only-child){color:var(--lk-secondary)}
+.lw-closed{display:flex;gap:9px;padding:7px 12px;color:var(--lk-muted);font-size:13.5px}
+.lw-closed svg{flex:none;margin-top:3px}
+.lw-closed small{display:block;font-size:12px}
+.lw-speaker{display:flex;align-items:center;gap:4px;min-width:0}
+.lw-speaker .li-glyph{width:24px;height:24px;border-radius:50%}
+.lw-said .ld-lead{margin:0}
+.lw-run dl{margin:0;display:grid;gap:6px;font-size:13.5px}
+.lw-run dl>div{display:flex;justify-content:space-between;gap:14px}
+.lw-run dt{color:var(--lk-secondary)}.lw-run dd{margin:0;text-align:right;overflow-wrap:anywhere}

@@ -8,11 +8,13 @@ parent: qst-lighthouse
 order: 5
 step:
   type: action
+  speaker:
+    project: project-emberfall
+    id: npc-mira
   action:
     name: Mira knows
     simulate:
-      told:
-        value: true
+      told: true
 relations:
   - id: then-1
     type: rel-then
@@ -21,4 +23,4 @@ relations:
       id: qst-lighthouse-result
     weight: 1
 ---
-She is quiet for a long time. Then she hands you her own key. In the second quest she comes along.
+Then I owe him a word. Take my key, and next time I come along.

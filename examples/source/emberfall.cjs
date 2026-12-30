@@ -1,7 +1,7 @@
 const { project, processes, trees, text, field, choice } = require('./kit.cjs');
 
 module.exports = () => {
-  const p = project('project-emberfall', 'Emberfall', `Emberfall is a small story game about a courier, a borrowed ship and a lighthouse that went dark. This project holds the whole design: the world, two linked quests, two upgrade trees and the plan to ship the demo.
+  const p = project('project-emberfall', 'Emberfall', `Emberfall is a small story game about a courier, a borrowed ship and a lighthouse that went dark. This project holds the whole design: the world, two linked quests, three upgrade trees and the plan to ship the demo.
 
 ## Start here
 
@@ -33,7 +33,7 @@ Open **The dark lighthouse** and press **Try it** to play the quest as text. The
   const { process } = processes(p, { many: 'Quests',
     attributes: [text('summary', 'Summary'), field('coins', 'Coins', 'integer', { min: 0 }), field('xp', 'Experience', 'integer', { min: 0 })],
     presentation: { kind: 'profile', subtitle: 'summary', facts: ['coins', 'xp'] } });
-  const { tree } = trees(p, 'Upgrade trees', 'Upgrades');
+  const { tree } = trees(p, 'Upgrade trees', 'Upgrades', [field('sight', 'Sight', 'integer', { unit: '%' }), field('calm', 'Calm', 'integer', { unit: '%' }), field('oil', 'Oil saved', 'integer', { unit: '%' })]);
 
   p.entity('loc-port', 'Port Ember', 'cat-place', { attributes: { danger: 'safe', mood: 'Warm lamps, cold sea' }, links: [['rel-road', 'loc-coast', { way: 'Coast path, one hour' }], ['rel-road', 'loc-deep', { way: 'By ship only' }]] },
     'The last harbour that still keeps a fire at night. Everyone here owes somebody a delivery.');
@@ -77,16 +77,17 @@ Short sentences. Ash answers a question with a question when money is involved.
   p.entity('ship-kestrel', 'Kestrel', 'cat-ship', { attributes: { crew: 2, speed: 7 }, links: [] }, 'A small two-mast ship with room for one cabin upgrade at a time. See **Kestrel upgrades**.');
 
   const gte = (path, value) => ({ op: 'gte', left: { field: { ref: 'subject', path } }, right: { value } });
+  const mira = p.ref('npc-mira'), warden = p.ref('npc-warden');
   process('qst-lighthouse', 'The dark lighthouse', { order: 1, mark: 'flame', attributes: { summary: 'Find out why the light went out', coins: 40, xp: 120 },
     scenario: { inputs: [], variables: [{ key: 'told', name: 'Mira knows', type: 'boolean' }], outputs: [{ key: 'told', name: 'Mira knows the truth', type: 'boolean' }] },
     links: [['rel-appears', 'loc-lighthouse', {}, 3], ['rel-appears', 'npc-mira', {}, 2]] }, [
-    ['start', 'Mira asks for help', { type: 'start' }, [['climb']], {}, '"The lamp was fine," says Mira. "Somebody took the lens. Go and look before the tide does."'],
+    ['start', 'Mira asks for help', { type: 'start', speaker: mira }, [['climb']], {}, 'The lamp was fine. Somebody took the lens. Go and look before the tide does.'],
     ['climb', 'How do you go up?', { type: 'choice' }, [['footprints', 'lantern', { label: 'Follow the footprints with the lantern' }], ['fall', 'stairs', { label: 'Run up the broken stairs' }]], {}, 'The stairs are missing every third step. Wet footprints shine on the wall.'],
     ['fall', 'The stairs give way', { type: 'step' }, [['footprints']], {}, 'You lose an hour and a boot. The prints are still there.'],
-    ['footprints', 'A note under the lamp', { type: 'step' }, [['mira']], {}, '"It called them down. I will not let it call anyone else." Signed by the Warden.'],
-    ['mira', 'What do you tell Mira?', { type: 'choice' }, [['truth', 'truth', { label: 'The truth. Her partner did it' }], ['hide', 'hide', { label: 'Only that the lens is gone' }]], {}, 'She already has her coat on.'],
-    ['truth', 'Mira sits down', { type: 'action', action: { name: 'Mira knows', simulate: { told: { value: true } } } }, [['result']], {}, 'She is quiet for a long time. Then she hands you her own key. In the second quest she comes along.'],
-    ['hide', 'Mira nods', { type: 'action', action: { name: 'Mira does not know', simulate: { told: { value: false } } } }, [['result']], {}, 'She does not believe you. In the second quest you go alone.'],
+    ['footprints', 'A note under the lamp', { type: 'step', speaker: warden }, [['mira']], {}, 'It called them down. I will not let it call anyone else.'],
+    ['mira', 'What do you tell Mira?', { type: 'choice', speaker: mira }, [['truth', 'truth', { label: 'The truth. Her partner did it' }], ['hide', 'hide', { label: 'Only that the lens is gone' }]], {}, 'Well? What is up there? I already have my coat on.'],
+    ['truth', 'Mira sits down', { type: 'action', speaker: mira, action: { name: 'Mira knows', simulate: { told: true } } }, [['result']], {}, 'Then I owe him a word. Take my key, and next time I come along.'],
+    ['hide', 'Mira nods', { type: 'action', speaker: mira, action: { name: 'Mira does not know', simulate: { told: false } } }, [['result']], {}, 'Only gone. Of course. Then go after it alone, if you must.'],
     ['result', 'Remember the choice', { type: 'output', outputs: { told: { input: 'told' } } }, [['end']]],
     ['end', 'The light stays dark', { type: 'end', result: 'completed' }, [], {}, 'Reward: 40 coins and 120 experience.']
   ], 'The first quest. It teaches the lantern and asks one honest question. Whatever you answer returns in **Into the Quiet Deep**.');
@@ -96,10 +97,10 @@ Short sentences. Ash answers a question with a question when money is involved.
     links: [['rel-appears', 'loc-deep', {}, 3], ['rel-appears', 'npc-warden', {}, 3]] }, [
     ['start', 'The Kestrel sails', { type: 'start' }, [['who']], {}, 'No wind, and still the ship moves.'],
     ['who', 'Is Mira on board?', { type: 'condition', when: { op: 'eq', left: { input: 'told' }, right: { value: true } } }, [['together', 'true'], ['alone', 'false']]],
-    ['together', 'Mira speaks first', { type: 'step' }, [['warden']], {}, '"You could have asked me," she tells the Warden. He lowers his lamp.'],
-    ['alone', 'The Warden waits', { type: 'step' }, [['warden']], {}, '"She sent a courier," he says. "Of course she did."'],
-    ['warden', 'The lens is on the table', { type: 'choice' }, [
-      ['home', 'talk', { label: 'Ask him to come home', when: gte('trust', 3) }], ['taken', 'take', { label: 'Take the lens' }], ['left', 'leave', { label: 'Leave it with him' }]], {}, 'He does not try to stop you. The first answer needs trust 3 in Port Ember.'],
+    ['together', 'Mira speaks first', { type: 'step', speaker: mira }, [['warden']], {}, 'You could have asked me. All these years, and you could have asked.'],
+    ['alone', 'The Warden waits', { type: 'step', speaker: warden }, [['warden']], {}, 'She sent a courier. Of course she did.'],
+    ['warden', 'The lens is on the table', { type: 'choice', speaker: warden }, [
+      ['home', 'talk', { label: 'Ask him to come home', when: gte('trust', 3) }], ['taken', 'take', { label: 'Take the lens' }], ['left', 'leave', { label: 'Leave it with him' }]], {}, 'Take it. I will not stop you.'],
     ['home', 'Two lamps return', { type: 'end', result: 'together' }, [], {}, 'The lighthouse is lit and the Warden keeps it.'],
     ['taken', 'The light returns', { type: 'end', result: 'light' }, [], {}, 'Ships find the harbour again. Some follow the light too far.'],
     ['left', 'The coast stays dark', { type: 'end', result: 'dark' }, [], {}, 'Nobody else is lost. Port Ember slowly empties.']
@@ -118,6 +119,23 @@ Short sentences. Ash answers a question with a question when money is involved.
     ['lamp', 'Bow lamp', 1, 2, [], 'See drifting wrecks in the Quiet Deep.'],
     ['cabin', 'Second cabin', 1, 2, [['hull', 2]], 'Room for Mira.']
   ], 'Ship upgrades use the same rules as personal skills, with their own points.', { order: 2 });
+  // Any learned neighbour opens the next star, so there are several ways to each end.
+  const star = (symbol, attributes, size) => ({ symbol, attributes, ...(size && { size }) });
+  tree('tree-lantern', 'Lantern constellation', 9, [
+    ['spark', 'First spark', 1, 0, [], 'Every lampwright starts here.', star('flame', { sight: 5 })],
+    ['wick', 'Trimmed wick', 1, 1, [['spark', 1]], 'The flame stops smoking.', star('droplet', { oil: 5 })],
+    ['glass', 'Clean glass', 1, 1, [['spark', 1]], 'Light goes further.', star('eye', { sight: 5 })],
+    ['breath', 'Held breath', 1, 1, [['spark', 1]], 'The flame does not shake when you do.', star('heart', { calm: 5 })],
+    ['oil', 'Whale oil', 2, 1, [['wick', 1]], 'Burns longer with every rank.', star('flask-conical', { oil: 8 })],
+    ['far', 'Far light', 2, 1, [['glass', 1]], 'Shows the next reef early.', star('compass', { sight: 8 })],
+    ['quiet', 'Quiet hands', 2, 1, [['breath', 1]], 'The lantern makes no sound.', star('feather', { calm: 8 })],
+    ['patience', 'A keeper’s patience', 1, 2, [['oil', 1], ['far', 1]], 'The lantern lasts a whole night.', star('hourglass', { oil: 15, calm: 5 }, 'notable')],
+    ['truth', 'Honest light', 1, 2, [['far', 1], ['quiet', 1]], 'Footprints show who left them.', star('scan-eye', { sight: 20 }, 'notable')],
+    ['storm', 'Storm flame', 1, 2, [['quiet', 1], ['oil', 1]], 'No wind puts it out.', star('cloud-lightning', { calm: 15 }, 'notable')],
+    ['harbour', 'The whole harbour', 1, 3, [['patience', 1], ['truth', 1]], 'Every lamp in Port Ember answers yours.', star('castle', { sight: 30 }, 'keystone')],
+    ['deep', 'A light for the Deep', 1, 3, [['truth', 1], ['storm', 1]], 'The Quiet Deep looks back, and does not call.', star('moon', { calm: 30, sight: -10 }, 'keystone')]
+  ], 'A constellation opens from any learned neighbour. Press **Builder** to plan a whole path before spending a point.', { order: 3, progression: { look: 'web', builds: [
+    { id: 'build-watcher', name: 'Watcher', points: 9, steps: ['spark', 'glass', 'far', 'truth', 'harbour'].map(key => 'tree-lantern-' + key) }] } });
 
   p.sheet('sheet-map', 'World map', 1, { mode: 'graph' }, [['loc-port', 0, 0], ['loc-coast', 320, -120], ['loc-lighthouse', 640, -190], ['loc-deep', 420, 250],
     ['npc-mira', -260, -110], ['hero-ash', -300, 60], ['npc-tam', -200, 210], ['npc-warden', 720, 260], ['ship-kestrel', 170, 330]]);

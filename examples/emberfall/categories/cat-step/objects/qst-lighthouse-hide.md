@@ -8,11 +8,13 @@ parent: qst-lighthouse
 order: 6
 step:
   type: action
+  speaker:
+    project: project-emberfall
+    id: npc-mira
   action:
     name: Mira does not know
     simulate:
-      told:
-        value: false
+      told: false
 relations:
   - id: then-1
     type: rel-then
@@ -21,4 +23,4 @@ relations:
       id: qst-lighthouse-result
     weight: 1
 ---
-She does not believe you. In the second quest you go alone.
+Only gone. Of course. Then go after it alone, if you must.

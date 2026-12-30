@@ -8,6 +8,9 @@ parent: qst-lighthouse
 order: 3
 step:
   type: step
+  speaker:
+    project: project-emberfall
+    id: npc-warden
 relations:
   - id: then-1
     type: rel-then
@@ -16,4 +19,4 @@ relations:
       id: qst-lighthouse-mira
     weight: 1
 ---
-"It called them down. I will not let it call anyone else." Signed by the Warden.
+It called them down. I will not let it call anyone else.

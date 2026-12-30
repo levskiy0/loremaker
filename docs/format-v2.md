@@ -259,6 +259,25 @@ attributes:
   A changed definition leaves explicit values untouched. An incompatible
   value needs review and stays out of typed results until corrected or cleared.
 
+## Folders
+
+A folder is only a place in the interface. It never changes a record's fields.
+The manifest lists them in `folders`: each has an `id`, a `name`, a `kind`
+(`pages`, `categories` or `records`), an optional `parent` folder and, for
+`records`, the category in `of`. A document names its folder in `folder`.
+Deleting a folder moves its content one level up.
+
+## Skill trees and conversations
+
+`progression.look: web` on a tree draws a constellation where any learned
+neighbour opens a skill. `progression.places` keeps `id: [x, y]` positions and
+`progression.builds` keeps named plans with `points` and ordered `steps`.
+A skill may set `progression.size` to `small`, `notable` or `keystone`.
+
+A scenario step may name who says it in `step.speaker`, a local entity
+reference. Its `description` is the line. The body is a longer text and is
+read when there is no line.
+
 ## Ownership and relations
 
 An entity's optional `parent` is a local entity ID. Its `order` can specify

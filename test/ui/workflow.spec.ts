@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {readSaved,test,expect} from './session';
 import type {Page} from 'playwright/test';
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
@@ -12,7 +12,8 @@ async function write(root:string,...docs:Doc[]){
 }
 async function docs(root:string):Promise<Doc[]>{
   const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md'));
-  return Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))));
+  // A save swaps the file, so a listed one can be gone for a moment.
+  return Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)).catch(()=>readSaved(join(root,file))))));
 }
 const bytes=async(root:string)=>{
   const hash=createHash('sha256');
@@ -227,4 +228,88 @@ test('processes are reached from a record and can be switched off and on again',
   await page.getByRole('button',{name:'Undo last change'}).click();
   await expect(page.getByRole('treeitem',{name:'Return an order'})).toBeVisible();
   expect((await docs(root)).filter(doc=>doc.parent==='refund')).toHaveLength(7);
+});
+
+test('a quest plays as a conversation right from its card, and an answer can be taken back',async({example})=>{
+  const {page,root}=await example('emberfall');
+  await pages(page).getByRole('button',{name:'Quests',exact:true}).click();
+  const before=await bytes(root);
+  await page.getByRole('button',{name:'Play The dark lighthouse'}).click();
+  const feed=trial(page).getByRole('list',{name:'Steps so far'}),own=feed.locator('.lw-own');
+  await expect(feed.getByRole('listitem').first()).toContainText('Mira Holt');
+  await expect(feed).toContainText('Somebody took the lens.');
+  await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click();
+  await expect(own).toHaveText(['Run up the broken stairs']);
+  await expect(feed).toContainText('You lose an hour and a boot.');
+  await expect(trial(page).locator('.lw-now')).toContainText('I already have my coat on.');
+  await trial(page).getByRole('button',{name:'Only that the lens is gone'}).click();
+  await expect(own).toHaveText(['Run up the broken stairs','Only that the lens is gone']);
+  await expect(trial(page).getByLabel('Results')).toContainText('No');
+  // One answer back keeps the first one and leads elsewhere.
+  await trial(page).getByRole('button',{name:'One answer back'}).click();
+  await expect(own).toHaveText(['Run up the broken stairs']);
+  await trial(page).getByRole('button',{name:'The truth. Her partner did it'}).click();
+  await expect(trial(page).getByLabel('Results')).toContainText('Yes');
+  expect(await bytes(root)).toBe(before);
+});
+
+test('a step gets a speaker and a line, and loses the speaker again',async({example})=>{
+  const {page,root}=await example('emberfall');
+  await page.getByRole('treeitem',{name:'The dark lighthouse',exact:true}).click();
+  await step(page,'The stairs give way').click();
+  const saved=async()=>(await docs(root)).find(doc=>doc.name==='The stairs give way')!;
+  await side(page).getByRole('button',{name:'Nobody, it is told'}).click();
+  await page.getByRole('dialog',{name:'Who speaks'}).getByRole('searchbox').fill('Mira');
+  await page.getByRole('dialog').getByRole('option',{name:/^Mira Holt/}).first().click();
+  await expect.poll(async()=>(await saved())?.step.speaker?.id).toBe('npc-mira');
+  await expect(diagram(page).getByRole('button',{name:/^The stairs give way, /})).toContainText('Mira Holt');
+  await side(page).getByRole('textbox',{name:'Line'}).fill('I told you about the third step.');
+  await page.keyboard.press('Enter');
+  await expect.poll(async()=>(await saved())?.description).toBe('I told you about the third step.');
+  await page.getByRole('button',{name:'Try it'}).click();
+  await trial(page).getByRole('button',{name:'Start',exact:true}).click();
+  await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click();
+  await expect(trial(page).getByRole('list',{name:'Steps so far'}).getByRole('listitem').nth(2)).toContainText('Mira HoltI told you about the third step.');
+  await page.getByRole('button',{name:'Try it'}).click();
+  await step(page,'The stairs give way').click();
+  await side(page).getByRole('button',{name:'Nobody speaks'}).click();
+  await expect.poll(async()=>'speaker' in ((await saved())?.step??{speaker:1})).toBe(false);
+});
+
+test('a conversation fits a phone',async({example})=>{
+  const {page}=await example('emberfall');
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Show structure'}).click();
+  await pages(page).getByRole('button',{name:'Quests',exact:true}).click();
+  await page.getByRole('button',{name:'Play The dark lighthouse'}).click();
+  await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click();
+  await trial(page).getByRole('button',{name:'The truth. Her partner did it'}).click();
+  await expect(trial(page).getByRole('heading',{name:/^Finished/})).toBeInViewport();
+  const box=(await trial(page).boundingBox())!;
+  expect(box.x).toBe(0);expect(box.width).toBe(390);expect(Math.round(box.y+box.height)).toBeLessThanOrEqual(844);
+  expect(await trial(page).evaluate(node=>[...node.querySelectorAll('*')].every(item=>item.getBoundingClientRect().right<=391))).toBe(true);
+  await page.screenshot({path:'dist/phone-talk.png'});
+});
+
+test('a closed answer stays visible and says what it needs',async({fixture:{page,root}})=>{
+  await returns(root);
+  const all=await docs(root),pick=all.find(doc=>doc.id==='l-pick')!;
+  pick.relations[1].when={op:'eq',left:{input:'order'},right:{value:'VIP'}};
+  await write(root,pick);
+  await page.getByRole('treeitem',{name:'Make a label'}).click();
+  await page.getByRole('button',{name:'Try it'}).click();
+  await trial(page).getByRole('button',{name:'Start',exact:true}).click();
+  await expect(trial(page).getByRole('button',{name:'Post'})).toBeVisible();
+  await expect(trial(page).getByRole('button',{name:'Courier'})).toHaveCount(0);
+  await expect(trial(page).locator('.lw-closed')).toContainText(/CourierOnly when .*Order.*VIP/);
+});
+
+test('a quest that waits for something says what, and can be tried anyway',async({example})=>{
+  const {page}=await example('emberfall');
+  await page.getByRole('treeitem',{name:'Into the Quiet Deep',exact:true}).click();
+  await page.getByRole('button',{name:'Try it'}).click();
+  await trial(page).getByRole('button',{name:'Start',exact:true}).click();
+  await expect(trial(page)).toContainText(/It needs: .*The dark lighthouse.*Level ≥ 3/);
+  await trial(page).getByRole('button',{name:'Play anyway'}).click();
+  await expect(trial(page).getByRole('list',{name:'Steps so far'})).toContainText('No wind, and still the ship moves.');
 });

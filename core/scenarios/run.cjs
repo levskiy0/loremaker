@@ -186,13 +186,14 @@ function startRun(definition, subject, inputs = {}, mode = 'simulation', context
   assign(flow, variables, inputs);
   const run = {
     id: context.id ?? 'run-' + randomUUID(), flow: definition.ref, digest: definition.digest, revision: context.revision,
-    mode, ...subject && { subject }, ...context.progress && { progress: context.progress },
+    mode, ...context.force && { force: true }, ...subject && { subject }, ...context.progress && { progress: context.progress },
     status: 'blocked', transitions: 0, seq: 0, inputs, stack: [frameFor(flow, variables)],
     trace: [], completed: [], events: []
   };
   const reasons = [];
   const full = { ...context, definition };
-  if (flow.requires !== undefined &&
+  // A rehearsal may begin where a real run has to wait.
+  if (flow.requires !== undefined && !(context.force && mode === 'simulation') &&
       evaluate(flow.requires, contextFor(run, flow, run.stack[0], full), reasons) !== 'true') {
     return { ...run, step: flow.start, variables, waiting: { inputs: [], reasons } };
   }
@@ -262,7 +263,7 @@ const values = z.record(z.string(), z.unknown());
 const queries = {
   scenarioStart: {
     flow: reference, subject: reference.optional(), inputs: values.optional(), progress: values.optional(),
-    mode: z.enum(['simulation', 'interactive']).optional()
+    mode: z.enum(['simulation', 'interactive']).optional(), force: z.boolean().optional()
   },
   scenarioStep: { ...command, inputs: values },
   scenarioChoose: { ...command, choice: z.string().max(255) },
@@ -288,18 +289,18 @@ function read(index, scope, type, params) {
     return moduleRead(index, scope, undefined, () => reply(stopped));
   }
   return moduleRead(index, scope, 'scenarios', (catalog, access) => {
-    const start = (flow, subject, inputs, mode, progress) => {
+    const start = (flow, subject, inputs, mode, progress, force) => {
       if (subject && (subject.project !== catalog.projectId || catalog.get(subject.id)?.kind !== 'entity')) {
         fail('NOT_FOUND');
       }
       return reply(startRun(compileFlow(flow, catalog), subject, inputs, mode,
-        { catalog, progress, revision: access.revision }));
+        { catalog, progress, force, revision: access.revision }));
     };
     if (type === 'scenarioStart') {
-      return start(params.flow, params.subject, params.inputs, params.mode, params.progress);
+      return start(params.flow, params.subject, params.inputs, params.mode, params.progress, params.force);
     }
     if (type === 'scenarioRestart') {
-      return start(state.flow, state.subject, state.inputs, state.mode, state.progress);
+      return start(state.flow, state.subject, state.inputs, state.mode, state.progress, state.force);
     }
     const event = { id: params.eventId, step: params.step,
       ...type === 'scenarioChoose' ? { type: 'choice', payload: params.choice } : { type: 'input', payload: params.inputs } };

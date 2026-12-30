@@ -8,6 +8,9 @@ parent: qst-deep
 order: 4
 step:
   type: choice
+  speaker:
+    project: project-emberfall
+    id: npc-warden
 relations:
   - id: then-1
     type: rel-then
@@ -42,4 +45,4 @@ relations:
     outcome: leave
     label: Leave it with him
 ---
-He does not try to stop you. The first answer needs trust 3 in Port Ember.
+Take it. I will not stop you.

@@ -1,5 +1,5 @@
 import {Fragment,type ReactNode} from 'react';
-import {Plus,Table2} from 'lucide-react';
+import {Hammer,Play,Plus,Table2} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {readDocument,type Ref,type Summary} from '../host';
 import {Article} from '../entities/Article';
@@ -24,16 +24,17 @@ export function useDrawnGroups(kind:Kind){
 }
 const count=(n:number,[one,many]:readonly [string,string])=>n+' '+(n===1?one:many);
 
-function Card({icon,name,text,note,open}:{icon:ReactNode,name:string,text?:string,note?:string,open:()=>void}){
+function Card({icon,name,text,note,open,extra}:{extra?:ReactNode,icon:ReactNode,name:string,text?:string,note?:string,open:()=>void}){
   return <li><button type="button" className="lo-card" onClick={open}>
     <span className="lo-icon">{icon}</span><strong>{name}</strong>
-    {text&&<span className="lo-text">{text}</span>}{note&&<small>{note}</small>}</button></li>;
+    {text&&<span className="lo-text">{text}</span>}{note&&<small>{note}</small>}</button>{extra}</li>;
 }
 function Drawn({item,kind}:{item:Summary,kind:Kind}){
   const {openPage}=useWorkspace(),{project}=useSchema();
   const read=useRequest({type:'get',ref:item.ref}),header=useKept(read?.data,project+item.ref.id,read?.error)?.header as {description?:string}|undefined;
   return <Card icon={<PageIcon kind={kind}/>} name={item.name||'Untitled'} text={header?.description}
-    note={count(item.children??0,words[kind].part)} open={()=>openPage({kind,id:item.ref.id})}/>;
+    note={count(item.children??0,words[kind].part)} open={()=>openPage({kind,id:item.ref.id})}
+    extra={!!item.children&&<Button className="lo-run" aria-label={(kind==='flow'?'Play ':'Open the builder of ')+(item.name||'Untitled')} onClick={()=>openPage({kind,id:item.ref.id,run:true})}>{kind==='flow'?<><Play size={14}/>Play</>:<><Hammer size={14}/>Builder</>}</Button>}/>;
 }
 function DrawnCards({kind,category,name}:{kind:Kind,category:string,name:string}){
   const {project}=useSchema();

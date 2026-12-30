@@ -28,7 +28,9 @@ const targets = [
   { file: 'studio/ops/widgets.ts', run: vitest('widgets.test.ts'), floor: 80 },
   { file: 'studio/presentations/model.ts', run: vitest('presentations.test.tsx'), floor: 75 },
   { file: 'studio/progression/model.ts', run: vitest('progression.test.ts'), floor: 85 },
-  { file: 'studio/flow/model.ts', run: vitest('flow.test.ts'), floor: 75 }
+  { file: 'studio/flow/model.ts', run: vitest('flow.test.ts'), floor: 75 },
+  { file: 'studio/places/model.ts', run: vitest('folders.test.ts'), floor: 70 },
+  { file: 'studio/progression/web.ts', run: vitest('constellation.test.ts'), floor: 60 }
 ];
 
 const K = ts.SyntaxKind;

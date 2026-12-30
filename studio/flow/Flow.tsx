@@ -1,10 +1,10 @@
 import {useMemo,useState,type ReactNode} from 'react';
-import {ArrowRight,BookOpen,CircleAlert,CircleCheck,CirclePlay,CircleStop,CornerDownRight,FileOutput,FormInput,GitFork,ListPlus,MessageCircleQuestion,Plus,Settings2,Trash2,Workflow,X,Zap} from 'lucide-react';
+import {ArrowRight,BookOpen,CircleAlert,CircleCheck,CirclePlay,CircleStop,CornerDownRight,FileOutput,FormInput,GitFork,ListPlus,MessageCircleQuestion,Plus,Settings2,Trash2,UserRound,Workflow,X,Zap} from 'lucide-react';
 import {Button,Combobox,Field,MultiSelect} from '../kit/Controls';
 import {Checkbox} from '../kit/Inputs';
 import {Menu} from '../kit/Patterns';
 import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
-import {useKept,useRequest,useWorkspace} from '../entities/data';
+import {useKept,useRequest,useSteady,useWorkspace} from '../entities/data';
 import {readDocument,type Operation} from '../host';
 import {TextField,useSchema} from '../schema/controls';
 import {Article} from '../entities/Article';
@@ -22,6 +22,9 @@ import {ConditionEditor,OperandPicker,SubjectCategory,ValueInput,shapeOf} from '
 import {flowSources,useExpressionNames,type Lookup} from './names';
 import {definitionFor} from './roles';
 import {Runner} from './Runner';
+import {useSpeakers} from './Feed';
+import {Glyph} from '../entities/Picture';
+import {Heading} from '../entities/Direct';
 import './flow.css';
 
 const icons:Record<string,ReactNode>={start:<CirclePlay size={17}/>,step:<ArrowRight size={17}/>,input:<FormInput size={17}/>,condition:<GitFork size={17}/>,choice:<MessageCircleQuestion size={17}/>,
@@ -29,17 +32,17 @@ const icons:Record<string,ReactNode>={start:<CirclePlay size={17}/>,step:<ArrowR
 const addable=['step','input','condition','choice','action','subscenario','output','end'];
 const types=[{id:'text',name:'Text'},{id:'integer',name:'Whole number'},{id:'decimal',name:'Number'},{id:'boolean',name:'Yes / no'},{id:'date',name:'Date'},{id:'enum',name:'Choice'}];
 
-export function Flow({id}:{id:string}){
-  const {client,openPage,onSelect,update,write,notice}=useWorkspace(),{project,editable}=useSchema();
+export function Flow({id,play}:{id:string,play?:boolean}){
+  const {client,openPage,onSelect,update,write,notice}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const ref={project,id};
   const read=useRequest({type:'scenarioValidate',flow:ref}),data=useKept(read?.data,project+'/'+id,read?.error);
   const header=useRequest({type:'get',ref}),doc=useKept(header?.data,project+'/'+id,header?.error)?.header as FlowDoc|undefined;
-  const [picked,pick]=useState<string>(),[panel,setPanel]=useState<'step'|'settings'|'run'>();
+  const [picked,pick]=useState<string>(),[panel,setPanel]=useState<'step'|'settings'|'run'|undefined>(play?'run':undefined);
   const [run,setRun]=useState<Run>();
   const flow=data?.flows[id];
   const variables=useMemo(()=>[...flow?.inputs??[],...flow?.variables??[]],[flow]);
   const subject=(doc?.scenario as {subject?:string}|undefined)?.subject;
-  const names=useExpressionNames(flowSources(flow),variables,subject);
+  const names=useExpressionNames(flowSources(flow),variables,subject),speakerOf=useSpeakers(Object.values(flow?.steps??{}));
   if(/FEATURE_DISABLED/.test(read?.error??''))return <FeatureOff feature="scenarios"/>;
   if(/NOT_FOUND/.test(read?.error??''))return <Missing kind="process"/>;
   if(!data||!flow)return <div className="ls-empty" aria-busy={!read?.error||undefined}>{read?.error&&<><h1>The process cannot be shown</h1><p>Ask the owner of the project for access.</p></>}</div>;
@@ -99,9 +102,9 @@ export function Flow({id}:{id:string}){
   const at=run&&(run.current?.flow===id?run.step:[...run.trace].reverse().find(item=>item.flow===id&&item.kind==='subscenario')?.step);
   const been=new Set(run?.trace.filter(item=>item.flow===id).map(item=>item.step));
   const boxes=steps.map((item):DiagramNode=>{
-    const bad=of(item.id).length>0,line=summary(item,flow,names);
+    const bad=of(item.id).length>0,speaker=speakerOf(item),line=speaker?.name??summary(item,flow,names);
     return {id:item.id,width:226,height:64,label:(item.name??'Step')+', '+kindNames[item.kind]+(bad?', needs attention':''),tone:bad?'error':been.has(item.id)?'ready':undefined,shape:item.kind==='start'||item.kind==='end'?'pill':undefined,
-      content:<span className="lw-box" data-kind={item.kind}><i>{bad?<CircleAlert size={17}/>:icons[item.kind]}</i><span><strong>{item.name}</strong><small>{line||kindNames[item.kind]}</small></span></span>};
+      content:<span className="lw-box" data-kind={item.kind}>{speaker&&!bad?<Glyph face={speaker.face}/>:<i>{bad?<CircleAlert size={17}/>:icons[item.kind]}</i>}<span><strong>{item.name}</strong><small>{line||kindNames[item.kind]}</small></span></span>};
   });
   const lines=steps.flatMap(item=>item.transitions.filter(way=>flow.steps[way.to]).map((way):DiagramEdge=>({id:item.id+'/'+way.id,from:item.id,to:way.to,label:way.label??(item.kind==='condition'?outcomeName(item.kind,way.outcome):undefined),
     tone:at===way.to&&been.has(item.id)?'active':undefined})));
@@ -119,7 +122,7 @@ export function Flow({id}:{id:string}){
       name={panel==='step'?step?.name??'':undefined} rename={step&&editable?name=>change(step.id,doc=>({...doc,name})):undefined}
       actions={panel==='step'&&step&&editable&&<Button variant="icon" aria-label="Delete step" title="Delete step" onClick={()=>void remove(step.id)}><Trash2 size={16}/></Button>}
       close={()=>{setPanel(undefined);if(panel==='step')pick(undefined)}}>
-      {panel==='run'&&<Runner within={subject} id={id} flows={data.flows} names={names} ready={data.valid} onRun={setRun} onStep={pick}/>}
+      {panel==='run'&&<Runner within={subject} id={id} flows={data.flows} names={names} ready={data.valid} auto={play} onRun={setRun} onStep={pick}/>}
       {panel==='settings'&&<Settings flow={flow} names={names} subject={subject} editable={editable} configure={configure} variables={variables}/>}
       {panel==='step'&&(step?<Step key={step.id} step={step} flow={flow} flows={data.flows} issues={of(step.id)} names={names} subject={subject} editable={editable} variables={variables}
         change={next=>change(step.id,next)} link={(to,outcome,label)=>void link(step.id,to,outcome,label)} openFlow={target=>openPage({kind:'flow',id:target})} configure={configure}/>:<p>Opening…</p>)}
@@ -131,7 +134,8 @@ type Configure=(next:(scenario:NonNullable<FlowDoc['scenario']>)=>Record<string,
 function Step({step,flow,flows,issues,names,subject,editable,variables,change,link,openFlow,configure}:{step:FlowStep,flow:Definition,flows:Record<string,Definition>,issues:FlowIssue[],names:Lookup,subject?:string,editable:boolean,variables:Variable[],
   change:(next:(doc:StepDoc)=>StepDoc)=>void,link:(to:string,outcome?:string,label?:string)=>void,openFlow:(id:string)=>void,configure:Configure}){
   const {project}=useSchema(),{update}=useWorkspace();
-  const [choosing,choose]=useState(false),[fresh,setFresh]=useState<string>();
+  const [choosing,choose]=useState(false),[casting,cast]=useState(false),[fresh,setFresh]=useState<string>();
+  const speaker=useSpeakers([step])(step);
   const set=(patch:Record<string,unknown>)=>change(doc=>{
     const next:Record<string,unknown>={...doc.step,...patch};
     for(const key of Object.keys(patch))if(patch[key]===undefined)delete next[key];
@@ -158,7 +162,11 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
   return <fieldset className="la-form" disabled={!editable}>
     {!!issues.length&&<div className="lw-todo" role="note"><CircleAlert size={15}/><ul>{issues.map((issue,i)=><li key={i}>{explainIssue(issue,flow)}</li>)}</ul></div>}
     {step.kind!=='start'&&<Field label="Kind"><Combobox label="Kind" value={step.kind} options={addable.map(kind=>({id:kind,name:kindNames[kind]}))} onChange={type=>set({type})}/></Field>}
-    <div className="lw-text">{body!==undefined&&<Article key={step.id} refId={step.id} text={body} label="Notes" placeholder="Describe what happens here…" editable={editable} save={async next=>{change(doc=>next(doc) as StepDoc)}}/>}</div>
+    <Field label="Who speaks"><div className="lw-speaker"><Button onClick={()=>cast(true)}>{speaker?<Glyph face={speaker.face}/>:<UserRound size={15}/>}{speaker?.name??'Nobody, it is told'}</Button>
+      {step.speaker&&<Button variant="icon" aria-label="Nobody speaks" title="Nobody speaks" onClick={()=>set({speaker:undefined})}><X size={14}/></Button>}</div></Field>
+    <div className="lw-said"><Heading optional label="Line" placeholder={speaker?'What '+speaker.name+' says…':'What is said or happens here…'} value={step.description??''}
+      commit={async(_,next)=>change(doc=>{const {description:__,...rest}=doc;return (next?{...rest,description:next}:rest) as StepDoc})}/></div>
+    <div className="lw-text">{body!==undefined&&<Article key={step.id} refId={step.id} text={body} label="Notes" placeholder="Add notes, a longer text or a table…" editable={editable} save={async next=>{change(doc=>next(doc) as StepDoc)}}/>}</div>
     {step.kind==='input'&&<Group id="step/ask for" title="Ask for" label="Ask for"><MultiSelect label="Values to ask for" placeholder="Choose values" value={(step.inputs as string[]|undefined)??[]} options={variables.map(item=>({id:item.key,name:item.name??words(item.key)}))} onChange={inputs=>set({inputs})}/>
       {fresh===undefined?<Button onClick={()=>setFresh('')}><Plus size={14}/>New value</Button>:<input autoFocus className="lk-input" aria-label="Name of the new value" placeholder="For example, Order number" value={fresh} onChange={event=>setFresh(event.target.value)} onBlur={addValue} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();if(event.key==='Escape'){event.stopPropagation();setFresh(undefined)}}}/>}</Group>}
     {step.kind==='condition'&&<Group id="step/decides" title="Is it true that…" label="Decides"><ConditionEditor label="Decision" value={step.when} onChange={when=>set({when})} {...{variables,names,subject}}/></Group>}
@@ -186,6 +194,7 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
         condition={<ConditionEditor empty="Offer only when…" label={'Answer '+(i+1)+' condition'} value={way.when} onChange={when=>edges(edge=>{if(edge.id!==way.id)return edge;const {when:_,...rest}=edge;return when?{...rest,when}:rest})} {...{variables,names,subject}}/>}/>)}
       {!!others.length&&<Button onClick={()=>link(others[0].id)}><ListPlus size={14}/>Add answer</Button>}</Group>}
     {step.kind==='end'&&<p><CircleCheck size={14}/> The process is over here.</p>}
+    {casting&&<RecordPicker single title="Who speaks" close={()=>cast(false)} onPick={([id])=>set({speaker:{project,id}})}/>}
     {choosing&&<RecordPicker single role="scenario" title="Choose a process" present={[flow.id]} close={()=>choose(false)} onPick={([id])=>set({call:{project,id},inputs:undefined,outputs:undefined})}/>}
   </fieldset>;
 }

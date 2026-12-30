@@ -26,13 +26,25 @@ const view=(page:Page,name:string)=>page.getByRole('group',{name:'Project view'}
 const record=(name:string,mode:string)=>async(page:Page)=>{await find(page,name);await view(page,mode)};
 const onPage=(name:string)=>(page:Page)=>openPage(page,name);
 
+const still=(page:Page)=>page.addStyleTag({content:'.la-canvas :is(.la-world,.la-paint,.la-zoom){visibility:hidden}'});
+
 const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
   emberfall:{
     'game-overview':onPage('Overview'),'game-graph':page=>view(page,'Graph'),'game-map':onPage('World map'),'game-quest':onPage('The dark lighthouse'),'game-skills':onPage('Ash’s skills'),
+    'game-constellation':async page=>{
+      await onPage('Lantern constellation')(page);
+      await page.getByRole('button',{name:'Builder',exact:true}).click();
+      await page.getByRole('button',{name:/^Honest light,/}).click();
+    },
+    'game-dialogue':async page=>{
+      await onPage('Quests')(page);
+      await page.getByRole('button',{name:'Play The dark lighthouse'}).click();
+      await page.getByRole('button',{name:'Run up the broken stairs'}).click();
+    },
     'game-character':record('Ash','Wiki'),'game-panel':async page=>{
       await record('Ash','Graph')(page);
       // The live graph comes to rest a little differently every time and has a picture of its own.
-      await page.addStyleTag({content:'.la-canvas :is(.la-world,.la-paint){visibility:hidden}'});
+      await still(page);
     },'game-plan':onPage('Demo in spring')},
   market:{
     'data-schema':onPage('Schema'),'data-table':record('orders','Wiki'),'data-changes':onPage('Migrations')},
@@ -40,7 +52,7 @@ const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
     'work-money':onPage('Money'),'work-team':onPage('Team'),'work-kanban':onPage('Work this month'),'work-calendar':onPage('Calendar'),
     'work-process':onPage('Pay a supplier'),'work-records':page=>openRecords(page)},
   ferry:{
-    'app-model':onPage('Data model'),'app-search':page=>page.getByRole('button',{name:'Search and commands'}).click()}
+    'app-model':onPage('Data model'),'app-search':async page=>{await still(page);await page.getByRole('button',{name:'Search and commands'}).click()}}
 };
 async function shoot(page:Page){
   await page.mouse.move(2,2);

@@ -15,8 +15,8 @@ export function PageView({page,project}:{page:Page,project:string}){
   if(page.kind==='schema')return <SchemaGraph key={page.id??''} id={page.id}/>;
   if(page.kind==='plan'&&page.id)return <Plan key={page.id} id={page.id}/>;
   if(page.kind==='proposals')return <Proposals id={page.id}/>;
-  if(page.kind==='flow'&&page.id)return <Flow key={page.id} id={page.id}/>;
-  if(page.kind==='tree'&&page.id)return <Tree key={page.id} id={page.id}/>;
+  if(page.kind==='flow'&&page.id)return <Flow key={page.id+!!page.run} id={page.id} play={page.run}/>;
+  if(page.kind==='tree'&&page.id)return <Tree key={page.id+!!page.run} id={page.id} play={page.run}/>;
   if(page.kind==='schedule'&&page.id)return <Schedule key={page.id} id={page.id}/>;
   if(page.kind==='dashboard'&&page.id)return <Dashboard key={page.id} id={page.id}/>;
   if(page.kind==='home')return <Overview name={project}/>;

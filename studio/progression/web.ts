@@ -40,20 +40,50 @@ function rings(nodes:RankNode[]):Map<string,Spot>{
   }
   const spots=new Map<string,Spot>();
   let radius=roots.length===1?-step:step*.3;
-  // A slight twist from ring to ring keeps far skills off one straight line.
-  for(const [ring,level] of levels.entries()){
+  for(const level of levels){
     // The closest two neighbours of a ring say how wide it has to be.
-    const turns=level.map(({from,to})=>(from+to)/2+ring*.35),near=Math.min(Math.PI*2,...turns.slice(1).map((turn,i)=>turn-turns[i]));
+    const turns=level.map(({from,to})=>(from+to)/2),near=Math.min(Math.PI*2,...turns.slice(1).map((turn,i)=>turn-turns[i]));
     radius=Math.max(radius+step,level.length>1?room/2/Math.sin(Math.min(Math.PI,near)/2):0);
     level.forEach(({id},i)=>spots.set(id,{x:Math.round(Math.cos(turns[i])*radius),y:Math.round(Math.sin(turns[i])*radius)}));
   }
   return spots;
 }
+// Rings know nothing of lines between branches. Joined skills draw together and
+// strangers move apart, always in the same way, until few lines cross.
+const crowd=240;
+function relax(nodes:RankNode[],spots:Map<string,Spot>):Map<string,Spot>{
+  if(nodes.length<3||nodes.length>crowd)return spots;
+  const at=nodes.map(({node})=>({...spots.get(node)!})),index=new Map(nodes.map(({node},i)=>[node,i]));
+  const lines=nodes.flatMap(({prerequisites},i)=>prerequisites.flatMap(({node})=>index.has(node)?[[i,index.get(node)!]]:[]));
+  const push=(shove:(gap:number)=>number,moves:Spot[])=>{
+    for(let i=0;i<at.length;i++)for(let j=i+1;j<at.length;j++){
+      const x=at[i].x-at[j].x,y=at[i].y-at[j].y,gap=Math.hypot(x,y)||1,by=shove(gap)/gap;
+      moves[i].x+=x*by;moves[i].y+=y*by;moves[j].x-=x*by;moves[j].y-=y*by;
+    }
+  };
+  for(let left=260;left--;){
+    const moves=at.map(()=>({x:0,y:0})),most=step*.5*left/260+1;
+    push(gap=>step*step/gap,moves);
+    for(const [i,j] of lines){
+      const x=at[i].x-at[j].x,y=at[i].y-at[j].y,by=Math.hypot(x,y)/step;
+      moves[i].x-=x*by;moves[i].y-=y*by;moves[j].x+=x*by;moves[j].y+=y*by;
+    }
+    moves.forEach(({x,y},i)=>{const size=Math.hypot(x,y)||1,by=Math.min(size,most)/size;at[i].x+=x*by;at[i].y+=y*by});
+  }
+  for(let left=60;left--;){
+    const moves=at.map(()=>({x:0,y:0}));
+    push(gap=>Math.max(0,room-gap)/2,moves);
+    moves.forEach(({x,y},i)=>{at[i].x+=x;at[i].y+=y});
+  }
+  // The first start stays in the middle.
+  const first=at[index.get((starts(nodes)[0]??nodes[0]).node)!],{x,y}=first;
+  return new Map(nodes.map(({node},i)=>[node,{x:Math.round(at[i].x-x),y:Math.round(at[i].y-y)}]));
+}
 // Kept places win. A new skill settles beside the one it is joined to, where
 // there is the most room.
 export function settle(nodes:RankNode[],kept:Record<string,[number,number]>={}):Map<string,Spot>{
   const own=nodes.filter(node=>kept[node.node]);
-  if(!own.length)return rings(nodes);
+  if(!own.length)return relax(nodes,rings(nodes));
   const spots=new Map<string,Spot>(own.map(({node})=>[node,{x:kept[node][0],y:kept[node][1]}])),links=linksOf(nodes);
   let waiting=nodes.filter(node=>!kept[node.node]);
   while(waiting.length){

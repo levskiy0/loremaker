@@ -7,7 +7,7 @@ import {parseDoc} from '../../core/v2/document.cjs';
 // The bundled demos are the first thing a person sees. Every page of them has
 // to open, read well and work, on a computer and on a phone.
 const demos={
-  emberfall:['World map','Demo in spring','The dark lighthouse','Into the Quiet Deep','Ash’s skills','Kestrel upgrades'],
+  emberfall:['World map','Demo in spring','The dark lighthouse','Into the Quiet Deep','Ash’s skills','Kestrel upgrades','Lantern constellation'],
   market:['Schema','Migrations','Stock reservations'],
   northlight:['Money','Team','Work this month','Calendar','Pay a supplier'],
   ferry:['Data model']

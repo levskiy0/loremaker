@@ -2,7 +2,7 @@ const { createHash } = require('node:crypto');
 const { z } = require('zod');
 const { isMap, isId } = require('../v2/value.cjs');
 const { readScope, fail } = require('../query/access.cjs');
-const { validateExpr } = require('./conditions.cjs');
+const { accepts, validateExpr } = require('./conditions.cjs');
 
 const blocks = new Set(['start', 'step', 'input', 'condition', 'choice', 'action', 'subscenario', 'output', 'end']);
 const maxFlows = 64, maxSteps = 1000;
@@ -55,6 +55,10 @@ function compileStep(catalog, doc, issue) {
   }).sort((a, b) => a.order - b.order);
   const step = { id: doc.id, name: doc.name, kind, transitions };
   if (typeof doc.description === 'string' && doc.description) step.description = doc.description;
+  // Who says it. A run only shows the name, so a missing record breaks nothing.
+  if (isMap(data.speaker) && isId(data.speaker.id) && data.speaker.project === catalog.projectId) {
+    step.speaker = { project: data.speaker.project, id: data.speaker.id };
+  }
   if (data.when !== undefined) step.when = data.when;
   if (kind === 'input') step.inputs = list(data.inputs);
   if (kind === 'action') step.action = map(data.action);
@@ -94,8 +98,10 @@ function checkFlow(flow, issue) {
       for (const key of step.inputs) if (!keys.has(key)) issue('UNDECLARED_VARIABLE', step.id, key);
     }
     if (step.kind === 'action') {
-      for (const key of Object.keys(map(step.action.simulate))) {
+      for (const [key, value] of Object.entries(map(step.action.simulate))) {
         if (!keys.has(key)) issue('UNDECLARED_VARIABLE', step.id, key);
+        // Found here, not in the middle of a run.
+        else if (!accepts(declared.find(d => d.key === key), value)) issue('WRONG_VALUE', step.id, key);
       }
     }
     if (step.kind === 'output') {

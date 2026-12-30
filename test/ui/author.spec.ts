@@ -110,7 +110,7 @@ test('one key across three views',async({fixture:studio})=>{
   await input('Damage').fill('125');
   await page.keyboard.press('Enter');
   await expect(cell).toContainText('125');
-  await expect.poll(async()=>(await entities()).find(doc=>doc.id===original.id).attributes).toEqual({damage:125});
+  await expect.poll(async()=>(await entities()).find(doc=>doc.id===original.id)?.attributes).toEqual({damage:125});
   const updated=(await entities()).find(doc=>doc.id===original.id);
   expect(updated).toEqual({...original,attributes:{damage:125},body:source});
   // Someone else changes the same name while it is being typed.

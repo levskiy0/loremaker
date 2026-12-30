@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { openSession } = require('../core/session.cjs');
 const { parseDoc } = require('../core/v2/document.cjs');
+const { compileFlow } = require('../core/scenarios/definition.cjs');
+const { startRun, advance } = require('../core/scenarios/run.cjs');
 const { names, files, difference } = require('../examples/build.cjs');
 
 const docs = name => [...files(name)].map(([file, bytes]) => parseDoc(file, bytes));
@@ -20,6 +22,11 @@ async function open(t, name) {
   await session.ready();
   return { ref: id => ({ project, id }), ask: query => session.query({ fresh: true, ...query }), close };
 }
+const catalogOf = name => {
+  const all = new Map(docs(name).map(d => [d.id, d])), projectId = docs(name).find(d => d.kind === 'project').id;
+  return { projectId, get: id => all.get(id), definitions: () => [...all.values()].filter(d => d.kind !== 'entity'),
+    children: id => [...all.values()].filter(d => d.parent === id) };
+};
 const cents = value => { const [whole, part = ''] = String(value).split('.'); return Number(whole) * 100 + Number(part.padEnd(2, '0')); };
 
 test('the written files are exactly what the sources describe', () => {
@@ -61,10 +68,39 @@ test('every process of the demos can be stepped through', async t => {
   assert.equal(seen, 3);
 });
 
+// Every answer of every process, down to each of its ends.
+test('no answer in the demos leads into a dead end', async t => {
+  const ends = {};
+  for (const name of ['emberfall', 'northlight']) {
+    const demo = await open(t, name);
+    const context = { catalog: catalogOf(name) };
+    for (const doc of docs(name).filter(d => d.scenario)) {
+      const definition = compileFlow(demo.ref(doc.id), context.catalog), flow = definition.flows[doc.id];
+      delete flow.requires;
+      const full = { ...context, definition }, seen = new Set();
+      const inputs = Object.fromEntries((flow.inputs ?? []).filter(i => i.type === 'boolean').map(i => [i.key, true]));
+      const walk = run => {
+        if (run.status !== 'waiting_choice') {
+          // A question about real records waits for an answer. Everything else has to finish.
+          assert.ok(['completed', 'waiting_input'].includes(run.status), doc.name + ' ' + run.current.name + ' ' + (run.stop ?? run.status));
+          seen.add(run.status === 'completed' ? run.outcome : run.status);
+          return;
+        }
+        for (const { key } of run.choices) {
+          walk(advance(run, { id: 'e' + run.trace.length, type: 'choice', step: run.step, payload: key }, full).run);
+        }
+      };
+      walk(startRun(definition, undefined, inputs, 'simulation', context));
+      ends[doc.id] = seen.size;
+    }
+  }
+  assert.equal(ends['qst-lighthouse'], 1);
+  assert.equal(ends['qst-deep'], 2);
+});
+
 test('the second quest opens only after the first one and at level 3', async t => {
   const demo = await open(t, 'emberfall'), hero = demo.ref('hero-ash'), flow = demo.ref('qst-deep');
   const original = docs('emberfall').find(d => d.id === 'hero-ash');
-  const { compileFlow } = require('../core/scenarios/definition.cjs');
   const { evaluate, recordContext } = require('../core/scenarios/conditions.cjs');
   const opened = [];
   for (const [level, done] of [[2, false], [3, false], [2, true], [3, true]]) {
@@ -78,9 +114,9 @@ test('the second quest opens only after the first one and at level 3', async t =
   assert.deepEqual(opened, ['false', 'false', 'false', 'true']);
 });
 
-test('both upgrade trees can be bought to the end and lock what comes later', async t => {
+test('all upgrade trees can be bought to the end and lock what comes later', async t => {
   const demo = await open(t, 'emberfall'), subject = demo.ref('hero-ash');
-  for (const [id, last] of [['tree-ash', 'whisper'], ['tree-kestrel', 'cabin']]) {
+  for (const [id, last] of [['tree-ash', 'whisper'], ['tree-kestrel', 'cabin'], ['tree-lantern', 'deep']]) {
     const tree = demo.ref(id), states = (await demo.ask({ type: 'progression', tree, subject })).nodes;
     assert.equal(states.find(n => n.node === id + '-' + last).state, 'locked');
     let trial = { points: 100 };
