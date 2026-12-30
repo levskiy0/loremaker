@@ -1,4 +1,4 @@
-import {test,expect,find,openRecords} from './session';
+import {test,expect,find,openRecords,readSaved} from './session';
 import type {Page} from 'playwright/test';
 import {readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -107,7 +107,7 @@ test('a linked record reads as its name, is changed in place and opens with a cl
   await page.getByRole('option',{name:/June Park/}).click();
   await expect(facts).toContainText('June Park');
   const file=(await readdir(root,{recursive:true})).find((name:string)=>/omar/i.test(name))!;
-  await expect.poll(async()=>JSON.stringify(parseDoc(file,await readFile(join(root,file))))).toContain('june');
+  await expect.poll(async()=>JSON.stringify(parseDoc(file,await readSaved(join(root,file))))).toContain('june');
   await facts.getByRole('button',{name:'Open June Park'}).click();
   await expect(page.getByRole('heading',{name:'June Park',exact:true,level:2})).toBeVisible();
 });

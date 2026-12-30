@@ -1,4 +1,4 @@
-import {test,expect,find,openRecords,rename,studio,stored,openSchema} from './session';
+import {test,expect,find,openRecords,rename,studio,stored,openSchema,readSaved} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -406,7 +406,7 @@ test('imported metadata survives unrelated edits, leaving a record saves its tex
   await click('Ordinary');
   await expect(page.locator('.li-inspector h2')).toHaveText('Ordinary');
   const file=pathFor(raw);
-  await expect.poll(async()=>parseDoc(file,await readFile(join(root,file)))).toEqual({...raw,body:'Only the article changes.'});
+  await expect.poll(async()=>parseDoc(file,await readSaved(join(root,file)))).toEqual({...raw,body:'Only the article changes.'});
   await input('Tags').fill('one');
   await input('Tags').press('Enter');
   await expect(button('Remove tag one')).toBeVisible();
@@ -414,7 +414,7 @@ test('imported metadata survives unrelated edits, leaving a record saves its tex
   await write(root,{...ordinary,tags:['one','theirs']});
   await expect(button('Remove tag theirs')).toBeVisible();
   await input('Tags').fill('two,');
-  await expect.poll(async()=>parseDoc(pathFor(ordinary),await readFile(join(root,pathFor(ordinary)))).tags).toEqual(['one','theirs','two']);
+  await expect.poll(async()=>parseDoc(pathFor(ordinary),await readSaved(join(root,pathFor(ordinary)))).tags).toEqual(['one','theirs','two']);
 });
 
 test('repairing zero and resetting overrides shows in the table and undoes step by step',async({fixture:{root,page}})=>{

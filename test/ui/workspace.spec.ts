@@ -1,4 +1,4 @@
-import {test,expect,studio} from './session';
+import {test,expect,studio,readSaved} from './session';
 import {mkdir,mkdtemp,readFile,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -121,7 +121,7 @@ test('workspace links keep stable identities across projects, relinking and deta
       await expect(remote).toContainText('Unavailable');
       await expect(remote).not.toContainText('Updated remote');
       await expect(page.getByRole('heading',{name:'Local seat'})).toBeVisible();
-      expect(parseDoc('project.md',await readFile(join(root,'project.md'))).links).toEqual(manifest.links);
+      expect(parseDoc('project.md',await readSaved(join(root,'project.md'))).links).toEqual(manifest.links);
     }finally{await server.close()}
   }finally{
     if(old===undefined)delete process.env.LORE_STATE_DIR;else process.env.LORE_STATE_DIR=old;
@@ -179,7 +179,7 @@ test('a saved reference attribute opens the other project and invalid data stays
       await choose('Upstream project','Destination');
       await choose('Upstream','Remote seat');
       await click('Done');
-      await expect.poll(async()=>parseDoc(entityPath,await readFile(join(root,entityPath))).attributes)
+      await expect.poll(async()=>parseDoc(entityPath,await readSaved(join(root,entityPath))).attributes)
         .toEqual({legacy:'seat',upstream:{project:'b',id:'seat'}});
       await click('Close inspector');
       await page.locator('[data-entity="seat"]').first().click();

@@ -138,6 +138,10 @@ export async function visit(page:Page,name:string,view?:'Graph'|'Wiki'|'Table'){
 export {expect};
 
 // A commit swaps files, so for a moment one can be missing.
+// A save swaps files, so for a blink there may be none at the path.
+export async function readSaved(path:string){
+  for(let left=20;;left--)try{return await readFile(path)}catch(error){if(!left||(error as {code?:string}).code!=='ENOENT')throw error;await new Promise(done=>setTimeout(done,25))}
+}
 export async function stored(root:string,doc:{id:string}):Promise<Record<string,any>>{
   const {parseDoc,pathFor}=require('../../core/v2/document.cjs'),file=pathFor(doc);
   for(let left=20;;left--)try{return parseDoc(file,await readFile(join(root,file)))}catch(error){if(!left)throw error;await new Promise(done=>setTimeout(done,25))}

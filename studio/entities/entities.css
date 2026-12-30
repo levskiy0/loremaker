@@ -164,6 +164,7 @@
 .lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip .lk-combo:is(:hover,:focus-visible,[aria-expanded=true]){background:#ffffff14}
 .lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip[data-empty] .lk-combo{padding-inline:0 8px;color:var(--lk-muted)}
 .lk-kit :is(.lp-props,.lp-facts,.lp-subtitle) .lp-chip[data-empty] .lk-combo:hover{background:none;color:var(--lk-text)}
+:is(.la-editor,.la-inspector) .lk-body{scrollbar-gutter:stable}
 /* The plain text stands exactly where the editor will. */
 .lk-kit .ld-reading>*{margin:0}
 .lk-kit .ld-reading>*+*{margin-top:.7em}
