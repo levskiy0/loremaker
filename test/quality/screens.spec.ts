@@ -66,6 +66,8 @@ for(const [demo,list] of Object.entries(screens))for(const [size,viewport] of Ob
       await page.reload();
       await page.locator('.ls-modes').waitFor();
       await open(page);
+      // A board places itself for the window it opened in. Let it finish first.
+      if(size==='phone')await shoot(page);
       await page.setViewportSize(viewport);
       const image=await shoot(page),file=name+'-'+size+'.png';
       if(update){await writeFile(join(folder,file),image);continue}

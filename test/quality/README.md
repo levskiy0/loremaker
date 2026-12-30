@@ -62,6 +62,27 @@ description. Use `browser:true` for live UI cases.
 `node --test test/quality.test.cjs` exercises the core cases and negative
 controls, including an equivalent edit that must survive and make the gate fail.
 
+## Logic mutations
+
+`npm run test:mutations:logic` changes one operator at a time in a private copy
+of the condition, run, skill tree, widget, plan and layout modules and runs
+that module's tests. Each module has a floor in `logic.cjs`. A surviving change
+is printed with its line. `-- --only layered --limit 40 --seed 2` looks closer.
+
+## Large projects
+
+`npm run test:load` opens ten thousand generated records, searches, walks through
+two hundred of them and scrolls the full table. It fails on a slow answer, a
+stalled frame or retained memory. `LOAD=L` runs a hundred thousand records.
+Reports go to `dist/load-*.json`.
+
+## Screens of the demos
+
+`npm run test:screens` compares 36 screens of the four demos, on a desktop and a
+phone, with `baselines/screens-*`. More than 40 visibly changed pixels fail and
+leave the picture and its difference in `dist/rows-results`. Review a wanted
+change, then run `npm run test:screens:update`.
+
 ## Visual checks
 
 To compare the editable child grid in Chrome and Electron on macOS arm64, run
@@ -70,7 +91,7 @@ The 12 captures in `baselines/rows-darwin-arm64-chrome-159` include the field
 contrast from `0f4c192` and the compact toolbar beside Drafts. They cover the inspector, focused cell, article, paste map,
 390-pixel Wiki and project table in Chrome 159 and Electron 45.8.2. The test
 checks every RGBA pixel and writes actual images under `dist/rows-results`.
-It has no baseline update mode.
+Set `SCREENS=update` to write new captures after reviewing a wanted change.
 
 The reviewed set in `baselines/darwin-arm64-chrome-159` uses macOS 26.6.2
 on Apple silicon, Chrome 159.0.8154.113, Playwright 1.66.0 and the app's native

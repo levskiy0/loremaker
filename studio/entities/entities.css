@@ -182,7 +182,7 @@
 .lp-props .lp-cell .li-value{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
 /* Four columns keep their width on a phone. The table slides, the names stay. */
 @container form (max-width:619px){
-  .lp-frame[data-wide]{overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+  .lp-frame[data-wide]{overflow-x:auto;overscroll-behavior-x:contain}
   .lp-frame[data-wide]>.lp-props{min-width:600px}
   .lp-frame[data-wide] :is(th,td):first-child:not([colspan]){position:sticky;left:0;z-index:2;width:min(150px,42cqw);padding-right:10px;background:var(--lk-workspace)}
   .lp-frame[data-wide] .lp-open .ld-value{position:sticky;left:0;width:100cqw}

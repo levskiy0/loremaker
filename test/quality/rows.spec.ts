@@ -39,8 +39,10 @@ test('row grid baseline and neighbors',async({},info)=>{
       await expect.poll(async()=>{const next=await capture();const stable=next.equals(last);last=next;return stable;}).toBeTruthy();
       const file=name+'.png';
       await writeFile(join(path,file),last);
+      const reviewed=resolve('test/quality/baselines/rows-darwin-arm64-chrome-159',host,file);
+      if(process.env.SCREENS==='update'){await writeFile(reviewed,last);return}
       const image=PNG.sync.read(last);
-      const before=PNG.sync.read(await readFile(resolve('test/quality/baselines/rows-darwin-arm64-chrome-159',host,file)));
+      const before=PNG.sync.read(await readFile(reviewed));
       expect([image.width,image.height]).toEqual([before.width,before.height]);
       let differing=0;
       for(let i=0;i<image.data.length;i+=4){
@@ -72,7 +74,8 @@ test('row grid baseline and neighbors',async({},info)=>{
     await shot('narrow');
     await page.setViewportSize({width:1440,height:900});
     await button('Table').click();
-    await expect(page.getByRole('grid',{name:'Entities'})).toContainText('BIGINT');
+    await button('Expand Owner').first().click();
+    await expect(page.locator('.la-table')).toContainText('BIGINT');
     await shot('table');
   }finally{await ui.close()}
 });

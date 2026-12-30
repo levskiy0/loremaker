@@ -9,6 +9,7 @@
 .ln-actions .lk-button{padding-inline:10px;min-height:32px;font-size:13px}
 .ln-note,.ln-category p{font-size:13px;color:var(--lk-muted);line-height:1.5}
 .ln-note{margin-top:14px}
+.ln-note+.ln-tabs{margin-top:14px}
 .ln-tabs{display:flex;align-items:center;justify-content:space-between;gap:3px;flex-wrap:wrap;margin:0 0 10px}
 .ln-tabs>div{display:flex;gap:2px}
 .lk-kit .ln-tabs button{font-size:13px;font-weight:520;color:var(--lk-secondary);padding:0 10px;min-height:32px;border-radius:8px}
