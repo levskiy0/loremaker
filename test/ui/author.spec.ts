@@ -85,6 +85,7 @@ test('one key across three views',async({fixture:studio})=>{
   const article=page.getByRole('article');
   await expect(article.getByTitle('Defined in Weapons')).toBeVisible();
   await page.evaluate(()=>{(window as any).scriptExecutions=0});
+  await article.getByRole('button',{name:'Article',exact:true}).click();
   const source='# History\n<script>window.scriptExecutions++</script>\n<img src=x onerror="window.scriptExecutions++">';
   await click('Source');
   await page.getByRole('textbox',{name:'Article'}).fill(source);
@@ -98,8 +99,11 @@ test('one key across three views',async({fixture:studio})=>{
   await expect(article.locator('script,img[src=x]')).toHaveCount(0);
   const scriptExecutions=await page.evaluate(()=>(window as any).scriptExecutions);
   expect(scriptExecutions).toBe(0);
+  // Folders wait for their names: a nameless one would move under the pointer.
+  await page.evaluate(()=>{(window as any).nameless=0;new MutationObserver(()=>{if(document.querySelector('.lr-folder [aria-label^="Untitled"]'))(window as any).nameless++}).observe(document.body,{subtree:true,childList:true,attributes:true})});
   await openRecords(page);
   await click('Expand Excalibur');
+  expect(await page.evaluate(()=>(window as any).nameless)).toBe(0);
   const cell=page.getByRole('gridcell',{name:'Needle · Damage'});
   await expect(cell).toContainText('120');
   await cell.press('Enter');
@@ -401,12 +405,12 @@ test('imported metadata survives unrelated edits, leaving a record saves its tex
   await write(root,raw);
   await write(root,ordinary);
   await click('foreign');
-  await input('Description').fill('Only the article changes.');
+  await input('Description').fill('Only the description changes.');
   // Leaving for another record saves what was typed.
   await click('Ordinary');
   await expect(page.locator('.li-inspector h2')).toHaveText('Ordinary');
   const file=pathFor(raw);
-  await expect.poll(async()=>parseDoc(file,await readSaved(join(root,file)))).toEqual({...raw,body:'Only the article changes.'});
+  await expect.poll(async()=>parseDoc(file,await readSaved(join(root,file)))).toEqual({...raw,description:'Only the description changes.'});
   await input('Tags').fill('one');
   await input('Tags').press('Enter');
   await expect(button('Remove tag one')).toBeVisible();

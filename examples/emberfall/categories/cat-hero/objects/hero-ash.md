@@ -4,6 +4,7 @@ kind: entity
 id: hero-ash
 name: Ash
 category: cat-hero
+description: Ash carries parcels nobody else wants to carry. The player.
 mark: star
 attributes:
   role: Courier
@@ -38,6 +39,16 @@ relations:
     weight: 2
     attributes: {}
 ---
-Ash carries parcels nobody else wants to carry. The player.
-
 Ash never lies to Mira, even when a lie would be kinder. Dialogue should keep that rule.
+
+<!-- document: Voice -->
+
+Short sentences. Ash answers a question with a question when money is involved.
+
+- "Parcels don't ask. Neither do I."
+- "The sea is cheaper than the road. Usually."
+
+<!-- document: Open questions -->
+
+- [ ] Who taught Ash to sail?
+- [x] Does Ash keep the lens at the end? Only on the bright path.

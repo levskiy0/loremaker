@@ -171,7 +171,7 @@ it('revoking edit access hides a cached draft and private properties even at the
         const page={requestId,revision,stale:false,complete:true,next:null,items:[]};
         if(type==='manifest')return {...manifest,editable,requestId};
         if(type==='page')return {...page,items:[item]};
-        if(type==='get')return {...page,item,header:editable?{lore:2,kind:'entity',id:'one',category:'items',name:'Apple'}:undefined};
+        if(type==='get')return {...page,item,header:editable?{lore:2,kind:'entity',id:'one',category:'items',name:'Apple',description:'Private summary'}:undefined};
         if(type==='section')return {...page,items:editable?['Private text']:[]};
         if(type==='neighbors')return {...page,nodes:[item],edges:[]};
         return {...page,name:'Items',types:{}};
@@ -181,12 +181,14 @@ it('revoking edit access hides a cached draft and private properties even at the
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Apple'}));
-  const field=await screen.findByRole('textbox',{name:'Description'});
+  const field=await screen.findByRole('textbox',{name:'Article'});
+  expect(screen.getByRole('textbox',{name:'Description'})).toHaveTextContent('Private summary');
   await act(async()=>{field.querySelector('p')!.textContent='Private draft'});
-  await waitFor(()=>expect(screen.getByRole('textbox',{name:'Description'})).toHaveTextContent('Private draft'));
+  await waitFor(()=>expect(screen.getByRole('textbox',{name:'Article'})).toHaveTextContent('Private draft'));
   await act(async()=>{editable=false;publish(manifest)});
   expect(screen.queryByText('Private draft')).toBeNull();
   expect(screen.queryByText('Private text')).toBeNull();
+  expect(screen.queryByText('Private summary')).toBeNull();
   expect(screen.queryByRole('button',{name:'Drafts'})).toBeNull();
 });
 

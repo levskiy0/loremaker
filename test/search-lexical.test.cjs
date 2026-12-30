@@ -668,3 +668,25 @@ for (const fts5 of [true, false]) {
     assert.equal(result.total, null);
   });
 }
+
+test('search reads the short description and names of added documents', async t => {
+  const f = await fixture(t, true, [
+    entity('metal', { description: 'Glows under moonlight', body: 'Long story\n\n<!-- document: Smelting notes -->\n\nKeep the furnace shut.' }),
+    entity('wood', { body: 'moonlight in a long article', attributes: { sku: 'x' } })
+  ]);
+  const hits = f.find('moonlight').items;
+  assert.deepEqual(hits.map(id), ['metal', 'wood']);
+  assert.equal(hits[0].excerpt, 'Glows under moonlight');
+  const [note] = f.find('furnace').items;
+  assert.equal(note.heading, 'Smelting notes');
+  assert.equal(f.find('smelting').items[0].excerpt, 'Smelting notes');
+  // The words follow the same grants as the record itself.
+  const grant = fields => ({ ...f.scope, allowedFields: fields });
+  assert.deepEqual(f.find('glows', {}, grant(['name'])).items, []);
+  assert.deepEqual(f.find('glows', {}, grant(['attributes.description'])).items, []);
+  assert.deepEqual(f.find('glows', {}, grant(['description'])).items.map(id), ['metal']);
+  const { object } = require('../core/query/profile.cjs');
+  const get = fields => object(f.index, grant(fields), { ref: { project: 'shop', id: 'metal' } }).item;
+  assert.equal(get(['name', 'description']).description, 'Glows under moonlight');
+  assert.equal('description' in get(['name']), false);
+});

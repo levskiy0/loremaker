@@ -4,6 +4,7 @@ kind: entity
 id: api-health
 name: Health check
 category: cat-endpoint
+description: Used by the load balancer. The response format is not documented yet.
 parent: svc-booking
 order: 5
 attributes:
@@ -14,4 +15,3 @@ attributes:
     - status: 200
       title: OK
 ---
-Used by the load balancer. The response format is not documented yet.

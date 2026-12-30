@@ -4,6 +4,7 @@ kind: entity
 id: svc-notifier
 name: Notifier
 category: cat-service
+description: Sends tickets and delay notices by email. Losing it never blocks a booking.
 attributes:
   runtime: Node.js 22
   owner: Growth team
@@ -26,4 +27,3 @@ relations:
     weight: 2
     attributes: {}
 ---
-Sends tickets and delay notices by email. Losing it never blocks a booking.

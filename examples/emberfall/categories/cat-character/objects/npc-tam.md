@@ -4,6 +4,7 @@ kind: entity
 id: npc-tam
 name: Tam
 category: cat-character
+description: Owns the Kestrel and lends it with a long list of rules.
 attributes:
   role: Ferryman
   height: 181
@@ -28,4 +29,3 @@ relations:
     attributes:
       how: Lent the ship
 ---
-Owns the Kestrel and lends it with a long list of rules.

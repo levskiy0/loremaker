@@ -30,6 +30,14 @@
 .lk-kit .lp-props.la-fields .la-set{margin:0;padding:2px 0 0;border:0}
 .lk-kit .la-side .lp-props .la-set .lk-field,.lk-kit.la-side .lp-props .la-set .lk-field{display:grid;grid-template-columns:calc(38% - 8px) minmax(0,1fr);align-items:center;gap:8px;min-height:34px;padding-block:1px}
 .lk-kit.la-side .lp-props .la-set .lk-field>.lk-label{display:block}
+/* Among framed numbers a bare word reads as a caption. Every field here has the same frame. */
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number){min-height:34px;border-radius:var(--lk-radius);background:#16181f;box-shadow:inset 0 0 0 1px var(--lk-border)}
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo){height:auto;padding-inline:11px}
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number):hover{box-shadow:inset 0 0 0 1px var(--lk-field-hover,#545967)}
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input:focus,.lk-combo:focus,.lk-combo[aria-expanded=true],.lk-tags:focus-within,.lk-number:focus-within){box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
+.lk-kit .lp-props .la-set .lk-field .lk-number .lk-input{min-height:30px;padding-inline:8px;background:none;box-shadow:none}
+.lk-kit .lp-props .la-set .lk-number>.lk-icon{opacity:1}
+.lk-kit .lp-props .la-set .lk-combo>svg:last-child{opacity:1}
 .lp-props.la-fields .la-set .lk-button{opacity:1;width:auto}
 .lp-props.la-fields .la-set .lk-button.lk-icon{width:26px}
 .la-side .la-form :is(.ls-line:not(.ls-definition),.ls-end){margin-left:calc(38% + 9px);justify-content:flex-start}

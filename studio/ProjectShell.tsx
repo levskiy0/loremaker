@@ -372,7 +372,7 @@ export function ProjectShell({client}:{client:SessionClient}){
             setEditor(undefined);
             if(id)board.onSelect(id);
           }}/>:
-          <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'} open={editor.open} inspect={id=>inspect({id})}
+          <Schema client={board.guarded} project={editor.project} opened={editor.base} live={editor.paused?undefined:manifest?.revision} create={editor.kind==='category'} open={editor.open} inspect={id=>inspect({id})}
             diagram={()=>{setEditor(undefined);board.openPage({kind:'schema'})}}
             editable={editable} close={()=>setEditor(undefined)}
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}

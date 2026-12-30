@@ -197,9 +197,19 @@ export function useLabels(values:unknown[]) {
   const categories=useNames('category',ids.filter(id=>id.startsWith('cat-')));
   const pages=useRequest(editable&&ids.length?{type:'page',ids}:undefined);
   const names=new Map(pages?.data?.items.flatMap(item=>item.name?[[item.ref.id,item.name] as const]:[]));
+  const qualified=useQualified(pages?.data?.items??[]);
+  const items=new Map(pages?.data?.items.map(item=>[item.ref.id,item]));
+  const foreign=[...new Map(values.flatMap(value=>value&&typeof value==='object'&&'id' in value&&'project' in value&&value.project!==project&&
+    typeof value.id==='string'&&typeof value.project==='string'?[[value.project+'/'+value.id,{project:value.project,id:value.id}] as const]:[])).values()].slice(0,50);
+  const others=useRequest(foreign.length?{type:'workspaceLabels',refs:foreign}:undefined)?.data?.items;
   return (value:unknown)=>{
     const id=target(value);
-    return id===undefined||!ids.includes(id)?undefined:names.get(id)??categories.get(id);
+    if(id!==undefined)return !ids.includes(id)?undefined:names.has(id)?qualified(items.get(id)!):
+      // Never the raw id: nothing while the name is on its way.
+      categories.get(id)??(typeof value==='object'?pages?.data?'Missing record':'':undefined);
+    if(!value||typeof value!=='object'||!('id' in value)||!('project' in value))return undefined;
+    const at=foreign.findIndex(ref=>ref.id===value.id&&ref.project===value.project),found=others?.[at];
+    return at<0?undefined:found?.state==='ready'&&found.name||'Linked record';
   };
 }
 

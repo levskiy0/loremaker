@@ -44,7 +44,8 @@ function Values({item,rows,columns,fields,render}:{
   const alternate=useRequest(owner&&editable&&!fields&&(keys.length||link)?
     {type:'editFields',owner,keys,link,ids:rows.filter(r=>r.category===owner).map(idOf),compact:true}:undefined);
   const data=fields??alternate?.data;
-  return render(data,useLabels(data?.items.flatMap(({values})=>Object.values(values).map(value=>value.value))??[]));
+  return render(data,useLabels([...data?.items.flatMap(({values})=>Object.values(values).map(value=>value.value))??[],
+    ...Object.values(data?.links?.rows??{}).map(row=>row.target)]));
 }
 type LabelOf=ReturnType<typeof useLabels>;
 // Reports which properties a category has, before any of its rows is read.
@@ -176,15 +177,15 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
     return [...entries.slice(0,at+1),{kind:'row',key:'record/'+fresh.ref.id,item:fresh,peers:[],depth:at<0?0:entries[at].depth+1,open:false},...entries.slice(at+1)];
   }
   const folds=useRef(0);
-  const later=useRef<string>(undefined);
+  const later=useRef<{at:string,press:string}>(undefined);
   useEffect(()=>{
     const cell=document.activeElement as HTMLElement|null;
     if(!later.current||locked||!editable||!fields.data)return;
     // While the rows are read again the cell is gone for a moment.
     if(!cell||cell===document.body)return;
-    const same=!!cell&&later.current===cell.dataset.id+'/'+cell.dataset.col;
+    const {at,press}=later.current,same=!!cell&&at===cell.dataset.id+'/'+cell.dataset.col;
     later.current=undefined;
-    if(same)cell!.dispatchEvent(new KeyboardEvent('keydown',{key:'Delete',bubbles:true,cancelable:true}));
+    if(same)cell!.dispatchEvent(new KeyboardEvent('keydown',{key:press,bubbles:true,cancelable:true}));
   });
   const conflict=cell&&cell.base!==base;
   const absent=cell&&!page.loading&&!visible.some(item=>idOf(item)===cell.id);
@@ -344,14 +345,22 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
       const complex=!!field&&(['composite','map','list','markdown'].includes(field.type)||resolved?.review||resolved?.truncated);
       const label=name+' · '+column.label;
       const start=(raw=text(value)):Cell=>({id,base,column,raw});
+      const options=field?.options?.map(o=>({id:optionKey(o),name:optionName(o)}));
+      const sql=!standalone&&c.type==='sql';
+      // Lists open on a double click. Until then the cell is text.
+      const choosing=picking?.id===id&&picking.key===key;
       function begin(){
         // A click elsewhere in the table finishes the edit, as in a spreadsheet.
         if(cell&&!busy&&!paste&&!current){void commit(cell,{id,key});return}
+        // The first click may still be saving the cell that was left.
+        if(busy&&!current){later.current={at:id+'/'+key,press:'Enter'};return}
         if(locked)return;
         if(!editable||c.type==='category'){onSelect(id);return}
         if(!resolved)return;
         if(complex||draft||resolved.multiple){edit(id,field?.key);return}
-        if(standalone&&(isReference(c)||options)){pick({id,key});return}
+        if(isFile(field?.type??''))return;
+        if(c.type==='boolean'||c.type==='key'){void commit(start(String(value!==true)));return}
+        if(isReference(c)||options||sql){pick({id,key});return}
         stage({cell:start()});
       }
       // A number is stepped where it is typed.
@@ -364,6 +373,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         if(e.key==='Tab'){
           if(locked&&!current&&c.type==='sql')return;
           const next=movement(id,key,e.shiftKey?-1:1);
+          if(choosing&&next)pick(undefined);
           if(next){
             e.preventDefault();
             if(current)void commit(current,next);
@@ -384,7 +394,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         if((e.key==='Delete'||e.key==='Backspace')&&key!=='name'&&key!=='order'){
           // Pressed while the last value is still being saved: it takes its turn.
           if(plain&&!locked){e.preventDefault();void commit(start(''));return}
-          if(typed&&(busy||!dirty&&!draft)){e.preventDefault();later.current=id+'/'+key;return}
+          if(typed&&(busy||!dirty&&!draft)){e.preventDefault();later.current={at:id+'/'+key,press:'Delete'};return}
         }
         if(e.key==='Enter'||e.key==='F2'||e.key===' '){
           e.preventDefault();
@@ -399,12 +409,8 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         if(target)stage({focus:target});
       }
       const Icon=sqlIcon(text(value));
-      const options=field?.options?.map(o=>({id:optionKey(o),name:optionName(o)}));
       const active=cursor.id===id&&cursor.key===key;
-      // In the full table lists open on a double click. Until then it is text.
-      const choosing=picking?.id===id&&picking.key===key;
-      const pickable=!standalone||choosing;
-      const closePicker=()=>{if(standalone){pick(undefined);stage({focus:{id,key}})}};
+      const closePicker=()=>{pick(undefined);stage({focus:{id,key}})};
       const Tag=detail?'div':'td';
       const display=resolved?.multiple?'Edit multiple links':resolved?.review?'Needs review':!resolved&&data&&!builtin(c)?'':labelOf(value)??formatValue(value,resolved?.original??field,data?.types);
       return <Tag key={key} role="gridcell" aria-label={label} tabIndex={active?0:-1} data-col={key} data-id={id} data-editing={!!current||undefined}
@@ -412,13 +418,12 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         onClick={e=>{
           // A portalled option already submitted its own edit.
           if(!e.currentTarget.contains(e.target as Node)||(e.target as Element).closest('input,button,select,label'))return;
-          if(!standalone){begin();return}
           if(current)return;
           if(cell&&!busy&&!paste)void commit(cell,{id,key});
-          onSelect(id);
+          if(standalone||!editable)onSelect(id);
         }} onDoubleClick={e=>{
           caret.current=caretAt(e.currentTarget,e.clientX,e.clientY);
-          if(standalone&&e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('input,button,select,label'))begin();
+          if(e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('input,button,select,label'))begin();
         }}>
         {detail&&<small>{column.label}</small>}
         {key==='name'&&entry&&<span className="lr-lead" style={{paddingLeft:(tight?12:20)*entry.depth}}>
@@ -435,16 +440,17 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
               const at=e.target.value===display?caret.current??e.target.value.length:e.target.value.length;
               caret.current=undefined;e.target.setSelectionRange(at,at)}} aria-invalid={!!current.error}
             onChange={e=>{if(!busy)stage({cell:{...current,raw:e.target.value,error:undefined}})}}/>)}</>:
-        direct&&!complex&&!standalone&&c.type==='sql'?<div className="lk-typed" data-type={display.toLowerCase()}>
-          <Icon size={14}/><SqlTypeCell column={name} value={text(value)} commit={raw=>{if(locked)return 'Finish the active edit.';void commit(start(raw))}}/>
+        direct&&!complex&&sql?<div className="lk-typed" data-type={display.toLowerCase()}>
+          <Icon size={14}/>{choosing?<SqlTypeCell initialOpen onClose={back=>back?closePicker():pick(undefined)} column={name} value={text(value)} commit={raw=>{if(locked)return 'Finish the active edit.';void commit(start(raw))}}/>:
+            <span className="lr-value" title={display}>{display||'—'}</span>}
         </div>:
         direct&&!complex&&(c.type==='boolean'||c.type==='key')?<Checkbox hideLabel label={label} disabled={locked}
           checked={value===true} mixed={value===undefined} onChange={next=>void commit(start(String(next)))}/>:
-        direct&&!complex&&pickable&&isReference(c)?<Reference initialOpen={choosing} onClose={closePicker} label={label} value={typeof value==='string'?undefined:value as Ref|undefined} words={typeof value==='string'?value:undefined}
+        direct&&!complex&&choosing&&isReference(c)?<Reference initialOpen onClose={closePicker} label={label} value={typeof value==='string'?undefined:value as Ref|undefined} words={typeof value==='string'?value:undefined}
           own={field?.open?{use:next=>{pick(undefined);if(!locked)void commit({...start(''),value:next})}}:undefined} target={c.type==='relation'?data?.links?.target:field?.target}
           onChange={next=>{pick(undefined);if(!locked)void commit({...start(''),value:next})}}/>:
-        direct&&!complex&&options&&pickable?<Combobox label={label} value={text(value)} options={options} own={field?.open?{use:next=>{pick(undefined);if(!locked)void commit(start(next))}}:undefined}
-          open={choosing||undefined} onOpenChange={open=>{if(!open&&choosing)closePicker()}}
+        direct&&!complex&&options&&choosing?<Combobox label={label} value={text(value)} options={options} own={field?.open?{use:next=>{pick(undefined);if(!locked)void commit(start(next))}}:undefined}
+          open onOpenChange={open=>{if(!open)closePicker()}}
           onChange={next=>{pick(undefined);if(!locked)void commit(start(next))}}/>:
         isFile(field?.type??'')&&!resolved?.review&&(value||direct)?<FileValue small label={label} type={field!.type as 'image'|'file'} value={value as Asset|undefined}
           change={direct&&!locked?next=>void putFile(id,c,next):undefined} required={field?.required}/>:

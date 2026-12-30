@@ -111,6 +111,9 @@ describe('record grid',()=>{
     const user=userEvent.setup(),save=vi.fn(async()=>{});
     render(<Harness initial={[{name:'id',type:'uuid'}]} save={save}/>);
     await user.click(cell('id · Name'));
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(cell('id · Name')).toHaveFocus();
+    await user.dblClick(cell('id · Name'));
     await user.keyboard('entifier{Tab}');
     await waitFor(()=>expect(cell('identifier · Type')).toHaveFocus());
     expect(save).toHaveBeenLastCalledWith([{name:'identifier',type:'uuid'}]);
@@ -136,7 +139,7 @@ describe('record grid',()=>{
   test('a refused save returns the typed text to its cell',async()=>{
     const user=userEvent.setup();
     render(<Harness initial={[{name:'id'}]} save={async()=>{throw Error('The project changed.')}}/>);
-    await user.click(cell('id · Type'));
+    await user.dblClick(cell('id · Type'));
     await user.keyboard('text{Enter}');
     expect(await screen.findByRole('alert')).toHaveTextContent('The project changed.');
     expect(screen.getByRole('textbox',{name:'Type'})).toHaveValue('text');
@@ -144,7 +147,7 @@ describe('record grid',()=>{
   test('an invalid number stays open with its reason',async()=>{
     const user=userEvent.setup(),save=vi.fn(async()=>{});
     render(<Harness initial={[{name:'id'}]} save={save}/>);
-    await user.click(cell('id · Size'));
+    await user.dblClick(cell('id · Size'));
     await user.keyboard('big{Enter}');
     expect(screen.getByRole('alert')).toHaveTextContent('Enter a whole number.');
     expect(save).not.toHaveBeenCalled();
@@ -164,7 +167,7 @@ describe('record grid',()=>{
   test('readers get values without any editing control',()=>{
     render(<RecordGrid label="Parameters" noun="parameter" columns={columns} rows={[{name:'id'}]}/>);
     expect(screen.queryAllByRole('button')).toHaveLength(0);
-    fireEvent.click(cell('id · Name'));
+    fireEvent.doubleClick(cell('id · Name'));
     expect(screen.queryByRole('textbox')).toBeNull();
   });
 });

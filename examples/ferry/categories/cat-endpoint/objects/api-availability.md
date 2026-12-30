@@ -4,6 +4,7 @@ kind: entity
 id: api-availability
 name: Check availability
 category: cat-endpoint
+description: Lists open seats on a sailing. Availability can change before checkout.
 parent: svc-booking
 order: 1
 attributes:
@@ -95,4 +96,3 @@ relations:
     weight: 2
     attributes: {}
 ---
-Lists open seats on a sailing. Availability can change before checkout.

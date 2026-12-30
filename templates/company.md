@@ -1076,35 +1076,35 @@ samples:
     id: pay-01
     name: January
     category: "@cat-pay"
+    description: The sum of all five salaries in the staffing table.
     order: 0
     attributes:
       from: 2026-01-01
       to: 2026-01-31
       state: paid
       total: "14300.00"
-    body: The sum of all five salaries in the staffing table.
   - kind: entity
     id: pay-02
     name: February
     category: "@cat-pay"
+    description: The sum of all five salaries in the staffing table.
     order: 1
     attributes:
       from: 2026-02-01
       to: 2026-02-28
       state: paid
       total: "14300.00"
-    body: The sum of all five salaries in the staffing table.
   - kind: entity
     id: pay-03
     name: March
     category: "@cat-pay"
+    description: The sum of all five salaries in the staffing table.
     order: 2
     attributes:
       from: 2026-03-01
       to: 2026-03-31
       state: planned
       total: "14300.00"
-    body: The sum of all five salaries in the staffing table.
   - kind: entity
     id: task-quarter
     name: Close the first quarter
@@ -1169,6 +1169,7 @@ samples:
     id: flow-invoice
     name: Pay a supplier
     category: "@cat-process"
+    description: Small invoices go straight to payment. Anything above 1,000 EUR needs the director.
     order: 1
     attributes:
       summary: From an invoice in the mailbox to a line in the ledger
@@ -1185,7 +1186,6 @@ samples:
           required: true
       variables: []
       outputs: []
-    body: Small invoices go straight to payment. Anything above 1,000 EUR needs the director.
   - kind: entity
     id: flow-invoice-start
     name: An invoice arrives

@@ -96,7 +96,7 @@ test('copy existing examples', async t => {
       const d = result.get(idMap.objects[obj.id]);
       assert.equal(d.legacy.id, obj.id);
       assert.equal(d.name, obj.name);
-      assert.ok(d.body.includes(obj.description) && d.body.includes(obj.history));
+      assert.ok([d.description, d.body].filter(Boolean).join('\n\n').includes(obj.description.trim()) && d.body.includes(obj.history));
       assert.equal(d.art, obj.art);
       assert.deepEqual(d.tags, Lore.tags(obj.tags));
       const expected = original.model.links.filter(l => l.from === obj.id);

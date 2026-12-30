@@ -4,6 +4,7 @@ kind: entity
 id: scr-my-trips
 name: My trips
 category: cat-screen
+description: Shows one booking and lets the passenger cancel it before boarding.
 attributes:
   route: /trips/:id
 relations:
@@ -24,4 +25,3 @@ relations:
     attributes:
       why: Cancel button
 ---
-Shows one booking and lets the passenger cancel it before boarding.

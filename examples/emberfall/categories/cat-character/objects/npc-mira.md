@@ -4,6 +4,7 @@ kind: entity
 id: npc-mira
 name: Mira Holt
 category: cat-character
+description: Built the lens of the old lighthouse. Teaches Ash to read light.
 attributes:
   role: Lampwright
   height: 164
@@ -28,4 +29,3 @@ relations:
     attributes:
       how: Former partner
 ---
-Built the lens of the old lighthouse. Teaches Ash to read light.

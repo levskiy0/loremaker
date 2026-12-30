@@ -71,7 +71,7 @@ test('a text field becomes a list of records or own words, and nothing written b
   for(const [name,option] of [['Relation type','Found in'],['Target','Deep mine']]){
     await page.getByRole('combobox',{name,exact:true}).click();await page.getByRole('option',{name:option}).click();
   }
-  await expect.poll(async()=>{const doc=await named(root,'Adamant');return [doc?.body,doc?.relations?.[0]?.target.id]}).toEqual(['Mined only in the deep.','mine']);
+  await expect.poll(async()=>{const doc=await named(root,'Adamant');return [doc?.description,doc?.relations?.[0]?.target.id]}).toEqual(['Mined only in the deep.','mine']);
 });
 test('opening a list to own words keeps its usual value',async({fixture:{page,root}})=>{
   const list={key:'grade',name:'Grade',type:'enum',options:['Fine','Plain'],default:'Plain'};
@@ -81,4 +81,25 @@ test('opening a list to own words keeps its usual value',async({fixture:{page,ro
   const field=page.locator('.la-side').getByRole('group',{name:'Settings of Grade'});
   await field.getByText('List or own text').click();
   await expect.poll(async()=>(await stored(root,swords)).attributes[1]).toEqual({...list,open:true});
+});
+test('every setting of a property looks like a field and the unit is typed in place',async({fixture:{page,root}})=>{
+  const weight={key:'weight',name:'Weight',type:'integer',unit:'g',min:0};
+  await put(root,[{...swords,attributes:[weight]},{...sabre,attributes:{weight:900}}]);
+  await page.getByRole('treeitem',{name:'Sabre'}).click();
+  await page.locator('.li-inspector').getByRole('button',{name:'Set up Weight'}).click();
+  const settings=page.locator('.la-side').getByRole('group',{name:'Settings of Weight'}),unit=settings.getByLabel('Unit');
+  await page.mouse.move(2,2);
+  // The frame of a word and of a number is drawn on the same line, before anyone points at it.
+  const frame=(node:Element)=>{const box=(node.closest('.lk-number')??node).getBoundingClientRect(),style=getComputedStyle(node.closest('.lk-number')??node);
+    return {x:Math.round(box.x),right:Math.round(box.right),height:Math.round(box.height),shadow:style.boxShadow,fill:style.backgroundColor}};
+  const like=await settings.getByRole('spinbutton',{name:'Minimum'}).evaluate(frame);
+  expect(like.shadow).not.toBe('none');
+  expect(await unit.evaluate(frame)).toEqual(like);
+  await unit.click();
+  await page.keyboard.press('ControlOrMeta+a');await page.keyboard.type('kg');await page.keyboard.press('Enter');
+  await expect.poll(async()=>(await stored(root,swords)).attributes[0]).toEqual({...weight,unit:'kg'});
+  // Two open panels leave a narrow board. Its buttons still stand clear of each other.
+  const modes=(await page.locator('.ls-modes').boundingBox())!,create=(await page.locator('.ls-tools').getByRole('button',{name:'Create'}).boundingBox())!;
+  expect(modes.x+modes.width).toBeLessThanOrEqual(create.x);
+  await expect(page.locator('.lk-unit').filter({hasText:'kg'}).first()).toBeAttached();
 });

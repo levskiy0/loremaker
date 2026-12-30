@@ -28,7 +28,9 @@
 .lr-grid table :is(td,th).lr-actions{min-width:57px;width:57px;padding:2px}
 .lr-grid table td{height:37px;cursor:pointer}
 .lr-grid table th{height:31px;position:sticky;top:0;z-index:1}
-.lr-grid [role=gridcell]{position:relative}
+.lr-grid [role=gridcell]{position:relative;user-select:none;-webkit-user-select:none;touch-action:manipulation}
+.lr-grid .lk-typed>.lr-value{padding-left:20px}
+.lr-grid .lk-typed>svg{left:0}
 .lr-grid [role=gridcell]:is(:focus,:focus-within){background:var(--lk-cell);outline:none}
 .lr-grid [role=gridcell]:focus-visible{outline:none;background:#5368d666}
 @media(forced-colors:active){.lr-grid [role=gridcell]:focus-visible{outline:2px solid;outline-offset:-2px}}
@@ -113,7 +115,6 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 .la-table .lk-grid-scroll>table{width:100%;table-layout:fixed;border-collapse:separate;border-spacing:0}
 .lr-grid.la-table[data-narrow=false] table :is(th,td){min-width:0;max-width:none;padding-inline:12px;border-top:0;border-bottom:1px solid var(--lk-divider)}
 .lr-grid.la-table table :is(th,td):not(:last-child){border-right:1px solid #ffffff08}
-.la-table [role=gridcell]{user-select:none}
 .lr-grid.la-table table :is(tr>:first-child){padding-left:20px;position:sticky;left:0;z-index:2;background:var(--lk-workspace)}
 .la-table table th{background:var(--lk-surface)}
 .lr-grid.la-table thead th:first-child{z-index:4;background:var(--lk-surface)}

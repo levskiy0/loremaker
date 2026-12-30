@@ -17,10 +17,12 @@ const common = ['BIGINT','INTEGER','VARCHAR','TEXT','BOOLEAN','UUID','TIMESTAMP'
 export const sqlIcon = (type:string)=>icons.get(type.toUpperCase().split('(')[0]) ?? Type;
 const presets = [...new Set([...common,...icons.keys()])].map(name=>({name,icon:sqlIcon(name)}));
 
-type Props = {column:string,value:string,commit:(next:string)=>string|void};
+type Props = {column:string,value:string,commit:(next:string)=>string|void,
+  // Mounted by a cell that shows plain text until it is edited.
+  initialOpen?:boolean,onClose?:(refocus:boolean)=>void};
 
 // Keyboard entry is lossless. Only an explicit option selection substitutes a preset.
-export function SqlTypeCell({column,value,commit}:Props) {
+export function SqlTypeCell({column,value,commit,initialOpen,onClose}:Props) {
   const id=useId();
   const input=useRef<HTMLInputElement>(null);
   const [list,setList]=useState<HTMLDivElement|null>(null);
@@ -44,6 +46,10 @@ export function SqlTypeCell({column,value,commit}:Props) {
     reveal();
     return ()=>observer.disconnect();
   },[list,active,query]);
+  useLayoutEffect(()=>{
+    if(!initialOpen)return;
+    input.current?.focus();input.current?.select();setOpen(true);
+  },[]);
   function close(){
     setOpen(false);
     setCursor(-1);
@@ -53,11 +59,11 @@ export function SqlTypeCell({column,value,commit}:Props) {
     setDraft(undefined);
     setError(undefined);
   }
-  function save(next:string) {
+  function save(next:string,left=false) {
     close();
     const message=next!==value && commit(next);
     if(message){setDraft(next);setError(message)}
-    else reset();
+    else{reset();onClose?.(!left&&next===value)}
   }
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Anchor asChild>
@@ -69,11 +75,11 @@ export function SqlTypeCell({column,value,commit}:Props) {
           data-draft={draft!==undefined&&draft!==value||undefined}
           onClick={e=>{if(!open){e.currentTarget.select();setOpen(true)}}}
           onChange={e=>{setDraft(e.target.value);setCursor(-1);setError(undefined);setOpen(true)}}
-          onBlur={()=>save(text)}
+          onBlur={()=>save(text,true)}
           onKeyDown={e=>{
             if(e.nativeEvent.isComposing)return;
-            if(e.key==='Escape'&&(open||draft!==undefined)){
-              e.preventDefault();e.stopPropagation();reset();
+            if(e.key==='Escape'&&(open||draft!==undefined||initialOpen)){
+              e.preventDefault();e.stopPropagation();reset();onClose?.(true);
             }else if(e.key==='Enter'){
               e.preventDefault();save(options[cursor]?.name??text);
             }else if(e.key==='ArrowDown'||e.key==='ArrowUp'){

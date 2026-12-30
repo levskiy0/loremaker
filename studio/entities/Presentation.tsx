@@ -26,8 +26,8 @@ import type {Asset} from '../pages/types';
 import {MarkPicker} from './Mark';
 import {PageIcon} from '../pages/data';
 import {newEdge,type Edge,type Entity} from './Drafts';
-import {Article} from './Article';
-import {DetailRow,Details,DetailsTable,NameEdit} from './Direct';
+import {Texts} from './Texts';
+import {DetailRow,Details,DetailsTable,DescriptionEdit,NameEdit} from './Direct';
 import {RelationEdit} from './LinkTable';
 import {useAhead,type Save} from './inline';
 import '../editor/editor.css';
@@ -194,9 +194,9 @@ export function Cap({category,face,children}:{category:string,face?:Face,childre
     <strong>{category}</strong>{children}</header>;
 }
 
-export function Identity({name,face,category,body,more,editable,doc,full,save,refId,open,editRef,picture,togglePicture,showWiki,locate,copy,file,copySource}:{
+export function Identity({name,face,category,description,editable,doc,full,save,refId,open,editRef,picture,togglePicture,showWiki,locate,copy,file,copySource}:{
   editRef?:ReactRef<HTMLButtonElement>,refId:string,save:Save,open?:number,picture:boolean,togglePicture:()=>void,
-  name:string,face?:Face,category:string,body?:string,more?:boolean,editable:boolean,doc?:Entity,full?:boolean,
+  name:string,face?:Face,category:string,description?:string,editable:boolean,doc?:Entity,full?:boolean,
   showWiki:()=>void,locate:()=>void,copy:()=>void,file?:string,copySource?:()=>void
 }){
   return <div className="le-intro">
@@ -207,8 +207,8 @@ export function Identity({name,face,category,body,more,editable,doc,full,save,re
       </button>
       {editable?<NameEdit value={name} save={save} open={open} buttonRef={editRef}/>:<h2>{name}</h2>}
     </div>
+    {editable?<DescriptionEdit value={description??''} save={save}/>:description&&<p className="ld-lead">{description}</p>}
     {editable&&picture&&doc&&<Appearance doc={doc}/>}
-    {!full&&body!==undefined&&(editable||!!body)&&<Article key={refId} refId={refId} text={body} partial={more} label="Description" placeholder="Add a description…" editable={editable} save={save}/>}
     <div className="li-actions">
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
       <OpenStructure id={refId} role={face?.role} parent={doc?.parent}/>
@@ -312,14 +312,14 @@ export function Presentation({refId,full=false,editRef}:{
     <div className={full?'la-article':'lk-body'} data-wide={layout.kind==='endpoint'||layout.kind==='table'||undefined}>
       {full&&parent&&<Breadcrumb path={[{id:parent.ref.id,name:parent.name??'Untitled'},{id:refId,name}]}
         onChange={id=>onSelect(id)}/>}
-      <Identity name={name} face={face} category={category} body={body} more={!!section.next} editRef={editRef}
+      <Identity name={name} face={face} category={category} description={typeof doc?.description==='string'?doc.description:undefined} editRef={editRef}
         editable={live} doc={doc} full={full} refId={refId} save={attributes.record} open={focus==='name'?ask:undefined}
         picture={picture} togglePicture={()=>showPicture(!picture)}
         showWiki={()=>onSelect(refId,'Wiki')} locate={()=>onSelect(refId,'Graph')} copy={copy}
         file={kept?.file} copySource={copySource}/>
       {!full&&<GraphAppearance item={item} face={face} count={rows.data?.total??rows.data?.items.length}/>}
-      {full&&body!==undefined&&(live||!!body)&&<><Article key={refId} refId={refId} text={body} partial={!!(section.next||section.previous)} editable={live} full save={attributes.record}/>
-        <More {...section} label="article section"/></>}
+      {body!==undefined&&<Texts key={refId} refId={refId} body={body} partial={!!(section.next||section.previous)} editable={live} full={full} save={attributes.record}
+        more={full&&<More {...section} label="article section"/>}/>}
       {layout.kind!=='article'&&layout.kind!=='table'&&<LayoutPage refId={refId} category={item.category} layout={layout} full={full}/>}
       {(live||!!parent&&!full||!!tags.length)&&<Group id="details" title="Details">{live?<Details doc={doc} save={attributes.record}/>:<DetailsTable>
         {parent&&!full&&<DetailRow name="Parent" icon={CornerLeftUp}><button className="li-ref" onClick={()=>visit(parent)}>{parent.name??'Untitled'}<ArrowUpRight size={14}/></button></DetailRow>}

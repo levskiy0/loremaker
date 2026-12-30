@@ -196,7 +196,7 @@ export function Inspector(){
   return <aside className="lk-kit lk-drawer li-inspector la-inspector">
     <Cap category="Swords"/>
     <div className="lk-body">
-      <Identity name="Excalibur" category="Swords" editable body="A gift from the lake."
+      <Identity name="Excalibur" category="Swords" editable description="A gift from the lake."
         refId="excalibur" save={async()=>set('Saved')} picture={false} togglePicture={()=>set('Change image')} showWiki={()=>set('Open in Wiki')}
         locate={()=>set('Locate in graph')} copy={()=>set('Copy link')}/>
       <Property origin="Weapons" file="categories/weapons/category.md" field={{key:'damage',name:'Damage',type:'integer'}}

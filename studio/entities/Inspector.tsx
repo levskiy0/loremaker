@@ -1,5 +1,5 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {Camera,Pencil,Redo2,Shapes,Undo2,X} from 'lucide-react';
+import {BookOpen,Camera,Redo2,Shapes,Undo2,X} from 'lucide-react';
 import {Button,Field,TagInput} from '../kit/Controls';
 import {Resizer,useWidth} from '../kit/Resizer';
 import {Group} from '../kit/Group';
@@ -58,6 +58,8 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
           <Button variant="icon" aria-label="Appearance" title="Appearance" aria-expanded={appearance} onClick={()=>toggle(!appearance)}><Shapes size={17}/></Button>
         </div>
         {appearance&&<PicturePicker doc={doc} change={change}/>}
+        <textarea className="lk-input la-lead" aria-label="Description" placeholder="Add a description…" rows={1} value={doc.description??''}
+          onChange={event=>change({description:event.target.value.replace(/\s*\n\s*/g,' ')||undefined})}/>
       </div>
       <div className="le-properties">
         <DefinitionPicker label="Category" kind="category" value={doc.category}
@@ -76,12 +78,11 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
       {schema.error&&<p role="alert">Properties unavailable. Check your project revision.</p>}
       <Relations key={focus?.startsWith('relation:')?focus:undefined} source={original?.id}
         original={original?.relations} focus={focus} edges={doc.relations??[]} onChange={relations=>change({relations})}/>
-      <section className="la-source">
-        <div className="le-heading"><Pencil size={15}/><h3>Article source</h3>
-          <Button aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?'Edit source':'Preview'}</Button></div>
+      <Group id="edit/article" title="Article" closed={!original?.body} className="la-source" icon={<BookOpen size={15}/>}
+        action={<span className="la-acts"><Button aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?'Edit source':'Preview'}</Button></span>}>
         {preview?<Reading source={doc.body} contents/>:<textarea className="lk-input" aria-label="Article source"
           value={doc.body} rows={full?14:6} onChange={event=>change({body:event.target.value})}/>}
-      </section>
+      </Group>
     </div>
     {error&&<div role="alert" className="lk-warning">{error}</div>}
     <footer>

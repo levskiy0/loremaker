@@ -120,7 +120,9 @@ function object(index, scope, { ref }) {
       if (attributes.length === 200 || bytes > 256 * 1024) { truncated = true; break; }
       attributes.push(item);
     }
-    return { revision, item: summaries(context)(ref.id), attributes, truncated };
+    const item = summaries(context)(ref.id), { description } = index.header(ref.id);
+    if (description && grant.field('description')) item.description = description;
+    return { revision, item, attributes, truncated };
   });
 }
 

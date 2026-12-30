@@ -4,6 +4,7 @@ kind: entity
 id: api-cancel-booking
 name: Cancel booking
 category: cat-endpoint
+description: Releases the seat before boarding. Repeating a successful cancellation returns 204 again.
 parent: svc-booking
 order: 4
 attributes:
@@ -76,4 +77,3 @@ relations:
     weight: 2
     attributes: {}
 ---
-Releases the seat before boarding. Repeating a successful cancellation returns 204 again.

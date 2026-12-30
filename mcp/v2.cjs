@@ -59,7 +59,7 @@ function createV2Server(session, scope) {
     { query: z.string().max(200).default(''), category: id.optional(), tags: z.array(z.string().min(1).max(256)).max(32).optional(),
       limit: z.int().min(1).max(100).default(25), cursor },
     ({ query: text, ...args }, signal) => query({ type: 'search', text, ...args }, signal));
-  tool('objects.get', 'One entity, its resolved attributes and article. Follow next for the rest of the article.',
+  tool('objects.get', 'One entity: its short description, resolved attributes and article. A line like <!-- document: Name --> in the body starts another document. Follow next for the rest of the text.',
     { id, cursor }, async ({ id: key, cursor }, signal) => {
       const { requestId, ...result } = await query({ type: 'object', ref: ref(key) }, signal);
       let body;

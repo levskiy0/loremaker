@@ -82,8 +82,15 @@ export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
         after=page.next;
       }
     }
-    read(client).catch(e=>{if(!abort.signal.aborted)setError(message(e))});
-    return ()=>abort.abort();
+    let timer:ReturnType<typeof setTimeout>;
+    // Right after a save the index needs a moment. Ask again before giving up.
+    const attempt=(tries:number)=>{read(client).catch(e=>{
+      if(abort.signal.aborted)return;
+      if(tries<8&&/INDEX_PENDING|BUSY|STALE_BASE/.test(String(e)))timer=setTimeout(()=>attempt(tries+1),100*(tries+1));
+      else setError(message(e));
+    })};
+    attempt(0);
+    return ()=>{clearTimeout(timer);abort.abort()};
   },[client,enabled,editable,base,cursor,kind,text,limit]);
   const next=result?.next;
   return {items:result?.items??[],text,search:(value:string)=>{setText(value);setCursors([null])},

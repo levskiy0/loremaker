@@ -15,7 +15,7 @@ top-level key is the real path of the project folder (`realpath .`).
       "token": "replace-with-32-or-more-random-characters",
       "epoch": 1,
       "allowedCategories": "*",
-      "allowedFields": ["name", "body", "category", "tags", "relations", "links", "sku", "publication", "window"],
+      "allowedFields": ["name", "description", "body", "category", "tags", "relations", "links", "sku", "publication", "window"],
       "audiences": ["public"]
     },
     "planner": {

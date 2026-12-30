@@ -136,6 +136,11 @@ event history and recovery data outside the project.
   Mark the mapping with the top-level numeric key `lore: 2`. A JSON object
   also works as YAML. The reader leaves unmarked notes alone and reports
   unsupported versions or invalid marked files.
+- An entity may have a `description`: one short plain sentence or two that say
+  what it is. The page shows it under the name.
+- Add further documents to an entity after its article. A line of its own,
+  `<!-- document: Smelting notes -->`, starts each one and names it. The article
+  is whatever comes before the first such line and may be empty.
 - Everything after the closing line is the Markdown article. Keep fences,
   blank lines, trailing spaces and the original language. The reader never
   rewrites a file. A formatted save regenerates the YAML header and keeps

@@ -366,6 +366,7 @@ test('malformed presentation hints survive a type rename alongside an unsaved ne
   await seedDefinitions(root,page,[original]);
   const {click,input}=controls(page);
   await click('Create');
+  await page.locator('.la-editor').getByRole('button',{name:'Article',exact:true}).click();
   const article=page.getByLabel('Article source');
   await article.fill('Keep this unsaved draft.');
   await openSchema(page);

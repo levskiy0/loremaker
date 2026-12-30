@@ -3,13 +3,15 @@ const path = require('node:path');
 const { randomUUID, createHash } = require('node:crypto');
 const { isId, isMap } = require('../v2/value.cjs');
 const { parseDoc } = require('../v2/document.cjs');
+const { documentLine } = require('../v2/texts.cjs');
 const { validateStored } = require('../v2/patch.cjs');
 const { DatabaseSync } = require('node:sqlite');
 const { categoryPairs } = require('./category-pairs.cjs');
 const { fingerprint, sha, conflict, writeNew, syncDirectory } = require('../v2/recovery.cjs');
 const { fold: searchKey, tokens, spans } = require('../search/terms.cjs');
 
-const version = 3;
+const version = 4;
+const headings = new RegExp('^(?: {0,3}#{1,6}[ \\t]+([^\\r\\n]+)|' + documentLine + '$)', 'gm');
 const schema = `
   CREATE TABLE IF NOT EXISTS generation (
     slot INTEGER PRIMARY KEY CHECK(slot=1), root TEXT, project TEXT, revision TEXT, summary TEXT);
@@ -475,7 +477,7 @@ function searchRows(db, fts5, project, check) {
     metadata(doc) {
       const { id } = doc;
       add(id, 'id', '', id);
-      if (typeof doc.name === 'string') add(id, 'name', 'name', doc.name);
+      for (const key of ['name', 'description']) if (typeof doc[key] === 'string') add(id, key, key, doc[key]);
       for (const key of ['aliases', 'tags']) {
         const list = Array.isArray(doc[key]) ? doc[key] : [doc[key]];
         for (const text of list) if (typeof text === 'string') add(id, key, key, text);
@@ -492,9 +494,9 @@ function searchRows(db, fts5, project, check) {
       // Record heading ranges within a physical section. Carry the heading
       // into following parts until another Markdown ATX heading replaces it.
       let start = 0;
-      for (const match of text.matchAll(/^ {0,3}#{1,6}[ \t]+([^\r\n]+)/gm)) {
+      for (const match of text.matchAll(headings)) {
         add(id, 'body', 'body', text.slice(start, match.index), part, heading);
-        const label = match[1].replace(/[ \t]+#+[ \t]*$/, '').trim();
+        const label = match[2] ?? match[1].replace(/[ \t]+#+[ \t]*$/, '').trim();
         heading = Array.from(label).slice(0, 256).join('');
         add(id, 'heading', 'body', label, part, heading);
         start = match.index + match[0].length;

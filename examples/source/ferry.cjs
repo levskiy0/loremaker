@@ -47,7 +47,17 @@ The API owns bookings. It never edits sailings, which come from the timetable im
 
 ## Failure behaviour
 
-A timeout from Capacity returns \`503\`. A repeated \`Idempotency-Key\` returns the first result instead of charging twice.`);
+A timeout from Capacity returns \`503\`. A repeated \`Idempotency-Key\` returns the first result instead of charging twice.
+
+<!-- document: Runbook -->
+
+1. Look at the error rate of **Create booking** first. Everything else follows it.
+2. If Capacity does not answer, bookings stop by design. Restart Capacity, not this service.
+3. Roll back with the last stage of the release pipeline.
+
+<!-- document: Decision: seats are checked twice -->
+
+The screen shows seats that may be a minute old. The API asks Capacity again before it takes a booking, so two people never pay for the same seat.`);
   p.entity('svc-capacity', 'Capacity', 'cat-service', { attributes: { runtime: 'Go 1.24', owner: 'Core team', repository: 'ferry/capacity', replicas: 2 },
     links: [['rel-reads', 'tbl-seats', {}, 3], ['rel-runs-on', 'inf-cluster']] }, 'Answers one question: is this seat free on this sailing right now?');
   p.entity('svc-notifier', 'Notifier', 'cat-service', { attributes: { runtime: 'Node.js 22', owner: 'Growth team', repository: 'ferry/notifier', replicas: 1, state: 'beta' },

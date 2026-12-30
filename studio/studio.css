@@ -108,6 +108,10 @@ dialog::backdrop{background:#07091080}
   .la-matches{left:0;right:0;width:auto}
   .ls-shell .lk-toast{bottom:80px}
 }
+/* Between two open panels only the icons fit beside the round button. */
+@container main (max-width:345px){
+  .ls-modes .lk-button{gap:0;font-size:0;padding-inline:13px}
+}
 @container main (max-width:365px){
   .ls-tools .lk-button,.ls-tools .lk-icon{min-width:32px;padding:0 4px}
   .ls-dock .ls-name{display:none}

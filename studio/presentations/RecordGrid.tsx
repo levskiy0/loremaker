@@ -115,8 +115,17 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
     catch(e){stage(undefined);warn((e as Error).message);return false}
     finally{setSaving(false)}
   }
+  // A double click may arrive while the cell that was left is still being saved.
+  const later=useRef<Position>(undefined);
+  useEffect(()=>{
+    const at=later.current;
+    if(!at||saving)return;
+    later.current=undefined;
+    if(!editing&&at.row===active.row&&at.column===active.column)begin(at.row,at.column);
+  });
   function begin(row:number,column:number,raw?:string){
     const field=columns[column];
+    if(saving&&raw===undefined){later.current={row,column};return}
     if(!writable||saving||field.computed)return;
     activate({row,column});
     const value=rows[row]?.[field.key];
@@ -219,7 +228,7 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
   }
   const template=columns.filter(c=>!compact||!c.below).map(c=>c.width??'minmax(0,1fr)').join(' ')+(writable?' 30px':'');
   if(!rows.length&&!writable)return null;
-  return <div className="lp-grid" ref={frame} data-compact={compact||undefined} data-saving={saving||undefined}>
+  return <div className="lp-grid" ref={frame} data-compact={compact||undefined} data-saving={saving||undefined} data-writable={writable||undefined}>
     {!!rows.length&&<div role="grid" aria-label={label} aria-rowcount={rows.length+1} ref={grid} style={{'--lp-columns':template} as React.CSSProperties} onPaste={paste}>
       <div role="row" className="lp-head">{columns.filter(c=>!compact||!c.below).map(c=><span role="columnheader" key={c.key} data-align={c.align}>{c.label}</span>)}{writable&&<span/>}</div>
       {visible.map((row,i)=>{
@@ -231,7 +240,7 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
             return <div role="gridcell" key={column.key} data-cell={index+':'+j} data-key={column.key} data-type={column.type} data-align={column.align}
               data-below={compact&&column.below||undefined} data-editing={!!current||undefined} data-empty={row[column.key]===undefined||undefined}
               aria-label={(String(row[columns[0].key]??'New '+noun))+' · '+column.label} tabIndex={current?-1:selected?0:-1}
-              onFocus={e=>{if(e.target!==e.currentTarget)return;refocus.current=undefined;activate({row:index,column:j})}} onClick={()=>{if(!current)begin(index,j)}}
+              onFocus={e=>{if(e.target!==e.currentTarget)return;refocus.current=undefined;activate({row:index,column:j})}} onDoubleClick={()=>{if(!current)begin(index,j)}}
               onKeyDown={e=>keyDown(e,{row:index,column:j})}>
               {current?<><span className="lp-under" aria-hidden="true">{show(column,row)}{'\u200b'}</span>{control(current,column)}</>:show(column,row)}
               {current?.error&&<span role="alert" className="lk-error">{current.error}</span>}

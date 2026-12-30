@@ -330,11 +330,11 @@ samples:
     id: tbl-categories
     name: categories
     category: "@cat-table"
+    description: A category can sit inside another one.
     parent: "@db-market"
     attributes:
       purpose: The shop menu
     order: 3
-    body: A category can sit inside another one.
   - kind: entity
     id: col-categories-id
     name: id
@@ -490,14 +490,13 @@ samples:
     id: tbl-orders
     name: orders
     category: "@cat-table"
+    description: An order never changes its lines after payment. A correction is a new order or a refund.
     parent: "@db-market"
     attributes:
       purpose: One checkout
     order: 6
     mark: star
     body: |-
-      An order never changes its lines after payment. A correction is a new order or a refund.
-
       ```sql
       select status, count(*), sum(total_cents) from orders group by status;
       ```
@@ -701,6 +700,7 @@ samples:
     id: rule-stock
     name: Reserved never exceeds stock
     category: "@cat-rule"
+    description: Two buyers cannot reserve the last item.
     attributes:
       kind: check
       expression: reserved between 0 and on_hand
@@ -712,7 +712,6 @@ samples:
           id: "@tbl-stock"
         weight: 2
         attributes: {}
-    body: Two buyers cannot reserve the last item.
   - kind: entity
     id: rule-email
     name: One account per email
@@ -732,6 +731,7 @@ samples:
     id: rule-price
     name: The price is copied at checkout
     category: "@cat-rule"
+    description: Old orders keep the price the customer saw.
     attributes:
       kind: convention
       expression: order_items.unit_cents = products.price_cents
@@ -743,7 +743,6 @@ samples:
           id: "@col-order-items-unit-cents"
         weight: 2
         attributes: {}
-    body: Old orders keep the price the customer saw.
   - kind: entity
     id: mig-status
     name: Order status as an enum

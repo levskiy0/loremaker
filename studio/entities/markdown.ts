@@ -6,7 +6,10 @@ import {MarkdownManager} from '@tiptap/markdown';
 import type {Node} from '@tiptap/pm/model';
 
 // Only what plain Markdown can hold.
-export const extensions=[StarterKit.configure({underline:false,link:{openOnClick:false,defaultProtocol:'https'}}),TableKit.configure({table:{resizable:false}}),TaskList,TaskItem.configure({nested:true})];
+// Lists and quotes are left with Enter, so only blocks without another way out
+// keep an empty line after them. An added line would move the page.
+const leavable=['bulletList','orderedList','taskList','heading','blockquote'];
+export const extensions=[StarterKit.configure({trailingNode:{notAfter:leavable},underline:false,link:{openOnClick:false,defaultProtocol:'https'}}),TableKit.configure({table:{resizable:false}}),TaskList,TaskItem.configure({nested:true})];
 const manager=new MarkdownManager({extensions}),schema=getSchema(extensions);
 const unix=(source:string)=>source.replace(/\r\n?/g,'\n');
 

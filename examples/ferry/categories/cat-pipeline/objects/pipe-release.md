@@ -4,6 +4,7 @@ kind: entity
 id: pipe-release
 name: Release pipeline
 category: cat-pipeline
+description: A change reaches passengers in about twenty minutes.
 attributes:
   trigger: Merge to main
 relations:
@@ -15,8 +16,6 @@ relations:
     weight: 2
     attributes: {}
 ---
-A change reaches passengers in about twenty minutes.
-
 ## When a release fails
 
 The smoke test runs against one canary replica. If it fails, **Roll back** returns the previous image. Database migrations only add columns, so the old image keeps working.

@@ -4,6 +4,7 @@ kind: entity
 id: loc-port
 name: Port Ember
 category: cat-place
+description: The last harbour that still keeps a fire at night. Everyone here owes somebody a delivery.
 attributes:
   danger: safe
   mood: Warm lamps, cold sea
@@ -25,4 +26,3 @@ relations:
     attributes:
       way: By ship only
 ---
-The last harbour that still keeps a fire at night. Everyone here owes somebody a delivery.

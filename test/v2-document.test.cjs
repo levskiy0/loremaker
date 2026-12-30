@@ -176,3 +176,19 @@ test('reads JSON front matter from the workload without changing the source', as
   assert.equal(Buffer.byteLength(doc.body), 1024);
   assert.deepEqual(bytes, await fs.readFile(path.join(root, relative)));
 });
+
+test('an entity keeps a short description beside its article', () => {
+  const doc = { lore: 2, kind: 'entity', category: 'c', id: 'e', name: 'E', description: 'One line.', body: 'Long' };
+  assert.deepEqual(parseDoc(pathFor(doc), formatDoc(doc)), doc);
+  for (const description of [7, null, ['a'], { text: 'a' }]) {
+    assert.throws(() => formatDoc({ ...doc, description }), { code: 'INVALID_DESCRIPTION' });
+  }
+});
+
+test('a plain opening line becomes the description, anything richer stays an article', () => {
+  const { lead } = require('../core/v2/texts.cjs');
+  assert.deepEqual(lead('Hard metal.\n'), { description: 'Hard metal.', body: '' });
+  assert.deepEqual(lead('Hard metal.\n\nFound deep.\n\n- a'), { description: 'Hard metal.', body: 'Found deep.\n\n- a' });
+  for (const text of ['', '# Title', '- item', 'Two\nlines', 'With `code`', 'A **bold** word', '| a |', '[x](y)', '1. one', '> quote',
+    '<!-- document: A -->', 'a'.repeat(281)]) assert.deepEqual(lead(text), { body: text }, text.slice(0, 20));
+});

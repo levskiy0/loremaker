@@ -268,6 +268,7 @@ samples:
     id: loc-port
     name: Port Ember
     category: "@cat-place"
+    description: The last harbour that still keeps a fire at night. Everyone here owes somebody a delivery.
     attributes:
       danger: safe
       mood: Warm lamps, cold sea
@@ -288,11 +289,11 @@ samples:
         weight: 2
         attributes:
           way: By ship only
-    body: The last harbour that still keeps a fire at night. Everyone here owes somebody a delivery.
   - kind: entity
     id: loc-coast
     name: Cinder Coast
     category: "@cat-place"
+    description: A strip of volcanic sand under the lighthouse. Low tide opens a cave with driftglass.
     attributes:
       danger: risky
       mood: Black sand and gulls
@@ -305,27 +306,27 @@ samples:
         weight: 2
         attributes:
           way: Broken stairs
-    body: A strip of volcanic sand under the lighthouse. Low tide opens a cave with driftglass.
   - kind: entity
     id: loc-lighthouse
     name: Old lighthouse
     category: "@cat-place"
+    description: Dark since the night the Warden took its lens. The first quest ends here.
     attributes:
       danger: risky
       mood: Silent, smells of oil
-    body: Dark since the night the Warden took its lens. The first quest ends here.
   - kind: entity
     id: loc-deep
     name: The Quiet Deep
     category: "@cat-place"
+    description: Ships drift here with their lamps still burning. Reachable once the lighthouse shows the way.
     attributes:
       danger: deadly
       mood: No wind, no echo
-    body: Ships drift here with their lamps still burning. Reachable once the lighthouse shows the way.
   - kind: entity
     id: hero-ash
     name: Ash
     category: "@cat-hero"
+    description: Ash carries parcels nobody else wants to carry. The player.
     mark: star
     attributes:
       role: Courier
@@ -360,13 +361,24 @@ samples:
         weight: 2
         attributes: {}
     body: |-
-      Ash carries parcels nobody else wants to carry. The player.
-
       Ash never lies to Mira, even when a lie would be kinder. Dialogue should keep that rule.
+
+      <!-- document: Voice -->
+
+      Short sentences. Ash answers a question with a question when money is involved.
+
+      - "Parcels don't ask. Neither do I."
+      - "The sea is cheaper than the road. Usually."
+
+      <!-- document: Open questions -->
+
+      - [ ] Who taught Ash to sail?
+      - [x] Does Ash keep the lens at the end? Only on the bright path.
   - kind: entity
     id: npc-mira
     name: Mira Holt
     category: "@cat-character"
+    description: Built the lens of the old lighthouse. Teaches Ash to read light.
     attributes:
       role: Lampwright
       height: 164
@@ -390,11 +402,11 @@ samples:
         weight: 2
         attributes:
           how: Former partner
-    body: Built the lens of the old lighthouse. Teaches Ash to read light.
   - kind: entity
     id: npc-warden
     name: The Warden
     category: "@cat-character"
+    description: Not evil. His crew followed the light into the Deep and never came back, so he put the light out.
     mark: skull
     attributes:
       role: Keeper of the Quiet Deep
@@ -418,11 +430,11 @@ samples:
           id: "@itm-lens"
         weight: 3
         attributes: {}
-    body: Not evil. His crew followed the light into the Deep and never came back, so he put the light out.
   - kind: entity
     id: npc-tam
     name: Tam
     category: "@cat-character"
+    description: Owns the Kestrel and lends it with a long list of rules.
     attributes:
       role: Ferryman
       height: 181
@@ -446,7 +458,6 @@ samples:
         weight: 2
         attributes:
           how: Lent the ship
-    body: Owns the Kestrel and lends it with a long list of rules.
   - kind: entity
     id: mat-driftglass
     name: Driftglass
@@ -461,53 +472,53 @@ samples:
     id: mat-brass
     name: Brass
     category: "@cat-material"
+    description: Salvaged from ship fittings.
     attributes:
       rarity: common
       found:
         project: "@project"
         id: "@loc-port"
-    body: Salvaged from ship fittings.
   - kind: entity
     id: mat-deepsalt
     name: Deepsalt
     category: "@cat-material"
+    description: Only forms where nothing moves. Makes any lamp burn cold and blue.
     attributes:
       rarity: unique
       found:
         project: "@project"
         id: "@loc-deep"
-    body: Only forms where nothing moves. Makes any lamp burn cold and blue.
   - kind: entity
     id: itm-lantern
     name: Courier lantern
     category: "@cat-item"
+    description: The first tool. Every puzzle in the demo can be solved with it.
     attributes:
       material:
         project: "@project"
         id: "@mat-brass"
       price: 15
       effect: Shows hidden footprints
-    body: The first tool. Every puzzle in the demo can be solved with it.
   - kind: entity
     id: itm-lens
     name: Lighthouse lens
     category: "@cat-item"
+    description: The object both quests are about.
     mark: key-round
     attributes:
       material:
         project: "@project"
         id: "@mat-driftglass"
       effect: Lights the way to the Quiet Deep
-    body: The object both quests are about.
   - kind: entity
     id: itm-rope
     name: Tarred rope
     category: "@cat-item"
+    description: Sold by Tam.
     attributes:
       material: Hemp and tar
       price: 4
       effect: Opens the cliff shortcut
-    body: Sold by Tam.
   - kind: entity
     id: ship-kestrel
     name: Kestrel

@@ -14,7 +14,12 @@ import {useWorkspace} from './data';
 export function NameEdit({save,...props}:{value:string,save:Save,open?:number,buttonRef?:ReactRef<HTMLElement>}){
   return <Heading label="Entity name" commit={(before,next)=>save(doc=>replaced(doc,'name',before,next))} {...props}/>;
 }
-export function Heading({value,label,commit:write,open,buttonRef}:{value:string,label:string,commit:(before:string,next:string)=>Promise<unknown>,open?:number,buttonRef?:ReactRef<HTMLElement>}){
+// What the record is, in a sentence or two. A longer text has its own place.
+export function DescriptionEdit({value,save}:{value:string,save:Save}){
+  return <Heading optional label="Description" placeholder="Add a description…" value={value}
+    commit={(before,next)=>save(doc=>replaced(doc,'description',before||undefined,next||undefined))}/>;
+}
+export function Heading({value,label,commit:write,open,buttonRef,optional,placeholder}:{optional?:boolean,placeholder?:string,value:string,label:string,commit:(before:string,next:string)=>Promise<unknown>,open?:number,buttonRef?:ReactRef<HTMLElement>}){
   const [shown,run]=useAhead(value);
   const [dirty,mark]=useState(false);
   const [error,warn]=useState('');
@@ -31,8 +36,8 @@ export function Heading({value,label,commit:write,open,buttonRef}:{value:string,
     if(next===undefined)return;
     hold(token.current,false);
     typed.current=undefined;
-    if(!quiet){warn('');mark(false);if(!next)put(shown)}
-    if(!next||next===started.current)return;
+    if(!quiet){warn('');mark(false);if(!next&&!optional)put(shown)}
+    if(!next&&!optional||next===started.current)return;
     run(next,()=>write(started.current,next)).catch((e:Error)=>{
       if(quiet)notice('Not saved. '+e.message);else{typed.current=next;hold(token.current,true);mark(true);put(next);warn(e.message)}
     });
@@ -41,9 +46,9 @@ export function Heading({value,label,commit:write,open,buttonRef}:{value:string,
   latest.current=commit;
   // Selecting another record can remove the heading before it loses focus.
   useEffect(()=>()=>latest.current(true),[]);
-  return <div className="ld-name"><h2 aria-label={shown}><div className="ld-text" contentEditable="plaintext-only" suppressContentEditableWarning role="textbox" aria-label={label} aria-invalid={!!error||undefined} spellCheck={false}
+  const text=<div className="ld-text" data-placeholder={placeholder} contentEditable="plaintext-only" suppressContentEditableWarning role="textbox" aria-label={label} aria-invalid={!!error||undefined} spellCheck={false}
     ref={node=>{field.current=node;if(typeof buttonRef==='function')buttonRef(node);else if(buttonRef)buttonRef.current=node}}
-    onInput={e=>{if(typed.current===undefined)started.current=shown;typed.current=e.currentTarget.textContent??'';hold(token.current,true);mark(true)}}
+    onInput={e=>{if(!e.currentTarget.textContent)e.currentTarget.replaceChildren();if(typed.current===undefined)started.current=shown;typed.current=e.currentTarget.textContent??'';hold(token.current,true);mark(true)}}
     onPaste={e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain').replace(/\s+/g,' '))}}
     onBlur={()=>commit()} onKeyDown={e=>{
       if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();commit()}
@@ -53,7 +58,8 @@ export function Heading({value,label,commit:write,open,buttonRef}:{value:string,
         if(typed.current===undefined)e.currentTarget.blur();
         else{typed.current=undefined;hold(token.current,false);warn('');mark(false);put(shown)}
       }
-    }}/></h2>{error&&<p role="alert" className="lk-error">{error}</p>}</div>;
+    }}/>;
+  return <div className={optional?'ld-lead':'ld-name'}>{optional?text:<h2 aria-label={shown}>{text}</h2>}{error&&<p role="alert" className="lk-error">{error}</p>}</div>;
 }
 
 // The Markdown itself, for those who want it and for text the editor cannot keep.

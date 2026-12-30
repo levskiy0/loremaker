@@ -58,33 +58,30 @@ async function holdPreview({app,page}:Studio){
   return {wait:()=>expect.poll(()=>waiting).toBe(true),release:gate.resolve};
 }
 
-for(const kind of ['name','paste']){
-  test('SQL Tab cannot replace a pending '+kind+' draft',async({fixture})=>{
-    const {page,root}=fixture;
-    const {grid,button}=await prepare(fixture);
-    const type=grid.getByRole('combobox',{name:'Type for Part'});
-    const name=grid.getByRole('textbox',{name:'Name',exact:true});
-    const paste=page.getByLabel('Pasted rows');
-    if(kind==='name'){
-      await grid.getByRole('gridcell',{name:'Part · Name'}).click();
-      await name.fill('Rename Ω');
-    }else{
-      await button('Paste rows').click();
-      await paste.fill('New row');
-    }
-    await type.fill('INTEGER');
-    await type.press('Tab');
-    await expect(type).toHaveAccessibleDescription('Finish the active edit.');
-    await expect(kind==='name'?name:paste).toHaveValue(kind==='name'?'Rename Ω':'New row');
-    await expect(button('Save')).toHaveCount(kind==='name'?1:0);
-    expect((await read(root,'categories/parts/objects/part.md')).attributes.syntax).toBe('BIGINT');
-  });
-}
+test('a double click on another cell saves the typed name first, then opens that cell',async({fixture})=>{
+  const {root}=fixture,{grid}=await prepare(fixture);
+  await grid.getByRole('gridcell',{name:'Part · Name'}).dblclick();
+  await grid.getByRole('textbox',{name:'Name',exact:true}).fill('Rename Ω');
+  await grid.getByRole('gridcell',{name:/ · (Format|Type|Syntax)$/}).dblclick();
+  await expect(grid.getByRole('combobox',{name:'Type for Rename Ω'})).toBeFocused();
+  const saved=(await read(root,'categories/parts/objects/part.md'));
+  expect([saved.name,saved.attributes.syntax]).toEqual(['Rename Ω','BIGINT']);
+});
+
+test('cells stay closed while pasted rows wait for a decision',async({fixture})=>{
+  const {page,root}=fixture,{grid,button}=await prepare(fixture);
+  await button('Paste rows').click();
+  await page.getByLabel('Pasted rows').fill('New row');
+  await grid.getByRole('gridcell',{name:/ · (Format|Type|Syntax)$/}).dblclick();
+  await expect(grid.getByRole('combobox',{name:'Type for Part'})).toHaveCount(0);
+  await expect(page.getByLabel('Pasted rows')).toHaveValue('New row');
+  expect((await read(root,'categories/parts/objects/part.md')).attributes.syntax).toBe('BIGINT');
+});
 
 test('an in-flight name save rejects typing and Escape until its receipt arrives',async({fixture})=>{
   const {page,root}=fixture;
   const {grid,button}=await prepare(fixture);
-  await grid.getByRole('gridcell',{name:'Part · Name'}).click();
+  await grid.getByRole('gridcell',{name:'Part · Name'}).dblclick();
   const name=grid.getByRole('textbox',{name:'Name',exact:true});
   await name.fill('Renamed Ω');
   const gate=await holdPreview(fixture);

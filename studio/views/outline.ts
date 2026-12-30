@@ -40,8 +40,11 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
   const found=useKept(counts?.data,project,counts?.error);
   const names=useRequest(byFolder?{type:'definitions',kind:'category',limit:100}:undefined);
   const definitions=useKept(names?.data,project,names?.error);
-  const folders=useMemo(()=>found&&(definitions||names?.error)?
-    folderTree(definitions?.items??[],new Map(found.items.map(item=>[item.category,item.total]))):undefined,[found,definitions,!!names?.error]);
+  // An answer that is about to be asked again is not a missing name. Folders
+  // drawn too early would move under the pointer when their names arrive.
+  const nameless=!!names?.error&&!passing(names.error);
+  const folders=useMemo(()=>found&&(definitions||nameless)?
+    folderTree(definitions?.items??[],new Map(found.items.map(item=>[item.category,item.total]))):undefined,[found,definitions,nameless]);
   const open=current.open??new Set(folders?firstOpen(folders).map(folderKey):[]);
   const [branches,setBranches]=useState<Map<string,Branch>>(new Map());
   const live=useRef(branches);live.current=branches;

@@ -4,6 +4,7 @@ kind: entity
 id: pay-02
 name: February
 category: cat-pay
+description: The sum of all five salaries in the staffing table.
 order: 1
 attributes:
   from: 2026-02-01
@@ -11,4 +12,3 @@ attributes:
   state: paid
   total: "14300.00"
 ---
-The sum of all five salaries in the staffing table.

@@ -7,7 +7,9 @@
 .lp-grid .lp-head>span{padding:6px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lp-grid [data-align=end]{text-align:right;font-variant-numeric:tabular-nums}
 .lp-grid [role=gridcell]{padding:7px 10px;min-width:0;overflow-wrap:anywhere;border-radius:5px;color:var(--lk-secondary);cursor:default}
-.lp-grid [role=gridcell][tabindex]{cursor:text}
+.lp-grid [role=gridcell][tabindex]{touch-action:manipulation}
+.lp-grid[data-writable] [role=gridcell][tabindex]{user-select:none;-webkit-user-select:none}
+.lp-grid [role=gridcell][tabindex]:focus{background:var(--lk-cell)}
 .lp-grid [data-type=boolean][tabindex],.lp-grid [data-type=enum][tabindex]{cursor:pointer}
 .lp-grid [role=gridcell]:first-child{color:var(--lk-text)}
 .lp-grid [role=gridcell]:focus-visible{outline:2px solid var(--lk-focus);outline-offset:-2px}

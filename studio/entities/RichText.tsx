@@ -48,6 +48,8 @@ function Surface({text,label,placeholder,editable,full,start,save,typed}:Props &
       // A very long article is read out when typing pauses.
       if(origin.current.length<20_000)put();else{clearTimeout(wait.current);wait.current=setTimeout(put,300)}
     },
+    // The empty line after a table or code is there from the start.
+    onCreate:({editor})=>editor.view.dispatch(editor.state.tr.setMeta('addToHistory',false)),
     onFocus:()=>focus(true),onBlur:()=>{focus(false);collect.current();void flush.current()}});
   const flush=useRef(staged.flush);
   flush.current=staged.flush;

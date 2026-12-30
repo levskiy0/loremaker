@@ -4,6 +4,7 @@ kind: entity
 id: svc-capacity
 name: Capacity
 category: cat-service
+description: "Answers one question: is this seat free on this sailing right now?"
 attributes:
   runtime: Go 1.24
   owner: Core team
@@ -25,4 +26,3 @@ relations:
     weight: 2
     attributes: {}
 ---
-Answers one question: is this seat free on this sailing right now?

@@ -111,6 +111,9 @@ function checkHeader(header) {
   if ((header.kind === 'entity' || header.kind === 'category') && !optional(header.asset, isAsset)) {
     fail('INVALID_ASSET', 'Expected a collection ID and an asset ID');
   }
+  if (header.kind === 'entity' && !optional(header.description, value => typeof value === 'string')) {
+    fail('INVALID_DESCRIPTION', 'Expected a short text');
+  }
   return pathFor(header);
 }
 

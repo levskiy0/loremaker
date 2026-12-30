@@ -479,6 +479,7 @@ samples:
     id: scr-my-trips
     name: My trips
     category: "@cat-screen"
+    description: Shows one booking and lets the passenger cancel it before boarding.
     attributes:
       route: /trips/:id
     relations:
@@ -498,11 +499,11 @@ samples:
         weight: 2
         attributes:
           why: Cancel button
-    body: Shows one booking and lets the passenger cancel it before boarding.
   - kind: entity
     id: svc-booking
     name: Booking API
     category: "@cat-service"
+    description: Checks availability, reserves a seat and manages a passenger's booking.
     attributes:
       runtime: Node.js 22
       owner: Core team
@@ -540,8 +541,6 @@ samples:
         weight: 2
         attributes: {}
     body: |-
-      Checks availability, reserves a seat and manages a passenger's booking.
-
       ## Boundaries
 
       The API owns bookings. It never edits sailings, which come from the timetable import. Payment data stays with the provider: only the payment reference is stored.
@@ -549,10 +548,21 @@ samples:
       ## Failure behaviour
 
       A timeout from Capacity returns `503`. A repeated `Idempotency-Key` returns the first result instead of charging twice.
+
+      <!-- document: Runbook -->
+
+      1. Look at the error rate of **Create booking** first. Everything else follows it.
+      2. If Capacity does not answer, bookings stop by design. Restart Capacity, not this service.
+      3. Roll back with the last stage of the release pipeline.
+
+      <!-- document: Decision: seats are checked twice -->
+
+      The screen shows seats that may be a minute old. The API asks Capacity again before it takes a booking, so two people never pay for the same seat.
   - kind: entity
     id: svc-capacity
     name: Capacity
     category: "@cat-service"
+    description: "Answers one question: is this seat free on this sailing right now?"
     attributes:
       runtime: Go 1.24
       owner: Core team
@@ -573,11 +583,11 @@ samples:
           id: "@inf-cluster"
         weight: 2
         attributes: {}
-    body: "Answers one question: is this seat free on this sailing right now?"
   - kind: entity
     id: svc-notifier
     name: Notifier
     category: "@cat-service"
+    description: Sends tickets and delay notices by email. Losing it never blocks a booking.
     attributes:
       runtime: Node.js 22
       owner: Growth team
@@ -599,11 +609,11 @@ samples:
           id: "@inf-cluster"
         weight: 2
         attributes: {}
-    body: Sends tickets and delay notices by email. Losing it never blocks a booking.
   - kind: entity
     id: api-availability
     name: Check availability
     category: "@cat-endpoint"
+    description: Lists open seats on a sailing. Availability can change before checkout.
     parent: "@svc-booking"
     order: 1
     attributes:
@@ -694,11 +704,11 @@ samples:
           id: "@col-sailings-id"
         weight: 2
         attributes: {}
-    body: Lists open seats on a sailing. Availability can change before checkout.
   - kind: entity
     id: api-create-booking
     name: Create booking
     category: "@cat-endpoint"
+    description: Reserves one seat for the signed-in passenger and charges the card. Reuse the same key when retrying an identical request.
     parent: "@svc-booking"
     order: 2
     attributes:
@@ -839,11 +849,11 @@ samples:
           id: "@col-bookings-seat-id"
         weight: 2
         attributes: {}
-    body: Reserves one seat for the signed-in passenger and charges the card. Reuse the same key when retrying an identical request.
   - kind: entity
     id: api-read-booking
     name: Get booking
     category: "@cat-endpoint"
+    description: Looks up the booking and its current seat.
     parent: "@svc-booking"
     order: 3
     attributes:
@@ -931,11 +941,11 @@ samples:
           id: "@col-bookings-id"
         weight: 2
         attributes: {}
-    body: Looks up the booking and its current seat.
   - kind: entity
     id: api-cancel-booking
     name: Cancel booking
     category: "@cat-endpoint"
+    description: Releases the seat before boarding. Repeating a successful cancellation returns 204 again.
     parent: "@svc-booking"
     order: 4
     attributes:
@@ -1007,11 +1017,11 @@ samples:
           id: "@col-bookings-status"
         weight: 2
         attributes: {}
-    body: Releases the seat before boarding. Repeating a successful cancellation returns 204 again.
   - kind: entity
     id: api-health
     name: Health check
     category: "@cat-endpoint"
+    description: Used by the load balancer. The response format is not documented yet.
     parent: "@svc-booking"
     order: 5
     attributes:
@@ -1021,11 +1031,11 @@ samples:
       responses:
         - status: 200
           title: OK
-    body: Used by the load balancer. The response format is not documented yet.
   - kind: entity
     id: db-bookings
     name: Bookings DB
     category: "@cat-database"
+    description: One schema, five tables. Every table except the timetable import is written only by Booking API.
     attributes:
       engine: PostgreSQL 17
       host: bookings.internal
@@ -1037,7 +1047,6 @@ samples:
           id: "@inf-database"
         weight: 2
         attributes: {}
-    body: One schema, five tables. Every table except the timetable import is written only by Booking API.
   - kind: entity
     id: tbl-passengers
     name: passengers
@@ -1339,11 +1348,11 @@ samples:
     id: inf-region
     name: Production
     category: "@cat-infrastructure"
+    description: Everything a passenger touches. Staging mirrors it with one replica of each service.
     attributes:
       product: Cloud project
       region: eu-north
       size: 1 region
-    body: Everything a passenger touches. Staging mirrors it with one replica of each service.
   - kind: entity
     id: inf-balancer
     name: Load balancer
@@ -1386,6 +1395,7 @@ samples:
     id: pipe-release
     name: Release pipeline
     category: "@cat-pipeline"
+    description: A change reaches passengers in about twenty minutes.
     attributes:
       trigger: Merge to main
     relations:
@@ -1397,8 +1407,6 @@ samples:
         weight: 2
         attributes: {}
     body: |-
-      A change reaches passengers in about twenty minutes.
-
       ## When a release fails
 
       The smoke test runs against one canary replica. If it fails, **Roll back** returns the previous image. Database migrations only add columns, so the old image keeps working.

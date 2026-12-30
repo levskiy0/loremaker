@@ -4,6 +4,7 @@ kind: entity
 id: api-create-booking
 name: Create booking
 category: cat-endpoint
+description: Reserves one seat for the signed-in passenger and charges the card. Reuse the same key when retrying an identical request.
 parent: svc-booking
 order: 2
 attributes:
@@ -145,4 +146,3 @@ relations:
     weight: 2
     attributes: {}
 ---
-Reserves one seat for the signed-in passenger and charges the card. Reuse the same key when retrying an identical request.

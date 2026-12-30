@@ -4,6 +4,7 @@ kind: entity
 id: api-read-booking
 name: Get booking
 category: cat-endpoint
+description: Looks up the booking and its current seat.
 parent: svc-booking
 order: 3
 attributes:
@@ -92,4 +93,3 @@ relations:
     weight: 2
     attributes: {}
 ---
-Looks up the booking and its current seat.

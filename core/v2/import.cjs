@@ -4,6 +4,7 @@ const path = require('node:path');
 const Lore = require('../../prototype/lore.js');
 const { readProject, projectRoot } = require('../project.cjs');
 const { manifest, pathFor, parseDoc, isSafeKey } = require('./document.cjs');
+const { lead } = require('./texts.cjs');
 const { previewPatch } = require('./patch.cjs');
 const { commitPatch, revisionFor } = require('./commit.cjs');
 const { read, sha, fingerprint, writeNew, conflict, receiptFor } = require('./recovery.cjs');
@@ -180,7 +181,7 @@ function convert(model) {
     if (o.symbol) obj.symbol = o.symbol;
     obj.tags = Lore.tags(o.tags);
     obj.legacy.tags = o.tags;
-    obj.body = o.description;
+    Object.assign(obj, o.history ? { body: o.description } : lead(o.description));
     if (o.history) {
       obj.legacy.descriptionLength = o.description.length;
       obj.body += '\n\n## History\n\n' + o.history;

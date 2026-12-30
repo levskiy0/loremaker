@@ -79,6 +79,7 @@ export function SchemaGraph({id}:{id?:string}){
     <Diagram label="Data model" nodes={boxes} edges={lines} selected={picked} onSelect={pick} movable={project+'/'+(id??'')} lead={84} onMenu={(id,at)=>openMenu({id,...at})}>
       {!nodes.length&&<div className="lp-note"><h2>{data.nodes.length?'Everything is hidden':'No definitions yet'}</h2>
         <p>{data.nodes.length?'Choose what to show with the filter on the left.':'Categories, their fields and data types appear here.'}</p></div>}
+      <h1 className="lk-hidden">Data model</h1>
       <div className="la-stats"><span>{count(nodes.length,'definition')} · {count(edges.length,'link')}</span></div>
     </Diagram>
     <div className="la-rail" role="toolbar" aria-label="Board tools">

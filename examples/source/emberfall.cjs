@@ -48,7 +48,19 @@ Open **The dark lighthouse** and press **Try it** to play the quest as text. The
     links: [['rel-lives', 'loc-port'], ['rel-knows', 'npc-mira', { how: 'Apprentice' }, 3], ['rel-carries', 'itm-lantern', {}, 2]] },
     `Ash carries parcels nobody else wants to carry. The player.
 
-Ash never lies to Mira, even when a lie would be kinder. Dialogue should keep that rule.`);
+Ash never lies to Mira, even when a lie would be kinder. Dialogue should keep that rule.
+
+<!-- document: Voice -->
+
+Short sentences. Ash answers a question with a question when money is involved.
+
+- "Parcels don't ask. Neither do I."
+- "The sea is cheaper than the road. Usually."
+
+<!-- document: Open questions -->
+
+- [ ] Who taught Ash to sail?
+- [x] Does Ash keep the lens at the end? Only on the bright path.`);
   p.entity('npc-mira', 'Mira Holt', 'cat-character', { attributes: { role: 'Lampwright', height: 164, wants: 'The lighthouse lit again', home: p.ref('loc-port') },
     links: [['rel-lives', 'loc-port'], ['rel-knows', 'npc-warden', { how: 'Former partner' }, 2]] }, 'Built the lens of the old lighthouse. Teaches Ash to read light.');
   p.entity('npc-warden', 'The Warden', 'cat-character', { mark: 'skull', attributes: { role: 'Keeper of the Quiet Deep', height: 198, wants: 'Nobody else to follow the light', home: p.ref('loc-deep') },

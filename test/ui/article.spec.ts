@@ -12,29 +12,30 @@ async function setup({page,root}:{page:Page,root:string},body:string){
   return {put,port:docs[1],saved:async(id='port')=>(await stored(root,docs.find(doc=>doc.id===id) as {id:string})).body as string};
 }
 const description=(page:Page)=>page.getByRole('textbox',{name:'Description'});
+const inPanel=(page:Page)=>page.getByRole('complementary',{name:'Inspector'}).getByRole('textbox',{name:'Article'});
 const article=(page:Page)=>page.getByRole('article').getByRole('textbox',{name:'Article'});
 
-test('the description is written where it is read and saved as Markdown',async({fixture})=>{
+test('the article is written where it is read and saved as Markdown',async({fixture})=>{
   const {page}=fixture,{saved}=await setup(fixture,'* old\n* list\n\nLast line');
-  await expect(description(page).getByRole('listitem')).toHaveText(['old','list']);
-  const top=(await description(page).boundingBox())!;
-  await description(page).getByText('Last line').click();
+  await expect(inPanel(page).getByRole('listitem')).toHaveText(['old','list']);
+  const top=(await inPanel(page).boundingBox())!;
+  await inPanel(page).getByText('Last line').click();
   // Nothing moves when the caret appears.
-  expect((await description(page).boundingBox())!).toEqual(top);
+  expect((await inPanel(page).boundingBox())!).toEqual(top);
   await page.keyboard.press('End');
   await page.keyboard.type(' of the **strong** port, 5 < 6');
   await page.keyboard.press('Enter');
   await page.keyboard.type('## Tides');
-  await expect(description(page).getByRole('heading',{name:'Tides'})).toBeVisible();
+  await expect(inPanel(page).getByRole('heading',{name:'Tides'})).toBeVisible();
   await page.keyboard.press('Escape');
   await expect.poll(()=>saved()).toBe('* old\n* list\n\nLast line of the **strong** port, 5 < 6\n\n## Tides');
   await page.getByRole('button',{name:'Undo last change'}).click();
-  await expect(description(page)).not.toContainText('Tides');
+  await expect(inPanel(page)).not.toContainText('Tides');
   await expect.poll(()=>saved()).toBe('* old\n* list\n\nLast line');
 });
 test('selected words get their format from the bar beside them',async({fixture})=>{
   const {page}=fixture,{saved}=await setup(fixture,'Quiet port');
-  await description(page).getByText('Quiet port').dblclick({position:{x:10,y:10}});
+  await inPanel(page).getByText('Quiet port').dblclick({position:{x:10,y:10}});
   const bar=page.getByRole('toolbar',{name:'Formatting'});
   await expect(bar).toBeInViewport({ratio:1});
   await bar.getByRole('button',{name:'Bold'}).click();
@@ -74,15 +75,15 @@ test('the article has a contents list, tables and tools that keep the text in pl
 });
 test('an outside change shows up, and never replaces words being typed',async({fixture})=>{
   const {page}=fixture,{put,port,saved}=await setup(fixture,'First');
-  await expect(description(page)).toHaveText('First');
+  await expect(inPanel(page)).toHaveText('First');
   await put({...port,body:'From the agent'});
-  await expect(description(page)).toHaveText('From the agent');
-  await description(page).click();
+  await expect(inPanel(page)).toHaveText('From the agent');
+  await inPanel(page).click();
   await page.keyboard.press('End');
   await page.keyboard.type(', mine');
   await put({...port,body:'Agent again'});
   await expect(page.getByRole('alert')).toContainText('changed somewhere else',{timeout:9000});
-  await expect(description(page)).toHaveText('From the agent, mine');
+  await expect(inPanel(page)).toHaveText('From the agent, mine');
   expect(await saved()).toBe('Agent again');
   await page.getByRole('button',{name:'Keep mine'}).click();
   await expect.poll(()=>saved()).toBe('From the agent, mine');
@@ -90,10 +91,10 @@ test('an outside change shows up, and never replaces words being typed',async({f
 test('text the editor cannot keep opens as its source and is saved exactly',async({fixture})=>{
   const {page}=fixture,body='![map](assets/map.png)\n\n<!-- agent: keep -->\n\nText',{saved}=await setup(fixture,body);
   await page.locator('.ld-reading').click();
-  await expect(description(page)).toHaveValue(body);
-  await description(page).fill(body+' more');
+  await expect(inPanel(page)).toHaveValue(body);
+  await inPanel(page).fill(body+' more');
   await page.getByRole('treeitem',{name:'Reef'}).click();
-  await expect(description(page)).toHaveText('Glass.');
+  await expect(inPanel(page)).toHaveText('Glass.');
   await expect.poll(()=>saved()).toBe(body+' more');
   expect(await saved('reef')).toBe('Glass.');
 });
@@ -110,7 +111,7 @@ test('a text keeps its place when the editor takes over from the plain one',asyn
       const look=()=>{
         for(const node of document.querySelectorAll('.ld-reading,.lrt-text')){
           const first=node.querySelector('p')?.getBoundingClientRect(),all=node.getBoundingClientRect();
-          const next=(node.closest('.le-intro')??node).nextElementSibling?.getBoundingClientRect();
+          const next=(node.closest('.li-section')??node).nextElementSibling?.getBoundingClientRect();
           if(!first||!all.height)continue;
           const place=[first.left,first.top-(node.parentElement!.getBoundingClientRect().top),first.width,first.height,next?next.top-node.parentElement!.getBoundingClientRect().top:0].map(Math.round).join();
           const list=seen[document.querySelector('.ls-shell')!.getAttribute('data-view')!]??=[];
@@ -121,10 +122,114 @@ test('a text keeps its place when the editor takes over from the plain one',asyn
       };
       look();
     });
-    await visit(page,'Адмирал Роан',view);
+    await visit(page,'Ключ отлива',view);
     await expect(page.locator('.lrt-text').first()).toBeVisible();
     await page.waitForTimeout(500);
     const places=await page.evaluate(()=>(window as any).places() as Record<string,string[]>);
     for(const [name,list] of Object.entries(places))expect(new Set(list.map(row=>row.split(' ')[1])).size,name+' '+list.join(' | ')).toBe(1);
   }
+});
+
+test('a record opens with a short description, and longer texts are there only when wanted',async({fixture})=>{
+  const {page,root}=fixture,{saved}=await setup(fixture,'');
+  const read=async()=>await stored(root,{kind:'entity',id:'port',category:'places'} as {id:string}) as Doc;
+  await expect(description(page)).toBeVisible();
+  await expect(page.getByRole('region',{name:'Article'})).toHaveCount(0);
+  const box=(await description(page).boundingBox())!;
+  await description(page).click();
+  await page.keyboard.type('A quiet harbour');
+  // The caret, the first letters and saving move nothing.
+  expect((await description(page).boundingBox())!).toEqual(box);
+  await page.keyboard.press('Enter');
+  await expect.poll(async()=>(await read()).description).toBe('A quiet harbour');
+  expect(await saved()).toBe('');
+  await description(page).fill('');await page.keyboard.press('Enter');
+  await expect.poll(async()=>'description' in await read()).toBe(false);
+  await page.getByRole('button',{name:'Undo last change'}).click();
+  await expect(description(page)).toHaveText('A quiet harbour');
+  // Esc takes back what was typed.
+  await description(page).click();await page.keyboard.press('End');await page.keyboard.type(' no');await page.keyboard.press('Escape');
+  await expect(description(page)).toHaveText('A quiet harbour');
+  // The article starts where the person asked for it, ready for typing.
+  await page.getByRole('button',{name:'Article',exact:true}).click();
+  await expect(inPanel(page)).toBeFocused();
+  await page.keyboard.type('Long story');
+  await page.keyboard.press('Escape');
+  await expect.poll(()=>saved()).toBe('Long story');
+  await page.getByRole('button',{name:'Open in Wiki'}).click();
+  await expect(description(page)).toHaveText('A quiet harbour');
+  await expect(article(page)).toHaveText('Long story');
+  // The buttons of the page never cover the words, on a phone either.
+  for(const width of [1280,390]){
+    await page.setViewportSize({width,height:844});
+    const tools=(await page.locator('.la-article .li-actions').boundingBox())!;
+    for(const item of [description(page),page.getByRole('textbox',{name:'Entity name'})])expect((await item.boundingBox())!.y).toBeGreaterThanOrEqual(tools.y+tools.height-3);
+  }
+});
+test('documents are added to a record, named, written, moved and deleted',async({fixture})=>{
+  const {page}=fixture,{saved}=await setup(fixture,'Story');
+  await page.getByRole('button',{name:'Open in Wiki'}).click();
+  const wiki=page.getByRole('article'),titles=()=>wiki.locator('section.la-prose h3').allTextContents();
+  await wiki.getByRole('button',{name:'Document',exact:true}).click();
+  await expect(page.getByRole('textbox',{name:'Document name'})).toBeFocused();
+  await page.keyboard.type('Tides');await page.keyboard.press('Enter');
+  // The name is given, the text comes next without another click.
+  const tides=wiki.getByRole('textbox',{name:'Tides'});
+  await expect(tides).toBeFocused();
+  await page.keyboard.type('High at noon ');
+  await expect.poll(()=>saved()).toBe('Story\n\n<!-- document: Tides -->\n\nHigh at noon\n');
+  // A pause saves the text, and typing goes on from the same place.
+  await page.waitForTimeout(400);
+  await page.keyboard.type('and midnight');
+  await page.keyboard.press('Escape');
+  await expect.poll(()=>saved()).toBe('Story\n\n<!-- document: Tides -->\n\nHigh at noon and midnight\n');
+  await wiki.getByRole('button',{name:'Document',exact:true}).dblclick();
+  await expect(page.getByRole('textbox',{name:'Document name'})).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(wiki.getByRole('textbox',{name:'Document',exact:true})).toBeFocused();
+  await page.keyboard.press('Escape');
+  expect(await titles()).toEqual(['Article','Tides','Document']);
+  const act=async(name:string,item:string)=>{await wiki.getByRole('button',{name:'Actions for '+name}).click();await page.getByRole('menuitem',{name:item}).click()};
+  await act('Document','Move up');
+  await expect.poll(titles).toEqual(['Article','Document','Tides']);
+  // A taken name gets a number, so two documents are never mixed up.
+  await act('Document','Rename');await page.keyboard.type('tides');await page.keyboard.press('Enter');
+  await expect.poll(titles).toEqual(['Article','tides 2','Tides']);
+  await act('tides 2','Delete');
+  await expect.poll(titles).toEqual(['Article','Tides']);
+  await page.getByRole('button',{name:'Undo last change'}).click();
+  await expect.poll(titles).toEqual(['Article','tides 2','Tides']);
+  await expect(article(page)).toHaveText('Story');
+  // The side panel shows the same documents folded, and opens them in place.
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph'}).click();
+  const panel=page.getByRole('complementary',{name:'Inspector'});
+  await expect(panel.getByRole('button',{name:'Tides',exact:true})).toHaveAttribute('aria-expanded','false');
+  await panel.getByRole('button',{name:'Tides',exact:true}).click();
+  await panel.getByRole('textbox',{name:'Tides',exact:true}).click();
+  await page.keyboard.press('End');await page.keyboard.type('!');await page.keyboard.press('Escape');
+  await expect.poll(()=>saved()).toContain('High at noon and midnight!');
+  expect(await saved()).toMatch(/^Story\n\n<!-- document: tides 2 -->\n/);
+});
+test('a very long article keeps its documents within reach',async({fixture})=>{
+  const long='Word and word again.\n\n'.repeat(5000).trim(),{page}=fixture,{saved}=await setup(fixture,long+'\n\n<!-- document: Notes -->\n\nShort\n');
+  const panel=page.getByRole('complementary',{name:'Inspector'});
+  await panel.getByRole('button',{name:'Notes',exact:true}).click();
+  await panel.getByRole('textbox',{name:'Notes'}).click();
+  await page.keyboard.press('End');await page.keyboard.type(' one');await page.keyboard.press('Escape');
+  await expect.poll(async()=>(await saved()).slice(long.length)).toBe('\n\n<!-- document: Notes -->\n\nShort one\n');
+  expect((await saved()).startsWith(long)).toBe(true);
+});
+
+test('an article keeps its height when it becomes editable and is clicked',async({example})=>{
+  const {page}=await example('emberfall');
+  await visit(page,'Ash','Wiki');
+  const tiptap=page.getByRole('article').getByRole('textbox',{name:'Voice'}),height=async()=>(await tiptap.boundingBox())!.height;
+  // A list at the end gets no empty line below it, before or after a click.
+  await expect(tiptap.locator('>:last-child')).toHaveJSProperty('tagName','UL');
+  const before=await height();
+  await tiptap.locator('li').last().click();
+  await expect(tiptap).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  expect(await height()).toBe(before);
+  await expect(tiptap.locator('>:last-child')).toHaveJSProperty('tagName','UL');
 });

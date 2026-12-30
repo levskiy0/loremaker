@@ -1,3 +1,4 @@
+const { lead } = require('../../core/v2/texts.cjs');
 // Shared vocabulary for the bundled examples. A presentation binds a layout to
 // field keys, so renaming a category or a field label never changes the page.
 const text = (key, name, more) => ({ key, name, type: 'text', ...more });
@@ -24,11 +25,16 @@ function project(id, name, body, graph, modules = []) {
     plan: (itemId, title, tasks) => add('plan', itemId, title, { tasks: tasks.map(([taskId, name, owner, status, due, requires = [], targets = []]) =>
       ({ id: taskId, title: name, owner, status, due, ...(requires.length && { requires }),
         ...(targets.length && { targets: targets.map(target => ({ project: id, id: target })) }) })) }),
-    entity: (itemId, title, category, { links = [], ...data } = {}, article = '') => add('entity', itemId, title, {
-      category, ...data,
+    entity: (itemId, title, category, { links = [], ...data } = {}, article = '') => {
+      // Steps and skills show their notes on the page of the process. Everything
+      // else opens with a short description, and longer texts follow it.
+      const { description, body } = data.step || data.progression ? { body: article } : lead(article);
+      return add('entity', itemId, title, {
+      category, ...description && { description }, ...data,
       ...(links.length && { relations: links.map(([type, target, attributes = {}, weight = 2]) =>
         ({ id: 'edge-' + ++edges, type, target: { project: id, id: target }, weight, attributes })) })
-    }, article)
+      }, body);
+    }
   };
 }
 

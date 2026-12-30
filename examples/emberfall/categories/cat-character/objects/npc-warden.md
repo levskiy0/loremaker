@@ -4,6 +4,7 @@ kind: entity
 id: npc-warden
 name: The Warden
 category: cat-character
+description: Not evil. His crew followed the light into the Deep and never came back, so he put the light out.
 mark: skull
 attributes:
   role: Keeper of the Quiet Deep
@@ -28,4 +29,3 @@ relations:
     weight: 3
     attributes: {}
 ---
-Not evil. His crew followed the light into the Deep and never came back, so he put the light out.

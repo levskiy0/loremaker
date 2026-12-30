@@ -4,6 +4,7 @@ kind: entity
 id: svc-booking
 name: Booking API
 category: cat-service
+description: Checks availability, reserves a seat and manages a passenger's booking.
 attributes:
   runtime: Node.js 22
   owner: Core team
@@ -41,8 +42,6 @@ relations:
     weight: 2
     attributes: {}
 ---
-Checks availability, reserves a seat and manages a passenger's booking.
-
 ## Boundaries
 
 The API owns bookings. It never edits sailings, which come from the timetable import. Payment data stays with the provider: only the payment reference is stored.
@@ -50,3 +49,13 @@ The API owns bookings. It never edits sailings, which come from the timetable im
 ## Failure behaviour
 
 A timeout from Capacity returns `503`. A repeated `Idempotency-Key` returns the first result instead of charging twice.
+
+<!-- document: Runbook -->
+
+1. Look at the error rate of **Create booking** first. Everything else follows it.
+2. If Capacity does not answer, bookings stop by design. Restart Capacity, not this service.
+3. Roll back with the last stage of the release pipeline.
+
+<!-- document: Decision: seats are checked twice -->
+
+The screen shows seats that may be a minute old. The API asks Capacity again before it takes a booking, so two people never pay for the same seat.
