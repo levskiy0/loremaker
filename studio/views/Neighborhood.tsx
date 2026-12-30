@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import {Layers,ListFilter,Maximize,Minus,MousePointer2,Plus,Settings2,Spline} from 'lucide-react';
+import {Layers,ListFilter,Maximize,Minus,MousePointer2,Plus,Settings2,Spline,WandSparkles} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {Switch} from '../kit/Inputs';
 import {TooltipButton} from '../kit/Overlays';
@@ -304,6 +304,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
       {editable&&<TooltipButton label="Connect" aria-pressed={connecting} onClick={()=>{setConnecting(!connecting)}}><Spline size={18}/></TooltipButton>}
       {editable&&<TooltipButton label={page?'Add records':'Create entity'} onClick={()=>page?page.onAdd():create()}><Plus size={19}/></TooltipButton>}
       <i/>
+      {!page&&!manual&&<TooltipButton label="Arrange automatically" onClick={reset}><WandSparkles size={17}/></TooltipButton>}
       {!page&&<><Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{chosen<categories.size&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
           <CategoryFilter items={[...shown.values()]} names={categories} hidden={hidden} change={change} onSelect={onSelect}
@@ -357,7 +358,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
       <Scale camera={camera}/>
       <TooltipButton label="Zoom in" onClick={()=>zoom(.15)}><Plus size={15}/></TooltipButton>
       <i/>
-      <TooltipButton label="Reset layout" onClick={reset}><Maximize size={15}/></TooltipButton>
+      <TooltipButton label="Fit to screen" onClick={()=>camera.set({touched:false})}><Maximize size={15}/></TooltipButton>
     </div>
     {menu&&<Popover.Root open onOpenChange={open=>{if(!open)setMenu(undefined)}}>
       <Popover.Anchor style={{position:'fixed',left:menu.x,top:menu.y}}/>

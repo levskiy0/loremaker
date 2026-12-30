@@ -26,10 +26,10 @@ export class Camera extends Signal{
   // True once, for the selection that came with the restored view.
   takeKept(){const kept=this.kept;this.kept=false;return kept}
   // An opened inspector covers part of the board. Keep the rest where it was.
-  resize(width:number,height:number){
+  resize(width:number,height:number,hold=this.view.touched){
     const old=this.size;
     this.size={width,height};
-    if(!old||!this.view.touched)return;
+    if(!old||!hold)return;
     this.set({x:this.view.x+(old.width-width)/2,y:this.view.y+(old.height-height)/2});
   }
   set(next:Partial<View>){

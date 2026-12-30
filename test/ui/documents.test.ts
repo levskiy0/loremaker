@@ -1,5 +1,5 @@
 import {describe,expect,test} from 'vitest';
-import {add,edit,free,move,remove,rename,split} from '../../studio/entities/documents';
+import {add,articles,edit,free,move,remove,rename,split} from '../../studio/entities/documents';
 
 const body='Story\n\n<!-- document: Smelting -->\n\nKeep shut.\n\n<!-- document: Trade -->\n\n- one\n- two\n';
 const names=(text:string)=>split(text).documents.map(item=>item.name);
@@ -41,6 +41,21 @@ describe('documents of a record',()=>{
     expect(move(body,'Trade#0',1)).toBe(body);
     expect(names(remove(body,'Smelting#0'))).toEqual(['Trade']);
     expect(remove(remove(body,'Smelting#0'),'Trade#0')).toBe('Story');
+  });
+  test('the first article is named, moved and removed like any other',()=>{
+    const all=(text:string)=>articles(text).map(item=>[item.name,item.text]);
+    expect(all(body).map(([name])=>name)).toEqual(['Article','Smelting','Trade']);
+    expect(articles('\n')).toEqual([]);
+    const named=rename(body,'','Origins');
+    expect(named.startsWith('<!-- document: Origins -->\n\nStory\n')).toBe(true);
+    expect(all(named)).toEqual([['Origins','Story'],['Smelting','Keep shut.'],['Trade','- one\n- two']]);
+    expect(rename(body,'','Article')).toBe(body);
+    expect(all(move(body,'',1))).toEqual([['Smelting','Keep shut.'],['Article','Story'],['Trade','- one\n- two']]);
+    expect(all(move(body,'Smelting#0',-1))).toEqual(all(move(body,'',1)));
+    // The name it gets in the file is not taken by another article.
+    expect(all(move(rename(body,'Trade#0','Article'),'',1)).map(([name])=>name)).toEqual(['Smelting','Article 2','Article']);
+    expect(all(remove(body,''))).toEqual([['Smelting','Keep shut.'],['Trade','- one\n- two']]);
+    expect(remove('Story','')).toBe('');
   });
   test('a document that is already gone never takes another one with it',()=>{
     expect(()=>remove(body,'Gone#0')).toThrow('somewhere else');

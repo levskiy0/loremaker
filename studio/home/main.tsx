@@ -6,6 +6,10 @@ import { drafts, readyStarts, type HomeAdapter, type Starter, type Summary } fro
 import './home.css';
 
 export { Home };
+// Fields keep the system menu, it pastes and corrects spelling.
+window.addEventListener('contextmenu',event=>{
+  if(!(event.target as Element).closest?.('input,textarea,[contenteditable]:not([contenteditable=false])'))event.preventDefault();
+});
 export function mount(element:HTMLElement, adapter:HomeAdapter) {
   const root = createRoot(element);
   root.render(<Home adapter={adapter}/>);

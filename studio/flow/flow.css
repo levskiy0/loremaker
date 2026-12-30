@@ -28,17 +28,22 @@
 .lw-value .lk-toggle{grid-column:1/-1;font-size:13px}
 .lw-subject{position:relative}.lk-kit .lw-subject>.lk-icon{position:absolute;right:28px;top:2px;width:28px;min-height:30px}
 .lw-run{margin-top:10px}
+@media(max-width:770px){.lw-run{margin-top:0}.lw-who .lk-button{margin-right:-10px}}
 .lw-run p{margin:0}
+.lw-run .lw-story{line-height:1.55;color:var(--lk-text)}
 .lw-who{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--lk-secondary)}
 .lw-who span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .lw-now{display:grid;gap:10px;padding:13px 14px;border-radius:12px;background:#ffffff0a}
 .lw-now form{display:grid;gap:10px}
 .lw-now h3{display:flex;align-items:center;gap:8px;margin:0;font-size:15px}
 .lw-now[data-status=completed] h3{color:#8fe0c7}
+.lw-now[data-result=failed] h3{color:var(--lk-error)}
 .lw-ask{display:grid;gap:5px}
 .lw-answers{display:grid;gap:6px}.lk-kit .lw-answers .lk-button{justify-content:flex-start;text-align:left;white-space:normal;height:auto;min-height:36px;padding:7px 12px}
 .lw-again{display:flex;gap:6px}
 .lw-trace{list-style:none;margin:0;padding:0}
+.lw-trace li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:4px 0}
+.lw-trace small{color:var(--lk-muted);font-size:12px}
 .lw-issues .lk-button{color:#efc48b}
 
 .lw-run,.lw-run section{display:grid;gap:10px;min-width:0}

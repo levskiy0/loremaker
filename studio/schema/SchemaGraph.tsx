@@ -1,6 +1,6 @@
 import {useMemo,useState} from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import {Link2,ListFilter,MousePointer2,Package,Plus,Shapes,Table2,type LucideIcon} from 'lucide-react';
+import {Link2,ListFilter,MousePointer2,Package,Plus,Shapes,Table2,WandSparkles,type LucideIcon} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {Checkbox} from '../kit/Inputs';
 import {TooltipButton} from '../kit/Overlays';
@@ -76,16 +76,11 @@ export function SchemaGraph({id}:{id?:string}){
   const about=menu?.id,items=about?[{label:'Open',run:()=>pick(about)},...id===about?[]:[{label:'Show around it',run:()=>focus(about)}]]:create;
   const count=(n:number,word:string)=>n+' '+word+(n===1?'':'s');
   return <div className="lp-canvas">
-    <Diagram label="Data model" nodes={boxes} edges={lines} selected={picked} onSelect={pick} movable={project+'/'+(id??'')} lead={84} onMenu={(id,at)=>openMenu({id,...at})}>
-      {!nodes.length&&<div className="lp-note"><h2>{data.nodes.length?'Everything is hidden':'No definitions yet'}</h2>
-        <p>{data.nodes.length?'Choose what to show with the filter on the left.':'Categories, their fields and data types appear here.'}</p></div>}
-      <h1 className="lk-hidden">Data model</h1>
-      <div className="la-stats"><span>{count(nodes.length,'definition')} · {count(edges.length,'link')}</span></div>
-    </Diagram>
-    <div className="la-rail" role="toolbar" aria-label="Board tools">
+    <Diagram label="Data model" nodes={boxes} edges={lines} selected={picked} onSelect={pick} movable={project+'/'+(id??'')} lead={84} onMenu={(id,at)=>openMenu({id,...at})} rail={arrange=><div className="la-rail" role="toolbar" aria-label="Board tools">
       <TooltipButton label="Pointer" aria-pressed onClick={()=>pick(undefined)}><MousePointer2 size={18}/></TooltipButton>
       {!!create.length&&<TooltipButton label="New definition" aria-haspopup="menu" onClick={event=>{const box=event.currentTarget.getBoundingClientRect();openMenu({x:box.right+10,y:box.top})}}><Plus size={19}/></TooltipButton>}
       <i/>
+      <TooltipButton label="Arrange automatically" onClick={arrange}><WandSparkles size={17}/></TooltipButton>
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Filter definitions" aria-label="Filter definitions"><ListFilter size={17}/>{off>0&&<sub>{present.length+Number(inner)-off}</sub>}</Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly la-look">
           <strong>Show</strong>
@@ -93,7 +88,12 @@ export function SchemaGraph({id}:{id?:string}){
           {inner&&<Checkbox label="Built-in" checked={service} onChange={setService}/>}
         </Popover.Content></Popover.Portal>
       </Popover.Root>
-    </div>
+    </div>}>
+      {!nodes.length&&<div className="lp-note"><h2>{data.nodes.length?'Everything is hidden':'No definitions yet'}</h2>
+        <p>{data.nodes.length?'Choose what to show with the filter on the left.':'Categories, their fields and data types appear here.'}</p></div>}
+      <h1 className="lk-hidden">Data model</h1>
+      <div className="la-stats"><span>{count(nodes.length,'definition')} · {count(edges.length,'link')}</span></div>
+    </Diagram>
     {id&&<PageHead kind="schema" name={'Around '+(names.get(id)??'definition')} floating><Button onClick={()=>focus()}>Show everything</Button></PageHead>}
     {menu&&!!items.length&&<ContextMenu key={menu.x+' '+menu.y} at={menu} label={about?names.get(about)??'Definition':'Create'} items={items} close={()=>openMenu(undefined)}/>}
     {!data.complete&&<p className="lp-links ls-partial" role="status">Only a part of the schema is shown. Select a definition to see everything around it.</p>}

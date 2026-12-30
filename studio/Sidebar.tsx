@@ -13,6 +13,8 @@ import {inside} from './schema/tree';
 import {useOutline,type Entry} from './views/outline';
 import type {Summary} from './host';
 import {SidebarPages} from './pages/SidebarPages';
+import {PageIcon,useDrawn,usePageActions} from './pages/data';
+import {useStructures} from './flow/roles';
 import {dragType} from './views/Neighborhood';
 import './sidebar.css';
 import './pages/pages.css';
@@ -24,13 +26,16 @@ function Face({id,peers}:{id:string,peers:Summary[]}){
 // The structure of the project, beside every view. A click opens a record in
 // the view that is already on screen.
 export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,tools:ReactNode,hide:()=>void,onVisit:()=>void,createIn?:(category?:string,parent?:string)=>void}){
-  const {selection,view,onSelect,createCategory,client,folder:page,openFolder,update,erase,notice}=useWorkspace();
+  const {selection:chosen,view,page:opened,openPage,onSelect,createCategory,client,folder:page,openFolder,update,erase,notice}=useWorkspace();
   const [naming,rename]=useState<string>();
-  const [removing,remove]=useState<{id:string,name:string}>();
+  const [removing,remove]=useState<{id:string,name:string,kind?:'flow'|'tree'}>();
   const [drag,setDrag]=useState<{id:string,name:string}>();
   const [target,aim]=useState<string>();
   const {editable,project}=useSchema();
   const outline=useOutline('folders',client,'side');
+  // The open process or skill tree is a record of this tree as well.
+  const selection=chosen??(view==='Page'&&(opened?.kind==='flow'||opened?.kind==='tree')?opened.id:undefined);
+  const drawn=useDrawn(outline.folders),{remove:erasePage}=usePageActions(),{createProcess,createTree}=useStructures();
   const frame=useRef<HTMLElement>(null),size=useWidth('side');
   const hidden=useHidden(project);
   const [text,setText]=useState('');
@@ -72,7 +77,7 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     if((event.key==='F2'||event.key==='Delete'||event.key==='Backspace')&&editable&&rows[at].dataset.entity){
       event.preventDefault();
       const id=rows[at].dataset.entity!;
-      if(event.key==='F2')rename(id);else remove({id,name:rows[at].getAttribute('aria-label')??''});
+      if(event.key==='F2')rename(id);else remove({id,name:rows[at].getAttribute('aria-label')??'',kind:rows[at].dataset.drawn as 'flow'|'tree'|undefined});
       return;
     }
     const level=(row?:HTMLElement)=>Number(row?.getAttribute('aria-level')??0),row=rows[at],open=row.getAttribute('aria-expanded');
@@ -102,14 +107,17 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     const off=!!ids.length&&ids.every(id=>hidden.includes(id));
     const id=item?.ref.id;
     const selected=item?id===selection:entry.kind==='folder'&&view==='Table'&&!selection&&page===entry.folder.id;
+    const kind=drawn.get((entry.kind==='folder'?entry.folder.id:item?.category)??'');
+    const add=()=>entry.kind!=='folder'?createIn?.(undefined,id):kind?void(kind==='flow'?createProcess():createTree()):createIn?.(entry.folder.id);
     const flip=()=>outline.toggle(entry.key);
     return <div key={entry.key} className="lb-row" role="treeitem" aria-label={name} aria-level={entry.depth+1} aria-selected={selected}
-      aria-expanded={branch?entry.open:undefined} data-folder={folder||undefined} data-off={off||undefined} data-entity={item?.ref.id}
+      aria-expanded={branch?entry.open:undefined} data-folder={folder||undefined} data-off={off||undefined} data-entity={id} data-drawn={item&&kind}
       tabIndex={entry===first?0:-1} style={style}
       onClick={event=>{
         const target=event.target as Element;
         if(target.closest('button'))return;
         if(target.closest('[data-flip]'))flip();
+        else if(item&&kind){openPage({kind,id:item.ref.id});onVisit()}
         else if(item){onSelect(item.ref.id,view==='Table'?'Wiki':view);onVisit()}
         // On the graph a folder only unfolds. While reading it is a page.
         else if(view==='Graph')flip();
@@ -123,7 +131,7 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
       onDrop={event=>{event.preventDefault();drop(entry)}}>
       {branch?<span data-flip>{entry.open?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</span>:<i/>}
       <span className="lb-name">
-        {entry.kind==='folder'?entry.open?<FolderOpen size={15}/>:<Folder size={15}/>:<Face id={entry.item.ref.id} peers={entry.peers}/>}
+        {entry.kind==='folder'?entry.open?<FolderOpen size={15}/>:<Folder size={15}/>:kind?<PageIcon kind={kind}/>:<Face id={entry.item.ref.id} peers={entry.peers}/>}
         {naming===id&&id?<input autoFocus aria-label={'Rename '+name} defaultValue={name} onFocus={event=>event.target.select()} onClick={event=>event.stopPropagation()}
           onBlur={event=>saveName(id,name,event.target.value)} onKeyDown={event=>{
             if(event.nativeEvent.isComposing)return;
@@ -136,12 +144,12 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
         onClick={event=>setHidden(project,event.altKey?outline.folders.flatMap(inside).filter(id=>!ids.includes(id)):flipped(hidden,ids))}>
         {off?<EyeOff size={14}/>:<Eye size={14}/>}</button>}
       {createIn&&<button type="button" className="lb-add" tabIndex={-1} aria-label={'Create inside '+name} title={'Create inside '+name}
-        onClick={()=>entry.kind==='folder'?createIn(entry.folder.id):createIn(undefined,entry.item.ref.id)}><Plus size={13}/></button>}
+        onClick={add}><Plus size={13}/></button>}
       <span className="lb-add"><Menu icon={<Ellipsis size={14}/>} label={'Actions for '+name} commands={entry.kind==='folder'?[
         {name:'Open as table',run:()=>{openFolder(entry.folder.id);onVisit()}},
         ...(ids.length?[{name:'Show only this on the graph',run:()=>setHidden(project,outline.folders.flatMap(inside).filter(id=>!ids.includes(id)))}]:[])]:[
         {name:'Open in Wiki',run:()=>{onSelect(id,'Wiki');onVisit()}},{name:'Show on the graph',run:()=>{onSelect(id,'Graph');onVisit()}},
-        ...(editable?[{name:'Rename',run:()=>rename(id)},{name:'Delete',run:()=>remove({id:id!,name})}]:[])]}/></span>
+        ...(editable?[{name:'Rename',run:()=>rename(id)},{name:'Delete',run:()=>remove({id:id!,name,kind})}]:[])]}/></span>
     </div>;
   }
   return <nav className="lk-kit lb-side" aria-label="Project structure" ref={frame} style={size.style}>
@@ -162,6 +170,8 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     </div>
     <footer>{tools}</footer>
     {removing&&<Confirmation title="Delete this entity?" action="Delete entity" onCancel={()=>remove(undefined)}
-      onConfirm={()=>{void erase(removing.id);remove(undefined)}}><p>Delete {removing.name} and its outgoing relations? You can undo it.</p></Confirmation>}
+      onConfirm={()=>{
+        if(removing.kind)void erasePage({ref:{project,id:removing.id},name:removing.name,mode:removing.kind,page:{kind:removing.kind,id:removing.id}});else void erase(removing.id);
+        remove(undefined)}}><p>{removing.kind?'Delete '+removing.name+' and its '+(removing.kind==='flow'?'steps':'skills')+'?':'Delete '+removing.name+' and its outgoing relations?'} You can undo it.</p></Confirmation>}
   </nav>;
 }

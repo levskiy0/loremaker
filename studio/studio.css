@@ -66,7 +66,6 @@ dialog::backdrop{background:#07091080}
   .ls-dock img,.ls-name svg{display:none}
   .ls-dock img+.ls-name{border:0;padding-left:8px}
   .ls-search input{width:112px}
-  .ls-toolbar{padding:10px;gap:8px}
 }
 @container main (max-width:860px){
   .ls-find :is(span,kbd){display:none}
@@ -76,10 +75,10 @@ dialog::backdrop{background:#07091080}
 /* Between two open panels the header only gets denser. */
 @container main (max-width:640px){
   .ls-dock .ls-name{display:none}
-  .ls-modes .lk-button{padding-inline:10px}
   .ls-tools [aria-label=Create]{width:36px;padding:0;font-size:0;gap:0}
 }
-@container main (max-width:560px){.ls-modes svg{display:none}.la-step{bottom:80px}}
+@container main (max-width:560px){.la-step{bottom:80px}}
+@container main (max-width:510px){.ls-modes svg{display:none}.ls-modes .lk-button{padding-inline:10px}}
 /* A phone keeps the project at the top and the views under the thumb. */
 @container main (max-width:460px){
   .ls-tools:has(>[aria-label=Create]:only-child){min-height:0;padding:0;border:0;background:none;box-shadow:none}
@@ -117,16 +116,21 @@ dialog::backdrop{background:#07091080}
   .ls-dock .ls-name{display:none}
 }
 @media(max-width:770px){
-  .ls-shell:has(>.la-inspector){display:grid;grid-template:minmax(0,1fr) minmax(0,58dvh)/minmax(0,1fr)}
-  .ls-shell:has(>.la-inspector .la-editor){grid-template-rows:minmax(0,1fr) minmax(0,84dvh)}
+  .ls-shell:has(>.la-inspector){display:grid;grid-template:minmax(0,1fr) var(--sheet-row,minmax(0,58dvh))/minmax(0,1fr)}
+  /* A short panel is only as high as what it says. */
+  .ls-shell:has(>.la-side){grid-template-rows:minmax(0,1fr) var(--sheet-row,fit-content(58dvh))}
+  .ls-shell:has(>.la-inspector .la-editor){grid-template-rows:minmax(0,1fr) var(--sheet-row,minmax(0,84dvh))}
   .ls-shell:has(>.la-inspector) :is(.la-step,.la-rail,.la-zoom,.la-scope,.la-stats,.ls-tools [aria-label=Create]){display:none}
+  .ls-shell:has(>.la-side) .ls-modes{display:none}
   .ls-shell:has(>.la-inspector) .la-inspector{
-    position:relative;z-index:5;width:100%;height:auto;min-height:0;border:0;border-top:1px solid #454b59;
+    position:relative;z-index:5;width:100%;height:100%;min-height:0;align-self:end;border:0;border-top:1px solid #454b59;
     border-radius:18px 18px 0 0;overflow:hidden;box-shadow:0 -10px 34px #0006;
   }
   .ls-shell:has(>.la-inspector) .la-inspector::before{content:"";position:absolute;z-index:1;top:7px;left:50%;width:38px;height:4px;margin-left:-19px;border-radius:9px;background:#5c6375}
   .ls-shell:has(>.la-inspector) :is(.la-editor,.la-inspector>.lk-drawer){height:100%}
-  .ls-shell .lk-drawer>header{padding-top:16px}
+  .ls-shell:has(>.la-inspector) .la-side{height:auto;max-height:58dvh}
+  .ls-shell .lk-drawer>header{padding-top:16px;touch-action:none;cursor:grab}
+  .ls-shell .la-side>.lk-body{padding-bottom:max(20px,env(safe-area-inset-bottom))}
 }
 @media(pointer:coarse){.lk-kit :is(input,textarea,.lk-input){font-size:16px}}
 .ls-workspace{display:grid;gap:14px;overflow-wrap:anywhere}
@@ -136,3 +140,9 @@ dialog::backdrop{background:#07091080}
 .ls-workspace>.lk-button{justify-self:start}
 .ls-workspace .li-section{min-width:0}
 .ls-workspace .li-actions{margin-top:6px}
+
+/* An opened panel takes the right side. What stood there makes way for it instead of jumping. */
+@media(min-width:771px) and (prefers-reduced-motion:no-preference){
+  .ls-shell:has(>.la-inspector) :is(.ls-tools,.la-zoom){animation:ls-aside 180ms cubic-bezier(.2,.7,.3,1)}
+  @keyframes ls-aside{from{translate:var(--drawer,0px) 0}}
+}

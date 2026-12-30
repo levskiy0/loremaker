@@ -17,6 +17,7 @@ import {Wiki} from './entities/Wiki';
 import {PageView} from './pages/PageView';
 import {canvases} from './pages/data';
 import {Sidebar} from './Sidebar';
+import {RightClick} from './views/RightClick';
 import {QuickOpen,type Action} from './QuickOpen';
 import {Templates} from './schema/Templates';
 import {Schema} from './schema/Schema';
@@ -307,8 +308,13 @@ export function ProjectShell({client}:{client:SessionClient}){
     {editable&&<Button aria-label="Cohorts" title="Cohorts" onClick={()=>edit('cohort')}><Layers size={16}/><span>Cohorts</span></Button>}
     <Button aria-label="Workspace" title="Workspace" disabled={!manifest?.complete||!!error}
       onClick={()=>showWorkspace({})}><FolderSymlink size={16}/><span>Workspace</span></Button></>;
+  const common=()=>[...editable?[{label:'Create entity',run:createEntity},{label:'Create category',run:()=>edit('category')}]:[],
+    {label:'Search and commands',run:()=>setCommands(true)},...board.canBack?[{label:'Back',run:board.back}]:[],
+    ...editable&&board.canUndo&&!board.busy?[{label:'Undo last change',run:()=>void board.undo()}]:[],
+    {label:panel?'Hide structure':'Show structure',run:()=>showSide(!panel)}];
   const failed=error||manifest?.state==='degraded'||manifest?.state==='cancelled';
   return <>
+    <RightClick items={common}/>
     {catalog&&<Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>}
     <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>

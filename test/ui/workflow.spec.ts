@@ -122,7 +122,7 @@ test('edit and step through a return',async({fixture:{page,root}})=>{
   await returns(root);
   const calls:string[]=[];
   page.on('request',request=>{if(/\/action$/.test(new URL(request.url()).pathname))calls.push(request.url())});
-  await pages(page).getByRole('button',{name:'Return an order',exact:true}).click();
+  await page.getByRole('treeitem',{name:'Return an order'}).click();
   await expect(step(page,'In time\\?')).toContainText('Days since delivery ≤ Return window');
   await expect(page.locator('body')).not.toContainText(/r-late|orderId/);
   const before=await bytes(root);
@@ -178,7 +178,7 @@ test('edit and step through a return',async({fixture:{page,root}})=>{
 
 test('a condition is written without a single key or unit typed by hand',async({fixture:{page,root}})=>{
   await returns(root);
-  await pages(page).getByRole('button',{name:'Return an order',exact:true}).click();
+  await page.getByRole('treeitem',{name:'Return an order'}).click();
   await step(page,'In time\\?').click();
   await side(page).getByRole('button',{name:'Add another'}).click();
   await choose(page,'Condition 2',/^Order ID/);
@@ -219,12 +219,12 @@ test('processes are reached from a record and can be switched off and on again',
   await page.getByRole('button',{name:'Turn on'}).click();
   await expect(step(page,'Order')).toBeVisible();
   // Deleting the page takes its steps along, and undo restores all of them.
-  await pages(page).getByRole('button',{name:'Return an order',exact:true}).press('Delete');
+  await page.getByRole('treeitem',{name:'Return an order'}).press('Delete');
   await expect(page.getByRole('dialog')).toContainText('Return an order and its steps');
-  await page.getByRole('button',{name:'Delete page'}).click();
-  await expect(pages(page).getByRole('button',{name:'Return an order',exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Delete entity'}).click();
+  await expect(page.getByRole('treeitem',{name:'Return an order'})).toHaveCount(0);
   expect((await docs(root)).filter(doc=>doc.parent==='refund')).toEqual([]);
   await page.getByRole('button',{name:'Undo last change'}).click();
-  await expect(pages(page).getByRole('button',{name:'Return an order',exact:true})).toBeVisible();
+  await expect(page.getByRole('treeitem',{name:'Return an order'})).toBeVisible();
   expect((await docs(root)).filter(doc=>doc.parent==='refund')).toHaveLength(7);
 });

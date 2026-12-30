@@ -23,23 +23,8 @@
 .la-tools{display:flex;justify-content:flex-end;gap:0}.lp-props.la-fields .la-tools .lk-button{width:26px}
 .la-fields .la-new th{width:auto;color:var(--lk-muted);border-bottom:0}
 .la-options .lk-field{grid-template-columns:calc(38% - 8px) minmax(0,1fr)}
-/* The settings of a field unfold inside the table, yet they are a form: names on the left, values on the same line as the types. */
 .la-side .ls-schema small{color:var(--lk-muted)}.la-side .ls-layouts label:has(:checked) small{color:#dfe4ff}
 .la-side .ls-schema{container-type:normal}.la-side .ls-schema>p:first-child{margin-top:0}
-.la-fields .la-options>td{height:auto;padding:4px 0 12px;background:none}
-.lk-kit .lp-props.la-fields .la-set{margin:0;padding:2px 0 0;border:0}
-.lk-kit .la-side .lp-props .la-set .lk-field,.lk-kit.la-side .lp-props .la-set .lk-field{display:grid;grid-template-columns:calc(38% - 8px) minmax(0,1fr);align-items:center;gap:8px;min-height:34px;padding-block:1px}
-.lk-kit.la-side .lp-props .la-set .lk-field>.lk-label{display:block}
-/* Among framed numbers a bare word reads as a caption. Every field here has the same frame. */
-.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number){min-height:34px;border-radius:var(--lk-radius);background:#16181f;box-shadow:inset 0 0 0 1px var(--lk-border)}
-.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo){height:auto;padding-inline:11px}
-.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number):hover{box-shadow:inset 0 0 0 1px var(--lk-field-hover,#545967)}
-.lk-kit .lp-props .la-set .lk-field :is(.lk-input:focus,.lk-combo:focus,.lk-combo[aria-expanded=true],.lk-tags:focus-within,.lk-number:focus-within){box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
-.lk-kit .lp-props .la-set .lk-field .lk-number .lk-input{min-height:30px;padding-inline:8px;background:none;box-shadow:none}
-.lk-kit .lp-props .la-set .lk-number>.lk-icon{opacity:1}
-.lk-kit .lp-props .la-set .lk-combo>svg:last-child{opacity:1}
-.lp-props.la-fields .la-set .lk-button{opacity:1;width:auto}
-.lp-props.la-fields .la-set .lk-button.lk-icon{width:26px}
 .la-side .la-form :is(.ls-line:not(.ls-definition),.ls-end){margin-left:calc(38% + 9px);justify-content:flex-start}
 .la-side .la-form .lk-field .lk-switch{margin-left:9px}
 .la-side .la-form .lk-segmented{margin:2px 0}.la-side .la-form .lk-segmented label{padding-inline:4px;font-size:12px}
@@ -53,3 +38,40 @@
 .la-fields tbody th>svg{height:30px;vertical-align:top}
 .la-fields td:nth-child(2)>small{margin-top:-6px;padding-bottom:4px}
 .la-fields td:last-child .la-tools{min-height:30px;align-items:center}
+
+/* An unfolded field is one card: its row on top, its settings below, nothing ruled in between. */
+.la-fields{isolation:isolate}
+.la-fields tr[data-open]>:is(th,td),.la-fields .la-options>td,.la-fields .la-options+tr>:is(th,td){border-color:transparent}
+.la-fields .la-options>td{height:auto;padding:0;background:none}
+.la-fields .la-set{position:relative;display:flex;flex-wrap:wrap;gap:12px;margin:0 0 10px;padding:8px 0 12px}
+.la-fields .la-set::before{content:'';position:absolute;z-index:-1;inset:-36px -12px 0;border-radius:12px;background:#ffffff0a;box-shadow:inset 0 0 0 1px #ffffff0d}
+.la-fields .la-set>*{flex:0 0 100%;min-width:0;margin:0}
+.ls-numbers{display:contents}
+.la-fields .la-set .ls-numbers{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.la-fields .la-set .ls-numbers>:last-child:nth-child(odd){grid-column:1/-1}
+.lk-kit.la-side .lp-props .la-set .lk-field{display:grid;grid-template-columns:minmax(0,1fr);gap:5px;min-height:0;margin:0;padding:0;border:0}
+.lk-kit.la-side .lp-props .la-set .lk-field>.lk-label{display:block;font-size:12px;line-height:16px;color:var(--lk-muted)}
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number){min-height:34px;margin:0;border-radius:var(--lk-radius);background:#16181f;box-shadow:inset 0 0 0 1px var(--lk-border)}
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo){height:34px;padding-inline:11px}
+.lk-kit .lp-props .la-set .lk-field .lk-tags{padding:4px 11px}
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number):hover{box-shadow:inset 0 0 0 1px var(--lk-field-hover,#545967)}
+.lk-kit .lp-props .la-set .lk-field :is(.lk-input:focus,.lk-combo:focus,.lk-combo[aria-expanded=true],.lk-tags:focus-within,.lk-number:focus-within){box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
+.lk-kit .lp-props .la-set .lk-field .lk-number{padding:0 3px 0 0}
+.lk-kit .lp-props .la-set .lk-field .lk-number .lk-input,.lk-kit .lp-props .la-set .lk-field .lk-tags input{background:none;box-shadow:none}
+.lk-kit .lp-props .la-set .lk-number>.lk-icon,.lk-kit .lp-props .la-set .lk-combo>svg:last-child{opacity:1}
+.lk-kit.la-side .la-set .lk-segmented{margin:0;width:100%}
+/* The last line: what the field demands on the left, its place in the list on the right. */
+.lk-kit.la-side .la-form.la-set>.ls-line{flex:1 1 0;min-height:30px;gap:5px 18px;margin:0}
+.lk-kit.la-side .la-form.la-set>.ls-line .lk-switch{margin:0}
+.lk-kit.la-side .la-form.la-set>.ls-end{flex:none;gap:2px;margin:0 -5px 0 0}
+.lk-kit.la-side .la-form.la-set>.ls-end .lk-button{margin:0;width:30px;min-height:30px;opacity:1;color:var(--lk-secondary)}
+.lk-kit.la-side .la-form.la-set>.ls-end .lk-button:disabled{opacity:.35}
+.lk-kit.la-side .la-form.la-set>.la-hint{margin:-6px 0 0}
+.lp-props.la-fields .la-set .lk-button{opacity:1;width:auto}
+.lp-props.la-fields .la-set :is(.lk-joined,.lk-tags,.ls-inner) .lk-icon{width:26px}
+.lp-props.la-fields .la-set>.lk-button{flex:none}
+.lk-kit.la-side .la-form.la-set .ls-inner{display:grid;gap:12px;padding-left:12px}
+.lk-kit.la-side .la-form.la-set .ls-inner>*{min-width:0;margin:0}
+.lk-kit.la-side .la-form.la-set .ls-inner .ls-end .lk-button{margin:0}
+.lp-props.la-fields tr[data-open] .la-tools .lk-button{opacity:1}
+.lp-props.la-fields .la-tools .lk-button[aria-expanded=true]{color:var(--lk-text);background:#ffffff14}

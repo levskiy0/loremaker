@@ -1,4 +1,5 @@
-import {useRef,useState,type CSSProperties,type RefObject} from 'react';
+import {useLayoutEffect,useRef,useState,type CSSProperties,type RefObject} from 'react';
+import {useSheet} from './sheet';
 
 type Panel={name:string,edge:'left'|'right',initial:number,min:number,max:number};
 export const panels={
@@ -25,7 +26,15 @@ export function useWidth(id:keyof typeof panels){
   return {panel,width,keep,style:{'--panel-width':width+'px'} as CSSProperties};
 }
 export function Resizer({target,panel,width,keep}:{target:RefObject<HTMLElement|null>}&Omit<ReturnType<typeof useWidth>,'style'>){
+  // The panel gets its ref after this handle is in place, so it is found from here.
+  const self=useRef<HTMLDivElement>(null);
   const drag=useRef<{x:number,from:number,now:number}>(undefined);
+  // Tools of the board make way for an opened panel by its width.
+  useLayoutEffect(()=>{
+    const box=self.current?.parentElement;
+    if(box&&panel.edge==='left')box.closest<HTMLElement>('.ls-shell')?.style.setProperty('--drawer',box.offsetWidth+'px');
+  },[]);
+  useSheet(self,panel.edge==='left');
   const direction=panel.edge==='right'?1:-1;
   const show=(value:number)=>target.current?.style.setProperty('--panel-width',value+'px');
   function finish(){
@@ -35,7 +44,7 @@ export function Resizer({target,panel,width,keep}:{target:RefObject<HTMLElement|
     delete document.body.dataset.resizing;
     keep(state.now);
   }
-  return <div role="separator" tabIndex={0} aria-orientation="vertical" aria-label={'Resize '+panel.name} title="Drag to resize. Double-click to reset."
+  return <div ref={self} role="separator" tabIndex={0} aria-orientation="vertical" aria-label={'Resize '+panel.name} title="Drag to resize. Double-click to reset."
     aria-valuenow={width} aria-valuemin={panel.min} aria-valuemax={panel.max} className="lk-resizer" data-edge={panel.edge}
     onPointerDown={e=>{
       if(e.button)return;

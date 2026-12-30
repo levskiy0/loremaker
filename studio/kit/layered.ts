@@ -1,7 +1,7 @@
 // Places a directed graph in layers so that arrows run one way. Pure and
 // deterministic: the same graph always gives the same picture.
 export type Box={id:string,width:number,height:number};
-export type Arrow={id:string,from:string,to:string};
+export type Arrow={id:string,from:string,to:string,label?:string};
 export type Spot={x:number,y:number};
 export type Placed={points:Map<string,Spot>,routes:Map<string,Spot[]>,width:number,height:number};
 
@@ -121,12 +121,22 @@ function arrange(boxes:Box[],arrows:Arrow[],along:'width'|'height'){
       layer.forEach((cell,i)=>{cell.at=(low[i]+high[i])/2});
     }
   }
-  const starts:number[]=[];
+  // Names on lines need a place between the layers: one under another above the
+  // same box, or beside each other's line when the picture runs to the right.
+  const extra=layers.map(()=>0),named=new Map<string,number>();
+  for(const {to,label} of links){
+    if(!label)continue;
+    const count=(named.get(to)??0)+1,depth=rank.get(to)!-1;
+    named.set(to,count);
+    extra[depth]=Math.max(extra[depth],along==='height'?count*22+46:Math.min(150,label.length*6.7+16)+44);
+  }
+  const starts:number[]=[],edges:{from:number,to:number}[]=[];
   let total=0;
   layers.forEach((layer,i)=>{
     const thick=Math.max(0,...layer.filter(cell=>!cell.dummy).map(cell=>byId.get(cell.id)![along]));
     starts[i]=total+thick/2;
-    total+=thick+(i<layers.length-1?gap.layer:0);
+    edges[i]={from:total,to:total+thick};
+    total+=thick+(i<layers.length-1?Math.max(gap.layer,extra[i]):0);
   });
   let low=Infinity,high=-Infinity;
   for(const cell of cells.values()){low=Math.min(low,cell.at-cell.size/2);high=Math.max(high,cell.at+cell.size/2)}
@@ -137,8 +147,13 @@ function arrange(boxes:Box[],arrows:Arrow[],along:'width'|'height'){
   const points=new Map(ids.map(id=>[id,spot(id)]));
   const routes=new Map<string,Spot[]>();
   for(const [id,chain] of chains){
-    const middle=chain.slice(1,-1).map(spot);
-    routes.set(id,turned.has(id)?middle.reverse():middle);
+    // Where the line leaves one layer and enters the next.
+    const all=chain.flatMap((name,i)=>{
+      const {x,y}=spot(name),{from,to}=edges[cells.get(name)!.depth],at=(main:number)=>along==='width'?{x:main,y}:{x,y:main};
+      return [...i?[at(from)]:[],...i<chain.length-1?[at(to)]:[]];
+    });
+    // A line that goes back only follows its lanes.
+    routes.set(id,turned.has(id)?all.slice(1,-1).reverse():all);
   }
   const side=high-low;
   return {points,routes,width:along==='width'?total:side,height:along==='width'?side:total};

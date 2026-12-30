@@ -138,6 +138,10 @@ export function SplitButton({label,action,onClick,commands,disabled}:{
   </div>;
 }
 
+// A right click on a row opens the commands behind its button.
+const menus = new WeakMap<Element,Command[]>();
+export const commandsOf = (button:Element)=>menus.get(button);
+
 export function Menu({label,commands,disabled,split,icon,text,open:controlled,onOpenChange}:{
   label:string, commands:Command[], disabled?:boolean, split?:boolean, icon?:ReactNode, text?:string,
   open?:boolean, onOpenChange?:(value:boolean)=>void
@@ -146,6 +150,7 @@ export function Menu({label,commands,disabled,split,icon,text,open:controlled,on
   const open = controlled ?? localOpen;
   const [trail,setTrail] = useState<number[]>([]);
   const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(()=>{if (ref.current) menus.set(ref.current,commands)});
   const container = usePopoverContainer(ref,open);
   const list = useRef<HTMLDivElement>(null);
   const cursor = useRef(0);
@@ -185,7 +190,7 @@ export function Menu({label,commands,disabled,split,icon,text,open:controlled,on
   },[open,trail]);
   return <Popover.Root open={open} onOpenChange={toggle}>
       <Popover.Trigger asChild>
-        <Button ref={ref} variant={text?'ghost':icon?'icon':split?'primary':'secondary'} disabled={disabled} aria-haspopup="menu" aria-label={label} onKeyDown={e=>{
+        <Button ref={ref} variant={text?'ghost':icon?'icon':split?'primary':'secondary'} disabled={disabled} data-commands={disabled?undefined:''} aria-haspopup="menu" aria-label={label} onKeyDown={e=>{
           if (e.key==='ArrowDown' || e.key==='ArrowUp') {
             e.preventDefault();
             toggle(true,e.key==='ArrowUp');
@@ -195,6 +200,8 @@ export function Menu({label,commands,disabled,split,icon,text,open:controlled,on
       {open && container && <Popover.Portal container={container}>
         <Popover.Content ref={list} role="menu" aria-label={label} className="lk-kit lk-menu lk-commands"
           sideOffset={5} collisionPadding={10} align="end" onOpenAutoFocus={e=>{e.preventDefault();move(cursor.current)}}
+          // A command that opened a field keeps it: the button does not take the focus back.
+          onCloseAutoFocus={e=>{const now=document.activeElement;if (now && now!==document.body && now!==ref.current) e.preventDefault()}}
           onEscapeKeyDown={e=>{if (trail.length) {e.preventDefault();back()}}}
           onKeyDown={e=>{
             const buttons = Array.from(e.currentTarget.querySelectorAll('button'));

@@ -188,14 +188,13 @@ export function Definition({node,nodes,edges,names,pick,around,field:asked,compl
             <td>{mine&&editable?<Combobox label={'Type of '+field.name} value={value} placeholder={type.name} options={types} onChange={choice=>choose(field,choice)}/>:<span>{type.name}</span>}
               {!mine&&<small>from {origin(field)}</small>}</td>
             <td><span className="la-tools">{target&&<Button variant="icon" aria-label={'Go to '+names.get(target)} title={'Go to '+names.get(target)} onClick={()=>pick(target)}><ArrowRight size={14}/></Button>}
-              {mine&&editable&&<><Button variant="icon" aria-label={'Settings of '+field.name} aria-expanded={open} title="Limits, unit, default and more" onClick={()=>unfold(open?undefined:field.key)}><SlidersHorizontal size={13}/></Button>
+              {mine&&editable&&<><Button variant="icon" aria-label={'Settings of '+field.name} aria-expanded={open} title={open?'Close settings':'Limits, unit, default and more'} onClick={()=>unfold(open?undefined:field.key)}><SlidersHorizontal size={13}/></Button>
                 <Button variant="icon" aria-label={'Remove '+field.name} title="Remove field" onClick={()=>void attribute(field.key,()=>undefined,{title:'Remove “'+field.name+'”?',action:'Remove field'})}><Trash2 size={13}/></Button></>}</span></td></tr>
             {open&&<tr className="la-options"><td colSpan={3}><fieldset className="la-form la-set ls-schema" aria-label={'Settings of '+field.name} disabled={!editable}>
               {/* With more types than one window holds, the search below finds the rest. */}
               <ValueEditor typed={complete} value={local!} onChange={next=>adjust(field.key,old=>({...next,key:old.key,name:old.name}))}/>
-              {local!.type==='enum'&&!local!.options?.length&&<p className="la-hint">Add an option to save this list.</p>}
-              {doc!.attributes!.length>1&&<div className="ls-end"><Button disabled={!at} aria-label={'Move '+field.name+' up'} onClick={()=>move(field.key,-1)}><ArrowUp size={14}/>Move up</Button>
-                <Button disabled={at===doc!.attributes!.length-1} aria-label={'Move '+field.name+' down'} onClick={()=>move(field.key,1)}><ArrowDown size={14}/>Move down</Button></div>}
+              {doc!.attributes!.length>1&&<div className="ls-end"><Button variant="icon" disabled={!at} aria-label={'Move '+field.name+' up'} title="Move up" onClick={()=>move(field.key,-1)}><ArrowUp size={15}/></Button>
+                <Button variant="icon" disabled={at===doc!.attributes!.length-1} aria-label={'Move '+field.name+' down'} title="Move down" onClick={()=>move(field.key,1)}><ArrowDown size={15}/></Button></div>}
             </fieldset></td></tr>}</Fragment>;
         })}
           {editable&&<tr className="la-new"><th scope="row" colSpan={3}><Plus size={14}/><Typed label="New field" placeholder="Add field" value="" save={async name=>add(name)} again/></th></tr>}</tbody></table></Group>}

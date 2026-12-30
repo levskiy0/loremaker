@@ -3,6 +3,7 @@ import {Boxes,CalendarRange,GitPullRequestArrow,LayoutDashboard,ListChecks,Netwo
 import {readDocument,type Header,type Operation,type Ref} from '../host';
 import {useKept,useRequest,useWorkspace,type Workspace} from '../entities/data';
 import {useSchema} from '../schema/controls';
+import type {Folder} from '../schema/tree';
 import type {Page,PageKind,SheetSummary} from './types';
 
 export type Entry={ref:Ref,name:string,page:Page,mode:string,order?:number};
@@ -26,10 +27,26 @@ export function entryOf(item:SheetSummary):Entry{
   return {ref:item.ref,name:item.name||'Untitled',page:{kind:modes[mode].kind,id:item.ref.id},mode,order:item.order};
 }
 // Processes and skill trees are records, found by what their category means.
+function useRole(role:'scenario'|'tree'):string[]{
+  const {project}=useSchema();
+  const kinds=useRequest({type:'definitions',kind:'category',role,limit:20});
+  return useKept(kinds?.data,project+role,kinds?.error)?.items.map(item=>item.ref.id)??[];
+}
+// What a record in the tree opens: a process and a skill tree are drawn.
+export function useDrawn(folders:Folder[]){
+  const flows=useRole('scenario'),trees=useRole('tree'),drawn=new Map<string,'flow'|'tree'>();
+  (function visit(list:Folder[],above?:'flow'|'tree'){
+    for(const folder of list){
+      const kind=flows.includes(folder.id)?'flow':trees.includes(folder.id)?'tree':above;
+      if(kind)drawn.set(folder.id,kind);
+      visit(folder.children,kind);
+    }
+  })(folders);
+  return drawn;
+}
 function useStructurePages(role:'scenario'|'tree'):Entry[]{
   const {project}=useSchema();
-  const kinds=useRequest({type:'definitions',kind:'category',role,limit:20}),known=useKept(kinds?.data,project+role,kinds?.error);
-  const clauses=known?.items.map(item=>({op:'descendant-of' as const,category:item.ref.id}))??[];
+  const clauses=useRole(role).map(category=>({op:'descendant-of' as const,category}));
   const read=useRequest(clauses.length?{type:'members',limit:12,cohort:{filter:clauses.length===1?clauses[0]:{op:'any',clauses}}}:undefined);
   const found=useKept(read?.data,project+role,read?.error),kind=role==='scenario'?'flow' as const:'tree' as const;
   return clauses.length?found?.items.map(({ref,name}):Entry=>({ref,name:name||'Untitled',mode:kind,page:{kind,id:ref.id}}))??[]:[];

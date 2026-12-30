@@ -7,12 +7,13 @@ import {useSchema} from '../schema/controls';
 import {useStructures} from '../flow/roles';
 import {modes,PageIcon,usePageActions,usePages,type Entry} from './data';
 
-// Boards, dashboards and plans of the project, above its records.
+// Boards, dashboards and plans of the project, above its records. Processes and
+// skill trees are records, so they stand in the tree below and not here too.
 export function SidebarPages({onVisit}:{onVisit:()=>void}){
   const {view,page,openPage}=useWorkspace();
   // A click right after a save is not lost while the project catches up.
   const {editable:now,project}=useSchema(),editable=useSteady(now);
-  const {items,ready}=usePages();
+  const {items:all,ready}=usePages(),items=all.filter(item=>Object.hasOwn(modes,item.mode));
   const {create,rename,duplicate,remove,reorder}=usePageActions();
   const {createProcess,createTree}=useStructures();
   const [naming,setNaming]=useState<string>();
@@ -21,7 +22,7 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
   const [over,setOver]=useState<string>();
   const suggested=useRequest(editable?{type:'proposals',limit:50}:undefined);
   const proposals=useKept(suggested?.data,project,suggested?.error)?.items,waiting=proposals?.filter(item=>item.state==='pending').length??0;
-  const sheets=items.filter(item=>Object.hasOwn(modes,item.mode)&&item.mode!=='plan');
+  const sheets=items.filter(item=>item.mode!=='plan');
   function move(id:string,to:number){
     const from=sheets.findIndex(item=>item.ref.id===id);
     if(from<0||to<0||to>=sheets.length||from===to)return;
@@ -63,7 +64,7 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
                 if(event.key==='Delete'||event.key==='Backspace'){event.preventDefault();setRemoving(entry)}
               }}><PageIcon mode={entry.mode} kind={entry.page.kind}/><span title={name}>{name}</span></button>}
           {editable&&<span className="lb-add"><Menu icon={<Ellipsis size={14}/>} label={'Actions for '+name} commands={[
-            {name:'Rename',run:()=>setNaming(id)},...Object.hasOwn(modes,entry.mode)?[{name:'Duplicate',run:()=>void duplicate(entry)}]:[],
+            {name:'Rename',run:()=>setNaming(id)},{name:'Duplicate',run:()=>void duplicate(entry)},
             ...at>0?[{name:'Move up',run:()=>move(id,at-1)}]:[],...at>=0&&at<sheets.length-1?[{name:'Move down',run:()=>move(id,at+1)}]:[],
             {name:'Delete',run:()=>setRemoving(entry)}]}/></span>}
         </li>;
@@ -73,6 +74,6 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
       {!!proposals?.length&&<li className="lb-row" aria-current={view==='Page'&&page?.kind==='proposals'?'page':undefined}>
         <button type="button" className="lb-name" onClick={()=>{openPage({kind:'proposals'});onVisit()}}><PageIcon kind="proposals"/><span>Suggestions</span>{!!waiting&&<small aria-label={waiting+' waiting'}>{waiting}</small>}</button></li>}</ul>
     {removing&&<Confirmation title="Delete this page?" action="Delete page" onCancel={()=>setRemoving(undefined)}
-      onConfirm={()=>{void remove(removing);setRemoving(undefined)}}><p>{removing.mode==='plan'?'Delete '+removing.name+' and its tasks?':removing.mode==='flow'?'Delete '+removing.name+' and its steps?':removing.mode==='tree'?'Delete '+removing.name+' and its skills?':'Delete '+removing.name+'? The records on it stay in the project.'} You can undo it.</p></Confirmation>}
+      onConfirm={()=>{void remove(removing);setRemoving(undefined)}}><p>{removing.mode==='plan'?'Delete '+removing.name+' and its tasks?':'Delete '+removing.name+'? The records on it stay in the project.'} You can undo it.</p></Confirmation>}
   </section>;
 }

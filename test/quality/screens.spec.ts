@@ -21,7 +21,7 @@ function changed(before:Buffer,after:Buffer){
   }
   return {count,diff:PNG.sync.write(diff)};
 }
-const openPage=(page:Page,name:string)=>page.getByRole('region',{name:'Pages'}).getByRole('button',{name,exact:true}).click();
+const openPage=(page:Page,name:string)=>page.getByRole('region',{name:'Pages'}).getByRole('button',{name,exact:true}).or(page.getByRole('treeitem',{name,exact:true})).first().click();
 const view=(page:Page,name:string)=>page.getByRole('group',{name:'Project view'}).getByRole('button',{name,exact:true}).click();
 const record=(name:string,mode:string)=>async(page:Page)=>{await find(page,name);await view(page,mode)};
 const onPage=(name:string)=>(page:Page)=>openPage(page,name);
@@ -29,7 +29,11 @@ const onPage=(name:string)=>(page:Page)=>openPage(page,name);
 const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
   emberfall:{
     'game-graph':page=>view(page,'Graph'),'game-map':onPage('World map'),'game-quest':onPage('The dark lighthouse'),'game-skills':onPage('Ash’s skills'),
-    'game-character':record('Ash','Wiki'),'game-panel':record('Ash','Graph'),'game-plan':onPage('Demo in spring')},
+    'game-character':record('Ash','Wiki'),'game-panel':async page=>{
+      await record('Ash','Graph')(page);
+      // The live graph comes to rest a little differently every time and has a picture of its own.
+      await page.addStyleTag({content:'.la-canvas :is(.la-world,.la-paint){visibility:hidden}'});
+    },'game-plan':onPage('Demo in spring')},
   market:{
     'data-schema':onPage('Schema'),'data-table':record('orders','Wiki'),'data-changes':onPage('Migrations')},
   northlight:{

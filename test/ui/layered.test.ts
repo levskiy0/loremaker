@@ -27,7 +27,7 @@ test('a loop, a self arrow and an unknown target still give a complete picture',
   expect([...points.keys()].sort()).toEqual(['a','b','c']);
   expect(points.get('a')!.x).toBeLessThan(points.get('b')!.x);
   // The returning arrow passes the middle layer in its own lane.
-  expect(routes.get('c-a')).toHaveLength(1);
+  expect(routes.get('c-a')).toHaveLength(2);
   expect(Math.abs(routes.get('c-a')![0].y-points.get('b')!.y)).toBeGreaterThan(30);
 });
 

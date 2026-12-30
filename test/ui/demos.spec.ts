@@ -13,7 +13,8 @@ const demos={
   ferry:['Data model']
 };
 const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
-const open=(page:Page,name:string)=>pages(page).getByRole('button',{name,exact:true}).click();
+// Shared pages stand above, processes and skill trees among the records.
+const open=(page:Page,name:string)=>pages(page).getByRole('button',{name,exact:true}).or(page.getByRole('treeitem',{name,exact:true})).first().click();
 const boxOf=async(target:ReturnType<Page['locator']>)=>(await target.boundingBox())!;
 
 for(const [demo,names] of Object.entries(demos))test(demo+' opens page by page without a raw value or a page wider than the window',async({example})=>{

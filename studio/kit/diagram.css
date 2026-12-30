@@ -9,13 +9,14 @@
 .lg-surface[data-connecting]{cursor:crosshair}
 .lg-world{position:absolute;left:50%;top:50%;width:0;height:0;transform-origin:0 0}
 .lg-lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}
-.lg-line{fill:none;stroke:#7b859c;stroke-width:1.5}
+.lg-line{fill:none;stroke-linejoin:round;stroke:#7b859c;stroke-width:1.5}
 .lg-line[data-tone=active]{stroke:var(--lk-accent);stroke-width:2}
 .lg-line[data-tone=error]{stroke:var(--lk-error);stroke-width:2}
 .lg-line[data-tone=quiet]{stroke:#525a6d}
-.lg-tip{fill:none;stroke:#7b859c;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.lg-tip[data-tone=active]{stroke:var(--lk-accent)}
-.lg-tip[data-tone=error]{stroke:var(--lk-error)}
+.lg-tip{fill:#7b859c;stroke:#7b859c;stroke-width:1.2;stroke-linejoin:round}
+.lg-tip[data-tone=active]{fill:var(--lk-accent);stroke:var(--lk-accent)}
+.lg-tip[data-tone=error]{fill:var(--lk-error);stroke:var(--lk-error)}
+.lg-tip[data-tone=quiet]{fill:#525a6d;stroke:#525a6d}
 .lg-label{
   position:absolute;transform:translate(-50%,-50%);max-width:150px;padding:2px 7px;border-radius:6px;pointer-events:none;
   background:var(--lk-workspace);color:var(--lk-secondary);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;

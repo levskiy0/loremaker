@@ -32,7 +32,7 @@ export type ProposalReview={revision:string,id:string,name:string,state:Proposal
 export type Decision={id:string,state:'approved'|'rejected'|'conflict'|'pending',digest?:string};
 
 export type Variable={key:string,name?:string,type:string,unit?:string,required?:boolean,options?:(string|{key:string,name?:string})[]};
-export type FlowStep={id:string,name?:string,kind:string,when?:unknown,result?:string,call?:Ref,inputs?:unknown,outputs?:unknown,
+export type FlowStep={id:string,name?:string,description?:string,kind:string,when?:unknown,result?:string,call?:Ref,inputs?:unknown,outputs?:unknown,
   action?:{name?:string,simulate?:Record<string,unknown>},
   transitions:{id:string,to:string,outcome:string,label?:string,when?:unknown,order:number}[]};
 export type Flow={id:string,name?:string,start?:string,requires?:unknown,inputs:Variable[],variables:Variable[],outputs:Variable[],

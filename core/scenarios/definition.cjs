@@ -54,6 +54,7 @@ function compileStep(catalog, doc, issue) {
     return item;
   }).sort((a, b) => a.order - b.order);
   const step = { id: doc.id, name: doc.name, kind, transitions };
+  if (typeof doc.description === 'string' && doc.description) step.description = doc.description;
   if (data.when !== undefined) step.when = data.when;
   if (kind === 'input') step.inputs = list(data.inputs);
   if (kind === 'action') step.action = map(data.action);

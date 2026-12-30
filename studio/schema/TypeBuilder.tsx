@@ -28,31 +28,35 @@ function Rules({value,onChange,member}:{value:Descriptor,onChange:(next:Partial<
   const scope=useContext(FieldScope),inPlace=useContext(InPlace);
   const {type='composite'}=value;
   function bound(text:string){return !text?undefined:type==='decimal'?text:Number(text)}
-  return <>
-    {member&&<div className="ls-line">
-      <Switch label="Required" checked={!!value.required} onChange={required=>onChange({required})}/>
-      {scope==='category'&&<Switch label="Unique" checked={!!value.unique} onChange={unique=>onChange({unique})}/>}
-    </div>}
-    {numeric(type)&&<>
-      {type==='decimal'&&<TextField label="Precision" type="number" min="0" step="1" value={value.precision}
-        onChange={text=>onChange({precision:text?Number(text):undefined})}/>}
-      {(['min','max'] as const).map(key=><TextField key={key} label={key==='min'?'Minimum':'Maximum'}
-        type={type==='decimal'?'text':'number'} inputMode="decimal" step={type==='integer'?1:'any'}
-        value={value[key]} onChange={text=>onChange({[key]:bound(text)})}/>)}
-      <TextField label="Unit" value={value.unit} onChange={unit=>onChange({unit:unit||undefined})}/>
-    </>}
-    {member&&(type==='boolean'?<Select label="Default" value={value.default===undefined?'':String(value.default)}
+  const typed=isPrimitive(type)&&!['reference','map','list','composite'].includes(type);
+  const usual=!member?null:type==='boolean'?<Select label="Default" value={value.default===undefined?'':String(value.default)}
       options={[{id:'',name:'Unset'},{id:'true',name:'True'},{id:'false',name:'False'}]}
       onChange={v=>onChange({default:v?v==='true':undefined})}/>:
     type==='enum'?<Select label="Default" value={String(value.default??'')}
       options={[{id:'',name:'Unset'},...(value.options??[]).map(o=>({id:optionKey(o),name:optionName(o)}))]}
       onChange={v=>onChange({default:v||undefined})}/>:
-    isPrimitive(type)&&!['reference','map','list','composite'].includes(type)&&
-      <TextField label="Default" type={type==='date'?'date':type==='integer'||type==='number'?'number':'text'}
+    typed&&<TextField label="Default" type={type==='date'?'date':type==='integer'||type==='number'?'number':'text'}
         step={type==='integer'?1:'any'} value={String(value.default??'')} placeholder="Unset"
-        onChange={text=>onChange({default:numeric(type)?bound(text):text||undefined})}/>)}
+        onChange={text=>onChange({default:numeric(type)?bound(text):text||undefined})}/>;
+  const flags=member&&<div className="ls-line">
+    <Switch label="Required" checked={!!value.required} onChange={required=>onChange({required})}/>
+    {scope==='category'&&<Switch label="Unique" checked={!!value.unique} onChange={unique=>onChange({unique})}/>}
+  </div>;
+  return <>
+    {!inPlace&&flags}
+    {numeric(type)?<div className="ls-numbers">
+      {(['min','max'] as const).map(key=><TextField key={key} label={key==='min'?'Minimum':'Maximum'}
+        type={type==='decimal'?'text':'number'} inputMode="decimal" step={type==='integer'?1:'any'}
+        value={value[key]} onChange={text=>onChange({[key]:bound(text)})}/>)}
+      <TextField label="Unit" value={value.unit} onChange={unit=>onChange({unit:unit||undefined})}/>
+      {type==='decimal'&&<TextField label="Precision" type="number" min="0" step="1" value={value.precision}
+        onChange={text=>onChange({precision:text?Number(text):undefined})}/>}
+      {usual}
+    </div>:usual}
     {/* In the panel an emptied box already means no default. */}
-    {member&&value.default!==undefined&&!(inPlace&&isPrimitive(type)&&!['reference','map','list','composite'].includes(type))&&<Button onClick={()=>onChange({default:undefined})}>Clear default</Button>}
+    {member&&value.default!==undefined&&!(inPlace&&typed)&&<Button onClick={()=>onChange({default:undefined})}>Clear default</Button>}
+    {/* In the panel they share the last line with the order of the field. */}
+    {inPlace&&flags}
   </>;
 }
 
@@ -98,7 +102,7 @@ export function ValueEditor({value,onChange,label='Field type',depth=0,typed}:{
   // The type is already chosen next to the name.
   typed?:boolean,value:Descriptor,onChange:(next:Descriptor)=>void,label?:string,depth?:number
 }){
-  const {staged,stage}=useSchema();
+  const {staged,stage}=useSchema(),inPlace=useContext(InPlace);
   const [creating,setCreating]=useState<Definition>();
   const patch=(next:Partial<Descriptor>)=>onChange({...value,...next});
   const change=(type:string)=>{
@@ -119,6 +123,7 @@ export function ValueEditor({value,onChange,label='Field type',depth=0,typed}:{
       placeholder="Any entity" options={[{id:'entity',name:'Any entity'},{id:'project',name:'Project'}]}
       value={asList(value.target)} onChange={ids=>patch({target:ids.length?ids:undefined})}/>}
     {value.type==='enum'&&<EnumOptions value={value.options} onChange={options=>patch({options})}/>}
+    {value.type==='enum'&&inPlace&&!value.options?.length&&<p className="la-hint">Add an option to save this list.</p>}
     {value.type==='composite'&&<Fields fields={value.attributes} onChange={attributes=>patch({attributes})}/>}
     {nested&&depth<15&&<div className="ls-inner" key={nested}>
       <ValueEditor label={nested==='items'?'List item type':'Map value type'} depth={depth+1} value={descriptor(value[nested])}

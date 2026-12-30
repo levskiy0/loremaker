@@ -240,13 +240,13 @@ test('the data model is handled like the graph',async({fixture})=>{
   expect(await at(product)).toEqual(other);
   expect(await lines()).not.toEqual(drawn);
   await expect(page.locator('.la-side')).toHaveCount(0);
-  // It stands there after a look at another page, until the layout is reset.
+  // It stands there after a look at another page, until the sheet is arranged.
   const view=page.getByRole('group',{name:'Project view'});
   await view.getByRole('button',{name:'Wiki'}).click();
   await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
   const gap=async()=>{const a=await at(),b=await at(product);return Math.round((a.y-b.y)/a.width*100)};
   await expect.poll(gap).toBe(Math.round((before.y+80-other.y)/before.width*100));
-  await diagram.getByRole('button',{name:'Reset layout'}).click();
+  await diagram.getByRole('button',{name:'Arrange automatically'}).click();
   await expect.poll(gap).toBe(Math.round((before.y-other.y)/before.width*100));
   // A plain right click offers what can be done here.
   await book.click({button:'right'});
@@ -274,4 +274,32 @@ test('the tools of the data model stand where the tools of the graph stand',asyn
   await rail.getByRole('button',{name:'Filter definitions'}).click();
   await page.getByRole('checkbox',{name:'Data types'}).click();
   await expect(page.locator('.la-stats')).toHaveText('2 definitions · 1 link');
+});
+
+test('a panel that opens on the right leaves the rest of the screen where it was',async({fixture})=>{
+  const {page,root}=fixture;
+  await seed(root);
+  for(const width of [1200,1280,1440,1700]){
+    await page.setViewportSize({width,height:900});
+    await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+    await expect(page.locator('.lg-node').first()).toBeVisible();
+    const places=()=>page.evaluate(()=>Object.fromEntries(['.ls-dock','.ls-modes button:last-child','.la-rail','.la-stats','.lg-node'].map(name=>{
+      const box=document.querySelector(name)!.getBoundingClientRect();
+      return [name,[box.x,box.y,box.width,box.height].map(Math.round)];
+    })));
+    await page.waitForTimeout(100);
+    const before=await places();
+    await page.locator('.lg-node').first().click({position:{x:20,y:12}});
+    await expect(page.locator('.la-side')).toBeVisible();
+    await page.waitForTimeout(100);
+    const after=await places();
+    // Between two panels of a small window the names of the views lose their icons.
+    if(width===1200)for(const name of ['.ls-dock','.ls-modes button:last-child']){before[name].length=after[name].length=2;before[name][0]=after[name][0]=0}
+    // A chosen box may come out from under the panel, but never otherwise.
+    const right=await page.locator('.la-side').evaluate(node=>node.getBoundingClientRect().left);
+    if(before['.lg-node'][0]+before['.lg-node'][2]>right-24)delete (before as any)['.lg-node'],delete (after as any)['.lg-node'];
+    expect(after,'at '+width).toEqual(before);
+    await page.getByRole('button',{name:'Close panel'}).click();
+    await page.waitForTimeout(100);
+  }
 });

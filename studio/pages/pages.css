@@ -37,7 +37,13 @@
 .lp-note h2{margin:0;font-size:18px;color:var(--lk-text);font-weight:600}
 .lp-note p{margin:0 0 6px}
 @container main (max-width:460px){
-  .lp-head[data-floating]{left:8px;top:66px;max-width:calc(100% - 16px)}
+  .lp-head[data-floating]{left:8px;top:66px;max-width:calc(100% - 16px);flex-wrap:nowrap;min-height:46px;padding:3px 4px 3px 11px}
+  /* One line: the name gives way, the tools keep their icons. */
+  .lp-head[data-floating]>.lk-icon{display:none}
+  .lp-head[data-floating] h1{flex:0 1 auto}
+  .lp-head[data-floating] .lp-name{max-width:100%}
+  .lp-head[data-floating] .lp-tools{flex:none;flex-wrap:nowrap;gap:0}
+  .lp-head[data-floating] .lp-tools .lk-button:has(>svg){min-width:40px;min-height:38px;padding:0;gap:0;justify-content:center;font-size:0}
   .lp-page{padding:16px 14px calc(96px + env(safe-area-inset-bottom))}
   .lp-head h1,.lk-kit input.lp-name{font-size:20px}
   .lp-head:not([data-floating])>.lk-icon{opacity:1}

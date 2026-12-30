@@ -3,7 +3,8 @@ import {Maximize,Minus,Plus} from 'lucide-react';
 import {TooltipButton} from './Overlays';
 import {Button} from './Controls';
 import {below,Camera,wheelCamera} from '../views/layout';
-import {gap,layered,type Spot} from './layered';
+import {layered,type Spot} from './layered';
+import {trace,wire} from './elbow';
 import './diagram.css';
 
 export type DiagramNode={id:string,width:number,height:number,label:string,content:ReactNode,tone?:string,color?:string,shape?:string,
@@ -17,42 +18,16 @@ type Props={label:string,nodes:DiagramNode[],edges:DiagramEdge[],direction?:'rig
   // Boxes can be moved by hand. They keep their places under this name.
   movable?:string,
   // Width that floating panels cover on the right, and tools on the left.
-  aside?:number,lead?:number,children?:ReactNode};
+  aside?:number,lead?:number,children?:ReactNode,
+  // Tools beside the sheet. They can put every box back into order.
+  rail?:(arrange:()=>void)=>ReactNode};
 const places=new Map<string,Map<string,Spot>>(),none=new Map<string,Spot>();
 
 const edgeOf=(node:DiagramNode,at:Spot,side:1|-1,direction:'right'|'down',port?:string):Spot=>direction==='right'?
   {x:at.x+side*node.width/2,y:at.y+(port?node.ports?.[port]??0:0)}:{x:at.x,y:at.y+side*node.height/2};
 
-// A smooth line through the lanes that the layout reserved for it.
-export function route(points:Spot[],direction:'right'|'down'):string{
-  const [first,...rest]=points;
-  let path='M'+first.x.toFixed(1)+' '+first.y.toFixed(1),last=first;
-  for(const point of rest){
-    const forward=direction==='right'?point.x-last.x:point.y-last.y;
-    const bend=forward>0?Math.max(18,forward/2):Math.max(46,Math.abs(forward)/3);
-    const [a,b]=direction==='right'?[{x:last.x+bend,y:last.y},{x:point.x-bend,y:point.y}]:[{x:last.x,y:last.y+bend},{x:point.x,y:point.y-bend}];
-    path+=' C'+[a.x,a.y,b.x,b.y,point.x,point.y].map(value=>value.toFixed(1)).join(' ');
-    last=point;
-  }
-  return path;
-}
-
-// The place of a label on its line, at a share of the free strip after the box.
-// Past that strip other boxes begin, and they would cover the text.
-export function labelAt(start:Spot,end:Spot,share:number,direction:'right'|'down'):Spot{
-  const turn=(at:Spot)=>direction==='right'?at:{x:at.y,y:at.x},a=turn(start),b=turn(end),length=b.x-a.x;
-  if(length<=0)return {x:(start.x+end.x)/2,y:(start.y+end.y)/2};
-  const wanted=Math.min(length,gap.layer)*share;
-  let low=0,high=1;
-  for(let step=0;step<20;step++){
-    const t=(low+high)/2;
-    if(length*(1.5*t-1.5*t*t+t*t*t)<wanted)low=t;else high=t;
-  }
-  return turn({x:a.x+wanted,y:a.y+(b.y-a.y)*(3*low*low-2*low**3)});
-}
-
 // Boxes and arrows with an automatic layout: schemas, flows, plans and trees.
-export function Diagram({label,nodes,edges,direction:wanted='right',selected,current,onSelect,onOpen,onConnect,onMenu,movable,aside=0,lead:left=0,children}:Props){
+export function Diagram({label,nodes,edges,direction:wanted='right',selected,current,onSelect,onOpen,onConnect,onMenu,movable,aside=0,lead:left=0,children,rail}:Props){
   const surface=useRef<HTMLDivElement>(null),world=useRef<HTMLDivElement>(null);
   const [camera]=useState(()=>new Camera());
   const [line,setLine]=useState<{from:string,to:Spot}>();
@@ -68,12 +43,13 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
     settled.current=across>=.85||across>=size('down')?'right':'down';
   }
   const direction=wanted==='auto'?settled.current??'right':wanted;
-  const key=JSON.stringify([direction,nodes.map(node=>[node.id,node.width,node.height]),edges.map(edge=>[edge.id,edge.from,edge.to])]);
+  const key=JSON.stringify([direction,nodes.map(node=>[node.id,node.width,node.height]),edges.map(edge=>[edge.id,edge.from,edge.to,edge.label])]);
   const placed=useMemo(()=>layered(nodes,edges,direction),[key]);
   const [moved,setMoved]=useState(()=>movable&&places.get(movable)||none);
   const points=useMemo(()=>new Map([...placed.points].map(([id,at])=>[id,moved.get(id)??at])),[placed,moved]);
   function place(next:Map<string,Spot>){if(movable)places.set(movable,next);setMoved(next)}
   const byId=new Map(nodes.map(node=>[node.id,node]));
+  const frame=useRef(''),chosen=useRef(selected);
   useLayoutEffect(()=>{
     const paint=()=>{
       const {x,y,scale}=camera.view;
@@ -107,12 +83,18 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
     const observer=new ResizeObserver(()=>{
       const box=surface.current;
       if(!box)return;
-      camera.resize(box.clientWidth,box.clientHeight);
-      if(!camera.view.touched)fit();
+      const now=[innerWidth,innerHeight,Math.round(box.getBoundingClientRect().left)].join(' '),beside=frame.current===now;
+      frame.current=now;
+      // A panel opened on the right only covers a part of the sheet. The boxes
+      // stay where they are, and only a covered chosen one comes into sight.
+      camera.resize(box.clientWidth,box.clientHeight,beside);
+      if(beside){if(chosen.current)reveal(chosen.current)}
+      else if(!camera.view.touched)fit();
     });
     observer.observe(surface.current!);
     return ()=>observer.disconnect();
   },[key,aside]);
+  chosen.current=selected;
   // A step reached by the keyboard, or by a run, never stays out of sight.
   function reveal(id:string){
     const at=points.get(id),node=byId.get(id),box=surface.current;
@@ -227,33 +209,33 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
     if(best){surface.current!.querySelector<HTMLElement>('[data-node="'+CSS.escape(best)+'"]')?.focus({preventScroll:true});reveal(best)}
   }
   // The reserved lanes lead nowhere once a box has left its place.
-  const lane=(edge:DiagramEdge)=>moved.has(edge.from)||moved.has(edge.to)?[]:placed.routes.get(edge.id)??[];
+  const lane=(edge:DiagramEdge)=>moved.has(edge.from)||moved.has(edge.to)?undefined:placed.routes.get(edge.id);
+  const wires=wire(edges.flatMap(edge=>{
+    const a=byId.get(edge.from),b=byId.get(edge.to),p=points.get(edge.from),q=points.get(edge.to);
+    if(!a||!b||!p||!q||a===b)return [];
+    const around=direction==='right'?Math.max(p.y+a.height/2,q.y+b.height/2):Math.max(p.x+a.width/2,q.x+b.width/2);
+    return [{id:edge.id,start:edgeOf(a,p,1,direction,edge.port),end:edgeOf(b,q,-1,direction),lane:lane(edge),around:around+18,label:!!edge.label}];
+  }),direction);
   const lead=hover??selected??current;
   const scale=useSyncExternalStore(camera.subscribe,()=>Math.round(camera.view.scale*100));
   return <section className="lg-diagram" aria-label={label}>
     <div className="lg-surface" data-way={direction} ref={surface} data-connecting={!!line||undefined} data-movable={movable&&!hand||undefined} onContextMenu={event=>event.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
       <div className="lg-world" ref={world}>
         <svg aria-hidden="true" className="lg-lines"><defs>
-          {['','active','error'].map(tone=><marker key={tone} id={'lg-tip-'+tone} viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse">
-            <path d="M1 1 7 4 1 7" className="lg-tip" data-tone={tone||undefined}/></marker>)}</defs>
+          {['','active','error','quiet'].map(tone=><marker key={tone} id={'lg-tip-'+tone} viewBox="0 0 10 10" refX="0" refY="5" markerUnits="userSpaceOnUse" markerWidth="10" markerHeight="10" orient="auto">
+            <path d="M.6 1.2 8.2 5 .6 8.8Z" className="lg-tip" data-tone={tone||undefined}/></marker>)}</defs>
           {edges.map(edge=>{
             const a=byId.get(edge.from),b=byId.get(edge.to),p=points.get(edge.from),q=points.get(edge.to);
             if(!a||!b||!p||!q)return null;
             const tone=edge.tone==='error'?'error':edge.tone==='active'||lead===edge.from||lead===edge.to?'active':'';
-            const start=edgeOf(a,p,1,direction,edge.port),end=edgeOf(b,q,-1,direction);
-            const d=a===b?'M'+(p.x+a.width/2)+' '+(p.y-8)+' c 46 -14 46 34 0 22':route([start,...lane(edge),end],direction);
-            return <path key={edge.id} d={d} className="lg-line" data-tone={tone||edge.tone} strokeDasharray={edge.dashed?'5 5':undefined} markerEnd={'url(#lg-tip-'+tone+')'}/>;
+            const own=wires.get(edge.id),d=own?trace(own.points):'M'+(p.x+a.width/2)+' '+(p.y-8)+' c 46 -14 46 34 10 22';
+            return <path key={edge.id} d={d} className="lg-line" data-tone={tone||edge.tone} strokeDasharray={edge.dashed?'5 5':undefined} markerEnd={'url(#lg-tip-'+(tone||(edge.tone==='quiet'?'quiet':''))+')'}/>;
           })}
           {line&&<path className="lg-line" data-tone="active" d={'M'+(points.get(line.from)!.x+byId.get(line.from)!.width/2)+' '+points.get(line.from)!.y+' L'+line.to.x+' '+line.to.y}/>}
         </svg>
         {edges.map(edge=>{
-          if(!edge.label)return null;
-          const a=byId.get(edge.from),b=byId.get(edge.to),p=points.get(edge.from),q=points.get(edge.to);
-          if(!a||!b||!p||!q)return null;
-          const lanes=lane(edge),start=edgeOf(a,p,1,direction,edge.port),end=lanes[0]??edgeOf(b,q,-1,direction);
-          // Going down, branches start side by side, so each stands lower than the last.
-          const beside=direction==='down'?edges.filter(item=>item.from===edge.from&&item.label):[];
-          const at=labelAt(start,end,beside.length>1?(beside.indexOf(edge)%4+.5)/Math.min(4,beside.length):.5,direction);
+          const at=edge.label&&wires.get(edge.id)?.label;
+          if(!at)return null;
           return <span key={edge.id} className="lg-label" data-tone={edge.tone??(lead===edge.from||lead===edge.to?'active':undefined)}
             style={{left:at.x,top:at.y}}>{edge.label}</span>;
         })}
@@ -275,13 +257,14 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
         })}
       </div>
     </div>
+    {rail?.(()=>{place(none);fit({x:0,y:0,width:placed.width,height:placed.height})})}
     {children}
     <div className="la-zoom">
       <TooltipButton label="Zoom out" onClick={()=>camera.zoom(camera.view.scale-.15)}><Minus size={15}/></TooltipButton>
       <Button title="Actual size" onClick={()=>camera.zoom(1)}>{scale}%</Button>
       <TooltipButton label="Zoom in" onClick={()=>camera.zoom(camera.view.scale+.15)}><Plus size={15}/></TooltipButton>
       <i/>
-      <TooltipButton label={movable?'Reset layout':'Fit to screen'} onClick={()=>{if(moved.size)place(none);fit({x:0,y:0,width:placed.width,height:placed.height})}}><Maximize size={15}/></TooltipButton>
+      <TooltipButton label="Fit to screen" onClick={()=>fit()}><Maximize size={15}/></TooltipButton>
     </div>
   </section>;
 }

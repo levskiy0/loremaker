@@ -130,7 +130,7 @@ test('properties edit like a table, filter by type and remember their fold',asyn
   await filter.getByRole('button',{name:/^Text/}).click();
   await expect(table.getByRole('button',{name:'Edit Сила'})).toHaveCount(0);
   await expect(table.getByRole('button',{name:'Edit Профессия'})).toBeVisible();
-  const texts=await box(page.getByRole('button',{name:'Document',exact:true}));
+  const texts=await box(page.locator('.la-texts').getByRole('button',{name:'Article',exact:true}));
   expect(texts.y).toBeLessThan((await box(page.getByRole('heading',{name:'Properties'}))).y);
   await page.getByRole('button',{name:'Properties',exact:true}).click();
   await expect(table).toHaveCount(0);

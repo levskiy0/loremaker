@@ -166,12 +166,12 @@ test('a record opens with a short description, and longer texts are there only w
     for(const item of [description(page),page.getByRole('textbox',{name:'Entity name'})])expect((await item.boundingBox())!.y).toBeGreaterThanOrEqual(tools.y+tools.height-3);
   }
 });
-test('documents are added to a record, named, written, moved and deleted',async({fixture})=>{
+test('any number of articles are added to a record, named, written, moved and deleted',async({fixture})=>{
   const {page}=fixture,{saved}=await setup(fixture,'Story');
   await page.getByRole('button',{name:'Open in Wiki'}).click();
   const wiki=page.getByRole('article'),titles=()=>wiki.locator('section.la-prose h3').allTextContents();
-  await wiki.getByRole('button',{name:'Document',exact:true}).click();
-  await expect(page.getByRole('textbox',{name:'Document name'})).toBeFocused();
+  await wiki.getByRole('button',{name:'Article',exact:true}).last().click();
+  await expect(page.getByRole('textbox',{name:'Article name'})).toBeFocused();
   await page.keyboard.type('Tides');await page.keyboard.press('Enter');
   // The name is given, the text comes next without another click.
   const tides=wiki.getByRole('textbox',{name:'Tides'});
@@ -183,24 +183,24 @@ test('documents are added to a record, named, written, moved and deleted',async(
   await page.keyboard.type('and midnight');
   await page.keyboard.press('Escape');
   await expect.poll(()=>saved()).toBe('Story\n\n<!-- document: Tides -->\n\nHigh at noon and midnight\n');
-  await wiki.getByRole('button',{name:'Document',exact:true}).dblclick();
-  await expect(page.getByRole('textbox',{name:'Document name'})).toBeFocused();
+  await wiki.getByRole('button',{name:'Article',exact:true}).last().dblclick();
+  await expect(page.getByRole('textbox',{name:'Article name'})).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(wiki.getByRole('textbox',{name:'Document',exact:true})).toBeFocused();
+  await expect(wiki.getByRole('textbox',{name:'Article 2',exact:true})).toBeFocused();
   await page.keyboard.press('Escape');
-  expect(await titles()).toEqual(['Article','Tides','Document']);
+  expect(await titles()).toEqual(['Article','Tides','Article 2']);
   const act=async(name:string,item:string)=>{await wiki.getByRole('button',{name:'Actions for '+name}).click();await page.getByRole('menuitem',{name:item}).click()};
-  await act('Document','Move up');
-  await expect.poll(titles).toEqual(['Article','Document','Tides']);
-  // A taken name gets a number, so two documents are never mixed up.
-  await act('Document','Rename');await page.keyboard.type('tides');await page.keyboard.press('Enter');
+  await act('Article 2','Move up');
+  await expect.poll(titles).toEqual(['Article','Article 2','Tides']);
+  // A taken name gets a number, so two articles are never mixed up.
+  await act('Article 2','Rename');await page.keyboard.type('tides');await page.keyboard.press('Enter');
   await expect.poll(titles).toEqual(['Article','tides 2','Tides']);
   await act('tides 2','Delete');
   await expect.poll(titles).toEqual(['Article','Tides']);
   await page.getByRole('button',{name:'Undo last change'}).click();
   await expect.poll(titles).toEqual(['Article','tides 2','Tides']);
   await expect(article(page)).toHaveText('Story');
-  // The side panel shows the same documents folded, and opens them in place.
+  // The side panel shows the same articles folded, and opens them in place.
   await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph'}).click();
   const panel=page.getByRole('complementary',{name:'Inspector'});
   await expect(panel.getByRole('button',{name:'Tides',exact:true})).toHaveAttribute('aria-expanded','false');
@@ -209,6 +209,16 @@ test('documents are added to a record, named, written, moved and deleted',async(
   await page.keyboard.press('End');await page.keyboard.type('!');await page.keyboard.press('Escape');
   await expect.poll(()=>saved()).toContain('High at noon and midnight!');
   expect(await saved()).toMatch(/^Story\n\n<!-- document: tides 2 -->\n/);
+  // The first article is one of them: it gets a name and a place as well.
+  await page.getByRole('button',{name:'Open in Wiki'}).click();
+  await act('Article','Rename');
+  await expect(page.getByRole('textbox',{name:'Article name'})).toBeFocused();
+  await page.keyboard.type('Origins');await page.keyboard.press('Enter');
+  await expect.poll(titles).toEqual(['Origins','tides 2','Tides']);
+  expect(await saved()).toMatch(/^<!-- document: Origins -->\n\nStory\n/);
+  await act('Origins','Move down');
+  await expect.poll(titles).toEqual(['tides 2','Origins','Tides']);
+  await expect(wiki.getByRole('textbox',{name:'Origins',exact:true})).toHaveText('Story');
 });
 test('a very long article keeps its documents within reach',async({fixture})=>{
   const long='Word and word again.\n\n'.repeat(5000).trim(),{page}=fixture,{saved}=await setup(fixture,long+'\n\n<!-- document: Notes -->\n\nShort\n');
