@@ -1,4 +1,5 @@
 import {test,expect,chromium,_electron,type Page,type BrowserContext,type ElectronApplication} from 'playwright/test';
+import {openSchema} from './session';
 import {fork,type ChildProcess} from 'node:child_process';
 import {once} from 'node:events';
 import {dirname,join,resolve,sep} from 'node:path';
@@ -77,7 +78,7 @@ async function launch(host:string,folder:string,scenario:string,trace:string) {
       await page.goto(address.href);
     }
     page.on('pageerror',e=>errors.push(e.message));
-    await expect(button(page,'Schema')).toBeEnabled({timeout:12000});
+    await expect(button(page,'Cohorts')).toBeEnabled({timeout:12000});
     const version=app?await app.evaluate(()=>process.versions.electron):ctx!.browser()!.version();
     const events=()=>readFileSync(trace,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
     async function verify(){
@@ -136,7 +137,7 @@ for(const scenario of ['unsaved','approval','held','dropped','received']){
           }).observe(document.body,{childList:true,subtree:true,characterData:true});
         });
         if(scenario==='approval'){
-          await button(page,'Schema').click();
+          await openSchema(page);
           await button(page,'Cast').click();
           await page.getByLabel('Category name',{exact:true}).fill('Pending category');
           await button(page,'Review changes').click();
@@ -181,7 +182,7 @@ for(const scenario of ['unsaved','approval','held','dropped','received']){
         const {page}=next;
         for(const phase of ['reopened','reloaded']){
           if(phase==='reloaded')await page.reload();
-          await expect(button(page,'Schema')).toBeEnabled();
+          await expect(button(page,'Cohorts')).toBeEnabled();
           await expect(button(page,'Drafts')).toHaveCount(0);
           await expect(page.getByRole('dialog')).toHaveCount(0);
           await expect(page.getByText('Pending',{exact:true})).toHaveCount(0);

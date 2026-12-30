@@ -142,3 +142,9 @@ export async function stored(root:string,doc:{id:string}):Promise<Record<string,
   const {parseDoc,pathFor}=require('../../core/v2/document.cjs'),file=pathFor(doc);
   for(let left=20;;left--)try{return parseDoc(file,await readFile(join(root,file)))}catch(error){if(!left)throw error;await new Promise(done=>setTimeout(done,25))}
 }
+// The list of every definition, opened from search.
+export async function openSchema(page:Page){
+  await page.getByRole('button',{name:'Search and commands'}).click();
+  await page.getByRole('combobox',{name:'Search records and commands'}).fill('Edit the schema');
+  await page.getByRole('option',{name:'Edit the schema'}).click();
+}

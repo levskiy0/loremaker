@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
+import {House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus,PackagePlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
@@ -18,6 +18,7 @@ import {PageView} from './pages/PageView';
 import {canvases} from './pages/data';
 import {Sidebar} from './Sidebar';
 import {QuickOpen,type Action} from './QuickOpen';
+import {Templates} from './schema/Templates';
 import {Schema} from './schema/Schema';
 import {Catalog} from './kit/Catalog';
 import {Workspace} from './Workspace';
@@ -113,6 +114,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     return ()=>query.removeEventListener('change',fit);
   },[]);
   const [commands,setCommands]=useState(false);
+  const [sets,setSets]=useState(false);
   const [linked,showWorkspace]=useState<{target?:Ref}>();
   const [catalog,setCatalog]=useState(false);
   const [notice,setNotice]=useState('');
@@ -127,7 +129,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>edit('schema',{kind,id,field}),records:visible,search:openSearch,notice:setNotice};
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>edit('schema',{kind,id,field}),records:visible,search:openSearch,notice:setNotice};
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -235,7 +237,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const actions:Action[]=[
     ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>]] as const).filter(([id])=>id!==view)
       .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>board.onSelect(selection,id)})),
-    ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
+    ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'sets',name:'Add a ready set',icon:<PackagePlus size={15}/>,run:()=>setSets(true)},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Edit the schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
     {id:'diagram',name:'Data model diagram',icon:<Boxes size={15}/>,run:()=>board.openPage({kind:'schema'})},
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
@@ -282,7 +284,6 @@ export function ProjectShell({client}:{client:SessionClient}){
     <span>{name}</span>{editable&&<Pencil size={13}/>}</Button>;
   const home=desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><House size={17}/></Button>;
   const tools=<>
-    {editable&&<Button aria-label="Schema" title="Schema" onClick={()=>edit('schema')}><Boxes size={16}/><span>Schema</span></Button>}
     {editable&&<Button aria-label="Cohorts" title="Cohorts" onClick={()=>edit('cohort')}><Layers size={16}/><span>Cohorts</span></Button>}
     <Button aria-label="Workspace" title="Workspace" disabled={!manifest?.complete||!!error}
       onClick={()=>showWorkspace({})}><FolderSymlink size={16}/><span>Workspace</span></Button></>;
@@ -328,7 +329,7 @@ export function ProjectShell({client}:{client:SessionClient}){
             <div className="ls-symbol">{search?<Search size={32}/>:<Network size={35}/>}</div>
             <h1>No entities yet</h1>
             <p>{editable?'Group related entities in a category.':'There are no visible entities in this project.'}</p>
-            <div className="ls-actions">{create}{open}</div>
+            <div className="ls-actions">{create}{editable&&<Button variant="secondary" onClick={()=>setSets(true)}><PackagePlus size={17}/>Add a ready set</Button>}{open}</div>
           </div>:<>
             {view==='Graph'?<>
               <Neighborhood/>
@@ -341,6 +342,7 @@ export function ProjectShell({client}:{client:SessionClient}){
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
         {linked&&manifest?.revision&&!failed&&<Workspace client={board.guarded} initial={linked.target} close={()=>showWorkspace(undefined)}/>}
+        {sets&&editable&&<Templates close={()=>setSets(false)}/>}
         {commands&&<QuickOpen actions={actions} recent={[...new Set([selection,...board.trail].filter((id):id is string=>!!id))]} initial={search} close={()=>{setCommands(false);setSearch('')}}/>}
         {editor&&<ModalStack paused={!!editor.paused}>{editor.kind==='project'?
           <ProjectEditor client={board.guarded} editor={editor} editable={editable} close={()=>setEditor(undefined)}

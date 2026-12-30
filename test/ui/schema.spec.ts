@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {test,expect,openSchema} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -115,7 +115,7 @@ test('Weapons fields reach Swords without rewriting values, with paged warnings'
   const snapshot=()=>Promise.all(files.map(file=>readFile(file,'utf8')));
   const original=await snapshot();
   await expect(button('Sword 0')).toBeVisible();
-  await click('Schema');
+  await openSchema(page);
   await click('Weapons');
   await click('Add field');
   await input('Field name').fill('Damage');
@@ -129,7 +129,7 @@ test('Weapons fields reach Swords without rewriting values, with paged warnings'
   await expect(page.getByText('Sword 9',{exact:true})).toBeVisible();
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await click('Schema');
+  await openSchema(page);
   await click('Swords');
   await expect(button('Damage from Weapons')).toBeVisible();
   expect(await snapshot()).toEqual(original);
@@ -151,7 +151,7 @@ test('search finds a late type and identifies duplicate labels without scanning 
   await writeFile(join(sentinel,'category.md'),formatDoc({lore:2,kind:'category',id:'products',name:'Products',body:''}));
   await writeFile(join(sentinel,'objects','ready.md'),formatDoc({lore:2,kind:'entity',category:'products',id:'ready',name:'Ready',body:''}));
   await click('Ready');
-  await click('Schema');
+  await openSchema(page);
   await input('Data types').check();
   await input('Search').fill('Late type');
   const matches=page.getByRole('button',{name:'Late type'});
@@ -180,8 +180,7 @@ test('relation endpoints, inverse, weight and typed edge fields persist through 
   await input('Category name').fill('Teams');
   await click('Save');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await click('Show structure');
-  await click('Schema');
+  await openSchema(page);
   await input('Relations').check();
   await click('New relation');
   await input('Relation name').fill('Supports');
@@ -215,7 +214,7 @@ test('relation endpoints, inverse, weight and typed edge fields persist through 
 test('bundles, child rules and renderer persist, collisions block confirmation',async({fixture})=>{
   const {page,root}=fixture;
   const {click,input,choose,button}=controls(page);
-  await click('Schema');
+  await openSchema(page);
   await input('Bundles').check();
   await click('New bundle');
   await input('Bundle name').fill('Stats');
@@ -305,7 +304,7 @@ test('a scalar child restriction can be extended and removed without splitting i
     {kind:'category',id:'owner',name:'Owner',allowedChildren:'child-one'}
   ]);
   const {click,choose,button}=controls(page);
-  await click('Schema');
+  await openSchema(page);
   await click('Owner');
   const children=page.getByRole('combobox',{name:'Allowed children'});
   await expect(children).toHaveText('Child one');
@@ -333,7 +332,7 @@ test('a nameless type opens under its ID and can be named without losing data',a
   const original={kind:'type',id:'type-cost',attributes:[{key:'amount',name:'Amount',type:'decimal',precision:2}]};
   await seedDefinitions(root,page,[original]);
   const {click,input,button}=controls(page);
-  await click('Schema');
+  await openSchema(page);
   await input('Data types').check();
   await click('type-cost');
   await expect(button('Edit Amount')).toBeVisible();
@@ -377,7 +376,7 @@ test('malformed presentation hints survive a type rename alongside an unsaved ne
   await click('Create');
   const article=page.getByLabel('Article source');
   await article.fill('Keep this unsaved draft.');
-  await click('Schema');
+  await openSchema(page);
   await input('Data types').check();
   await click('Cost');
   await input('Type name').fill('New cost');

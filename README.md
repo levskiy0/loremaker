@@ -19,7 +19,7 @@ npm start
 
 Electron opens Home. Choose **Blank project**, enter a name and click **Create project**. Your new v2 project contains only `project.md`. By default it lives in a private folder under the LORE profile. Select **Choose an empty folder** to pick the location yourself.
 
-**Open folder** and `npm start -- --project /path/to/project` open an existing v1 or v2 project in place. **Blank project**, **Game world**, **Database**, **Small company** and **Software project** on Home create a private copy, with sample records or only the structure. **New project** (+) → **Legacy blank (v1)** uses the original editor and ask for an empty folder. The arrow beside the logo returns Home.
+**Open folder** and `npm start -- --project /path/to/project` open an existing v1 or v2 project in place. **Blank project**, **Game world**, **Database**, **Small company** and **Software project** on Home create a private copy, with sample records or only the structure. **New project** (+) → **Legacy blank (v1)** uses the original editor and asks for an empty folder. The arrow beside the logo returns Home.
 
 ## Browser
 

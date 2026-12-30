@@ -1,7 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Locator,Page} from 'playwright/test';
-import {expect,test,visit} from './session';
+import {expect,test,visit,openSchema} from './session';
 const {parseDoc}=require('../../core/v2/document.cjs');
 const {files}=require('../../examples/build.cjs');
 const paths=new Map([...files('ferry')].map(([path,text]:[string,string])=>[/^id: (.+)$/m.exec(text)![1],path]));
@@ -161,7 +161,7 @@ test('methods and tables stay usable at 390 pixels',async({example})=>{
 
 test('a category chooses its page layout without touching Markdown',async({example})=>{
   const {page,root}=await example('ferry');
-  await page.getByRole('button',{name:'Schema',exact:true}).click();
+  await openSchema(page);
   await page.getByRole('searchbox',{name:/Search/}).last().fill('Screens');
   await page.getByRole('dialog').getByRole('button',{name:/Screens/}).first().click();
   const sheet=page.getByRole('dialog').last();

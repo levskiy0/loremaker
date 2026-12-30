@@ -1,4 +1,4 @@
-import {test,expect,find,openRecords,rename,studio,stored} from './session';
+import {test,expect,find,openRecords,rename,studio,stored,openSchema} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -48,7 +48,7 @@ test('one key across three views',async({fixture:studio})=>{
   await choose('Parent category','Weapons');
   await expect(button('Damage from Weapons')).toBeVisible();
   await confirm();
-  await click('Schema');
+  await openSchema(page);
   await input('Relations').check();
   await click('New relation');
   await input('Relation name').fill('Defeats');
@@ -684,7 +684,7 @@ test('nested templates agree in preview, inspector, Wiki and Table after publica
   await write(root,{lore:2,kind:'entity',id:'a',name:'Apple',category:'items',body:'',
     attributes:{quote:{price:{amount:'1250.0',currency:'GBP'}}}});
   await click('Apple');
-  await click('Schema');
+  await openSchema(page);
   await input('Data types').check();
   await click('Offer');
   const dialog=page.getByRole('dialog',{name:'Edit type'});

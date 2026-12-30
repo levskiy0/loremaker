@@ -42,7 +42,7 @@ async function fixture(t, docs = []) {
 test('repeat install and toggle features', async t => {
   const f = await fixture(t);
   const listed = await f.ask({ type: 'templates' });
-  assert.deepEqual(listed.items.map(i => [i.id, i.installed]), [['design-system', false], ['shop', false]]);
+  assert.deepEqual(listed.items.map(i => [i.id, i.installed]), ['company', 'database', 'design-system', 'game', 'shop', 'software'].map(id => [id, false]));
 
   const definitionsOnly = await f.ask({ type: 'templatePlan', template: 'shop' });
   assert.equal(definitionsOnly.ops.some(op => op.doc.kind === 'entity'), false);
@@ -89,13 +89,31 @@ test('repeat install and toggle features', async t => {
   }
 });
 
-test('both shipped templates preview cleanly with samples', async t => {
+test('every shipped set installs next to the others, complete and only once', async t => {
   const f = await fixture(t);
-  for (const template of ['shop', 'design-system']) {
-    const plan = await f.ask({ type: 'templatePlan', template, samples: true });
+  const { items } = await f.ask({ type: 'templates' });
+  for (const { id, requires, samples } of items) {
+    const plan = await f.ask({ type: 'templatePlan', template: id, samples: true });
+    assert.deepEqual(plan.issues, [], id);
+    // One commit, together with the switch that turns its pages on.
+    assert.ok(plan.ops.length < 100, id);
+    assert.deepEqual(plan.missingModules, requires, id);
+    assert.ok(samples > 0, id);
+    const before = JSON.stringify(plan.ops);
+    assert.doesNotMatch(before, /"project":"project-(emberfall|market|northlight|ferry)"/, id);
     await f.apply(plan.ops);
+    assert.equal((await f.ask({ type: 'templatePlan', template: id, samples: true })).ops.length, 0, id);
+    for (const { doc: page } of plan.ops) for (const widget of page.view?.widgets ?? []) {
+      const found = await f.ask({ type: 'widget', widget, limit: 10 });
+      assert.equal(found.state, 'ok', id + '/' + widget.id + ' ' + found.reason);
+    }
   }
-  assert.deepEqual((await f.ask({ type: 'templates' })).items.map(i => i.installed), [true, true]);
+  assert.ok((await f.ask({ type: 'templates' })).items.every(i => i.installed));
+});
+
+test('the generated sets are exactly what the demo sources describe', () => {
+  const { sets, set, setFile } = require('../examples/build.cjs');
+  for (const id of Object.keys(sets)) assert.ok(fs.readFileSync(setFile(id)).equals(set(id)), 'run npm run examples:build for ' + id);
 });
 
 test('export keeps external refs, omits runtime configuration and reimports under new ids', async t => {

@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {test,expect,openSchema} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
@@ -108,7 +108,7 @@ test('category fallback is inherited, replaceable and reset without changing a p
   await button('Discard').click();
   await page.setViewportSize({width:1440,height:900});
   await expect(node).toHaveAttribute('data-renderer','circle');
-  await button('Schema').click();
+  await openSchema(page);
   await button('Kits').click();
   await button('Reset category').click();
   await expect(preview).toContainText('Table');

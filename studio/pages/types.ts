@@ -64,7 +64,7 @@ export type WidgetData={state:'ok'|'unavailable'|'disconnected'|'unknown',reason
 
 export type Template={id:string,name:string,description:string,requires?:string[],documents:number,samples:number,installed:boolean,
   parameters:{key:string,name?:string,type:string,default?:Scalar}[]};
-export type TemplatePlan={ops:Operation[],counts:Record<string,number>,issues:{code:string,detail?:string,[key:string]:unknown}[]};
+export type TemplatePlan={missingModules?:string[],ops:Operation[],counts:Record<string,number>,issues:{code:string,detail?:string,[key:string]:unknown}[]};
 
 export type Asset={collection:string,id:string};
 export type AssetItem={asset:Asset,name:string,tags?:string[],width?:number,height?:number,type?:string,bytes?:number,extension?:string,missing?:boolean};

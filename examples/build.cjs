@@ -20,6 +20,26 @@ function difference(root, content) {
     !fs.readFileSync(path.join(root, file)).equals(content.get(file)));
 }
 
+// The same demos as sets that join an existing project. Boards name their own
+// records, so they travel with the samples. Other pages are part of the structure.
+const sets = { game: ['emberfall', 'Game world', 'Characters, places, items, quests with choices and upgrade trees.'],
+  database: ['market', 'Database', 'Tables with columns and keys, business rules and migrations on a calendar.'],
+  company: ['northlight', 'Small company', 'A staffing table, people, invoices, payroll, a ledger, a payment process and a dashboard with decisions.'],
+  software: ['ferry', 'Software project', 'Services, API methods with their answers, databases, screens, infrastructure and a pipeline.'] };
+const templates = path.join(__dirname, '../templates');
+function set(id) {
+  const { exportTemplate } = require('../core/templates/apply.cjs');
+  const [name, title, about] = sets[id];
+  const docs = new Map(require('./source/' + name + '.cjs')().map(doc => [doc.id, doc]));
+  const project = [...docs.values()].find(doc => doc.kind === 'project');
+  const ids = [...docs.values()].filter(doc => doc.kind !== 'project' && doc.kind !== 'plan').map(doc => doc.id);
+  const { template } = exportTemplate({ id, name: title, ids }, { projectId: project.id, get: key => docs.get(key) });
+  const page = doc => doc.kind === 'sheet' && !doc.placements?.length;
+  const { documents, samples, parameters: _, ...head } = template;
+  return formatDoc({ ...head, requires: project.modules ?? [], documents: [...documents, ...samples.filter(page)], samples: samples.filter(doc => !page(doc)), body: about });
+}
+const setFile = id => path.join(templates, id + '.md');
+
 if (require.main === module) {
   const { values } = require('node:util').parseArgs({ options: { check: { type: 'boolean' }, out: { type: 'string' } } });
   for (const name of names) {
@@ -33,5 +53,9 @@ if (require.main === module) {
     write(root, content);
     console.log(name + ' · ' + content.size + ' documents');
   }
+  if (!values.out) for (const id of Object.keys(sets)) {
+    if (!values.check) fs.writeFileSync(setFile(id), set(id));
+    else if (!fs.existsSync(setFile(id)) || !fs.readFileSync(setFile(id)).equals(set(id))) { console.error('templates/' + id + '.md: run npm run examples:build.'); process.exitCode = 1; }
+  }
 }
-module.exports = { names, files, write, difference };
+module.exports = { sets, set, setFile, names, files, write, difference };

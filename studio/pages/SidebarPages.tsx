@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {Ellipsis,Plus} from 'lucide-react';
 import {Menu} from '../kit/Patterns';
 import {Confirmation} from '../kit/Overlays';
@@ -34,11 +34,14 @@ export function SidebarPages({onVisit}:{onVisit:()=>void}){
     const name=text.trim();
     if(name&&name!==entry.name)void rename(entry.ref.id,name);
   }
+  // The page that is open is never below the fold of a long list.
+  const list=useRef<HTMLUListElement>(null),shown=view==='Page'?page?.id??page?.kind:undefined;
+  useEffect(()=>{list.current?.querySelector('[aria-current=page]')?.scrollIntoView?.({block:'nearest'})},[shown,items.length,ready]);
   if(!ready)return null;
   return <section className="lb-pages" aria-label="Pages">
     <div className="lb-head"><h2>Pages</h2>
       {editable&&<Menu label="New page" icon={<Plus size={15}/>} commands={Object.entries(modes).map(([mode,{name}])=>({name,icon:<PageIcon mode={mode}/>,run:()=>{void create(mode);onVisit()}})).concat([{name:'Process',icon:<PageIcon kind="flow"/>,run:()=>{void createProcess();onVisit()}},{name:'Skill tree',icon:<PageIcon kind="tree"/>,run:()=>{void createTree();onVisit()}}])}/>}</div>
-    <ul>
+    <ul ref={list}>
       {items.map(entry=>{
         const {ref:{id},name}=entry,at=sheets.indexOf(entry);
         return <li key={id} className="lb-row" data-over={over===id||undefined} aria-current={view==='Page'&&page?.id===id?'page':undefined}

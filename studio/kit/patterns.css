@@ -71,6 +71,7 @@ dialog.lk-modal{width:min(380px,calc(100vw - 26px));background:var(--lk-panel);b
 .lk-skeleton,.lk-skeleton:after{height:8px;background:var(--lk-surface);border-radius:6px}
 .lk-skeleton{margin:12px 0 18px;width:88%}
 .lk-skeleton:after{content:"";display:block;position:relative;top:15px;width:72%}
+.lk-toast>span,.lk-toast>div{display:flex;align-items:center;gap:8px}
 .lk-toast{
   position:fixed;z-index:2;right:16px;bottom:16px;gap:12px;border:1px solid var(--lk-border);box-shadow:0 6px 20px #0005;
   border-radius:10px;padding:8px 8px 8px 15px;background:var(--lk-float);max-width:calc(100vw - 32px);font-size:var(--lk-small);

@@ -46,7 +46,7 @@ export function box(node:SchemaNode,names:Map<string,string>,edges:SchemaEdge[])
 }
 
 export function SchemaGraph({id}:{id?:string}){
-  const {openPage,editSchema}=useWorkspace();
+  const {openPage,editSchema,openSets}=useWorkspace();
   const {project,editable}=useSchema();
   const [picked,pick]=useState<string|undefined>(id);
   const [hidden,setHidden]=useState<Kind[]>([]),[service,setService]=useState(false);
@@ -77,7 +77,7 @@ export function SchemaGraph({id}:{id?:string}){
       {(Object.keys(kinds) as Kind[]).filter(kind=>data.nodes.some(node=>node.kind===kind)).map(kind=>
         <Checkbox key={kind} label={kinds[kind].many} checked={!hidden.includes(kind)} onChange={on=>setHidden(on?hidden.filter(item=>item!==kind):[...hidden,kind])}/>)}
       {inner&&<Checkbox label="Built-in" checked={service} onChange={setService}/>}
-      {editable&&<Menu label="New" commands={(Object.keys(kinds) as Kind[]).map(kind=>({name:kinds[kind].name,run:()=>editSchema(kind)}))}/>}
+      {editable&&<Menu label="New" commands={[...(Object.keys(kinds) as Kind[]).map(kind=>({name:kinds[kind].name,run:()=>editSchema(kind)})),{name:'Ready set…',run:openSets}]}/>}
     </PageHead>
     {!data.complete&&<p className="lp-links ls-partial" role="status">Only a part of the schema is shown. Select a definition to see everything around it.</p>}
     {selected&&<Definition key={selected.ref.id} node={selected} nodes={data.nodes} edges={data.edges} names={names} pick={pick} around={id!==selected.ref.id?()=>focus(selected.ref.id):undefined}/>}
