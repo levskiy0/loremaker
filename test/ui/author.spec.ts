@@ -457,7 +457,7 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   await write(root,source);
   await expect(page.getByRole('button',{name:'Source record',exact:true}).first()).toBeVisible();
   // Count only what opening the record costs, not the files that just arrived.
-  let calls=0,last=0;
+  let calls=0,last=Date.now();
   page.on('request',request=>{if(request.url().endsWith('/query')){calls++;last=Date.now()}});
   await expect.poll(()=>Date.now()-last).toBeGreaterThan(900);
   calls=0;

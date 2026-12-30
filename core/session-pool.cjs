@@ -1,6 +1,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { Worker } = require('node:worker_threads');
+const { setTimeout: delay } = require('node:timers/promises');
 const { isCorrupt, reportDamage, openIndex, sessionCache } = require('./index/store.cjs');
 const { buildIndex } = require('./index/worker.cjs');
 const { track } = require('./index/watch.cjs');
@@ -246,7 +247,16 @@ function pool(data, firstMember) {
         if (barrier()) fail('INDEX_PENDING');
         manifestHash = info.hash;
       }
-      const result = await buildIndex(root, cacheDir, controller.signal, progress, { manifestHash });
+      let result;
+      // A clone, a copy or an agent can still be writing files. The build that
+      // saw them move is thrown away, and the next one waits a little longer.
+      for (let attempt = 1; ; attempt++) {
+        result = await buildIndex(root, cacheDir, controller.signal, progress, { manifestHash });
+        const moved = !result.complete && result.diagnostics?.some(issue => issue.code === 'CONFLICT');
+        if (!moved || attempt === 8 || closing || controller.signal.aborted) break;
+        await delay(100 * attempt);
+        if (closing || controller.signal.aborted) break;
+      }
       phase = undefined;
       if (closing) return;
       if (!result.complete || !attach(true)) {

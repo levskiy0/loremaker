@@ -800,6 +800,22 @@ test('a narrower grant during event delivery cannot see an earlier listener’s 
   assert.doesNotMatch(JSON.stringify(events), /hidden-change|changedIds|invalidatedIds/);
 });
 
+test('files that arrive while a project opens for the first time are read, not reported as a broken index', async t => {
+  const f = fixture(t, [doc('category', 'items'), ...Array.from({ length: 300 }, (_, i) => entity('item-' + i))]);
+  const s = await f.open(), phases = [];
+  let late = 0;
+  s.subscribe(event => {
+    phases.push(event.state);
+    // Twice in a row: the second build is disturbed as well.
+    if (event.phase === 'verifying' && late < 2) f.write(entity('late-' + ++late));
+  });
+  await s.ready();
+  assert.equal(late, 2);
+  assert.ok(!phases.includes('degraded'), phases.join());
+  const page = await s.query({ type: 'page', ids: ['late-1', 'late-2'] });
+  assert.deepEqual(page.items.map(item => item.ref.id).sort(), ['late-1', 'late-2']);
+});
+
 test('a damaged first build reports a safe diagnostic and can retry after repair', async t => {
   const f = fixture(t);
   const file = f.write(doc('category', 'broken'));

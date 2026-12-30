@@ -175,6 +175,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
     const at=entries.findIndex(entry=>cell?.creating?.parent?entry.key==='record/'+cell.creating.parent:entry.key==='category/'+fresh.category);
     return [...entries.slice(0,at+1),{kind:'row',key:'record/'+fresh.ref.id,item:fresh,peers:[],depth:at<0?0:entries[at].depth+1,open:false},...entries.slice(at+1)];
   }
+  const folds=useRef(0);
   const later=useRef<string>(undefined);
   useEffect(()=>{
     const cell=document.activeElement as HTMLElement|null;
@@ -214,6 +215,12 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
     if(!at||at===document.body||at.closest('[role=gridcell],.lr-verbs,.lr-actions,.lk-menu [cmdk-root]')||!ref.current.contains(at)&&!at.closest('[role=menu],.lk-menu'))element.focus();
     stage({focus:undefined});
   });
+  // Closing a folder is a newer wish than returning to the cell saved inside it.
+  function fold(key:string){
+    folds.current++;recovering.current=cell?.id;
+    if(pending)stage({focus:undefined});
+    outline.toggle(key);
+  }
   function cancel(){
     if(cell)stage({cell:undefined,focus:cell.creating?undefined:{id:cell.id,key:keyOf(cell.column)}});
     warn('');
@@ -230,13 +237,14 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
   async function commit(next:Cell,after?:Movement){
     if(busy||paste||cell&&cell!==next)return;
     stage({cell:next});warn('');
+    const place=folds.current;
     try{
       const revision=await writeRows(identity,next.base,async()=>{
         const change=await editRow(client,project,next);
         return next.creating?addLinks(change,[next.id],next.base):change;
       });
       if(!builtin(next.column)&&fields.data?.start)keep(next.column.key);
-      stage({cell:undefined,focus:{...after??{id:next.id,key:keyOf(next.column)},revision}},next);
+      stage({cell:undefined,focus:folds.current===place?{...after??{id:next.id,key:keyOf(next.column)},revision}:undefined},next);
     }catch(e){stage({cell:{...next,error:errorMessage(e)}},next)}
   }
   // The upload has changed the project by now, so the value goes in as a new edit.
@@ -368,7 +376,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         if(current&&e.key==='Enter'){e.preventDefault();void commit(current);return}
         if(e.target!==e.currentTarget)return;
         if(branch&&key==='name'&&(e.key==='ArrowRight'&&!entry.open||e.key==='ArrowLeft'&&entry.open)){
-          e.preventDefault();outline.toggle(entry.key);return;
+          e.preventDefault();fold(entry.key);return;
         }
         const typed=!complex&&!isReference(c)&&!options&&!['boolean','key','sql','date','category','image','file'].includes(c.type),plain=!!direct&&typed;
         // Typing over a cell replaces it, as in any spreadsheet.
@@ -415,7 +423,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
         {detail&&<small>{column.label}</small>}
         {key==='name'&&entry&&<span className="lr-lead" style={{paddingLeft:(tight?12:20)*entry.depth}}>
           {branch?<Button variant="icon" tabIndex={-1} aria-expanded={entry.open} aria-label={(entry.open?'Collapse ':'Expand ')+name}
-            onClick={()=>outline.toggle(entry.key)}>{entry.open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</Button>:<i/>}
+            onClick={()=>fold(entry.key)}>{entry.open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</Button>:<i/>}
           <Face id={id} peers={entry.peers}/></span>}
         {key==='name'&&!!badges.length&&<span className="lr-badges">{badges}</span>}
         {current&&busy&&!isReference(column)&&!current.error?<span className="lr-value" ref={hold}>{current.raw?options?.find(option=>option.id===current.raw)?.name??current.raw:'—'}</span>:
@@ -479,7 +487,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
     const {folder,open,total}=entry;
     return <tr key={entry.key} className="lr-folder" aria-level={entry.depth+1} aria-expanded={open}>
       <td role="gridcell"><div style={style}>
-        <Button aria-expanded={open} aria-label={folder.name+', '+total+(total===1?' row':' rows')} onClick={()=>outline.toggle(entry.key)}>
+        <Button aria-expanded={open} aria-label={folder.name+', '+total+(total===1?' row':' rows')} onClick={()=>fold(entry.key)}>
           {open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
           {open?<FolderOpen size={16}/>:<Folder size={16}/>}<span>{folder.name}</span><small>{total}</small></Button>
         {editable&&<Button variant="icon" className="lr-hint" aria-label={'Add row to '+folder.name} title={'Add row to '+folder.name} disabled={locked}

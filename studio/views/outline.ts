@@ -112,7 +112,9 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     remembered.set(memory,{open:[...next],lead});
     setState({memory,open:next,lead});
   };
+  const turns=useRef(0);
   function toggle(name:string,wanted=!open.has(name)){
+    turns.current++;
     const next=new Set(open);
     if(wanted)next.add(name);else next.delete(name);
     save(next,name.startsWith('category/')&&wanted?name.slice(9):current.lead);
@@ -130,6 +132,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
   // Open every folder and record above a row, and turn to its page.
   async function reveal(id:string){
     seek({id,busy:true});
+    const turn=turns.current;
     try{
       const read=async(id:string)=>(await client.query({type:'page',ids:[id]})).items[0] as Summary|undefined;
       const item=await read(id);
@@ -158,6 +161,8 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
         const first=await client.query({type:'page',...source(home),ordered:true,children:true,limit:pageRows});
         await load(home,{anchor:first.items.some(row=>row.ref.id===id)?undefined:id,stamp});
       }
+      // A folder opened or closed meanwhile is the newer wish.
+      if(turns.current!==turn)return;
       save(new Set([...open,...names]),byFolder?top.category??current.lead:undefined);
     }catch{/* The row stays reachable through its folder. */}
     finally{seek({id,busy:false})}

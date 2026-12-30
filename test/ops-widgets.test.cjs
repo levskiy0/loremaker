@@ -109,6 +109,81 @@ test('counts, statuses, lists, inbox and graph use the same scoped records', asy
   assert.equal(graph.items.length, 4);
 });
 
+test('amounts written with different precision add up to the cent, also below zero', async t => {
+  const parts = { a: '0.5', b: '0.25', c: '3', d: '-10.125', e: '0.005' };
+  const total = async order => {
+    const rows = order.map((key, i) => entry('p' + i, { direction: 'income', amount: parts[key], date: '2025-01-0' + (i + 1), status: 'rejected' }));
+    const session = await fixture(t, rows).open();
+    const answer = await session.query({ type: 'widget', widget: { ...flow, predicate: { op: 'eq', field: 'status', value: 'rejected' } } });
+    await session.close();
+    return [answer.sum, answer.total, answer.missing];
+  };
+  for (const order of ['abcde', 'edcba', 'cbade']) assert.deepEqual(await total([...order]), ['-6.370', 5, 0]);
+});
+
+test('a list keeps records without a value at the end, in both directions, and says when there is more', async t => {
+  const session = await fixture(t).open();
+  const run = (descending, limit = 10) => session.query({ type: 'widget', limit,
+    widget: { id: 'w', kind: 'list', binding: { category: 'ledger' }, columns: ['name', 'amount'], sort: { field: 'amount', descending } } });
+  const up = await run(false), down = await run(true), part = await run(true, 2);
+  assert.deepEqual(up.items.map(i => i.ref.id), ['hosting', 'rent', 'sale', 'unpriced']);
+  assert.deepEqual(down.items.map(i => i.ref.id), ['sale', 'rent', 'hosting', 'unpriced']);
+  assert.deepEqual(up.items[0].values, { name: 'hosting', amount: '0.20' });
+  assert.deepEqual([up.complete, up.next, part.complete, !!part.next], [true, null, false, true]);
+});
+
+test('records without an amount stay last wherever they stood before, and the last full page ends the list', async t => {
+  const blanks = [expense('a-blank', undefined, '2026-12-03'), expense('b-blank', undefined, '2026-12-04')];
+  const session = await fixture(t, blanks).open();
+  const widget = { id: 'w', kind: 'list', binding: { category: 'ledger' }, sort: { field: 'amount' } };
+  const first = await session.query({ type: 'widget', limit: 3, widget });
+  assert.deepEqual(first.items.map(i => i.ref.id), ['hosting', 'rent', 'sale']);
+  const last = await session.query({ type: 'widget', limit: 3, widget, cursor: first.next });
+  assert.deepEqual(last.items.map(i => i.ref.id).sort(), ['a-blank', 'b-blank', 'unpriced']);
+  assert.deepEqual([last.next, last.complete], [null, true]);
+});
+
+test('groups without records show zero, a trend has its own total, and a date has to be a date', async t => {
+  const session = await fixture(t).open();
+  const run = widget => session.query({ type: 'widget', widget: { ...flow, ...widget } });
+  const none = await run({ predicate: { op: 'eq', field: 'direction', value: 'income' } });
+  assert.deepEqual(none.buckets.map(b => [b.key, b.count, b.sum]), [['income', 1, '1000.10'], ['expense', 0, '0']]);
+  const trend = await run({ kind: 'trend', date: 'date' });
+  assert.deepEqual([trend.sum, trend.missing, trend.unit], ['1400.35', 1, 'USD']);
+  const wrong = await run({ kind: 'trend', date: 'status', field: undefined });
+  assert.deepEqual([wrong.state, wrong.reason], ['unavailable', 'FIELD_TYPE']);
+});
+
+test('a reader without the right to a built-in field gets no numbers from it', async t => {
+  const f = fixture(t), limited = await f.open({ ...f.profile, operations: ['read'], allowedFields: ['category', 'status'] });
+  const answer = await limited.query({ type: 'widget', widget: { id: 'w', kind: 'list', binding: { category: 'ledger' }, columns: ['name'] } });
+  assert.deepEqual([answer.state, answer.reason, answer.items], ['unavailable', 'FIELD', undefined]);
+});
+
+test('a dashboard about a saved group counts only its members', async t => {
+  const group = doc('cohort', 'approved', { name: 'Approved', category: 'ledger', filter: { op: 'eq', field: 'status', value: 'approved' } });
+  const session = await fixture(t, [group]).open();
+  const answer = await session.query({ type: 'widget', widget: { ...flow, binding: { category: 'ledger', cohort: 'approved' } } });
+  assert.deepEqual([answer.total, answer.sum], [2, '1400.15']);
+});
+
+test('own words in a link field are grouped as they are written', async t => {
+  const f = fixture(t, [doc('category', 'ledger', { attributes: [{ key: 'owner', name: 'Owner', type: 'reference', target: 'people', open: true }] }),
+    ...['sale', 'rent', 'hosting', 'unpriced'].map((id, i) => entry(id, { owner: [ref('ann'), 'Night shift', 'Night shift', undefined][i] }))]);
+  const answer = await (await f.open()).query({ type: 'widget', widget: { id: 'w', kind: 'status', binding: { category: 'ledger' }, group: 'owner' } });
+  assert.deepEqual(answer.buckets.map(b => [b.key, b.count]).sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]))),
+    [['Night shift', 2], ['ann', 1], [null, 1]]);
+});
+
+test('a very long trend keeps its latest months and says that it was cut', async t => {
+  const months = Array.from({ length: 130 }, (_, i) => expense('m' + i, '1', `${1990 + Math.floor(i / 12)}-${String(i % 12 + 1).padStart(2, '0')}-05`));
+  const session = await fixture(t, months).open();
+  const trend = await session.query({ type: 'widget', widget: { ...flow, kind: 'trend', date: 'date', group: undefined } });
+  assert.equal(trend.buckets.length, 120);
+  assert.equal(trend.buckets.at(-1).key, '2026-12');
+  assert.equal(trend.truncated, true);
+});
+
 test('unavailable bindings keep the definition and never show partial numbers', async t => {
   const f = fixture(t);
   const session = await f.open();
