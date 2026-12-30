@@ -298,6 +298,19 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     await turn(base).catch(()=>{});
     return revision;
   });
+  // An uploaded file joins the project between two edits. The edits before it
+  // can still be undone, because it touches only its own collection.
+  const asset:SessionClient['asset']=change=>{
+    const job=queue.current.catch(()=>{}).then(async()=>{
+      const {base}=await turn(),result=await client.asset(change),last=changes.current.at(-1);
+      if(!result.revision)return result;
+      if(last&&last.base===result.base)last.base=result.revision;
+      await turn(base).catch(()=>{});
+      return result;
+    });
+    queue.current=job;
+    return job;
+  };
   const erase=(id:string)=>enqueue(async()=>{
     const {base,writeRows}=await turn();
     const doc=await readDocument(client,ref(id),base);
@@ -365,5 +378,5 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     void publish();
   }
   return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,'relation:new'+(target?':'+target:''),key),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,hold,undo,undone,canUndo,erase,openFolder,openPage,write};
+    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,asset,hold,undo,undone,canUndo,erase,openFolder,openPage,write};
 }

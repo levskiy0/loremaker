@@ -67,11 +67,20 @@ export function Dashboard({id}:{id:string}){
     finally{setDeciding(undefined)}
   }
   const current=side&&side.type!=='action'?widgets.find(widget=>widget.id===side.id):undefined,at=current?widgets.indexOf(current):-1;
-  return <div className="lp-page lw-page"><PageHead id={id} name={sheet.name??'Untitled'} kind="dashboard" mode="dashboard">
+  return <div className="lp-page lw-page" onDragOver={event=>{if(held)event.preventDefault()}} onDrop={event=>{
+      const grid=event.currentTarget.querySelector('.lw-grid');
+      if(!held||!grid)return;
+      event.preventDefault();
+      // A card let go beside or between others belongs to the closest one.
+      const far=(card:Element)=>{const {left,right,top,bottom}=card.getBoundingClientRect(),{clientX:x,clientY:y}=event;return Math.hypot(Math.max(left-x,0,x-right),Math.max(top-y,0,y-bottom))};
+      const cards=[...grid.children],to=cards.indexOf(cards.reduce((best,card)=>far(card)<far(best)?card:best));
+      place(held,to);
+      hold(undefined);
+    }}><PageHead id={id} name={sheet.name??'Untitled'} kind="dashboard" mode="dashboard">
       {editable&&!!widgets.length&&<Menu label="Add a widget" text="Add" icon={<Plus size={15}/>} commands={commands}/>}</PageHead>
     {!widgets.length?<Start editable={editable} fill={list=>write(()=>list)}/>:
     <div className="lw-grid" role="list" aria-label="Widgets">{widgets.map((widget,index)=><Card key={widget.id} widget={widget} editable={editable} active={!selection&&current?.id===widget.id} held={held===widget.id} tick={outside.tick}
-      settings={()=>show({type:'settings',id:widget.id})} resize={w=>put(resized(widget,w))} hold={hold} drop={()=>{if(held)place(held,index);hold(undefined)}}
+      settings={()=>show({type:'settings',id:widget.id})} resize={w=>put(resized(widget,w))} hold={hold}
       commands={[{name:'Settings',run:()=>show({type:'settings',id:widget.id})},...index?[{name:'Move earlier',run:()=>place(widget.id,index-1)}]:[],...index<widgets.length-1?[{name:'Move later',run:()=>place(widget.id,index+1)}]:[],
         {name:'Duplicate',run:()=>write(list=>[...list.slice(0,index+1),{...widget,id:fresh()},...list.slice(index+1)])},{name:'Delete',run:()=>remove(widget)}]}
       lead={(()=>{
@@ -136,8 +145,8 @@ function useTitle(widget:Widget,data?:Answer){
   const {category}=widget.binding,names=useNames('category',category?[category]:[]),{columns}=useColumns(widget.title?undefined:category);
   return titleOf(widget,category&&names.get(category),{...Object.fromEntries(columns.map(column=>[column.key,{name:column.label}])),...data?.fields});
 }
-function Card({widget,editable,active,held,tick,settings,resize,hold,drop,commands,lead,body}:{widget:Widget,editable:boolean,active:boolean,held:boolean,tick:number,settings:()=>void,resize:(w:number)=>void,
-  hold:(id?:string)=>void,drop:()=>void,commands:{name:string,run:()=>void}[],lead?:{name:string,go:()=>void},body:(data:Answer)=>ReactNode}){
+function Card({widget,editable,active,held,tick,settings,resize,hold,commands,lead,body}:{widget:Widget,editable:boolean,active:boolean,held:boolean,tick:number,settings:()=>void,resize:(w:number)=>void,
+  hold:(id?:string)=>void,commands:{name:string,run:()=>void}[],lead?:{name:string,go:()=>void},body:(data:Answer)=>ReactNode}){
   const {frame,seen}=useSeen(),{data,error}=useAnswer(widget,seen,tick),title=useTitle(widget,data),missing=lacks(widget);
   const [over,setOver]=useState(false),[size,setSize]=useState<number>(),drag=useRef<{left:number,column:number,now?:number}>(undefined);
   const width=size??widthOf(widget),near=(w:number)=>widths.reduce((best,item)=>Math.abs(item-w)<Math.abs(best-w)?item:best);
@@ -149,7 +158,7 @@ function Card({widget,editable,active,held,tick,settings,resize,hold,drop,comman
     if(next)resize(next);
   };
   return <section ref={frame} role="listitem" aria-label={title} className="lw-card" data-kind={widget.kind} data-active={active||undefined} data-held={held||undefined} data-over={over||undefined} style={{'--lw-span':width} as CSSProperties}
-    onDragOver={event=>{if(editable&&event.dataTransfer.types.includes('application/x-lore-widget')){event.preventDefault();setOver(true)}}} onDragLeave={()=>setOver(false)} onDrop={event=>{event.preventDefault();setOver(false);drop()}}>
+    onDragOver={event=>{if(editable&&event.dataTransfer.types.includes('application/x-lore-widget')){event.preventDefault();setOver(true)}}} onDragLeave={()=>setOver(false)} onDrop={()=>setOver(false)}>
     <header draggable={editable||undefined} onDragStart={event=>{event.dataTransfer.setData('application/x-lore-widget',widget.id);event.dataTransfer.effectAllowed='move';hold(widget.id)}} onDragEnd={()=>hold()}>
       <h2>{editable?<button type="button" title={title} onClick={settings}>{title}</button>:<span title={title}>{title}</span>}</h2><Level level={data?.level}/>
       {lead&&<Button variant="icon" aria-label={'Open '+lead.name} title={'Open '+lead.name} onClick={lead.go}><ArrowUpRight size={15}/></Button>}

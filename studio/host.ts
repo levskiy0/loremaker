@@ -137,7 +137,7 @@ export interface SessionClient {
   review(proposalId:string):Promise<P.ProposalReview>;
   decide(proposalId:string,digest:string,decision:'approve'|'reject'):Promise<P.Decision>;
   revert(proposalId:string):Promise<{id:string}>;
-  asset(change:AssetChange):Promise<{asset?:P.Asset,deduplicated?:boolean,deleted?:boolean,blocking?:Issue[]}>;
+  asset(change:AssetChange):Promise<{asset?:P.Asset,deduplicated?:boolean,deleted?:boolean,blocking?:Issue[],base?:string,revision?:string}>;
   action(step:Record<string,unknown>):Promise<P.ActionRecord>;
   cancel(requestId:string):Promise<boolean>;
   subscribe(fn:(event:Delta)=>void):()=>void;

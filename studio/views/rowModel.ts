@@ -115,6 +115,9 @@ function setValue(doc:Entity,column:Binding,value:unknown){
   return {attributes};
 }
 
+// The same edit for the save queue, which reads the latest record itself.
+export const withValue=(original:Entity,column:Column,value:unknown)=>
+  documentForSave({ref:{project:'',id:original.id},base:'',original,patch:setValue(original,column,value),undo:[],redo:[]}) as Entity;
 export async function editRow(client:SessionClient,project:string,cell:Cell):Promise<Change>{
   const {id,base,raw,column,creating}=cell;
   const ref={project,id};

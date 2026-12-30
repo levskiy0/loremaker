@@ -1,5 +1,6 @@
 import {useEffect,useState} from 'react';
 import type {SessionClient} from '../host';
+import {settled} from './data';
 import type {Asset} from '../pages/types';
 
 export type Size=32|64|128|256;
@@ -81,7 +82,7 @@ export function thumbnailsOf(client:SessionClient,project:string){
   let known=caches.get(owner);
   if(!known)caches.set(owner,known=new Map());
   let cache=known.get(project);
-  if(!cache)known.set(project,cache=new Thumbnails((asset,size)=>client.query({type:'thumbnail',asset,size})));
+  if(!cache)known.set(project,cache=new Thumbnails((asset,size)=>settled(()=>client.query({type:'thumbnail',asset,size}))));
   return cache;
 }
 export function useThumbnail(cache:Thumbnails|undefined,asset:Asset|undefined,size:Size,visible=true):Thumbnail{

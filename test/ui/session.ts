@@ -1,4 +1,4 @@
-import {test as base, expect, _electron, chromium, type ElectronApplication, type Page} from 'playwright/test';
+import {test as base, expect, _electron, chromium, type ElectronApplication, type Locator,type Page} from 'playwright/test';
 import {cp, mkdtemp, mkdir, readFile, readdir, rm, realpath} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {join, resolve} from 'node:path';
@@ -147,4 +147,15 @@ export async function openSchema(page:Page){
   await page.getByRole('button',{name:'Search and commands'}).click();
   await page.getByRole('combobox',{name:'Search records and commands'}).fill('Edit the schema');
   await page.getByRole('option',{name:'Edit the schema'}).click();
+}
+// Moves the mouse the way a hand does. One jump can end before the browser has
+// asked the target whether it takes the drop.
+export async function drag(page:Page,from:Locator,to:Locator){
+  await from.scrollIntoViewIfNeeded();
+  const start=(await from.boundingBox())!,end=(await to.boundingBox())!;
+  const middle=(box:typeof start)=>[box.x+box.width/2,box.y+box.height/2] as const,[x,y]=middle(start),[left,top]=middle(end);
+  await page.mouse.move(x,y);await page.mouse.down();
+  await page.mouse.move(x+8,y-8,{steps:3});
+  await page.mouse.move(left,top,{steps:12});await page.mouse.move(left+3,top+3,{steps:3});
+  await page.mouse.up();
 }

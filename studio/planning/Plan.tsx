@@ -4,7 +4,7 @@ import {Button,Combobox,DateInput,Field,MultiSelect} from '../kit/Controls';
 import {RadioGroup} from '../kit/Inputs';
 import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
 import {Glyph} from '../entities/Picture';
-import {useFaces,useKept,useRequest,useSteady,useWindow,useWorkspace,More} from '../entities/data';
+import {useAll,useFaces,useKept,useRequest,useSteady,useWindow,useWorkspace,More} from '../entities/data';
 import {TextField,useSchema} from '../schema/controls';
 import {SidePanel,SideLink} from '../entities/SidePanel';
 import {Group} from '../kit/Group';
@@ -52,7 +52,7 @@ export function Plan({id}:{id:string}){
   const [title,setTitle]=useState<string>();
   const list=useWindow({type:'planReady',planId:id,state:filter==='all'?undefined:filter,limit:mode==='list'?50:100} as const);
   const data=useKept(list.data,project+'/'+id+'/'+filter+mode,list.error);
-  const whole=useRequest({type:'planReady',planId:id,limit:100});
+  const whole=useAll({type:'planReady',planId:id,limit:100} as const);
   const all=useKept(whole?.data,project+'/'+id,whole?.error);
   const plans=useRequest({type:'plans',limit:100}),planNames=new Map(plans?.data?.items.map(item=>[item.ref.id,item.name]));
   useEffect(()=>{setEarly({})},[whole?.data?.revision]);

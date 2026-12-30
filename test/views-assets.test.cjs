@@ -275,12 +275,12 @@ test('a character keeps art and a script in fields of their own', async t => {
   const { items } = await s.query({ type: 'assetInfo', assets: [art.asset, script.asset, { collection: 'papers', id: 'gone' }] });
   assert.deepEqual(items.map(({ name, extension, width, bytes, missing }) => ({ name, extension, width, bytes, missing })), [
     { name: 'Mara', extension: 'png', width: 20, bytes: png(20, 30).length, missing: undefined },
-    { name: 'Scene one', extension: 'markdown', width: undefined, bytes: 11, missing: undefined },
+    { name: 'Scene one', extension: 'md', width: undefined, bytes: 11, missing: undefined },
     { name: undefined, extension: undefined, width: undefined, bytes: undefined, missing: true }]);
   // The original comes back byte for byte and never as something a browser runs.
   const file = await s.query({ type: 'assetFile', asset: script.asset });
   assert.deepEqual([file.state, file.name, file.type, Buffer.from(file.data, 'base64').toString()],
-    ['ready', 'Scene one.markdown', 'application/octet-stream', '# Scene one']);
+    ['ready', 'Scene one.md', 'application/octet-stream', '# Scene one']);
 
   // What a field shows cannot be deleted from under it, also inside a list.
   for (const target of [art.asset, script.asset]) {
@@ -307,4 +307,17 @@ test('a file field takes only a named file, and a file name stays inside its fol
   await send('no ending', 'text');
   assert.deepEqual(fs.readdirSync(path.join(f.root, 'assets/papers')).map(name => name.split('.').pop()).sort(), ['bin', 'md', 'sh']);
   assert.equal(fs.existsSync(path.join(f.root, '../evil.sh')), false);
+});
+
+test('files keep the name they were added with, even when their bytes repeat', async t => {
+  const f = fixture(t, [doc('entity', 'api', { category: 'services' })]);
+  const session = await f.open();
+  const add = (name, bytes = Buffer.from('same words')) => f.upload(session, bytes, name, { as: 'file' });
+  const first = await add('Contract A.pdf'), second = await add('Contract B.pdf'), again = await add('Contract B.pdf');
+  assert.notEqual(second.asset.id, first.asset.id);
+  assert.deepEqual([again.asset, again.deduplicated], [second.asset, true]);
+  const notes = await add('Notes.md', Buffer.from('# Notes'));
+  const names = [];
+  for (const { asset } of [first, second, notes]) names.push((await session.query({ type: 'assetFile', asset })).name);
+  assert.deepEqual(names, ['Contract A.pdf', 'Contract B.pdf', 'Notes.md']);
 });

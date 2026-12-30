@@ -1,4 +1,4 @@
-import {test,expect,stored} from './session';
+import {test,expect,stored,drag} from './session';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {dirname,join} from 'node:path';
@@ -78,12 +78,24 @@ test('widgets are moved and resized with the keyboard and the mouse',async({fixt
   await widget(page,'How many').getByRole('button',{name:'Actions for How many'}).click();
   await page.getByRole('menuitem',{name:'Move earlier'}).click();
   await expect.poll(order).toEqual(['count:-','sum:4','list:-']);
-  await widget(page,'All of them').locator('header').dragTo(widget(page,'How many'));
+  await drag(page,widget(page,'All of them').locator('header'),widget(page,'How many'));
   await expect.poll(order).toEqual(['list:-','count:-','sum:4']);
   const grip=(await widget(page,'How many').getByRole('separator').boundingBox())!,card=(await widget(page,'How many').boundingBox())!;
   await page.mouse.move(grip.x+5,grip.y+20);await page.mouse.down();
   await page.mouse.move(card.x+card.width*2,grip.y+20,{steps:5});await page.mouse.up();
   await expect.poll(async()=>(await order())[1]).toBe('count:6');
+});
+test('a widget let go between two others lands next to the closest one',async({fixture:{page,root}})=>{
+  await put(root,[invoices,...bills,sheet([{id:'sum',title:'Money in',kind:'sum',binding,field:'total'},{id:'count',title:'How many',kind:'count',binding},{id:'list',title:'All of them',kind:'list',binding}])]);
+  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await expect(widget(page,'All of them').getByRole('row')).toHaveCount(4);
+  await expect(widget(page,'Money in')).toContainText('EUR');
+  const from=(await widget(page,'All of them').locator('header').boundingBox())!,to=(await widget(page,'Money in').boundingBox())!;
+  await page.mouse.move(from.x+from.width/2,from.y+from.height/2);await page.mouse.down();
+  await page.mouse.move(from.x+from.width/2,from.y-20,{steps:4});
+  await page.mouse.move(to.x+to.width+4,to.y+to.height/2,{steps:12});await page.mouse.move(to.x+to.width+5,to.y+to.height/2+6,{steps:3});
+  await page.mouse.up();
+  await expect.poll(async()=>((await stored(root,sheet())).view.widgets as Doc[]).map(item=>item.id)).toEqual(['list','sum','count']);
 });
 test('a waiting record is decided on the dashboard and undone',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet([{id:'wait',title:'To approve',kind:'approvals',binding,field:'state',pending:['Waiting'],decisions:{approve:'Approved',reject:'Rejected'},columns:['total']}])]);

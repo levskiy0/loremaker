@@ -20,6 +20,7 @@ export type Workspace={
   focus?:string,ask?:number,hold:(token:object,typing:boolean)=>void,undo:()=>void,undone:number,canUndo:boolean,erase:(id:string)=>Promise<void>,folder?:string,openFolder:(id?:string)=>void,page?:Page,openPage:(page:Page,selection?:string)=>void,
   write:(key:string,build:(base:string)=>Promise<Change>|Change,done?:string)=>Promise<string>,
   update:(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>Promise<unknown>,
+  asset:SessionClient['asset'],
   tableViews:Map<string,string>,chooseView:(owner:string,id:string)=>void,
   rowDrafts:Map<string,RowDraft>,stageRows:(key:string,patch:Partial<RowDraft>,expected?:Cell|Paste)=>void,
   writeRows:(key:string,base:string,build?:()=>Promise<Change>,quiet?:boolean)=>Promise<string>,canUndoRows:(key:string)=>boolean
@@ -136,6 +137,26 @@ export function useWindow<Q extends Query & {cursor?:string|null}>(query:Q|undef
   return {data:result?.data,error:result?.error,retry:()=>retry(n=>n+1),
     previous:trail.length?()=>set({key,trail:trail.slice(0,-1)}):undefined,
     next:next?()=>set({key,trail:[...trail,next]}):undefined};
+}
+// A board shows everything at once, so its pages are read until the last one.
+export function useAll<Q extends Query & {cursor?:string|null}>(query:Q){
+  const {client,base}=useSchema(),{readerVersion}=useWorkspace(),key=JSON.stringify([query,base,readerVersion]);
+  const [state,set]=useState<{key:string,data?:ResponseFor<Q>,error?:string}>();
+  useEffect(()=>{
+    if(!client||!base)return;
+    const stop=new AbortController();
+    void settled(async()=>{
+      const items:unknown[]=[];
+      for(let cursor:string|null|undefined;;){
+        const page=await client.query({...query,cursor},stop.signal) as unknown as {items:unknown[],next?:string|null};
+        if(stop.signal.aborted)return;
+        items.push(...page.items);
+        if(!(cursor=page.next)){set({key,data:{...page,items} as unknown as ResponseFor<Q>});return}
+      }
+    }).catch(error=>{if(!stop.signal.aborted)set({key,error:String(error)})});
+    return ()=>stop.abort();
+  },[client,key]);
+  return state?.key===key?state:undefined;
 }
 export function More({previous,next,label}:{previous?:()=>void,next?:()=>void,label:string}){
   return previous||next?<div className="lk-pages">

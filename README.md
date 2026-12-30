@@ -29,10 +29,10 @@ For a browser editor connected to one folder on disk, run one preview per projec
 
 ```sh
 npm run preview -- examples/sea-of-glass
-npm run preview -- examples/approval --no-open --port 4000
+npm run preview -- examples/market --no-open --port 4000
 ```
 
-The first command opens a tab. The second prints a private access URL for the v1 example. Keep it on your machine. The server listens on `127.0.0.1` until you press Ctrl C. Use `--json` for integrations. Without a path, preview requires a project in the current directory.
+The first command opens a tab. The second prints a private access URL. Keep it on your machine. The server listens on `127.0.0.1` until you press Ctrl C. Use `--json` for integrations. Without a path, preview requires a project in the current directory.
 
 For a new v2 project run `node bin/lore.cjs init /path/to/project`, or add `--start game|database|company|software` for a ready one and `--empty` to leave its sample records out. Then run `npm run preview -- /path/to/project`. With `--no-open`, v2 writes the private link to an owner-only file and prints its location. Open the link from that file. The v2 **Commands** button (⌘ K or Ctrl K) includes **UI kit** in both hosts.
 
@@ -59,67 +59,41 @@ The local stdio server reads one folder. In Electron, open the project menu and 
 }
 ```
 
-Дай агенту задачу «Найди Ключ отлива. Какие задания зависят от него и что помешает Маре взять второе?» В ответе можно проверить ссылки на `key.md`, первый квест и условие уровня второго.
+Try asking “Find the Tide key. Which quests depend on it, and what stops Mara from taking the second one?” The answer cites `key.md`, the first quest and the level condition of the second.
 
-| Инструмент | Результат |
+| Tool | Result |
 | --- | --- |
-| `project.describe` | Категории, поля и размеры проекта |
-| `objects.search` | Поиск по тексту, тегу или ветви с разбивкой на страницы |
-| `objects.get` | Статья, значения, наследование и пути к определениям |
-| `graph.neighbors` | Связи на 1–3 шага по направлению и минимальному весу |
-| `graph.impact` | Прямые связи, упоминания, этапы и зависимые квесты |
-| `quests.get` | Список заданий или этапы, ответы и условия выбранного квеста |
-| `project.validate` | Проверка структуры и ссылок с диагностикой ошибок |
+| `project.describe` | Categories, fields and project size |
+| `objects.search` | Pages of matches by text, tag or branch |
+| `objects.get` | Article, values, inheritance and paths to definitions |
+| `graph.neighbors` | Links within 1–3 steps by direction and minimum weight |
+| `graph.impact` | Direct links, mentions, steps and dependent quests |
+| `quests.get` | The quest list, or steps, answers and conditions of one quest |
+| `project.validate` | Structure and link checks with diagnostics |
 
-Запросы читают сохранённую версию и возвращают её идентификатор. У агента нет метода записи. Подключай папку к тем клиентам, которым доверяешь её содержание.
+Every answer names the saved revision it read. The agent has no direct write method: see [agent access](docs/agent-access.md) for how it suggests edits you review. Connect a folder only to clients you trust with its contents.
 
-## Проверка и сборка
+## Checks and packaging
 
 ```sh
 npm test
-node bin/lore.cjs validate examples/approval
+npm run test:ui
+npm run test:browser
 npm run package
 ```
 
-Сборка для текущей платформы появится в `dist/`. Версия 0.1.0 проверена на macOS arm64. Подпись Developer ID и нотарификация для распространения пока не настроены.
+The build for your platform appears in `dist/local`. It is signed for local use only. [Release checks](docs/release-checks.md) lists every suite, what it protects and the measured limits.
 
-## Примеры
+## Examples
 
-- [Emberfall](examples/emberfall/) — the lore of a small game: places, characters, two linked quests, upgrade trees and a plan.
-- [Market Database](examples/market/) — a shop database: tables, keys, rules, migrations and a schema board.
-- [Northlight Studio](examples/northlight/) — a five-person company: staffing, invoices, payroll, a ledger and a dashboard with decisions.
-- [Ferry](examples/ferry/) — a small product: services, an API, a database, screens and a pipeline.
-- [Согласование закупки](examples/approval/) — роли, лимиты и документы. Введи `#предложение` в поиске, чтобы найти планируемое изменение процесса.
-- [Море стекла](examples/sea-of-glass/) — 72 объекта и 255 связей. Вкладка «Квесты» открывает граф заданий с текстовыми развилками. «Прокачка» позволяет проверить, как ранг умения меняет варианты ответа.
+The [tour](docs/example-tour.md) walks through each one in a few clicks. Home creates your own copy of any of the first four.
 
-## Как устроен игровой пример
+- [Emberfall](examples/emberfall/): the lore of a small game with places, characters, two linked quests, upgrade trees and a plan.
+- [Market Database](examples/market/): a shop database with tables, keys, rules, migrations and a schema board.
+- [Northlight Studio](examples/northlight/): a five-person company with staffing, invoices, payroll, a ledger and a dashboard with decisions.
+- [Ferry Booking](examples/ferry/): a small product with services, an API, a database, screens and a pipeline.
+- [Purchase approval](examples/market/) and [Sea of glass](examples/sea-of-glass/) are projects of the first format, in Russian. They stay here to prove that older folders still open.
 
-| Шаг | Что делает автор | Как проверить результат |
-| --- | --- | --- |
-| 1. [Мир](first-world.md) | Заводит «Море стекла», пять категорий и десять объектов | Видны четыре предмета. В мире ещё нет ни одного квеста |
-| 2. [Свойства и связи](cards.md) | Задаёт массу в граммах и проводит от Мары стрелки к ключу и компасу | На обзоре между группами две связи. У ключа в панели 180 г и владелица Мара Вей |
-| 3. [Квесты](quests.md) | Создаёт «Сверку клейма» и «Сигнал со шлюза», из каждого узла открывает его этапы | Взять второй квест можно после завершения первого при уровне персонажа от 3 |
-| 4. [Книга](sea-of-glass.md#роман) | Помещает тот же ключ в главу и выбирает момент раскрытия тайны | У ключа один владелец на выбранную дату. Знания читателя зависят от главы |
+## Design notes
 
-После второго шага автор может продолжить работу с миром, выбрать одно направление или вести оба. Для [проверки применения предмета](sea-of-glass.md#игра) есть отдельный лист умений.
-
-## Интерактивная демка
-
-В [редакторе](prototype/index.html) доступны открытие и сохранение папок, настройка категорий и атрибутов, теги, граф, Вики, текстовые задания и дерево развития. Можно перемещать узлы, менять масштаб, открывать соседей и возвращаться по серому следу. [Разбор Miro, Quartz и KeyLines](prototype/README.md#что-изучили-в-других-интерфейсах) объясняет выбор навигации.
-
-## Как читать ранние эскизы карты
-
-- Большой круг собирает объекты категории. Число в нём показывает их количество.
-- Между категориями виден счётчик отношений. Нажатие на «2 связи» раскрывает обе категории. Теперь видны две стрелки от Мары к конкретным предметам.
-- На стрелке указаны действие и вес. «Владеет · 5» заметнее, чем «носит · 2». Вес отвечает за видимость линии.
-- Кружок предмета открывает справа свойства, историю и ссылки на места использования. Отсюда можно перейти к конкретному этапу квеста или сцене книги.
-- Лист сохраняет свой состав и расположение узлов. Все листы используют одни и те же объекты.
-
-## Материалы
-
-- [Интерфейс](interface.md) и [правила графа, поиска и навигации](workspace.md).
-- [Демонстрационный мир «Море стекла»](sea-of-glass.md) и [12 иллюстраций из пяти инструментов](references.md#как-выглядят-редакторы).
-- [Кликабельный PDF из 23 экранов](LORE.pdf) и [маршруты для проверки](sketches/README.md). Это ранние эскизы навигации по миру, книге и умениям. Редактор квестов показан отдельно в гибридном эскизе.
-- [Логотип LORE](brand/LORE.png), [миниатюры объектов](sketches/atlas.png) и [запросы для ImageGen](sketches/prompts.md).
-
-Эскизы и проектные сценарии показывают также будущие возможности. Текущие функции перечислены в [руководстве](prototype/README.md).
+The first design notes and sketches are in Russian and describe ideas as well as working features: [interface](interface.md), [graph, search and navigation](workspace.md), [the sample world](sea-of-glass.md), [references](references.md), [sketches](sketches/README.md). The standalone first editor is [prototype/index.html](prototype/index.html), with its own [guide](prototype/README.md).

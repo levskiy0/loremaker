@@ -100,15 +100,21 @@ test('the panel of a definition is edited where it is read',async({fixture})=>{
   await book.getByRole('button',{name:'Remove Page count'}).click();
   const question=page.getByRole('dialog');
   await expect(question).toContainText('1 record has a value here');
+  // The record changes elsewhere while the question is open. That edit stays.
+  const kept={...await stored(root,{kind:'entity',id:'dune',category:'book'} as {id:string}),body:'Read twice.\n'};
+  await writeFile(join(root,pathFor(kept)),formatDoc(kept));
+  await expect(page.locator('body')).toContainText('1 record has a value here');
+  await page.waitForTimeout(1200);
   await question.getByRole('button',{name:'Remove field'}).click();
   await expect.poll(async()=>(await source('book')).attributes.length).toBe(1);
   // The value leaves with its field and comes back with it.
   const dune=async()=>(await stored(root,{kind:'entity',id:'dune',category:'book'} as {id:string})).attributes;
-  expect(await dune()).toEqual({});
+  await expect.poll(dune).toEqual({});
+  expect((await stored(root,{kind:'entity',id:'dune',category:'book'} as {id:string})).body.trim()).toBe('Read twice.');
   await expect(book.getByRole('combobox',{name:'Type of Written by'})).toBeVisible();
   await page.getByRole('button',{name:'Undo last change'}).click();
   await expect.poll(async()=>(await source('book')).attributes.length).toBe(2);
-  expect(await dune()).toEqual({pages:412});
+  await expect.poll(dune).toEqual({pages:412});
   // Something in use cannot disappear by accident.
   await book.getByRole('button',{name:'Delete category'}).click();
   await expect(page.getByRole('status').filter({hasText:'Not saved'})).toBeVisible();

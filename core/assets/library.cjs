@@ -303,8 +303,10 @@ const collection = (index, key) => {
 
 // What a page may show about a file without opening it.
 function describe(key, { id: item, name, tags = [], type, width, height, bytes, path: file }) {
+  const extension = file.split('.').pop();
+  // Notes are stored under a longer ending and given back under their own.
   return { asset: { collection: key, id: item }, name: name ?? item, tags,
-    ...(type && { type, width, height, bytes }), extension: file.split('.').pop() };
+    ...(type && { type, width, height, bytes }), extension: type === 'file' && extension === 'markdown' ? 'md' : extension };
 }
 
 function assetInfo(index, scope, { assets: wanted }) {
@@ -503,10 +505,11 @@ async function applyAsset(parsed, bytes, info, { root, preview, commit, verify }
     { lore: 2, kind: 'collection', id: key, name: parsed.collectionName ?? key, items: [], body: '' };
   if (!doc) fail(file ? 'CONFLICT' : 'NOT_FOUND');
   const items = doc.items ?? [];
+  let moved;
   const publish = async next => {
     const diff = await preview([{ op: 'put', doc: { ...doc, items: next } }], base);
     if (diff.counts.blocking) return diff.blocking;
-    await commit(diff.reviewId);
+    moved = { base, revision: (await commit(diff.reviewId)).revision };
   };
   const discard = name => {
     const old = assetFile(root, key, name);
@@ -521,15 +524,18 @@ async function applyAsset(parsed, bytes, info, { root, preview, commit, verify }
     if (blocking) return { deleted: false, blocking };
     if (!rest.some(other => other.path === item.path)) discard(item.path);
     await verify().catch(() => {});
-    return { deleted: true };
+    return { deleted: true, ...moved };
   }
 
   const hash = sha(bytes);
   const previous = parsed.assetId && items.find(item => item.id === parsed.assetId);
   if (parsed.assetId && !previous) fail('NOT_FOUND');
   const { extension: ending, ...details } = info;
+  const title = parsed.name.replace(/\.[^.]*$/, '');
   const same = !previous && items.find(item => {
     if ((item.type === 'file') !== (info.type === 'file')) return false;
+    // A file is known by its name as well: two contracts can hold the same text.
+    if (info.type === 'file' && (item.name !== title || !item.path.endsWith('.' + ending))) return false;
     if (item.hash) return item.hash === hash;
     const source = assetFile(root, key, item.path);
     const data = source && load(source);
@@ -547,7 +553,7 @@ async function applyAsset(parsed, bytes, info, { root, preview, commit, verify }
   const extension = ending ?? (info.type === 'jpeg' ? 'jpg' : info.type);
   const stem = previous ? assetId + '-' + hash.slice(0, 12) : assetId;
   const item = {
-    ...previous, id: assetId, name: previous?.name ?? (parsed.name.replace(/\.[^.]*$/, '') || assetId),
+    ...previous, id: assetId, name: previous?.name ?? (title || assetId),
     path: stem + '.' + extension, ...(parsed.tags && { tags: parsed.tags }),
     ...details, bytes: bytes.length, hash
   };
@@ -558,7 +564,7 @@ async function applyAsset(parsed, bytes, info, { root, preview, commit, verify }
     discard(previous.path);
   }
   await verify().catch(() => {});
-  return { asset: { collection: key, id: assetId }, deduplicated: false };
+  return { asset: { collection: key, id: assetId }, deduplicated: false, ...moved };
 }
 
 module.exports = {

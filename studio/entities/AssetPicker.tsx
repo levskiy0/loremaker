@@ -5,7 +5,7 @@ import {Confirmation} from '../kit/Overlays';
 import {useSchema} from '../schema/controls';
 import {newId} from '../pages/data';
 import type {Asset,AssetItem} from '../pages/types';
-import {settled,More,useKept,useRequest,useWindow} from './data';
+import {settled,More,useKept,useRequest,useWindow,useWorkspace} from './data';
 import {thumbnailsOf,useThumbnail,type Size} from './thumbnails';
 import './assets.css';
 
@@ -44,7 +44,7 @@ export function AssetImage({asset,size=64,fallback}:{asset:Asset,size?:Size,fall
 
 // One set of images for the whole project: records, categories and boards.
 export function AssetPicker({value,onChange}:{value?:Asset,onChange:(asset?:Asset)=>void}){
-  const {client,project,editable}=useSchema();
+  const {client,project,editable}=useSchema(),{asset}=useWorkspace();
   const [text,setText]=useState(''),[collection,setCollection]=useState('');
   const [busy,setBusy]=useState(''),[error,setError]=useState(''),[over,setOver]=useState(false);
   const [naming,setNaming]=useState<string>(),[removing,setRemoving]=useState<AssetItem>();
@@ -68,7 +68,7 @@ export function AssetPicker({value,onChange}:{value?:Asset,onChange:(asset?:Asse
     if(!place){place=newId('images');name='Images'}
     for(const file of added.slice(0,target?1:20)){
       try{
-        const data=await encode(file),result=await settled(()=>client!.asset({action:'import',collection:place,collectionName:name,name:file.name,data,assetId:target?.asset.id}));
+        const data=await encode(file),result=await settled(()=>asset({action:'import',collection:place,collectionName:name,name:file.name,data,assetId:target?.asset.id}));
         if(result.asset){last=result.asset;thumbnailsOf(client!,project).forget(result.asset)}
       }catch(problem){failed=(added.length>1?file.name+': ':'')+reasonOf(problem)}
     }
@@ -76,7 +76,7 @@ export function AssetPicker({value,onChange}:{value?:Asset,onChange:(asset?:Asse
     if(failed)setError(failed);
   });
   const remove=(item:AssetItem)=>change('Deleting…',async()=>{
-    const result=await settled(()=>client!.asset({action:'delete',collection:item.asset.collection,id:item.asset.id}));
+    const result=await settled(()=>asset({action:'delete',collection:item.asset.collection,id:item.asset.id}));
     if(result.blocking?.length)throw Error(result.blocking[0].code);
     thumbnailsOf(client!,project).forget(item.asset);
   });

@@ -142,10 +142,10 @@ test('a table with hundreds of columns stays quick to open, find and edit',async
   await cell.focus();
   await page.keyboard.type('7');
   await page.keyboard.press('Enter');
-  await expect.poll(async()=>readFile(join(dir,'col-wide-250.md'),'utf8')).toContain('defaultValue: "7"');
+  await expect.poll(async()=>readFile(join(dir,'col-wide-250.md'),'utf8').catch(()=>'being saved: defaultValue')).toContain('defaultValue: "7"');
   await expect(cell).toBeFocused();
   await page.keyboard.press('Delete');
-  await expect.poll(async()=>readFile(join(dir,'col-wide-250.md'),'utf8')).not.toContain('defaultValue');
+  await expect.poll(async()=>readFile(join(dir,'col-wide-250.md'),'utf8').catch(()=>'being saved: defaultValue')).not.toContain('defaultValue');
 });
 
 test('methods and tables stay usable at 390 pixels',async({example})=>{

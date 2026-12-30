@@ -17,7 +17,7 @@ test('a skill tree is rehearsed without a trace, then learned for real and taken
     skill('sail','Sailing',0,{maxRank:2,cost:1}),skill('storm','Storm watch',1,{maxRank:1,cost:1},[needs('sail',2)]),mara]){
     const path=join(root,pathFor(doc));await mkdir(dirname(path),{recursive:true});await writeFile(path,formatDoc(doc));
   }
-  await page.getByRole('button',{name:'Seamanship',exact:true}).first().click();
+  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Seamanship',exact:true}).click();
   const tree=page.getByRole('group',{name:'Whose progress'}),box=(name:RegExp)=>page.getByRole('button',{name}),learn=page.getByRole('group',{name:'Progress',exact:true});
   await tree.getByRole('button',{name:'Show for…'}).click();
   await page.getByRole('dialog').getByText('Mara',{exact:true}).click();

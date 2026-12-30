@@ -43,7 +43,8 @@ function Viewer({asset,name,close}:{asset:Asset,name:string,close:()=>void}){
 // One picture or one file of a record: seen, opened, added, replaced and taken
 // off in the same place. A picture is a preview, any other file is a line.
 export function FileValue({label,type,value,change,small,required}:{label:string,type:FileType,value?:Asset,change?:(next?:Asset)=>void,small?:boolean,required?:boolean}){
-  const {client,project}=useSchema(),{notice}=useWorkspace();
+  const {client,project}=useSchema(),{notice,asset}=useWorkspace(),latest=useRef(change);
+  useEffect(()=>{latest.current=change});
   const input=useRef<HTMLInputElement>(null);
   const [busy,setBusy]=useState(false),[over,setOver]=useState(false),[choosing,choose]=useState(false),[viewing,view]=useState(false);
   const info=useRequest(value?{type:'assetInfo',assets:[value]}:undefined);
@@ -55,9 +56,9 @@ export function FileValue({label,type,value,change,small,required}:{label:string
     try{
       // New files join the first collection of their kind, or start one.
       const known=(await settled(()=>client.query({type:'assets',kind:type,limit:1}))).items[0]?.asset.collection;
-      const data=await encode(file),result=await settled(()=>client.asset({action:'import',collection:known??newId(picture?'images':'files'),...!known&&{collectionName:picture?'Images':'Files'},
+      const data=await encode(file),result=await settled(()=>asset({action:'import',collection:known??newId(picture?'images':'files'),...!known&&{collectionName:picture?'Images':'Files'},
         ...!picture&&{as:'file'},name:file.name,data}));
-      if(result.asset){thumbnailsOf(client,project).forget(result.asset);change(result.asset)}
+      if(result.asset){thumbnailsOf(client,project).forget(result.asset);latest.current?.(result.asset)}
     }catch(problem){notice(picture?reasonOf(problem):/ASSET_TOO_LARGE/.test(String(problem))?'The file is too large. Use one up to 8 MB.':/ASSET_INVALID/.test(String(problem))?'The file is empty.':'The file was not saved. Try again.')}
     finally{setBusy(false)}
   }

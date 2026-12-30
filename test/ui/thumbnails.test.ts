@@ -1,5 +1,5 @@
 import {beforeEach,expect,test,vi} from 'vitest';
-import {Thumbnails} from '../../studio/entities/thumbnails';
+import {Thumbnails,thumbnailsOf} from '../../studio/entities/thumbnails';
 
 const revoked:string[]=[];
 let made=0;
@@ -46,4 +46,12 @@ test('a lost connection is not a missing image',async()=>{
   load.mockResolvedValue({state:'missing'});
   await cache.want(asset('a'),64);
   expect(cache.get(asset('a'),64).state).toBe('missing');
+});
+test('a picture asked for during a save appears by itself once the save is over',async()=>{
+  let left=2;
+  const query=vi.fn(async()=>{if(left-->0)throw Error('INDEX_PENDING');return image(3)});
+  const cache=thumbnailsOf({query,subscribe:()=>()=>{}} as never,'p');
+  await cache.want(asset('a'),64);
+  expect(cache.get(asset('a'),64).state).toBe('ready');
+  expect(query).toHaveBeenCalledTimes(3);
 });

@@ -72,3 +72,15 @@ test('a text field becomes a list of records or own words, and nothing written b
   }
   await expect.poll(async()=>{const doc=await named(root,'Adamant');return [doc?.body,doc?.relations?.[0]?.target.id]}).toEqual(['Mined only in the deep.','mine']);
 });
+test('opening a list to own words keeps its usual value',async({fixture:{page,root}})=>{
+  const list={key:'grade',name:'Grade',type:'enum',options:['Fine','Plain'],default:'Plain'};
+  await put(root,[{...swords,attributes:[swords.attributes[0],list]},...world.slice(1)]);
+  await page.getByRole('treeitem',{name:'Sabre'}).click();
+  await page.locator('.li-inspector').getByRole('button',{name:'Set up Grade'}).click();
+  const field=page.getByRole('dialog',{name:'Edit field'});
+  await field.getByText('List or own text').click();
+  await field.getByRole('button',{name:'Apply field'}).click();
+  await page.getByRole('button',{name:'Review changes'}).click();
+  await page.getByRole('button',{name:'Confirm changes'}).click();
+  await expect.poll(async()=>(await stored(root,swords)).attributes[1]).toEqual({...list,open:true});
+});

@@ -22,7 +22,7 @@ import {ColumnPicker,ContextMenu,Filters,Grip,actionsWidth,useSheetDrag,type Men
 import {filterOf,naturalWidth,sharedColumns,useTableConfig,type Rule} from './tableConfig';
 import {RowNavigation,useRowPage} from './Rows';
 import {binding,builtin,categoryColumn,isReference,rowKey,editors,editRow,keyOf,nameColumn,newRow,orderColumn,
-  type Binding,type Cell,type Paste,type TableView,type Change} from './rowModel';
+  type Binding,type Cell,type Paste,type TableView,type Change,withValue} from './rowModel';
 import type {Column} from './registry';
 import {PasteRows} from './TableViews';
 
@@ -74,7 +74,7 @@ const isLink=(value:unknown):value is Ref=>!!value&&typeof value==='object'&&'id
 const hold=(el:HTMLElement|null)=>{if(el&&document.activeElement===document.body)el.closest<HTMLElement>('[role=gridcell]')?.focus({preventScroll:true})};
 export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:configured,compact=false,noun='row'}:Props){
   const {base,project,editable}=useSchema();
-  const {selection,records,drafts,onSelect,edit,focus,busy,rowDrafts,stageRows,writeRows,canUndoRows,client,openWorkspace}=useWorkspace();
+  const {selection,records,drafts,onSelect,edit,focus,busy,rowDrafts,stageRows,writeRows,canUndoRows,client,openWorkspace,update,notice}=useWorkspace();
   const standalone=!parent;
   const identity=rowKey(project,parent,view?.id);
   const {cell,paste,focus:pending,category:restored}=(editable?rowDrafts.get(identity):undefined)??{};
@@ -239,6 +239,8 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
       stage({cell:undefined,focus:{...after??{id:next.id,key:keyOf(next.column)},revision}},next);
     }catch(e){stage({cell:{...next,error:errorMessage(e)}},next)}
   }
+  // The upload has changed the project by now, so the value goes in as a new edit.
+  const putFile=(id:string,column:Column,value?:unknown)=>update('attributes/'+id,[{id,change:doc=>withValue(doc,column,value)}]).catch((e:Error)=>notice(e.message));
   async function erase(item:Summary){
     remove(undefined);
     try{
@@ -437,7 +439,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
           open={choosing||undefined} onOpenChange={open=>{if(!open&&choosing)closePicker()}}
           onChange={next=>{pick(undefined);if(!locked)void commit(start(next))}}/>:
         isFile(field?.type??'')&&!resolved?.review&&(value||direct)?<FileValue small label={label} type={field!.type as 'image'|'file'} value={value as Asset|undefined}
-          change={direct&&!locked?next=>void commit({...start(''),value:next}):undefined} required={field?.required}/>:
+          change={direct&&!locked?next=>void putFile(id,c,next):undefined} required={field?.required}/>:
         <><span className="lr-value" title={display} data-entity={key==='name'?id:undefined}>{display}{draft&&key==='name'?' •':''}{key==='name'&&branch&&<small>{item.children}</small>}</span>{!!field?.unit&&value!==undefined&&value!==null&&value!==''&&!complex&&typeof value!=='object'&&<span className="lk-unit">{field.unit}</span>}</>}
         {isReference(c)&&!badges.length&&isLink(value)&&<Button variant="icon" className="lr-go" tabIndex={-1} aria-label={'Open '+column.label+' of '+name} title="Open"
           onClick={e=>{e.stopPropagation();value.project===project?onSelect(value.id,'Wiki'):openWorkspace(value)}}><ArrowUpRight size={14}/></Button>}

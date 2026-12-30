@@ -20,6 +20,13 @@ describe('days',()=>{
     expect(ticks('2026-01-20','2026-03-10','month').map(item=>item.at)).toEqual(['2026-02-01','2026-03-01']));
 });
 describe('the header and its edges',()=>{
+  test('the first and the last year of the calendar end instead of running forever',()=>{
+    const first=span([{start:'0000-06-01'}],'2026-04-01'),last=span([{start:'9999-12-31'}],'2026-04-01');
+    expect(first.from).toBe('0001-01-01');
+    expect(daysBetween(first.from,first.to)).toBeGreaterThan(100);
+    expect(ticks(first.from,first.to,'month').length).toBeGreaterThan(2);
+    expect(ticks(last.from,last.to,'day').at(-1)?.at).toBe('9999-12-31');
+  });
   test('a day outside the calendar stays where it was',()=>{
     expect(addDays('9999-12-31',1)).toBe('9999-12-31');
     expect(addDays('9999-12-30',1)).toBe('9999-12-31');

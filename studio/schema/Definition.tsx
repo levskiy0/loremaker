@@ -7,7 +7,7 @@ import {SidePanel,SideLink} from '../entities/SidePanel';
 import {kindOf,kinds as fieldKinds} from '../entities/Properties';
 import {passing,settled,useSteady,useWorkspace} from '../entities/data';
 import {explainIssue} from '../entities/useEditing';
-import {readDocument,type Operation} from '../host';
+import {readDocument,type Operation,type Ref} from '../host';
 import type {SchemaEdge,SchemaNode} from '../pages/types';
 import {useSchema} from './controls';
 import {asList,keyFor,primitiveNames,type Attribute,type Definition as Doc} from './model';
@@ -54,7 +54,7 @@ export function Definition({node,nodes,edges,names,pick,around}:{node:SchemaNode
   const live=useRef(base);live.current=base;
   // The check tells what a change would do to the records before it happens.
   async function apply(build:(doc:Doc)=>Doc|undefined,question:Omit<Ask,'run'|'text'>={title:'Change it anyway?',action:'Change'}){
-    const cleared=new Map<string,Doc>(),after:Doc[]=[];
+    const cleared=new Map<string,{ref:Ref,fields:{path:string,source?:string}[]}>();
     try{
       const {next,counts,blocking}=await settled(async()=>{
         const revision=live.current,next=build(await readDocument(client,node.ref,revision) as Doc);
@@ -65,19 +65,24 @@ export function Definition({node,nodes,edges,names,pick,around}:{node:SchemaNode
           if(records.size+result.blocking.length>most)throw Error('More than '+most+' records use this field. Clear it in the table first.');
           for(const item of result.blocking){
             const key=item.ref!.id,before=records.get(key)??await readDocument(client,item.ref!,revision) as Doc;
-            if(!cleared.has(key))cleared.set(key,before);
+            if(!cleared.has(key))cleared.set(key,{ref:item.ref!,fields:[]});
+            cleared.get(key)!.fields.push({path:item.path!,source:item.source});
             records.set(key,without(before,item.path!,item.source));
           }
           result=await client.preview([...ops,...[...records.values()].map(doc=>({op:'put',doc}) as Operation)],revision);
         }
-        after.splice(0,after.length,...records.values());
         return {next,...result};
       });
       if(counts.blocking)throw Error([...new Set(blocking.map(explainIssue))].join(' '));
       const run=()=>write('schema/'+id,async now=>{
         const before=await readDocument(client,node.ref,now) as Doc,changed=build(before);
-        return {ops:[changed?{op:'put',doc:changed}:{op:'remove',id},...after.map(doc=>({op:'put',doc}))] as Operation[],
-          undo:[before,...cleared.values()].map(doc=>({op:'put',doc})) as Operation[]};
+        // The records are read again: they may have changed while the question was open.
+        const records=await Promise.all([...cleared.values()].map(async({ref,fields})=>{
+          const old=await readDocument(client,ref,now) as Doc;
+          return {old,next:fields.reduce((doc,field)=>without(doc,field.path,field.source),old)};
+        }));
+        return {ops:[changed?{op:'put',doc:changed}:{op:'remove',id},...records.map(({next})=>({op:'put',doc:next}))] as Operation[],
+          undo:[before,...records.map(({old})=>old)].map(doc=>({op:'put',doc})) as Operation[]};
       }).then(()=>{if(!next)pick(undefined)},(e:Error)=>notice('Not saved. '+e.message));
       if(cleared.size)setAsk({...question,text:(cleared.size===1?'1 record has a value here. It is':cleared.size+' records have a value here. They are')+' removed together with the field. Undo brings everything back.',run:()=>void run()});
       else if(counts.review)setAsk({...question,text:(counts.review===1?'1 value':counts.review+' values')+' in the records will no longer fit. Nothing is erased: the values stay in the files, and Undo brings everything back.',run:()=>void run()});

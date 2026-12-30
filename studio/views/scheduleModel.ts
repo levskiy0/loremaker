@@ -13,12 +13,14 @@ export const today=()=>{const now=new Date();return [now.getFullYear(),String(no
 export const dayName=(day:string,year=false)=>new Date(day.slice(0,10)+'T00:00').toLocaleDateString(undefined,{day:'numeric',month:'short',...year&&{year:'numeric'}});
 
 export type Bar={start?:string,end?:string};
-const longest=3650;
+const longest=3650,firstDay='0001-01-01';
 // The days a timeline shows: every bar with some room, but never centuries.
 export function span(bars:Bar[],now:string,room=21){
-  const days=bars.flatMap(bar=>[bar.start,bar.end].filter((day):day is string=>!!day).map(day=>day.slice(0,10))).sort();
-  let from=addDays(days[0]??now,-room),to=addDays(days.at(-1)??now,room);
-  if(daysBetween(from,to)<120)to=addDays(from,120);
+  const days=bars.flatMap(bar=>[bar.start,bar.end].filter((day):day is string=>!!day).map(day=>day.slice(0,10)<firstDay?firstDay:day.slice(0,10))).sort();
+  const begin=days[0]??now,end=days.at(-1)??now;
+  // The calendar has a first and a last year. Near them there is less room.
+  let from=daysBetween(firstDay,begin)<room?firstDay:addDays(begin,-room),to=addDays(end,Math.min(room,daysBetween(end,'9999-12-31')));
+  if(daysBetween(from,to)<120){to=addDays(from,120);if(daysBetween(from,to)<120){to='9999-12-31';from=addDays(to,-120)}}
   if(daysBetween(from,to)>longest){
     from=now>from&&now<to?addDays(now,-longest/5):from;
     to=addDays(from,longest);
@@ -30,7 +32,7 @@ export const scales:Record<Scale,{name:string,width:number}>={week:{name:'Weeks'
 // Where the lines of the header stand, and what they say.
 export function ticks(from:string,to:string,by:'day'|Scale):{at:string,label:string}[]{
   const found:{at:string,label:string}[]=[];
-  for(let day=from;day<=to;day=addDays(day,1)){
+  for(let day=from,before='';day<=to&&day!==before;before=day,day=addDays(day,1)){
     const date=new Date(utc(day)),first=date.getUTCDate()===1;
     if(by==='week'?date.getUTCDay()===1:by==='month'?first:by==='year'?first&&!date.getUTCMonth():true)found.push({at:day,
       label:by==='year'?String(date.getUTCFullYear()):by==='month'?date.toLocaleDateString(undefined,{month:'short',timeZone:'UTC',...!date.getUTCMonth()&&{year:'numeric'}}):String(date.getUTCDate())});

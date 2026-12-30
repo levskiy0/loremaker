@@ -82,17 +82,18 @@ const fillable=(type:string)=>['text','enum','reference'].includes(type);
 // The same choice in plain words: type anything, pick from a list, or both.
 function Filling({value,onChange}:{value:Descriptor,onChange:(next:Descriptor)=>void}){
   const listed=value.type!=='text',way=!listed?'text':value.open?'both':'list';
-  const {items,values,attributes,default:_,...base}=value;
+  const {items,values,attributes,...base}=value;
   function fill(way:string){
-    if(way==='text'){const {options,target,open,...rest}=base;onChange({...rest,type:'text'})}
-    else onChange({...base,type:listed?value.type:'enum',open:way==='both'||undefined});
+    if(way==='text'){const {options,target,open,default:_,...rest}=base;onChange({...rest,type:'text'})}
+    else if(listed)onChange({...base,open:way==='both'||undefined});
+    else{const {default:_,...rest}=base;onChange({...rest,type:'enum',open:way==='both'||undefined})}
   }
   return <>
     <Field label="Filled in"><RadioGroup segmented label="Filled in" value={way} onChange={fill}
       options={[{id:'text',name:'Any text'},{id:'list',name:'From a list'},{id:'both',name:'List or own text'}]}/></Field>
     {listed&&<Field label="The list"><RadioGroup segmented label="The list" value={value.type} onChange={type=>{
       if(type===value.type)return;
-      const {options,target,...rest}=base;
+      const {options,target,default:_,...rest}=base;
       onChange({...rest,type});
     }} options={[{id:'enum',name:'Written here'},{id:'reference',name:'Records'}]}/></Field>}
   </>;

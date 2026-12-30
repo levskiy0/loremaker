@@ -128,3 +128,12 @@ test('plans and suggestions fit a phone',async({fixture:{page,root,cacheDir}})=>
   await task(page,'A rather').getByRole('button',{name:/^A rather/}).click();
   await expect(page.getByRole('complementary',{name:/^Task /})).toBeInViewport();
 });
+test('the board of a long plan holds every task, not the first hundred',async({fixture:{page,root}})=>{
+  const tasks=Array.from({length:130},(_,i)=>({id:'t'+i,title:'Task '+i,status:i%2?'todo':'done'}));
+  await write(root,make('plan','long',{name:'Long plan',tasks}));
+  await sidebar(page).getByRole('button',{name:'Long plan',exact:true}).click();
+  await expect(page.getByRole('img',{name:'65 of 130 done'})).toBeVisible();
+  await page.getByRole('button',{name:'Board',exact:true}).click();
+  await expect(page.getByRole('button',{name:/^Task 129\b/})).toHaveCount(1);
+  await expect(page.getByRole('button',{name:/^Task \d+/})).toHaveCount(130);
+});

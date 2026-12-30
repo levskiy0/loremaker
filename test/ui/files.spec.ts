@@ -87,3 +87,20 @@ test('a field for art is made in the category without leaving its panel',async({
   await page.getByRole('treeitem',{name:'Mara'}).click();
   await expect(panel(page).getByRole('button',{name:'Add image to Portrait'})).toBeVisible();
 });
+test('a file goes into a table cell at once, and undo still knows the edit before it',async({fixture:{page,root}})=>{
+  await put(root,[people,mara]);
+  await openRecords(page);
+  const row=page.getByRole('row').filter({has:page.getByRole('gridcell',{name:/^Mara.* · Name$/})}),cell=row.getByRole('gridcell',{name:/· Art$/});
+  await cell.getByLabel('File for').setInputFiles({name:'Mara at sea.svg',mimeType:'image/svg+xml',buffer:svg});
+  await expect(cell.locator('img')).toBeVisible();
+  await expect.poll(async()=>(await stored(root,mara)).attributes?.art?.id).toBeTruthy();
+  await expect(cell.getByRole('alert')).toHaveCount(0);
+  // A second upload adds a file to the project between two edits.
+  const script=row.getByRole('gridcell',{name:/· Script$/}),undo=page.getByRole('button',{name:'Undo last change'});
+  await script.getByLabel('File for').setInputFiles({name:'Scene.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 one')});
+  await expect(script).toContainText('Scene.pdf');
+  await undo.click();
+  await expect.poll(async()=>Object.keys((await stored(root,mara)).attributes??{})).toEqual(['art']);
+  await undo.click();
+  await expect.poll(async()=>Object.keys((await stored(root,mara)).attributes??{})).toEqual([]);
+});
