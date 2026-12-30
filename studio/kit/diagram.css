@@ -1,10 +1,11 @@
 .lg-diagram{position:absolute;inset:0;overflow:hidden;background:var(--lk-workspace)}
 .lg-surface{
-  position:absolute;inset:0;overflow:hidden;touch-action:none;cursor:grab;
+  position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;
   background-image:radial-gradient(#ffffff17 1px,transparent 1.2px);background-size:var(--grid,24px) var(--grid,24px);
   background-position:calc(50% + var(--grid-x,0px)) calc(50% + var(--grid-y,0px));
 }
 .lg-surface:active{cursor:grabbing}
+.lg-surface[data-movable] .lg-box{cursor:grab}.lg-surface[data-movable] .lg-box:active{cursor:grabbing}
 .lg-surface[data-connecting]{cursor:crosshair}
 .lg-world{position:absolute;left:50%;top:50%;width:0;height:0;transform-origin:0 0}
 .lg-lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}

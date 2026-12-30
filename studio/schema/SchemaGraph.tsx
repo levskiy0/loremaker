@@ -1,13 +1,15 @@
 import {useMemo,useState} from 'react';
-import {Link2,Package,Shapes,Table2,type LucideIcon} from 'lucide-react';
+import * as Popover from '@radix-ui/react-popover';
+import {Link2,ListFilter,MousePointer2,Package,Plus,Shapes,Table2,type LucideIcon} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {Checkbox} from '../kit/Inputs';
-import {Menu} from '../kit/Patterns';
+import {TooltipButton} from '../kit/Overlays';
 import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
 import {useKept,useRequest,useWorkspace} from '../entities/data';
 import {useSchema} from './controls';
 import {Definition} from './Definition';
 import {primitiveNames} from './model';
+import {ContextMenu,type MenuItem} from '../views/TableTools';
 import {PageHead} from '../pages/PageHead';
 import type {SchemaEdge,SchemaNode} from '../pages/types';
 import './schemaGraph.css';
@@ -49,6 +51,7 @@ export function SchemaGraph({id}:{id?:string}){
   const {openPage,editSchema,openSets,selection}=useWorkspace();
   const {project,editable}=useSchema();
   const [picked,pick]=useState<string|undefined>(id);
+  const [menu,openMenu]=useState<{id?:string,x:number,y:number}>();
   const [hidden,setHidden]=useState<Kind[]>([]),[service,setService]=useState(false);
   const read=useRequest({type:'schemaWindow',...id&&{id,depth:2}});
   const data=useKept(read?.data,project+'/'+(id??''),read?.error);
@@ -67,18 +70,31 @@ export function SchemaGraph({id}:{id?:string}){
   const selected=nodes.find(node=>node.ref.id===picked);
   if(!data)return <div className="ls-empty" aria-busy={!read?.error||undefined}>{read?.error&&<><h1>The schema is not available</h1><p>You may have no access to it.</p></>}</div>;
   const focus=(target?:string)=>{pick(target);openPage({kind:'schema',id:target})};
+  const present=(Object.keys(kinds) as Kind[]).filter(kind=>data.nodes.some(node=>node.kind===kind));
+  const off=present.filter(kind=>hidden.includes(kind)).length+Number(inner&&!service);
+  const create:MenuItem[]=editable?[...(Object.keys(kinds) as Kind[]).map(kind=>({label:'New '+kinds[kind].name.toLowerCase(),run:()=>editSchema(kind)})),{label:'Ready set…',run:openSets}]:[];
+  const about=menu?.id,items=about?[{label:'Open',run:()=>pick(about)},...id===about?[]:[{label:'Show around it',run:()=>focus(about)}]]:create;
+  const count=(n:number,word:string)=>n+' '+word+(n===1?'':'s');
   return <div className="lp-canvas">
-    <Diagram label="Data model" nodes={boxes} edges={lines} selected={picked} onSelect={pick}>
+    <Diagram label="Data model" nodes={boxes} edges={lines} selected={picked} onSelect={pick} movable={project+'/'+(id??'')} lead={84} onMenu={(id,at)=>openMenu({id,...at})}>
       {!nodes.length&&<div className="lp-note"><h2>{data.nodes.length?'Everything is hidden':'No definitions yet'}</h2>
-        <p>{data.nodes.length?'Choose what to show in the bar above.':'Categories, their fields and data types appear here.'}</p></div>}
+        <p>{data.nodes.length?'Choose what to show with the filter on the left.':'Categories, their fields and data types appear here.'}</p></div>}
+      <div className="la-stats"><span>{count(nodes.length,'definition')} · {count(edges.length,'link')}</span></div>
     </Diagram>
-    <PageHead kind="schema" name={id?'Around '+(names.get(id)??'definition'):'Data model'} floating>
-      {id&&<Button onClick={()=>focus()}>Show everything</Button>}
-      {(Object.keys(kinds) as Kind[]).filter(kind=>data.nodes.some(node=>node.kind===kind)).map(kind=>
-        <Checkbox key={kind} label={kinds[kind].many} checked={!hidden.includes(kind)} onChange={on=>setHidden(on?hidden.filter(item=>item!==kind):[...hidden,kind])}/>)}
-      {inner&&<Checkbox label="Built-in" checked={service} onChange={setService}/>}
-      {editable&&<Menu label="New" commands={[...(Object.keys(kinds) as Kind[]).map(kind=>({name:kinds[kind].name,run:()=>editSchema(kind)})),{name:'Ready set…',run:openSets}]}/>}
-    </PageHead>
+    <div className="la-rail" role="toolbar" aria-label="Board tools">
+      <TooltipButton label="Pointer" aria-pressed onClick={()=>pick(undefined)}><MousePointer2 size={18}/></TooltipButton>
+      {!!create.length&&<TooltipButton label="New definition" aria-haspopup="menu" onClick={event=>{const box=event.currentTarget.getBoundingClientRect();openMenu({x:box.right+10,y:box.top})}}><Plus size={19}/></TooltipButton>}
+      <i/>
+      <Popover.Root><Popover.Trigger asChild><Button variant="icon" title="Filter definitions" aria-label="Filter definitions"><ListFilter size={17}/>{off>0&&<sub>{present.length+Number(inner)-off}</sub>}</Button></Popover.Trigger>
+        <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly la-look">
+          <strong>Show</strong>
+          {present.map(kind=><Checkbox key={kind} label={kinds[kind].many} checked={!hidden.includes(kind)} onChange={on=>setHidden(on?hidden.filter(item=>item!==kind):[...hidden,kind])}/>)}
+          {inner&&<Checkbox label="Built-in" checked={service} onChange={setService}/>}
+        </Popover.Content></Popover.Portal>
+      </Popover.Root>
+    </div>
+    {id&&<PageHead kind="schema" name={'Around '+(names.get(id)??'definition')} floating><Button onClick={()=>focus()}>Show everything</Button></PageHead>}
+    {menu&&!!items.length&&<ContextMenu key={menu.x+' '+menu.y} at={menu} label={about?names.get(about)??'Definition':'Create'} items={items} close={()=>openMenu(undefined)}/>}
     {!data.complete&&<p className="lp-links ls-partial" role="status">Only a part of the schema is shown. Select a definition to see everything around it.</p>}
     {selected&&!selection&&<Definition complete={data.complete&&!id} key={selected.ref.id} node={selected} nodes={data.nodes} edges={data.edges} names={names} pick={pick} around={id!==selected.ref.id?()=>focus(selected.ref.id):undefined}/>}
   </div>;

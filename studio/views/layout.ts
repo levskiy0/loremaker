@@ -49,6 +49,20 @@ export class Camera extends Signal{
   }
 }
 
+// Wheels zoom at the pointer. Trackpads pan, and pinch to zoom. Every canvas
+// answers alike.
+export function wheelCamera(camera:Camera,event:WheelEvent,at:Point){
+  event.preventDefault();
+  const raw=Math.abs((event as WheelEvent & {wheelDeltaY?:number}).wheelDeltaY??0);
+  const trackpad=event.deltaMode===0&&(event.deltaX!==0||raw===3*Math.abs(event.deltaY)&&raw%120!==0);
+  const {x,y,scale}=camera.view;
+  if(trackpad&&!event.ctrlKey&&!event.metaKey)camera.set({x:x-event.deltaX,y:y-event.deltaY,touched:true});
+  else{
+    const by=Math.max(-240,Math.min(240,event.deltaY*(event.deltaMode===1?30:1)));
+    camera.zoom(scale*Math.exp(-by*(event.ctrlKey?.01:.0018)),at);
+  }
+}
+
 export type Item={key:string,r:number,pad:number,drop:number,group:number,fixed?:Point};
 export type Input={signature:string,topology:string,items:Item[],links:Link[],focus:number,
   manual?:(index:number)=>Point,still:boolean,aspect:number,spacing?:number};

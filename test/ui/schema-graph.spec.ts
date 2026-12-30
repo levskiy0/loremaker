@@ -71,6 +71,7 @@ test('a definition opens for editing in place and the picture follows the change
   await page.locator('.la-side').getByRole('textbox',{name:'Name',exact:true}).fill('Printed book');
   await page.keyboard.press('Enter');
   await expect(diagram.getByRole('button',{name:/^Category Printed book/})).toBeVisible();
+  await page.getByRole('button',{name:'Filter definitions'}).click();
   await page.getByRole('checkbox',{name:'Data types'}).click();
   await expect(diagram.getByRole('button',{name:'Data type Money'})).toHaveCount(0);
 });
@@ -205,4 +206,72 @@ test('a relation, a list and a data type are edited in the same panel',async({fi
   await panel.getByLabel('Display template').fill('{amount} {currency}');
   await page.keyboard.press('Enter');
   await expect.poll(async()=>(await stored(root,{kind:'type',id:'money'})).display).toBe('{amount} {currency}');
+});
+
+test('the data model is handled like the graph',async({fixture})=>{
+  const {page,root}=fixture;
+  await seed(root);
+  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  const diagram=page.getByRole('region',{name:'Data model',exact:true}),book=diagram.getByRole('button',{name:/^Category Book/}),product=diagram.getByRole('button',{name:/^Category Product/});
+  const at=async(item=book)=>(await item.boundingBox())!;
+  await expect(book).toBeVisible();
+  const first=await at(),grab={x:first.x+first.width/2,y:first.y+14};
+  // The wheel zooms, and what is under the pointer stays there.
+  await page.mouse.move(grab.x,grab.y);
+  await page.mouse.wheel(0,-240);
+  await expect.poll(async()=>(await at()).width).toBeGreaterThan(first.width*1.2);
+  const near=await at(),scale=near.width/first.width;
+  expect(Math.abs(near.x+near.width/2-grab.x)).toBeLessThan(2);
+  expect(Math.abs(near.y+14*scale-grab.y)).toBeLessThan(2);
+  await page.mouse.wheel(0,240);
+  await expect.poll(async()=>Math.abs((await at()).width-first.width)).toBeLessThan(1);
+  // The right button moves the sheet, even when it starts on a box, and opens no menu.
+  const still=await at(product);
+  await page.mouse.down({button:'right'});await page.mouse.move(grab.x+40,grab.y+30,{steps:3});await page.mouse.move(grab.x+90,grab.y+60,{steps:3});await page.mouse.up({button:'right'});
+  expect((await at()).x-first.x).toBeCloseTo(90,0);
+  expect((await at(product)).y-still.y).toBeCloseTo(60,0);
+  await expect(page.getByRole('menu')).toHaveCount(0);
+  await expect(page.locator('.la-side')).toHaveCount(0);
+  // The left button takes one box along with its arrows. The rest stays.
+  const lines=async()=>diagram.locator('svg .lg-line').evaluateAll(list=>list.map(line=>line.getAttribute('d')));
+  const drawn=await lines(),before=await at(),other=await at(product);
+  await page.mouse.move(before.x+60,before.y+14);await page.mouse.down();await page.mouse.move(before.x+90,before.y+60,{steps:3});await page.mouse.move(before.x+130,before.y+94,{steps:3});await page.mouse.up();
+  expect((await at()).x-before.x).toBeCloseTo(70,0);expect((await at()).y-before.y).toBeCloseTo(80,0);
+  expect(await at(product)).toEqual(other);
+  expect(await lines()).not.toEqual(drawn);
+  await expect(page.locator('.la-side')).toHaveCount(0);
+  // It stands there after a look at another page, until the layout is reset.
+  const view=page.getByRole('group',{name:'Project view'});
+  await view.getByRole('button',{name:'Wiki'}).click();
+  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  const gap=async()=>{const a=await at(),b=await at(product);return Math.round((a.y-b.y)/a.width*100)};
+  await expect.poll(gap).toBe(Math.round((before.y+80-other.y)/before.width*100));
+  await diagram.getByRole('button',{name:'Reset layout'}).click();
+  await expect.poll(gap).toBe(Math.round((before.y-other.y)/before.width*100));
+  // A plain right click offers what can be done here.
+  await book.click({button:'right'});
+  await expect(page.getByRole('menuitem')).toContainText(['Open','Show around it']);
+  await page.keyboard.press('Escape');
+  await page.mouse.click(grab.x,(await at(product)).y+(await at(product)).height+140,{button:'right'});
+  await page.getByRole('menuitem',{name:'New category'}).click();
+  await expect(page.getByRole('dialog').or(page.locator('.la-side')).first()).toBeVisible();
+});
+
+test('the tools of the data model stand where the tools of the graph stand',async({fixture})=>{
+  const {page,root}=fixture;
+  await seed(root);
+  const rail=page.getByRole('toolbar',{name:'Board tools'}),zoom=page.locator('.la-zoom');
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph'}).click();
+  await expect(rail).toBeVisible();
+  const [left,corner]=[(await rail.boundingBox())!,(await zoom.boundingBox())!];
+  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await expect(page.getByRole('region',{name:'Data model',exact:true})).toBeVisible();
+  const now=(await rail.boundingBox())!;
+  expect([now.x,now.width]).toEqual([left.x,left.width]);
+  expect(await zoom.boundingBox()).toEqual(corner);
+  await expect(page.locator('.lp-head')).toHaveCount(0);
+  await expect(page.locator('.la-stats')).toHaveText('3 definitions · 3 links');
+  await rail.getByRole('button',{name:'Filter definitions'}).click();
+  await page.getByRole('checkbox',{name:'Data types'}).click();
+  await expect(page.locator('.la-stats')).toHaveText('2 definitions · 1 link');
 });

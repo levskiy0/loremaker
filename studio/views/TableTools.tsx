@@ -151,7 +151,7 @@ export function ContextMenu({at,label,items,close}:{at:{x:number,y:number},label
   return <Popover.Root open onOpenChange={open=>{if(!open)close()}}>
     <Popover.Anchor style={{position:'fixed',left:at.x,top:at.y}}/>
     <Popover.Portal><Popover.Content role="menu" aria-label={label} align="start" sideOffset={2} className="lk-kit lk-menu lk-commands" collisionPadding={10}
-      onCloseAutoFocus={event=>{event.preventDefault();if(!chosen.current&&before.current instanceof HTMLElement)before.current.focus({preventScroll:true})}}
+      onCloseAutoFocus={event=>{event.preventDefault();if(!chosen.current&&before.current instanceof HTMLElement&&!document.querySelector('.lk-commands'))before.current.focus({preventScroll:true})}}
       onContextMenu={event=>event.preventDefault()} onKeyDown={event=>{
         if(event.key!=='ArrowUp'&&event.key!=='ArrowDown')return;
         const buttons=[...event.currentTarget.querySelectorAll('button')],i=buttons.indexOf(document.activeElement as HTMLButtonElement);

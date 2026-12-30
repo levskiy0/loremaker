@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode,type PointerEvent} from 'react';
 import {contains,Scene,type Model,type SceneNode} from './Scene';
-import {below,type Camera,type Layout,type View} from './layout';
+import {below,wheelCamera,type Camera,type Layout,type View} from './layout';
 import type {Point} from '../entities/data';
 
 export type Menu={node?:SceneNode,point?:Point,trigger:HTMLElement,x:number,y:number};
@@ -133,18 +133,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
 
   useEffect(()=>{
     const el=surface.current!;
-    // Wheels zoom at the pointer. Trackpads pan, and pinch to zoom.
-    function wheel(event:WheelEvent){
-      event.preventDefault();
-      const raw=Math.abs((event as WheelEvent & {wheelDeltaY?:number}).wheelDeltaY??0);
-      const trackpad=event.deltaMode===0&&(event.deltaX!==0||raw===3*Math.abs(event.deltaY)&&raw%120!==0);
-      const {x,y,scale}=camera.view;
-      if(trackpad&&!event.ctrlKey&&!event.metaKey)camera.set({x:x-event.deltaX,y:y-event.deltaY,touched:true});
-      else{
-        const by=Math.max(-240,Math.min(240,event.deltaY*(event.deltaMode===1?30:1)));
-        camera.zoom(scale*Math.exp(-by*(event.ctrlKey?.01:.0018)),middle(event));
-      }
-    }
+    const wheel=(event:WheelEvent)=>wheelCamera(camera,event,middle(event));
     el.addEventListener('wheel',wheel,{passive:false});
     function key(event:KeyboardEvent){
       if(event.code!=='Space'||typing(event.target)||(event.target as HTMLElement).closest?.('button:focus-visible'))return;
