@@ -229,3 +229,64 @@ test('a dense window stays bounded, paints on canvas and remains reachable by po
   await expect.poll(async()=>(await read(page)).nodes).toBeLessThan(12);
   await expect(button(page,name)).toBeVisible();
 });
+
+const spots=(page:Page)=>board(page).locator('.la-node').evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>
+  [(node as HTMLElement).dataset.entity,[parseFloat((node as HTMLElement).style.left),parseFloat((node as HTMLElement).style.top)]])));
+test('choosing a node moves no other node and glides instead of jumping',async({fixture:{page,root}})=>{
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await ring(root);
+  await expect(button(page,'Node 7')).toBeVisible();
+  await settled(page);
+  const before=await spots(page),{runs}=await read(page);
+  await board(page).evaluate(node=>{
+    const world=node.querySelector<HTMLElement>('.la-world')!,seen:number[]=[];
+    Object.assign(window,{seen});
+    // After the frame is painted: a new panel and the board settle within it.
+    (function look(){requestAnimationFrame(()=>setTimeout(()=>{seen.push(world.querySelector('[data-entity=n6]')!.getBoundingClientRect().x);look()}))})();
+  });
+  for(const name of ['Node 5','Node 0','Node 6'])await button(page,name).click();
+  await expect(button(page,'Node 6')).toHaveAttribute('aria-pressed','true');
+  await settled(page);
+  expect(await spots(page)).toEqual(before);
+  expect((await read(page)).runs).toBe(runs);
+  // No single frame carries the picture further than an eye can follow.
+  const seen=await page.evaluate(()=>(window as unknown as {seen:number[]}).seen);
+  expect(Math.max(...seen.slice(1).map((x,i)=>Math.abs(x-seen[i])))).toBeLessThan(60);
+});
+test('a chosen node on a full board keeps every other record on it',async({fixture:{page,root}})=>{
+  const project=(await manifest(root)).id;
+  await seed(root,[{kind:'category',id:'items',name:'Items'},{kind:'relation',id:'meets',name:'Meets'}]);
+  await seed(root,Array.from({length:44},(_,i)=>({kind:'entity',id:'n'+i,name:'Node '+i,category:'items',order:i,
+    relations:i&&i<9?[{id:'r'+i,type:'meets',target:{project,id:'n0'},weight:3}]:[]})));
+  await expect.poll(async()=>(await read(page)).nodes).toBe(44);
+  await settled(page);
+  const before=await spots(page);
+  await button(page,'Node 0').click();
+  await expect(button(page,'Node 0')).toHaveAttribute('aria-pressed','true');
+  await settled(page);
+  expect((await read(page)).nodes).toBe(44);
+  expect(await spots(page)).toEqual(before);
+});
+test('a drag that loses the pointer leaves the board where the hand left it, Escape takes it back',async({fixture:{page,root}})=>{
+  await ring(root);
+  await expect(button(page,'Node 7')).toBeVisible();
+  await settled(page);
+  const spot=await emptySpot(page),canvas=page.locator('.la-canvas');
+  const pan=async()=>{await page.mouse.move(spot.x,spot.y);await page.mouse.down();await page.mouse.move(spot.x+60,spot.y+40,{steps:6})};
+  for(const type of ['pointercancel','pointermove']){
+    const start=(await read(page)).camera;
+    await pan();
+    const moved=(await read(page)).camera;
+    expect(moved).not.toBe(start);
+    // A move without a pressed button: the release happened over another window.
+    await canvas.dispatchEvent(type,{pointerId:1,pointerType:'mouse',buttons:0,clientX:spot.x+60,clientY:spot.y+40,bubbles:true});
+    expect((await read(page)).camera).toBe(moved);
+    await page.mouse.up();
+    expect((await read(page)).camera).toBe(moved);
+  }
+  const start=(await read(page)).camera;
+  await pan();
+  await page.keyboard.press('Escape');
+  expect((await read(page)).camera).toBe(start);
+  await page.mouse.up();
+});

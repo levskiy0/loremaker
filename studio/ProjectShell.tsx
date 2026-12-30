@@ -15,7 +15,7 @@ import {Neighborhood} from './views/Neighborhood';
 import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
 import {PageView} from './pages/PageView';
-import {canvases} from './pages/data';
+import {canvases,PageIcon} from './pages/data';
 import {Sidebar} from './Sidebar';
 import {RightClick} from './views/RightClick';
 import {QuickOpen,type Action} from './QuickOpen';
@@ -26,7 +26,7 @@ import {Catalog} from './kit/Catalog';
 import {Workspace} from './Workspace';
 import {readDocument,type DefinitionKind,type Ref,type SessionClient,type Manifest,type Page} from './host';
 
-type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean,open?:{kind:DefinitionKind}};
+type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean,folder?:string,open?:{kind:DefinitionKind}};
 const narrow=()=>typeof matchMedia!=='undefined'&&matchMedia('(max-width: 900px)').matches;
 const readSide=()=>{
   if(narrow())return false;
@@ -143,7 +143,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>id?inspect({id,field}):edit('schema',{kind}),records:visible,search:openSearch,notice:setNotice};
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:(folder?:string)=>edit('category',undefined,folder),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>id?inspect({id,field}):edit('schema',{kind}),records:visible,search:openSearch,notice:setNotice};
   // Going somewhere else closes the settings that were opened on the way.
   useEffect(()=>inspect(undefined),[selection,view,board.page?.kind,board.page?.id]);
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
@@ -221,13 +221,13 @@ export function ProjectShell({client}:{client:SessionClient}){
     const timeout=setTimeout(()=>setNotice(''),4500);
     return ()=>clearTimeout(timeout);
   },[notice]);
-  const later=useRef<Pick<Editor,'kind'|'open'>>(undefined),reopen=useRef(edit);
+  const later=useRef<Pick<Editor,'kind'|'open'|'folder'>>(undefined),reopen=useRef(edit);
   reopen.current=edit;
-  useEffect(()=>{if(editable&&later.current){const {kind,open}=later.current;later.current=undefined;reopen.current(kind,open)}},[editable]);
-  function edit(kind:Editor['kind'],open?:Editor['open']){
+  useEffect(()=>{if(editable&&later.current){const {kind,open,folder}=later.current;later.current=undefined;reopen.current(kind,open,folder)}},[editable]);
+  function edit(kind:Editor['kind'],open?:Editor['open'],folder?:string){
     // Asked for in the blink of a save: it opens as soon as the save is through.
-    later.current=!editable&&passing&&allowed.current?{kind,open}:undefined;
-    if(editable&&manifest.revision)setEditor({kind,open,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
+    later.current=!editable&&passing&&allowed.current?{kind,open,folder}:undefined;
+    if(editable&&manifest.revision)setEditor({kind,open,folder,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
   }
   async function createEntity(){
     if(!editable||!manifest?.revision)return;
@@ -259,6 +259,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>]] as const).filter(([id])=>id!==view)
       .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>board.onSelect(selection,id)})),
     ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'sets',name:'Add a ready set',icon:<PackagePlus size={15}/>,run:()=>setSets(true)},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Edit the schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
+    {id:'overview',name:'Project overview',icon:<PageIcon kind="home"/>,run:()=>board.openPage({kind:'home'})},
     {id:'diagram',name:'Data model diagram',icon:<Boxes size={15}/>,run:()=>board.openPage({kind:'schema'})},
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
@@ -323,7 +324,7 @@ export function ProjectShell({client}:{client:SessionClient}){
         checking={!!manifest&&(manifest.stale||!manifest.complete)}>
       {!catalog&&<main className="lk-kit ls-shell" data-view={view==='Page'&&canvases.has(board.page!.kind)?'Graph':view}>
         {panel&&<><Sidebar title={<>{home}{rename}</>} tools={tools} hide={()=>showSide(false)}
-          onVisit={()=>{if(narrow())setSide(false)}} createIn={editable?(category,parent)=>board.create(parent,undefined,category):undefined}/>
+          onVisit={()=>{if(narrow())setSide(false)}} createIn={editable?(category,parent,folder)=>board.create(parent,undefined,category,folder):undefined}/>
           <div className="lb-shade" onClick={()=>setSide(false)}/></>}
         <div className="la-main">
           <header className="ls-toolbar">
@@ -363,7 +364,7 @@ export function ProjectShell({client}:{client:SessionClient}){
                 {cursor&&<Button onClick={()=>setCursor(null)}>First page</Button>}
                 {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
               </div>}
-            </>:view==='Table'?<Table/>:view==='Page'&&board.page?<PageView page={board.page}/>:<Wiki/>}
+            </>:view==='Table'?<Table/>:view==='Page'&&board.page?<PageView page={board.page} project={name}/>:<Wiki/>}
           </>}
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
@@ -378,7 +379,7 @@ export function ProjectShell({client}:{client:SessionClient}){
             setEditor(undefined);
             if(id)board.onSelect(id);
           }}/>:
-          <Schema client={board.guarded} project={editor.project} opened={editor.base} live={editor.paused?undefined:manifest?.revision} create={editor.kind==='category'} open={editor.open} inspect={id=>inspect({id})}
+          <Schema client={board.guarded} project={editor.project} opened={editor.base} live={editor.paused?undefined:manifest?.revision} create={editor.kind==='category'} open={editor.open} folder={editor.folder} inspect={id=>inspect({id})}
             diagram={()=>{setEditor(undefined);board.openPage({kind:'schema'})}}
             editable={editable} close={()=>setEditor(undefined)}
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}

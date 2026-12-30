@@ -71,7 +71,7 @@ const querySchema = z.discriminatedUnion('type', [
   variant('locateChild', { ref, category: id.optional(), descending: z.boolean().optional(), ordered: z.boolean().optional() }),
   variant('folders'),
   variant('page', {
-    children: z.boolean().optional(),
+    folder: id.nullable().optional(), children: z.boolean().optional(),
     related: id.optional(), exactName: z.string().max(4096).optional(),
     descending: z.boolean().optional(), ordered: z.boolean().optional(),
     category: id.optional(), parent: id.nullable().optional(), ids: z.array(id).max(1000).optional(),

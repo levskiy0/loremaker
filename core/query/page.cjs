@@ -3,6 +3,7 @@ const { isId } = require('../v2/value.cjs');
 const { readScope, continuation, fail } = require('./access.cjs');
 const { canReadDefinitions } = require('./definitions.cjs');
 const { payloads } = require('./cache.cjs');
+const { shelves } = require('./places.cjs');
 
 const scanLimit = 1000;
 const id = z.string().max(255).refine(isId);
@@ -10,7 +11,7 @@ const documentId = z.string().refine(isId);
 const reference = z.strictObject({ project: documentId, id: documentId });
 const query = z.strictObject({
   category: id.optional(), parent: id.nullable().optional(), seek: id.optional(),
-  related: id.optional(), exactName: z.string().max(4096).optional(),
+  folder: id.nullable().optional(), related: id.optional(), exactName: z.string().max(4096).optional(),
   descending: z.boolean().optional(), ordered: z.boolean().optional(), children: z.boolean().optional(),
   ids: z.array(id).max(scanLimit).refine(ids => new Set(ids).size === ids.length).optional(),
   limit: z.int().positive().default(50), cursor: z.string().max(128).nullable().optional()
@@ -51,10 +52,10 @@ function summaries(context) {
   };
 }
 
-const matches = (row, q) => row && (q.category === undefined || row.category === q.category) &&
+const matches = (row, q, shelf) => row && (q.folder === undefined || (shelf.of(row) ?? null) === q.folder) && (q.category === undefined || row.category === q.category) &&
   (q.parent === undefined || row.parent === q.parent);
 
-function* candidates(context, q, after, anchor) {
+function* candidates(context, q, after, anchor, shelf) {
   const { db, project, grant } = context;
   // Explicit IDs preserve caller order. A small grant can also seek directly
   // instead of walking an entire project to find its few permitted records.
@@ -67,7 +68,7 @@ function* candidates(context, q, after, anchor) {
     return;
   }
   if (grant.direct) {
-    const rows = [...new Set(grant.documents)].map(context.entity).filter(row => matches(row, q));
+    const rows = [...new Set(grant.documents)].map(context.entity).filter(row => matches(row, q, shelf));
     rows.sort((a, b) => a.position - b.position || (a.id < b.id ? -1 : 1));
     if (q.descending) rows.reverse();
     const start = after ? rows.findIndex(r => r.id === after.id) + 1
@@ -94,6 +95,14 @@ function* candidates(context, q, after, anchor) {
     where.push(`id IN (SELECT target FROM edges WHERE project=? AND source=? AND targetProject=?
       UNION SELECT source FROM edges WHERE project=? AND targetProject=? AND target=?)`);
     args.push(project, q.related, project, project, project, q.related);
+  }
+  // Folders of a project are few. The rows they hold come from an index.
+  if (q.folder) {
+    where.push('id IN (SELECT id FROM placed WHERE project=? AND folder=?)');
+    args.push(project, q.folder);
+  } else if (q.folder === null && q.category !== undefined && shelf.fitting(q.category).size) {
+    where.push('id NOT IN (SELECT id FROM placed WHERE project=? AND folder IN (SELECT value FROM json_each(?)))');
+    args.push(project, JSON.stringify([...shelf.fitting(q.category)]));
   }
   if (q.exactName !== undefined) {
     where.push('name=?');
@@ -150,8 +159,19 @@ function folders(index, scope) {
     const readable = grant.categories.length && grant.field('category') && grant.field('parent');
     const items = readable ? structure(context).roots().filter(row => grant.category(row.category)) : [];
     items.sort((a, b) => a.category < b.category ? -1 : 1);
-    return { items, next: null, revision, complete: true };
+    return { items, folders: readable ? visibleFolders(index, context, scope) : [], next: null, revision, complete: true };
   }, null, true);
+}
+
+// Every folder for the editor, also an empty one. Any other reader learns only
+// the names on the way to records they can open.
+function visibleFolders(index, context, scope) {
+  const shelf = shelves(index, context), totals = shelf.totals();
+  const list = [...shelf.known.values()].map(item => ({ ...item, total: totals.get(item.id) ?? 0 }));
+  if (canReadDefinitions(context.grant, scope)) return list;
+  const shown = new Set();
+  for (const id of totals.keys()) for (let up = id; up !== undefined; up = shelf.known.get(up).parent) shown.add(up);
+  return list.filter(item => shown.has(item.id));
 }
 
 function page(index, scope, input = {}) {
@@ -170,23 +190,29 @@ function page(index, scope, input = {}) {
     if (!grant.categories.length) return empty;
     if (q.category !== undefined && (!grant.field('category') || !grant.category(q.category))) return empty;
     if (q.parent !== undefined && (!grant.field('parent') || (q.parent && !context.entity(q.parent)))) return empty;
+    const shelf = shelves(index, context);
+    if (q.folder && shelf.known.get(q.folder)?.kind !== 'records') return empty;
     const anchor = resume.state?.anchor ?? (q.seek && context.entity(q.seek));
-    if (q.seek && !matches(anchor, q)) return empty;
+    if (q.seek && !matches(anchor, q, shelf)) return empty;
     const limit = Math.min(100, q.limit);
     const summary = projectSummary(context);
     const inside = q.children && grant.field('parent') && structure(context).children;
     const items = [];
     let visited = 0, found = 0, bytes = 0;
     let last, more = false, truncated = false;
-    for (const row of candidates(context, q, resume.state?.after, anchor)) {
+    for (const row of candidates(context, q, resume.state?.after, anchor, shelf)) {
       if (++visited > scanLimit) { truncated = true; break; }
-      if (matches(row, q)) {
+      if (matches(row, q, shelf)) {
         found++;
         if (items.length === limit) more = true;
         if (!more) {
           const item = summary(row);
           if (q.ordered && grant.field('order')) item.order = row.position;
           if (inside) item.children = inside(row.id);
+          if (inside || q.ids) {
+            const folder = shelf.of(row);
+            if (folder) item.folder = folder;
+          }
           bytes += Buffer.byteLength(JSON.stringify(item));
           if (items.length && bytes > 1024 * 1024) more = true;
           else items.push(item);

@@ -42,3 +42,10 @@
 [data-way=down] .lg-port{right:auto;left:calc(50% - 9px);top:auto;bottom:-9px}
 @media(hover:none){.lg-port{opacity:1}}
 @media(prefers-reduced-motion:no-preference){.lg-line,.lg-node .lg-box{transition:stroke 130ms,background 130ms,box-shadow 130ms}}
+.lg-line[data-tone=way]{stroke:var(--lk-focus);stroke-width:3}
+.lk-kit .lg-node[data-shape=round] .lg-box{border-radius:50%;overflow:visible}
+.lg-caption{position:absolute;z-index:1;top:calc(100% + 7px);left:50%;width:128px;margin-left:-64px;text-align:center;font-size:12px;line-height:1.25;color:var(--lk-secondary);pointer-events:none;transform-origin:50% 0;text-shadow:0 0 4px var(--lk-workspace),0 0 4px var(--lk-workspace)}
+.lg-caption b{font-weight:550;color:var(--lk-text)}
+[data-far] .lg-caption{transform:scale(var(--near))}
+[data-far] .lg-node:not(:hover,:focus-within,[data-selected]) .lg-caption:not(:has(b)){display:none}
+[data-far] .lg-node:is(:hover,:focus-within,[data-selected]){z-index:1}

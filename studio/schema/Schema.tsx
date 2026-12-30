@@ -37,10 +37,10 @@ function Directory({select,busy,error,diagram}:{diagram?:()=>void,select:(kind:D
 
 type Props={client:SessionClient,opened:string,live?:string|null,project:string,editable:boolean,create:boolean,
   // Something new of one kind. What exists is edited in its own panel.
-  open?:{kind:DefinitionKind},inspect:(id:string)=>void,diagram?:()=>void,close:()=>void,saved:(message:string)=>void};
+  open?:{kind:DefinitionKind},folder?:string,inspect:(id:string)=>void,diagram?:()=>void,close:()=>void,saved:(message:string)=>void};
 type Preview={diff:Review,ops:Operation[],doc:Definition,offset:number};
-export function Schema({client,opened,live,project,editable,create,open,inspect,diagram,close,saved}:Props) {
-  const [draft,setDraft]=useState<Definition|undefined>(()=>create?createDefinition('category'):open?createDefinition(open.kind):undefined);
+export function Schema({client,opened,live,project,editable,create,open,folder,inspect,diagram,close,saved}:Props) {
+  const [draft,setDraft]=useState<Definition|undefined>(()=>create?{...createDefinition('category'),...folder&&{folder}}:open?createDefinition(open.kind):undefined);
   // A draft keeps the version it was started from. The list alone has nothing
   // to lose, so it follows the project.
   const [base,follow]=useState(opened);

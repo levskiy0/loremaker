@@ -1,4 +1,5 @@
 const { readScope, continuation, fail } = require('./access.cjs');
+const { projectFolders, standsIn } = require('./places.cjs');
 const { fold } = require('../search/terms.cjs');
 
 // What a category means to scenarios and progression, its own or inherited.
@@ -25,13 +26,14 @@ function definitions(index, scope, { cursor, ...query }) {
     const resume = continuation(context, ['definitions', query], cursor);
     const { ids, kind, text = '', limit = 50, role } = query;
     const needle = fold(text.trim());
-    const rows = db.prepare(`SELECT id,name,header->>'parent' AS parent,header->>'role' AS role FROM documents INDEXED BY kinds
+    const rows = db.prepare(`SELECT id,name,header->>'parent' AS parent,header->>'role' AS role,header->>'folder' AS folder FROM documents INDEXED BY kinds
         WHERE project=? AND kind=? AND id>? ${ids ? 'AND id IN (SELECT value FROM json_each(?))' : ''}
         ORDER BY id LIMIT 1001`)
       .iterate(project, kind, resume.state?.after ?? '', ...ids ? [JSON.stringify(ids)] : []);
+    const known = kind === 'category' ? projectFolders(index, context) : new Map();
     const items = [];
     let visited = 0, bytes = 0, after, next = null;
-    for (const { id, name, parent, role: own } of rows) {
+    for (const { id, name, parent, role: own, folder } of rows) {
       if (++visited > 1000) { next = resume.next({ after }); break; }
       const found = own ?? (kind === 'category' && parent ? categoryRole(index, parent) : undefined);
       if (role && found !== role) { after = id; continue; }
@@ -39,6 +41,7 @@ function definitions(index, scope, { cursor, ...query }) {
         const item = { ref: { project, id }, name };
         if (kind === 'category' && typeof parent === 'string') item.parent = parent;
         if (typeof found === 'string') item.role = found;
+        if (kind === 'category' && standsIn(known, folder, 'categories')) item.folder = folder;
         bytes += Buffer.byteLength(JSON.stringify(item));
         if (items.length === limit || (items.length && bytes > 1024 * 1024)) {
           next = resume.next({ after });

@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { formatDoc, pathFor, parseDoc } = require('../core/v2/document.cjs');
 const { openSession } = require('../core/session.cjs');
-const { compileTree, availability, upgrade, undo, award, newProgress } = require('../core/progression/tree.cjs');
+const { compileTree, availability, upgrade, walk, undo, award, newProgress } = require('../core/progression/tree.cjs');
 const { compileFlow } = require('../core/scenarios/definition.cjs');
 const { startRun } = require('../core/scenarios/run.cjs');
 const { doc, ref, to, step, flow, world } = require('./domain-fixtures.cjs');
@@ -159,4 +159,66 @@ test('trials never write; a saved purchase is a reviewed patch of one subject', 
   const off = await session.query({ type: 'features', set: { progression: false }, fresh: true });
   await save(off);
   await assert.rejects(ask('progression'), { code: 'FEATURE_DISABLED' });
+});
+
+// harbour - a - b - c
+//      \________d____/
+const web = doc('entity', 'support', { category: 'tree', progression: { points: 4, look: 'web' } });
+const star = [
+  rank('harbour', { maxRank: 1, cost: 0 }),
+  rank('a', { maxRank: 2, cost: 1 }, ['harbour']), rank('b', { maxRank: 1, cost: 1 }, ['a', 2]),
+  rank('c', { maxRank: 1, cost: 1 }, ['b']), rank('d', { maxRank: 1, cost: 2 }, ['harbour'], ['c'])
+];
+
+test('a constellation opens from any learned neighbour, in both directions', () => {
+  const catalog = setup([web, ...star]);
+  const compiled = compileTree(ref('support'), catalog);
+  const nobody = { catalog };
+  const state = (progress, id) => availability(compiled, progress, id, nobody);
+  let build = newProgress(compiled, undefined);
+  assert.deepEqual(star.map(n => state(build, n.id).state), ['ready', 'locked', 'locked', 'locked', 'locked']);
+  assert.deepEqual(state(build, 'c').reasons[0].of, [{ node: 'b', need: 1 }, { node: 'd', need: 1 }]);
+  build = upgrade(compiled, build, 'harbour', '1', nobody);
+  assert.throws(() => upgrade(compiled, build, 'c', '2', nobody), { code: 'LOCKED' });
+  build = upgrade(compiled, build, 'd', '2', nobody);
+  // Backwards along the line: d waits for c on paper, here c opens from d.
+  build = upgrade(compiled, build, 'c', '3', nobody);
+  assert.equal(state(build, 'b').state, 'ready');
+  // A single rank does not open a way that asks for two.
+  let other = upgrade(compiled, upgrade(compiled, newProgress(compiled), 'harbour', '1', nobody), 'a', '2', nobody);
+  assert.equal(state(other, 'b').state, 'locked');
+  other = upgrade(compiled, other, 'a', '3', nobody);
+  assert.equal(state(other, 'b').state, 'ready');
+});
+
+test('a way is learned whole or not at all, and nothing is left hanging in the air', () => {
+  const catalog = setup([web, ...star]);
+  const compiled = compileTree(ref('support'), catalog);
+  const nobody = { catalog };
+  const empty = newProgress(compiled);
+  const { progress } = walk(compiled, empty, ['harbour', 'a', 'a', 'b', 'c'], 'way', nobody);
+  assert.deepEqual([progress.points, progress.ranks], [0, { harbour: 1, a: 2, b: 1, c: 1 }]);
+  assert.throws(() => walk(compiled, empty, ['harbour', 'd', 'c', 'b', 'a'], 'way', nobody), { code: 'INSUFFICIENT_POINTS' });
+  assert.throws(() => walk(compiled, empty, ['harbour', 'b'], 'way', nobody), { code: 'LOCKED' });
+  const partial = walk(compiled, empty, ['harbour', 'b', 'gone', 'a'], 'way', nobody, true);
+  assert.deepEqual([partial.skipped, partial.progress.ranks], [['b', 'gone'], { harbour: 1, a: 1 }]);
+  // b and c still touch each other, yet neither reaches the harbour without a.
+  for (const id of ['harbour', 'a', 'b']) assert.throws(() => undo(compiled, progress, nobody, id), { code: 'DEPENDENT_RANK' }, id);
+  assert.equal(undo(compiled, progress, nobody, 'c').ranks.c, 0);
+  // A second way round holds the rest only once it is wide enough.
+  const way = ['harbour', 'd', 'c', 'b', 'a', 'a'];
+  const round = walk(compiled, { ...empty, points: 9 }, way, 'way', nobody).progress;
+  const thin = walk(compiled, { ...empty, points: 9 }, way.slice(0, -1), 'way', nobody).progress;
+  assert.equal(undo(compiled, round, nobody, 'c').ranks.c, 0);
+  assert.throws(() => undo(compiled, thin, nobody, 'c'), { code: 'DEPENDENT_RANK' });
+});
+
+test('without a person their own conditions stay open, but conditions on the tree count', () => {
+  const at = (left, value) => ({ op: 'gte', left, right: { value } });
+  const catalog = setup([web, star[0], rank('old', { maxRank: 1, cost: 1, requires: at({ field: { ref: 'subject', path: 'level' } }, 3) }),
+    rank('gate', { maxRank: 1, cost: 1, requires: at({ rank: { tree: ref('support'), node: 'old' } }, 1) })]);
+  const compiled = compileTree(ref('support'), catalog);
+  const state = (id, subject) => availability(compiled, newProgress(compiled, subject), id, { catalog, subject }).state;
+  assert.deepEqual([state('old'), state('old', ref('ann')), state('old', ref('bob'))], ['ready', 'locked', 'ready']);
+  assert.equal(state('gate'), 'locked');
 });

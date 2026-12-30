@@ -2,10 +2,11 @@ import {forceCollide,forceLink,forceManyBody,forceSimulation,forceX,forceY,
   type SimulationLinkDatum,type SimulationNodeDatum} from 'd3-force';
 
 // `drop` moves the center of a tall body (an expanded table) below its header.
-export type Body={x:number,y:number,r:number,pad:number,drop:number,fixed:boolean,group:number};
+// A held body stays where it is until a person drags something.
+export type Body={x:number,y:number,r:number,pad:number,drop:number,fixed:boolean,held:boolean,group:number};
 export type Link={source:number,target:number,weight:number};
 export type Command=
-  {type:'start',epoch:number,bodies:Body[],links:Link[],focus:number,alpha:number,lead:number,still:boolean,aspect:number,spacing:number}|
+  {type:'start',epoch:number,bodies:Body[],links:Link[],focus:number,alpha:number,lead:number,still:boolean,aspect:number,spacing:number,rest:boolean}|
   {type:'drag',epoch:number,index:number,x:number,y:number}|{type:'release',epoch:number}|
   {type:'pause'}|{type:'resume'}|{type:'stop'};
 export type Frame={epoch:number,positions:Float32Array,settled:boolean};
@@ -78,12 +79,12 @@ function territories(center:Particle|undefined,spacing:number){
     });
   };
 }
-function start({bodies,links,focus,alpha,lead,still,aspect,spacing,...next}:Extract<Command,{type:'start'}>){
+function start({bodies,links,focus,alpha,lead,still,aspect,spacing,rest,...next}:Extract<Command,{type:'start'}>){
   halt();
   epoch=next.epoch;dragging=false;done=false;
   particles=bodies.map((body,index)=>{
     const y=body.y+body.drop;
-    return {...body,y,vx:0,vy:0,degree:0,index,...body.fixed&&{fx:body.x,fy:y}};
+    return {...body,y,vx:0,vy:0,degree:0,index,...(body.fixed||body.held)&&{fx:body.x,fy:y}};
   });
   for(const {source,target} of links){particles[source].degree++;particles[target].degree++}
   const center=particles[focus],grouped=bodies.some(body=>body.group>=0);
@@ -100,7 +101,8 @@ function start({bodies,links,focus,alpha,lead,still,aspect,spacing,...next}:Extr
     .force('clearance',clearance(springs,center))
     .force('collide',forceCollide<Particle>(p=>p.pad+12*spacing).iterations(3))
     .velocityDecay(.45).alphaDecay(.042).alphaMin(.01).alpha(alpha);
-  if(still){
+  if(rest)done=true;
+  else if(still){
     while(simulation.alpha()>=simulation.alphaMin())simulation.tick();
     done=true;send(true);
   }else{
@@ -117,6 +119,7 @@ host.onmessage=({data})=>{
   else if(data.epoch!==epoch)return;
   else if(data.type==='drag'){
     const p=particles[data.index];
+    for(const other of particles)if(other.held){other.held=false;if(!other.fixed)other.fx=other.fy=undefined}
     p.fx=p.x=data.x;p.fy=p.y=data.y+p.drop;
     if(!dragging){dragging=true;done=false;simulation.alpha(.32).alphaTarget(.34)}
     run();

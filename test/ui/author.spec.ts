@@ -143,7 +143,7 @@ test('one key across three views',async({fixture:studio})=>{
   await click('Reset Damage');
   await expect(article).not.toContainText('Needs review');
   await expect(article.getByRole('checkbox',{name:'Damage'})).not.toBeChecked();
-  await expect.poll(async()=>(await entities()).find(doc=>doc.id===original.id).attributes?.damage).toBeUndefined();
+  await expect.poll(async()=>{const doc=(await entities()).find(doc=>doc.id===original.id);return doc?doc.attributes?.damage:'not read'}).toBeUndefined();
   expect(await fixture.uneditedOverride()).toBe(150);
 });
 

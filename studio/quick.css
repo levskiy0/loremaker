@@ -25,3 +25,7 @@ dialog.lk-modal:has(.lq-box){width:min(620px,calc(100vw - 24px));max-width:none;
 @container main (max-width:1060px){.ls-tools .ls-find :is(span,kbd){display:none}}
 @media(hover:none){.ls-tools .ls-find kbd{display:none}}
 .lq-list b{font-weight:inherit}
+.lq-places [role=option]:disabled{opacity:.55;cursor:default}
+.lq-places .lq-place{display:flex;align-items:center;gap:12px;min-height:42px;margin:0;padding-block:5px}
+.lq-places i{width:20px;height:20px;color:var(--lk-accent)}
+.lq-places [aria-selected=true] i{color:inherit}

@@ -3,6 +3,7 @@
 const { z } = require('zod');
 const { isId, isMap } = require('../v2/value.cjs');
 const { readScope, continuation, fail } = require('../query/access.cjs');
+const { projectFolders, standsIn } = require('../query/places.cjs');
 
 const limitSchema = z.int().min(1).max(100);
 const statuses = new Set(['todo', 'doing', 'review', 'done']);
@@ -163,15 +164,17 @@ function listPlans(index, scope, { cursor, limit = 50 }) {
   return readScope(index, scope, context => {
     const { project, db, revision } = context;
     const resume = continuation(context, ['plans', limit], cursor);
-    const load = loader(index, context);
+    const load = loader(index, context), known = projectFolders(index, context);
     const items = [];
     let after = resume.state?.after ?? '', next = null;
     for (const { id } of db.prepare("SELECT id FROM documents WHERE project=? AND kind='plan' AND id>? ORDER BY id")
       .iterate(project, after)) {
       const plan = load(id);
       if (!plan) continue;
+      const folder = standsIn(known, index.header(id).folder, 'pages');
       if (items.length === limit) { next = resume.next({ after }); break; }
-      items.push({ ref: { project, id }, name: plan.name, tasks: plan.tasks.size });
+      items.push({ ref: { project, id }, name: plan.name, tasks: plan.tasks.size,
+        ...folder && { folder } });
       after = id;
     }
     return { items, next, complete: !next, revision };

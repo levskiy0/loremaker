@@ -10,7 +10,7 @@ const { categoryPairs } = require('./category-pairs.cjs');
 const { fingerprint, sha, conflict, writeNew, syncDirectory } = require('../v2/recovery.cjs');
 const { fold: searchKey, tokens, spans } = require('../search/terms.cjs');
 
-const version = 4;
+const version = 5;
 const headings = new RegExp('^(?: {0,3}#{1,6}[ \\t]+([^\\r\\n]+)|' + documentLine + '$)', 'gm');
 const schema = `
   CREATE TABLE IF NOT EXISTS generation (
@@ -43,6 +43,9 @@ const schema = `
   CREATE TABLE IF NOT EXISTS tags (
     project TEXT, id TEXT, tag TEXT, PRIMARY KEY(project,id,tag)) WITHOUT ROWID;
   CREATE INDEX IF NOT EXISTS tagged ON tags(project,tag,id);
+  CREATE TABLE IF NOT EXISTS placed (
+    project TEXT, id TEXT, folder TEXT, PRIMARY KEY(project,id)) WITHOUT ROWID;
+  CREATE INDEX IF NOT EXISTS shelf ON placed(project,folder,id);
   CREATE TABLE IF NOT EXISTS edges (
     project TEXT, source TEXT, id TEXT, type TEXT, targetProject TEXT, target TEXT, weight INTEGER, attributes TEXT, position INTEGER,
     PRIMARY KEY(project,source,id)) WITHOUT ROWID;
@@ -367,7 +370,7 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
     }
     if (reset) {
       for (const table of ['files', 'documents', 'entities', 'ancestry', 'bindings', 'facets', 'unique_values',
-        'tags', 'edges', 'usages', 'shortcuts', 'plans', 'issues', 'unresolved', 'chunks', 'postings', 'passages']) {
+        'tags', 'placed', 'edges', 'usages', 'shortcuts', 'plans', 'issues', 'unresolved', 'chunks', 'postings', 'passages']) {
         db.exec('DELETE FROM ' + table);
       }
       if (fts5) db.exec('DELETE FROM search');
@@ -511,6 +514,8 @@ function inputRows({ db, lexical }, project) {
   const file = db.prepare('INSERT INTO files VALUES (?,?,?,?,?)');
   const document = db.prepare('INSERT INTO documents VALUES (?,?,?,?,?,?,?)');
   const entity = db.prepare('INSERT INTO entities VALUES (?,?,?,?,?,?,?)');
+  const placed = db.prepare('INSERT INTO placed VALUES (?,?,?)');
+  const delPlaced = db.prepare('DELETE FROM placed WHERE project=? AND id=?');
   const binding = db.prepare('INSERT INTO bindings VALUES (?,?,?,?)');
   const delBindings = db.prepare('DELETE FROM bindings WHERE project=? AND id=?');
   const chunk = db.prepare('INSERT INTO chunks VALUES (?,?,?,?)');
@@ -528,6 +533,7 @@ function inputRows({ db, lexical }, project) {
         delChunks.run(project, id);
         delBindings.run(project, id);
         delEntity.run(id);
+        delPlaced.run(project, id);
         delDoc.run(key);
       }
       delFile.run(key);
@@ -553,6 +559,7 @@ function inputRows({ db, lexical }, project) {
         }
         entity.run(id, project, doc.category, isId(doc.parent) ? doc.parent : null,
           Number.isFinite(doc.order) ? doc.order : 0, name, JSON.stringify(doc.icon ?? doc.art ?? null));
+        if (isId(doc.folder)) placed.run(project, id, doc.folder);
         lexical.metadata(doc);
       }
       let part = 0, heading = null;

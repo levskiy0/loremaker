@@ -26,10 +26,11 @@ export class Camera extends Signal{
   // True once, for the selection that came with the restored view.
   takeKept(){const kept=this.kept;this.kept=false;return kept}
   // An opened inspector covers part of the board. Keep the rest where it was.
-  resize(width:number,height:number,hold=this.view.touched){
+  // A scene that frames itself starts its own easing from the same spot.
+  resize(width:number,height:number,hold=true){
     const old=this.size;
     this.size={width,height};
-    if(!old||!hold)return;
+    if(!hold||!old?.width||!old.height)return;
     this.set({x:this.view.x+(old.width-width)/2,y:this.view.y+(old.height-height)/2});
   }
   set(next:Partial<View>){
@@ -64,7 +65,7 @@ export function wheelCamera(camera:Camera,event:WheelEvent,at:Point){
 }
 
 export type Item={key:string,r:number,pad:number,drop:number,group:number,fixed?:Point};
-export type Input={signature:string,topology:string,items:Item[],links:Link[],focus:number,
+export type Input={signature:string,topology:string,arrangement:string,items:Item[],links:Link[],focus:number,
   manual?:(index:number)=>Point,still:boolean,aspect:number,spacing?:number};
 
 // Session coordinates of one board. The worker owns the physics, this class
@@ -83,11 +84,15 @@ export class Layout extends Signal{
   private fixed=new Set<string>();
   private frame?:Frame;
   private request=0;
-  private focus=-1;
+  private arrangement?:string;
+  // The node the picture was built around. Choosing another one later leads
+  // the eye, not the layout.
+  private center?:string;
 
-  sync({signature,topology,items,links,focus,manual,still,aspect,spacing=1}:Input){
+  sync({signature,topology,arrangement,items,links,focus,manual,still,aspect,spacing=1}:Input){
     if(signature===this.signature)return;
     const same=topology===this.topology;
+    const pads=new Map(this.items.map(item=>[item.key,item.pad]));
     this.signature=signature;this.topology=topology;this.items=items;this.still=still;
     this.epoch++;
     this.frame=undefined;
@@ -130,12 +135,20 @@ export class Layout extends Signal{
       this.worker.onerror=()=>this.finish();
       document.addEventListener('visibilitychange',this.visibility);
     }
+    const cold=known<items.length/2,again=cold||arrangement!==this.arrangement;
+    this.arrangement=arrangement;
+    if(again)this.center=items[focus]?.key;
+    // What a person already sees keeps its place. Only new nodes look for
+    // one, unless a table opened and its neighbors have to make room.
+    const grown=items.some(item=>item.pad-(pads.get(item.key)??item.pad)>60),hold=!again&&!grown;
+    const rest=hold&&!items.some(item=>fresh.has(item)&&!item.fixed);
+    this.post({type:'start',epoch:this.epoch,links,focus:items.findIndex(item=>item.key===this.center),still,aspect,spacing,rest,
+      alpha:cold?1:same?.2:.43,lead:cold?45:0,
+      bodies:items.map(item=>({...this.points.get(item.key)!,r:item.r,pad:item.pad,drop:item.drop,group:item.group,
+        fixed:!!item.fixed,held:hold&&!fresh.has(item)}))});
+    if(rest){this.finish();return}
     this.runs++;
     this.settled=false;
-    const cold=known<items.length/2,turned=focus!==this.focus&&!same;
-    this.focus=focus;
-    this.post({type:'start',epoch:this.epoch,links,focus,still,aspect,spacing,alpha:cold?1:same?.2:turned?.75:.43,lead:cold?45:0,
-      bodies:items.map(({key,fixed,r,pad,drop,group})=>({...this.points.get(key)!,r,pad,drop,group,fixed:!!fixed}))});
     this.emit();
   }
   private post(command:Command){this.worker?.postMessage(command)}
@@ -175,7 +188,7 @@ export class Layout extends Signal{
     this.held=undefined;
     this.post({type:'release',epoch:this.epoch});
   }
-  reset(){this.points.clear();this.resets++;this.signature=undefined}
+  reset(){this.points.clear();this.resets++;this.signature=undefined;this.arrangement=undefined}
   // Called when the board leaves the screen. Finished positions are kept.
   close(){
     this.held=undefined;

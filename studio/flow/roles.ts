@@ -28,7 +28,7 @@ export function useStructures(){
     return id;
   }
   const undoOf=(ops:Operation[],before:Operation[])=>[...ops.filter(op=>op.op==='put'&&!before.some(old=>old.op==='put'&&old.doc.id===op.doc.id)).map(op=>({op:'remove' as const,id:(op as {doc:Doc}).doc.id})).reverse(),...before];
-  async function createProcess(){
+  async function createProcess(place:{folder?:string}={}){
     const id=uuid('ent');
     try{
       await write('flow/new',async base=>{
@@ -37,7 +37,7 @@ export function useStructures(){
         const scenario=await ensure(ops,'category','scenario',{name:'Processes',color:'#7f9bff',allowedChildren:[step]});
         const then=await ensure(ops,'relation','transition',{name:'Then',source:step,target:step});
         const [start,end]=[uuid('ent'),uuid('ent')],ref=(id:string)=>({project,id});
-        ops.push({op:'put',doc:make('entity',id,{name:'New process',category:scenario,order:Date.now(),scenario:{inputs:[],variables:[],outputs:[]}})},
+        ops.push({op:'put',doc:make('entity',id,{name:'New process',category:scenario,order:Date.now(),scenario:{inputs:[],variables:[],outputs:[]},...place})},
           {op:'put',doc:make('entity',start,{name:'Start',category:step,parent:id,order:0,step:{type:'start'},relations:[{id:newId('edge'),type:then,target:ref(end),weight:1}]})},
           {op:'put',doc:make('entity',end,{name:'Done',category:step,parent:id,order:1,step:{type:'end'}})});
         return {ops,undo:undoOf(ops,undo)};
@@ -45,7 +45,7 @@ export function useStructures(){
       openPage({kind:'flow',id});
     }catch(error){notice('The process was not created. '+(error as Error).message)}
   }
-  async function createTree(){
+  async function createTree(place:{folder?:string}={}){
     const id=uuid('ent');
     try{
       await write('tree/new',async base=>{
@@ -53,7 +53,7 @@ export function useStructures(){
         const rank=await ensure(ops,'category','rank',{name:'Skills',color:'#e2a55e'});
         const tree=await ensure(ops,'category','tree',{name:'Skill trees',color:'#59c7a7',allowedChildren:[rank]});
         await ensure(ops,'relation','prerequisite',{name:'Needs',source:rank,target:rank});
-        ops.push({op:'put',doc:make('entity',id,{name:'New skill tree',category:tree,order:Date.now(),progression:{points:3}})},
+        ops.push({op:'put',doc:make('entity',id,{name:'New skill tree',category:tree,order:Date.now(),progression:{points:3},...place})},
           {op:'put',doc:make('entity',uuid('ent'),{name:'First skill',category:rank,parent:id,order:0,progression:{maxRank:1,cost:1}})});
         return {ops,undo:undoOf(ops,undo)};
       });

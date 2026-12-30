@@ -42,6 +42,24 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
     });
   }
 
+  // Ease to another place. Anything else that moves the camera takes over.
+  const glide=useRef(0);
+  function show(point:Point){
+    cancelAnimationFrame(glide.current);
+    const {scale}=camera.view,to={x:-point.x*scale,y:-point.y*scale};
+    if(still){camera.set({...to,touched:true});return}
+    let mine=camera.view;
+    const step=()=>{
+      if(camera.view!==mine||gesture.current)return;
+      const {x,y}=mine,near=Math.hypot(to.x-x,to.y-y)<.6;
+      camera.set({...near?to:{x:x+(to.x-x)*.16,y:y+(to.y-y)*.16},touched:true});
+      mine=camera.view;
+      if(!near)glide.current=requestAnimationFrame(step);
+    };
+    step();
+  }
+  useEffect(()=>()=>cancelAnimationFrame(glide.current),[]);
+
   const started=useRef(camera.view.scale!==1||camera.view.x!==0);
   // Keep the scene in frame while nobody has moved the camera.
   useEffect(()=>{
@@ -120,14 +138,14 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
   // A search or a relation can select a node outside the current frame.
   useEffect(()=>{
     if(camera.takeKept()||!model.selected||!camera.view.touched)return;
-    const show=()=>{
+    const reach=()=>{
       const p=layout.points.get(model.selected!),el=surface.current;
       if(!p||!el)return;
       const {x,y,scale}=camera.view,px=p.x*scale+x,py=p.y*scale+y;
       const w=el.clientWidth/2-50,h=el.clientHeight/2-70;
-      if(Math.abs(px)>w||Math.abs(py)>h)camera.set({x:x-px,y:y-py});
+      if(Math.abs(px)>w||Math.abs(py)>h)show(p);
     };
-    const timer=setTimeout(show,60);
+    const timer=setTimeout(reach,60);
     return ()=>clearTimeout(timer);
   },[model.selected,camera,layout]);
 
@@ -164,6 +182,21 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
     if(!g)return;
     if(g.kind==='node'&&g.moved&&g.origin){layout.drag(g.node!.key,g.origin);layout.release()}
     else if(g.kind==='pan'||g.kind==='pinch')camera.set(g.view);
+  }
+  // The pointer can disappear without a release: over another window, or when
+  // the system takes the gesture. What was moved stays where the hand left it.
+  function lost(){
+    const g=gesture.current;
+    clearTimeout(press.current);
+    gesture.current=undefined;
+    setLine(undefined);
+    if(g?.kind==='node'&&g.moved)drop(g.node!.key);
+  }
+  function drop(key:string){
+    const point=layout.points.get(key)!;
+    layout.release();
+    onMove(key,{x:Math.round(point.x*100)/100,y:Math.round(point.y*100)/100});
+    setHover(undefined);
   }
   function openMenu(node:SceneNode|undefined,event:{clientX:number,clientY:number}){
     const element=node&&surface.current!.querySelector<HTMLElement>('[data-placement-key='+CSS.escape(node.key)+']');
@@ -217,7 +250,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
       return;
     }
     if(event.pointerId!==g.pointer)return;
-    if(!event.buttons){cancel();return}
+    if(!event.buttons){lost();return}
     const dx=event.clientX-g.at.x,dy=event.clientY-g.at.y;
     if(!g.moved){
       if(Math.hypot(dx,dy)<5)return;
@@ -247,12 +280,8 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
       else if(g.kind==='connect')onConnect(g.node!);
       return;
     }
-    if(g.kind==='node'){
-      const point=layout.points.get(g.node!.key)!;
-      layout.release();
-      onMove(g.node!.key,{x:Math.round(point.x*100)/100,y:Math.round(point.y*100)/100});
-      setHover(undefined);
-    }else if(g.kind==='connect'){
+    if(g.kind==='node')drop(g.node!.key);
+    else if(g.kind==='connect'){
       const other=hit(event,12);
       if(other&&other.id!==g.node!.id)onConnect(g.node!,other);
     }
@@ -286,13 +315,13 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
     const p=layout.points.get(active),{x,y,scale}=camera.view;
     if(!p)return;
     const px=p.x*scale+x,py=p.y*scale+y,box=surface.current!;
-    if(Math.abs(px)>box.clientWidth/2-40||Math.abs(py)>box.clientHeight/2-60)camera.set({x:x-px,y:y-py,touched:true});
+    if(Math.abs(px)>box.clientWidth/2-40||Math.abs(py)>box.clientHeight/2-60)show(p);
   },[active,camera,layout]);
 
   return <div ref={surface} className="la-canvas" role="group" tabIndex={0} aria-label="Graph canvas" data-ready={ready||undefined}
     data-tool={space?'hand':connecting?'connect':undefined}
     onContextMenu={event=>event.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={up}
-    onPointerCancel={event=>{pointers.current.delete(event.pointerId);cancel()}}
+    onPointerCancel={event=>{pointers.current.delete(event.pointerId);lost()}}
     onPointerLeave={()=>{if(!gesture.current)setHover(undefined)}}
     onClick={event=>{
       if((event.target as HTMLElement).closest('.la-node,.lr-mounted'))return;

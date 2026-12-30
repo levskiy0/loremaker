@@ -1,6 +1,7 @@
 import type {Attribute,Definition} from './schema/model';
 import type {Shape} from './editor/Appearance';
 import type * as P from './pages/types';
+import type {Place} from './places/model';
 
 // The renderer can address records only within its host-issued session. It never
 // selects filesystem paths, sends credentials to another origin or acquires grants.
@@ -8,7 +9,7 @@ export type Ref = {project:string,id:string};
 export type Resolved = {state:'ready',ref:Ref,kind:'entity'|'project'|'sheet',name?:string,projectName?:string,body?:string,next?:string|null} |
   {state:'ambiguous'|'denied'|'unavailable',reason?:'missing'|'unsupported'};
 export type Attachment = {ref:Ref,state:'ready'|'ambiguous'};
-export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,order?:number,children?:number,tags?:string[],icon?:string|null};
+export type Summary = {ref:Ref,name?:string,category?:string,parent?:string|null,order?:number,children?:number,tags?:string[],icon?:string|null,folder?:string,role?:string};
 export type Scalar = string|number|boolean;
 export type Predicate =
   {op:'all'|'any'|'none',clauses:Predicate[]} |
@@ -47,7 +48,7 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'rowLinks',parents:string[]} | {type:'links',ids:string[]} |
   {type:'locateChild',ref:Ref,category?:string,ordered?:boolean,descending?:boolean} |
   {type:'folders'} |
-  ({type:'page',children?:boolean,related?:string,exactName?:string,ordered?:boolean,descending?:boolean,category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
+  ({type:'page',folder?:string|null,children?:boolean,related?:string,exactName?:string,ordered?:boolean,descending?:boolean,category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |
   ({type:'search',targets?:string[],text?:string,category?:string,tags?:string[],limit?:number} & Cursor) |
   {type:'context',text:string,filters?:Record<string,unknown>,asOf?:string,receiver?:string,maxTokens?:number} |
   {type:'get',ref:Ref} |
@@ -64,9 +65,10 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   {type:'scenarioStep',run:string,eventId:string,step:string,inputs:Record<string,unknown>} |
   {type:'scenarioChoose',run:string,eventId:string,step:string,choice:string} |
   {type:'scenarioRestart'|'scenarioReset',run:string} |
-  {type:'progression',tree:Ref,subject?:Ref,trial?:P.Progress} |
+  {type:'progression',tree:Ref,subject?:Ref,trial?:Partial<P.Progress>} |
   {type:'progressionUpgrade',tree:Ref,subject:Ref,trial?:P.Progress,node:string,commandId:string} |
-  {type:'progressionUndo',tree:Ref,subject:Ref,trial?:P.Progress,node?:string} |
+  {type:'progressionWalk',tree:Ref,subject?:Ref,trial?:P.Progress,steps:string[],commandId:string,partial?:boolean} |
+  {type:'progressionUndo',tree:Ref,subject?:Ref,trial?:P.Progress,node?:string} |
   {type:'progressionAward',tree:Ref,subject:Ref,trial?:P.Progress,milestone:string,amount:number} |
   ({type:'widget',widget:P.Widget,limit?:number} & Cursor) |
   ({type:'actions',states?:P.ActionRecord['state'][]} & Cursor) | {type:'connectors'} |
@@ -95,7 +97,7 @@ type Responses = {
   workspaceLabels:Result & {items:Resolved[]},
   workspaceResolve:Result & {resolved:Resolved,next:string|null},workspacePage:Page & {state:Resolved['state']},
   editFields:Page<EditField> & {links?:{target?:string[],rows:Record<string,{target?:Ref,locked?:boolean}>},types:Record<string,Definition>,name:string,target?:string[],start:number}, faces:Page<Face>,
-  folders:Result & {items:{category:string,total:number}[],next:null,complete:boolean},
+  folders:Result & {items:{category:string,total:number}[],folders?:Place[],next:null,complete:boolean},
   manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
   get:Result & {item:Summary & {kind:string},header?:Header,file?:string}, section:Omit<Page<string>,'total'>,
@@ -103,11 +105,11 @@ type Responses = {
   sheet:Result & {state:string,sheet:P.SheetDoc}, sheetFollow:Result & P.SheetTarget, sheetDuplicate:Result & {doc:Header & {body:string}},
   sheetPage:List<P.SheetSummary & {placements?:string[],link?:P.SheetLink,target?:{state:string,name?:string}}>,
   schemaWindow:List<never> & {nodes:P.SchemaNode[],edges:P.SchemaEdge[]},
-  plans:List<{ref:Ref,name:string,tasks:number}>, planReady:List<P.Task> & {plan:{ref:Ref,name:string}},
+  plans:List<{ref:Ref,name:string,tasks:number,folder?:string}>, planReady:List<P.Task> & {plan:{ref:Ref,name:string}},
   proposals:List<P.Proposal>,
   scenarioValidate:Result & {root:string,flows:Record<string,P.Flow>,issues:P.FlowIssue[],valid:boolean},
   scenarioStart:RunReply,scenarioStep:RunReply,scenarioChoose:RunReply,scenarioRestart:RunReply,scenarioReset:Result & {reset:boolean},
-  progression:Result & P.Progression,progressionUpgrade:Result & P.Progression,progressionUndo:Result & P.Progression,progressionAward:Result & P.Progression,
+  progression:Result & P.Progression,progressionUpgrade:Result & P.Progression,progressionUndo:Result & P.Progression,progressionWalk:Result & P.Progression,progressionAward:Result & P.Progression,
   widget:Result & P.WidgetData, actions:List<P.ActionRecord>, connectors:List<{id:string,type:string,connected:boolean,error?:string|null}>,
   templates:List<P.Template>, templatePlan:Result & P.TemplatePlan, features:Result & {modules:string[],ops:Operation[]},
   assets:List<P.AssetItem> & {collections:{id:string,name?:string,count:number}[]}, assetUsages:List<{ref:Ref,kind:string,name:string,placement?:string}>,
@@ -185,7 +187,8 @@ function validate(query:Query,id:string,value:unknown) {
   }
   check(digest(value.revision));
   if(query.type==='locateChild')check(typeof value.parent==='string'&&Number.isFinite(value.order)&&typeof value.cursor==='string');
-  else if(query.type==='folders')check(Array.isArray(value.items)&&value.items.every(item=>record(item)&&typeof item.category==='string'&&Number.isInteger(item.total)));
+  else if(query.type==='folders')check(Array.isArray(value.items)&&value.items.every(item=>record(item)&&typeof item.category==='string'&&Number.isInteger(item.total))&&
+    (value.folders===undefined||Array.isArray(value.folders)&&value.folders.every(item=>record(item)&&typeof item.id==='string'&&typeof item.name==='string'&&typeof item.kind==='string')));
   else if(query.type==='workspaceResolve')check(resolved(value.resolved,query.ref));
   else if(query.type==='workspaceLabels')check(Array.isArray(value.items)&&value.items.length===query.refs.length&&
     value.items.every((item,i)=>resolved(item,query.refs[i])));

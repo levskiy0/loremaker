@@ -487,6 +487,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
       return <Values key={entry.key} item={item} columns={columnsOf(item.category)} rows={peers} render={(data,labels)=>showRow(item,data,labels,entry)}/>;
     }
     const wide=slots+1,style={paddingLeft:20*entry.depth};
+    if(entry.kind==='place')return null;
     if(entry.kind!=='folder')return <tr key={entry.key}><td role="presentation" colSpan={wide}><div className="lr-lead" style={style}>
       <Button onClick={()=>entry.kind==='more'?outline.extend(entry.branch):outline.restart(entry.branch)}>
         {entry.kind==='more'?'Show more rows':'Show earlier rows'}</Button></div></td></tr>;

@@ -1,16 +1,18 @@
 import {useEffect,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
-import {ChevronDown,ChevronRight,ChevronsDownUp,Ellipsis,Eye,EyeOff,Folder,FolderOpen,FolderPlus,PanelLeftClose,Plus,Search} from 'lucide-react';
+import {ChevronDown,ChevronRight,ChevronsDownUp,Ellipsis,Eye,EyeOff,Folder,FolderOpen,FolderPlus,PanelLeftClose,Plus,Search,Table2} from 'lucide-react';
 import {Button} from './kit/Controls';
-import {Menu} from './kit/Patterns';
+import {Menu,type Command} from './kit/Patterns';
 import {Confirmation} from './kit/Overlays';
-import type {Entity} from './entities/Drafts';
 import {Resizer,useWidth} from './kit/Resizer';
 import {Glyph} from './entities/Picture';
 import {useFaces,useKept,useRequest,useWorkspace} from './entities/data';
 import {useSchema} from './schema/controls';
 import {flipped,setHidden,useHidden} from './views/visibility';
-import {inside} from './schema/tree';
-import {useOutline,type Entry} from './views/outline';
+import {inside,type Folder as Category} from './schema/tree';
+import {accepts,childrenOf,pathOf,type Place,type Subject,type Target} from './places/model';
+import {usePlaceActions} from './places/usePlaces';
+import {MoveDialog,type Destination} from './places/MoveDialog';
+import {placeKey,useOutline,type Entry} from './views/outline';
 import type {Summary} from './host';
 import {SidebarPages} from './pages/SidebarPages';
 import {PageIcon,useDrawn,usePageActions} from './pages/data';
@@ -25,14 +27,18 @@ function Face({id,peers}:{id:string,peers:Summary[]}){
 
 // The structure of the project, beside every view. A click opens a record in
 // the view that is already on screen.
-export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,tools:ReactNode,hide:()=>void,onVisit:()=>void,createIn?:(category?:string,parent?:string)=>void}){
-  const {selection:chosen,view,page:opened,openPage,onSelect,createCategory,client,folder:page,openFolder,update,erase,notice}=useWorkspace();
+export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,tools:ReactNode,hide:()=>void,onVisit:()=>void,createIn?:(category?:string,parent?:string,folder?:string)=>void}){
+  const {selection:chosen,view,page:opened,openPage,onSelect,createCategory,editSchema,client,folder:page,openFolder,update,erase,notice}=useWorkspace();
+  // The row that is being named, by its key in the tree.
   const [naming,rename]=useState<string>();
   const [removing,remove]=useState<{id:string,name:string,kind?:'flow'|'tree'}>();
-  const [drag,setDrag]=useState<{id:string,name:string}>();
+  const [dropping,setDropping]=useState<Place>();
+  const [drag,setDrag]=useState<Subject[]>();
+  const [picked,setPicked]=useState<Subject[]>([]),anchor=useRef<string>(undefined);
+  const [moving,setMoving]=useState<Subject[]>();
   const [target,aim]=useState<string>();
   const {editable,project}=useSchema();
-  const outline=useOutline('folders',client,'side');
+  const outline=useOutline('folders',client,'side'),{places}=outline,placing=usePlaceActions();
   // The open process or skill tree is a record of this tree as well.
   const selection=chosen??(view==='Page'&&(opened?.kind==='flow'||opened?.kind==='tree')?opened.id:undefined);
   const drawn=useDrawn(outline.folders),{remove:erasePage}=usePageActions(),{createProcess,createTree}=useStructures();
@@ -51,33 +57,98 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     seen.current=selection;
     list.current?.querySelector('[aria-selected=true]')?.scrollIntoView?.({block:'nearest'});
   },[selection,shown,outline.loading]);
-  // Dropping on a folder changes the category. Dropping on a record nests it.
-  function drop(entry:Entry){
-    const moved=drag;
+  const targetOf=(entry:Entry):Target|undefined=>entry.kind==='row'?{record:entry.item.ref.id,name:entry.item.name??'Untitled'}:
+    entry.kind==='place'?{folder:entry.place.id,name:entry.place.name}:entry.kind==='folder'?{category:entry.folder.id,name:entry.folder.name}:undefined;
+  const subjectOf=(entry:Entry):Subject|undefined=>entry.kind==='row'?{type:'record',id:entry.item.ref.id,name:entry.item.name??'Untitled',category:entry.item.category}:
+    entry.kind==='place'?{type:'folder',id:entry.place.id,name:entry.place.name}:entry.kind==='folder'?{type:'category',id:entry.folder.id,name:entry.folder.name}:undefined;
+  const fits=(items:Subject[]|undefined,to:Target|undefined)=>!!items?.length&&!!to&&items.every(item=>accepts(places,item,to));
+  async function move(items:Subject[],to:Target,name?:string){
     setDrag(undefined);aim(undefined);
-    if(!moved||entry.kind!=='folder'&&entry.kind!=='row'||entry.kind==='row'&&entry.item.ref.id===moved.id)return;
-    const change=(doc:Entity)=>{
-      const next={...doc};
-      if(entry.kind==='row')next.parent=entry.item.ref.id;else{delete next.parent;next.category=entry.folder.id}
-      return next;
-    };
-    outline.toggle(entry.key,true);
-    update('attributes/'+moved.id,[{id:moved.id,change}]).then(()=>notice('Moved to '+((entry.kind==='row'?entry.item.name:entry.folder.name)??'Untitled')),
-      (e:Error)=>notice(moved.name+' was not moved. '+e.message));
+    const done=await placing.move(items,to,name);
+    if(!done)return;
+    setPicked([]);
+    // The place it went to opens, so a person sees where that is.
+    outline.show(...to.record?['record/'+to.record]:to.category?['category/'+to.category]:[],...pathOf(places,to.folder).map(placeKey),...done.folder?[placeKey(done.folder)]:[]);
   }
-  function saveName(id:string,before:string,text:string){
+  async function addPlace(kind:Place['kind'],of?:string,parent?:string){
+    const id=await placing.create(kind,of,parent);
+    if(!id)return;
+    outline.show(...of?['category/'+of]:[],...pathOf(places,parent).map(placeKey),placeKey(id));
+    rename(placeKey(id));
+  }
+  function saveName(entry:Entry,before:string,text:string){
     rename(undefined);
-    const name=text.trim();
-    if(name&&name!==before)update('attributes/'+id,[{id,change:doc=>({...doc,name})}]).catch((e:Error)=>notice('Not renamed. '+e.message));
+    const name=text.trim(),item=subjectOf(entry);
+    if(!name||name===before||!item)return;
+    if(item.type==='folder')void placing.rename(item.id,name);
+    else if(item.type==='category')void placing.renameCategory(item.id,name);
+    else update('attributes/'+item.id,[{id:item.id,change:doc=>({...doc,name})}]).catch((e:Error)=>notice('Not renamed. '+e.message));
+  }
+  // Several records are chosen the way files are: one by one, or a whole run.
+  function pick(entry:Entry,range:boolean){
+    const item=subjectOf(entry);
+    if(item?.type!=='record')return;
+    const rows=outline.entries.flatMap(entry=>{const item=subjectOf(entry);return item?.type==='record'?[item]:[]});
+    const from=range?rows.findIndex(row=>row.id===(anchor.current??selection)):-1,to=rows.findIndex(row=>row.id===item.id);
+    if(from>=0&&to>=0)setPicked(rows.slice(Math.min(from,to),Math.max(from,to)+1));
+    else{
+      const start=picked.length?picked:rows.filter(row=>row.id===selection&&row.id!==item.id);
+      setPicked(start.some(other=>other.id===item.id)?start.filter(other=>other.id!==item.id):[...start,item]);
+      anchor.current=item.id;
+    }
+  }
+  const together=(item:Subject)=>picked.length>1&&picked.some(other=>other.id===item.id)?picked:[item];
+  // Every place these things may go to, in the order of the tree.
+  function destinations(items:Subject[]):Destination[]{
+    const list:Destination[]=[],type=items[0].type;
+    const own=type==='folder'?places.find(item=>item.id===items[0].id):undefined;
+    const here=items.length===1?whereIs(items[0]):undefined;
+    const add=(key:string,name:string,depth:number,icon:ReactNode,to:Target)=>{
+      const same=!!here&&here.folder===to.folder&&here.category===to.category;
+      if(same||fits(items,to))list.push({key,name,depth,icon,target:to,here:same});
+    };
+    const shelf=(places:Place[],depth:number)=>{for(const place of places){
+      add(placeKey(place.id),place.name,depth,<Folder size={15}/>,{folder:place.id,name:place.name});
+      shelf(childrenOf(outline.places,place.id,place.kind),depth+1);
+    }};
+    if(type==='category'||own?.kind==='categories'){
+      add('top','Top level',0,<Table2 size={15}/>,{name:'the top level'});
+      shelf(childrenOf(places,undefined,'categories'),1);
+      return list;
+    }
+    (function visit(categories:Category[],depth:number){for(const category of categories){
+      if(!own||own.of===category.id){
+        add('category/'+category.id,category.name,own?0:depth,<Table2 size={15}/>,{category:category.id,name:category.name});
+        shelf(childrenOf(places,undefined,'records',category.id),own?1:depth+1);
+      }
+      visit(category.children,depth+1);
+    }})(outline.folders,0);
+    return list;
+  }
+  function whereIs(item:Subject):Target|undefined{
+    if(item.type==='folder'){const own=places.find(place=>place.id===item.id);return own&&{folder:own.parent,category:own.parent?undefined:own.of,name:''}}
+    if(item.type==='category'){
+      let found:string|undefined;
+      (function visit(list:Category[]){for(const category of list){if(category.id===item.id)found=category.folder;visit(category.children)}})(outline.folders);
+      return {folder:found,name:''};
+    }
+    const row=outline.entries.find(entry=>entry.kind==='row'&&entry.item.ref.id===item.id);
+    if(row?.kind!=='row'||row.item.parent)return;
+    return row.item.folder?{folder:row.item.folder,name:''}:{category:item.category,name:''};
   }
   function navigate(event:KeyboardEvent<HTMLDivElement>){
     const rows=[...event.currentTarget.querySelectorAll<HTMLElement>('[role=treeitem]')];
     const at=rows.indexOf((event.target as HTMLElement).closest<HTMLElement>('[role=treeitem]')!);
     if(at<0||(event.target as Element).closest('input'))return;
-    if((event.key==='F2'||event.key==='Delete'||event.key==='Backspace')&&editable&&rows[at].dataset.entity){
+    if(event.key==='Escape'&&picked.length){event.preventDefault();event.stopPropagation();setPicked([]);return}
+    if((event.key==='F2'||event.key==='Delete'||event.key==='Backspace')&&editable){
+      const entry=outline.entries.find(entry=>entry.key===rows[at].dataset.key),item=entry&&subjectOf(entry);
+      if(!item&&!rows[at].dataset.entity)return;
       event.preventDefault();
-      const id=rows[at].dataset.entity!;
-      if(event.key==='F2')rename(id);else remove({id,name:rows[at].getAttribute('aria-label')??'',kind:rows[at].dataset.drawn as 'flow'|'tree'|undefined});
+      const id=rows[at].dataset.entity;
+      if(event.key==='F2')rename(rows[at].dataset.key);
+      else if(entry?.kind==='place')setDropping(entry.place);
+      else if(id)remove({id,name:rows[at].getAttribute('aria-label')??'',kind:rows[at].dataset.drawn as 'flow'|'tree'|undefined});
       return;
     }
     const level=(row?:HTMLElement)=>Number(row?.getAttribute('aria-level')??0),row=rows[at],open=row.getAttribute('aria-expanded');
@@ -94,71 +165,94 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     event.preventDefault();
     next?.focus();
   }
-  const first=outline.entries.find(entry=>entry.kind==='row'&&entry.item.ref.id===selection)??outline.entries.find(entry=>entry.kind==='folder'||entry.kind==='row');
+  const first=outline.entries.find(entry=>entry.kind==='row'&&entry.item.ref.id===selection)??outline.entries.find(entry=>entry.kind==='folder'||entry.kind==='row'||entry.kind==='place');
   function show(entry:Entry):ReactNode{
     const style={paddingLeft:6+14*Math.min(entry.depth,10)};
     if(entry.kind==='more'||entry.kind==='earlier')return <div key={entry.key} className="lb-row" style={style}>
       <button type="button" className="lb-name lb-more" onClick={()=>entry.kind==='more'?outline.extend(entry.branch):outline.restart(entry.branch)}>
         {entry.kind==='more'?'Show more':'Show earlier'}</button></div>;
-    const item=entry.kind==='row'?entry.item:undefined,folder=entry.kind==='folder';
-    const branch=folder||!!item?.children;
-    const name=(entry.kind==='folder'?entry.folder.name:item?.name)??'Untitled';
-    const ids=entry.kind==='folder'&&view==='Graph'?inside(entry.folder):[];
+    const item=entry.kind==='row'?entry.item:undefined,place=entry.kind==='place'?entry.place:undefined,category=entry.kind==='folder'?entry.folder:undefined;
+    const branch=!item||!!item.children,own=subjectOf(entry)!;
+    const name=own.name||'Untitled';
+    const ids=view!=='Graph'?[]:category?inside(category):entry.kind==='place'?entry.categories:[];
     const off=!!ids.length&&ids.every(id=>hidden.includes(id));
     const id=item?.ref.id;
-    const selected=item?id===selection:entry.kind==='folder'&&view==='Table'&&!selection&&page===entry.folder.id;
-    const kind=drawn.get((entry.kind==='folder'?entry.folder.id:item?.category)??'');
-    const add=()=>entry.kind!=='folder'?createIn?.(undefined,id):kind?void(kind==='flow'?createProcess():createTree()):createIn?.(entry.folder.id);
+    const selected=item?id===selection:!!category&&view==='Table'&&!selection&&page===category.id;
+    const kind=drawn.get(category?.id??place?.of??item?.category??'');
+    const add=()=>item?createIn?.(undefined,id):place?.kind==='categories'?createCategory(place.id):
+      kind?void(kind==='flow'?createProcess({folder:place?.id}):createTree({folder:place?.id})):createIn?.(category?.id??place?.of,undefined,place?.id);
     const flip=()=>outline.toggle(entry.key);
-    return <div key={entry.key} className="lb-row" role="treeitem" aria-label={name} aria-level={entry.depth+1} aria-selected={selected}
-      aria-expanded={branch?entry.open:undefined} data-folder={folder||undefined} data-off={off||undefined} data-entity={id} data-drawn={item&&kind}
+    const several=item&&picked.length>1&&picked.some(other=>other.id===id);
+    const commands:Command[]=several?[{name:'Move '+picked.length+' records to…',run:()=>setMoving(picked)},{name:'Clear the choice',run:()=>setPicked([])}]:
+      item?[{name:'Open in Wiki',run:()=>{onSelect(id,'Wiki');onVisit()}},{name:'Show on the graph',run:()=>{onSelect(id,'Graph');onVisit()}}]:
+      category?[{name:'Open as table',run:()=>{openFolder(category.id);onVisit()}}]:[];
+    if(ids.length)commands.push({name:'Show only this on the graph',run:()=>setHidden(project,outline.folders.flatMap(inside).filter(id=>!ids.includes(id)))});
+    if(editable&&!several){
+      if(category)commands.push({name:'New folder inside',run:()=>void addPlace('records',category.id)});
+      if(place)commands.push({name:'New folder inside',run:()=>void addPlace(place.kind,place.of,place.id)});
+      commands.push({name:'Rename',run:()=>rename(entry.key)},{name:'Move to…',run:()=>setMoving([own])});
+      if(category)commands.push({name:'Category settings',run:()=>editSchema('category',category.id)});
+      if(place)commands.push({name:'Delete folder',run:()=>setDropping(place)});
+      if(item)commands.push({name:'Delete',run:()=>remove({id:id!,name,kind})});
+    }
+    return <div key={entry.key} className="lb-row" role="treeitem" aria-label={name} aria-level={entry.depth+1} aria-selected={selected} data-key={entry.key}
+      aria-expanded={branch?entry.open:undefined} data-folder={!item||undefined} data-off={off||undefined} data-entity={id} data-drawn={item&&kind} data-picked={several||undefined}
       tabIndex={entry===first?0:-1} style={style}
       onClick={event=>{
         const target=event.target as Element;
-        if(target.closest('button'))return;
+        if(target.closest('button,input'))return;
+        if(item&&editable&&(event.metaKey||event.ctrlKey||event.shiftKey)&&!target.closest('[data-flip]')){pick(entry,event.shiftKey);return}
+        if(picked.length)setPicked([]);
+        if(item)anchor.current=id;
         if(target.closest('[data-flip]'))flip();
         else if(item&&kind){openPage({kind,id:item.ref.id});onVisit()}
         else if(item){onSelect(item.ref.id,view==='Table'?'Wiki':view);onVisit()}
-        // On the graph a folder only unfolds. While reading it is a page.
-        else if(view==='Graph')flip();
-        else if(entry.kind==='folder'){outline.toggle(entry.key,true);openFolder(entry.folder.id);onVisit()}
+        // On the graph a category only unfolds. While reading it is a page. A
+        // folder is only a place, so it always unfolds.
+        else if(view==='Graph'||place)flip();
+        else if(category){outline.toggle(entry.key,true);openFolder(category.id);onVisit()}
       }}
-      draggable={editable&&!!item&&naming!==id||undefined} data-over={target===entry.key||undefined}
-      onDoubleClick={event=>{if(item&&editable&&!(event.target as Element).closest('button,[data-flip]'))rename(id)}}
-      onDragStart={event=>{if(!id)return;event.dataTransfer.effectAllowed='copyMove';event.dataTransfer.setData('text/plain',name);event.dataTransfer.setData(dragType,id);setDrag({id,name})}}
+      draggable={editable&&naming!==entry.key||undefined} data-over={target===entry.key||undefined}
+      onDoubleClick={event=>{if((item||place)&&editable&&!(event.target as Element).closest('button,[data-flip]'))rename(entry.key)}}
+      onDragStart={event=>{
+        const items=together(own);
+        event.dataTransfer.effectAllowed='copyMove';event.dataTransfer.setData('text/plain',items.map(item=>item.name).join('\n'));
+        if(id)event.dataTransfer.setData(dragType,id);
+        setDrag(items);
+      }}
       onDragEnd={()=>{setDrag(undefined);aim(undefined)}}
-      onDragOver={event=>{if(drag&&drag.id!==id){event.preventDefault();if(target!==entry.key)aim(entry.key)}}}
-      onDrop={event=>{event.preventDefault();drop(entry)}}>
+      onDragOver={event=>{if(!drag)return;event.stopPropagation();if(fits(drag,targetOf(entry))){event.preventDefault();if(target!==entry.key)aim(entry.key)}else if(target)aim(undefined)}}
+      onDrop={event=>{event.preventDefault();event.stopPropagation();const to=targetOf(entry);if(drag&&to&&fits(drag,to))void move(drag,to)}}>
       {branch?<span data-flip>{entry.open?<ChevronDown size={13}/>:<ChevronRight size={13}/>}</span>:<i/>}
       <span className="lb-name">
-        {entry.kind==='folder'?entry.open?<FolderOpen size={15}/>:<Folder size={15}/>:kind?<PageIcon kind={kind}/>:<Face id={entry.item.ref.id} peers={entry.peers}/>}
-        {naming===id&&id?<input autoFocus aria-label={'Rename '+name} defaultValue={name} onFocus={event=>event.target.select()} onClick={event=>event.stopPropagation()}
-          onBlur={event=>saveName(id,name,event.target.value)} onKeyDown={event=>{
+        {place?entry.kind==='place'&&entry.open?<FolderOpen size={15}/>:<Folder size={15}/>:category?<Table2 size={15}/>:kind?<PageIcon kind={kind}/>:<Face id={id!} peers={entry.kind==='row'?entry.peers:[]}/>}
+        {naming===entry.key?<input autoFocus aria-label={'Rename '+name} defaultValue={name} onFocus={event=>event.target.select()} onClick={event=>event.stopPropagation()}
+          onBlur={event=>saveName(entry,name,event.target.value)} onKeyDown={event=>{
             if(event.nativeEvent.isComposing)return;
             if(event.key==='Enter')event.currentTarget.blur();
             if(event.key==='Escape'){event.stopPropagation();event.currentTarget.value=name;event.currentTarget.blur()}
           }}/>:<span title={name}>{name}</span>}</span>
-      {entry.kind==='folder'&&<small>{entry.total}</small>}
+      {(entry.kind==='folder'||entry.kind==='place')&&<small>{entry.total}</small>}
       {!!ids.length&&<button type="button" className="lb-add lb-eye" tabIndex={-1} aria-pressed={off}
         aria-label={(off?'Show ':'Hide ')+name+' on the graph'} title={(off?'Show':'Hide')+' on the graph. Alt-click shows only this one.'}
         onClick={event=>setHidden(project,event.altKey?outline.folders.flatMap(inside).filter(id=>!ids.includes(id)):flipped(hidden,ids))}>
         {off?<EyeOff size={14}/>:<Eye size={14}/>}</button>}
       {createIn&&<button type="button" className="lb-add" tabIndex={-1} aria-label={'Create inside '+name} title={'Create inside '+name}
         onClick={add}><Plus size={13}/></button>}
-      <span className="lb-add"><Menu icon={<Ellipsis size={14}/>} label={'Actions for '+name} commands={entry.kind==='folder'?[
-        {name:'Open as table',run:()=>{openFolder(entry.folder.id);onVisit()}},
-        ...(ids.length?[{name:'Show only this on the graph',run:()=>setHidden(project,outline.folders.flatMap(inside).filter(id=>!ids.includes(id)))}]:[])]:[
-        {name:'Open in Wiki',run:()=>{onSelect(id,'Wiki');onVisit()}},{name:'Show on the graph',run:()=>{onSelect(id,'Graph');onVisit()}},
-        ...(editable?[{name:'Rename',run:()=>rename(id)},{name:'Delete',run:()=>remove({id:id!,name,kind})}]:[])]}/></span>
+      {!!commands.length&&<span className="lb-add"><Menu icon={<Ellipsis size={14}/>} label={'Actions for '+name} commands={commands}/></span>}
     </div>;
   }
+  const top:Target={name:'the top level'},onTop=target==='top';
   return <nav className="lk-kit lb-side" aria-label="Project structure" ref={frame} style={size.style}>
     <Resizer target={frame} {...size}/>
     <header>{title}<Button variant="icon" aria-label="Hide structure" title="Hide structure (⌘ \ / Ctrl \)" onClick={hide}><PanelLeftClose size={17}/></Button></header>
     <SidebarPages onVisit={onVisit}/>
-    <div className="lb-head"><h2>Records</h2>
+    <div className="lb-head" data-over={onTop||undefined}
+      onDragOver={event=>{if(fits(drag,top)){event.preventDefault();if(!onTop)aim('top')}}} onDragLeave={()=>{if(onTop)aim(undefined)}}
+      onDrop={event=>{event.preventDefault();if(drag&&fits(drag,top))void move(drag,top)}}><h2>Records</h2>
       <Button variant="icon" aria-label="Collapse folders" title="Collapse folders" disabled={!outline.anyOpen} onClick={outline.collapse}><ChevronsDownUp size={14}/></Button>
-      {editable&&<Button variant="icon" aria-label="New category" title="New category" onClick={createCategory}><FolderPlus size={15}/></Button>}</div>
+      {editable&&<Menu label="New category or folder" icon={<FolderPlus size={15}/>} commands={[
+        {name:'New category',icon:<Table2 size={15}/>,run:()=>createCategory()},{name:'New folder',icon:<Folder size={15}/>,run:()=>void addPlace('categories')}]}/>}</div>
     <label className="lb-find"><Search size={14}/><input type="search" aria-label="Filter records" placeholder="Filter" value={text}
       onChange={event=>setText(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&text){event.stopPropagation();setText('')}}}/></label>
     {view==='Graph'&&!!hidden.length&&<div className="lb-hidden"><EyeOff size={13}/><span>{hidden.length===1?'1 category':hidden.length+' categories'} hidden on the graph</span>
@@ -169,6 +263,12 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
       {!wanted&&!outline.entries.length&&!outline.loading&&<p>{outline.failed?'The structure is unavailable.':'Records appear here once you create them.'}</p>}
     </div>
     <footer>{tools}</footer>
+    {moving&&<MoveDialog title={moving.length===1?'Move '+moving[0].name:'Move '+moving.length+' records'} destinations={destinations(moving)}
+      onMove={to=>void move(moving,to)} close={()=>setMoving(undefined)} onCreate={name=>{
+        const own=moving[0].type==='folder'?places.find(place=>place.id===moving[0].id):undefined;
+        void move(moving,{category:moving[0].type==='record'?moving[0].category:own?.of,name},name)}}/>}
+    {dropping&&<Confirmation title="Delete this folder?" action="Delete folder" onCancel={()=>setDropping(undefined)}
+      onConfirm={()=>{void placing.remove(dropping);setDropping(undefined)}}><p>Everything in {dropping.name} stays in the project and moves one level up. You can undo it.</p></Confirmation>}
     {removing&&<Confirmation title="Delete this entity?" action="Delete entity" onCancel={()=>remove(undefined)}
       onConfirm={()=>{
         if(removing.kind)void erasePage({ref:{project,id:removing.id},name:removing.name,mode:removing.kind,page:{kind:removing.kind,id:removing.id}});else void erase(removing.id);

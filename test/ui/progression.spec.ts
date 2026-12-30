@@ -45,3 +45,108 @@ test('a skill tree is rehearsed without a trace, then learned for real and taken
   await box(/^Storm watch/).click();
   await expect(page.getByRole('combobox',{name:'Add what to learn first'})).toHaveCount(0);
 });
+
+// start - near - far - crown, and a dear short cut start - dear - crown
+async function constellation(root:string,places=true){
+  const file='project.md',manifest=parseDoc(file,await readFile(join(root,file))),project=manifest.id;
+  const skill=(id:string,name:string,at:number[],cost:number,needs:string[]=[],more:Doc={})=>({doc:make('entity',id,{name,category:'skills',parent:'sky',...more,progression:{cost,maxRank:1,...more.progression},
+    relations:needs.map(need=>({id:need+'-'+id,type:'needs',weight:1,target:{project,id:need},attributes:{rank:1}}))}),at});
+  const stars=[skill('start','First light',[0,0],0),skill('near','Near star',[160,-90],1,['start'],{attributes:{speed:2},progression:{maxRank:2}}),skill('far','Far star',[320,-90],1,['near'],{attributes:{speed:3}}),
+    skill('dear','Dear star',[230,100],5,['start']),skill('crown','Crown',[470,0],1,['far','dear'],{description:'Everything bows.',progression:{size:'keystone'}})];
+  const tree=make('entity','sky',{name:'Night sky',category:'trees',progression:{points:4,look:'web',...places&&{places:Object.fromEntries(stars.map(({doc,at})=>[doc.id,at]))}}});
+  for(const doc of [{...manifest,modules:['progression']},make('category','trees',{name:'Trees',role:'tree'}),make('category','skills',{name:'Skills',role:'rank',symbol:'star',attributes:[{key:'speed',name:'speed',type:'integer',unit:'%'}]}),
+    make('relation','needs',{name:'Learn first',role:'prerequisite',attributes:[{key:'rank',name:'Rank',type:'integer',default:1}]}),tree,...stars.map(({doc})=>doc)]){
+    const path=join(root,pathFor(doc));await mkdir(dirname(path),{recursive:true});await writeFile(path,formatDoc(doc));
+  }
+  return {tree,crown:stars[4].doc};
+}
+
+test('the builder shows the way, takes it whole, keeps builds and writes nothing else',async({fixture:{page,root}})=>{
+  const {tree,crown}=await constellation(root);
+  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  await page.getByRole('button',{name:'Builder',exact:true}).click();
+  const bar=page.getByRole('group',{name:'Builder'}),star=(name:RegExp)=>page.getByRole('button',{name}),card=page.locator('.lx-card');
+  await expect(bar.getByLabel('Points left')).toContainText('4 left');
+  await star(/^Crown,/).hover();
+  await expect(card).toContainText('Everything bows.');
+  await expect(card).toContainText('Take · 3 points, 3 steps on the way');
+  await expect(page.locator('[data-way=true]')).toHaveCount(4);
+  await star(/^Crown,/).click();
+  await expect(star(/^Crown, complete/)).toBeVisible();
+  await expect(star(/^Dear star, locked/)).toBeVisible();
+  await expect(bar.getByLabel('Points left')).toContainText('1 left');
+  await bar.getByRole('button',{name:'Summary'}).click();
+  const summary=page.getByRole('complementary',{name:'Summary of the build'});
+  await expect(summary.getByRole('list',{name:'In total'})).toHaveText('+5% speed');
+  await expect(summary.getByRole('list',{name:'Learned skills'}).getByRole('listitem')).toHaveCount(4);
+  await summary.getByRole('button',{name:'Close panel'}).click();
+  // What holds the rest stays. What is too dear says how much is missing.
+  await star(/^Far star,/).click();
+  await card.getByRole('button',{name:'Take back'}).click();
+  await expect(page.getByText('Another learned skill needs it.')).toBeVisible();
+  await star(/^Dear star,/).click();
+  await expect(card).toContainText('4 points short');
+  await expect(star(/^Dear star, .*rank 0/)).toBeVisible();
+  await bar.getByRole('textbox',{name:'Points to spend'}).or(bar.getByRole('spinbutton',{name:'Points to spend'})).first().fill('8');
+  await page.keyboard.press('Enter');
+  await expect(bar.getByLabel('Points left')).toContainText('5 left');
+  await star(/^Dear star,/).click();
+  await expect(star(/^Dear star, complete/)).toBeVisible();
+  // Saved under a name, thrown away and brought back.
+  await bar.getByRole('button',{name:'Builds'}).click();
+  await page.getByRole('menuitem',{name:'Save this build…'}).click();
+  await page.getByLabel('Name',{exact:true}).fill('Queen');
+  await page.getByRole('button',{name:'Save build'}).click();
+  await expect.poll(async()=>(await stored(root,tree)).progression.builds?.[0]).toMatchObject({name:'Queen',points:8,steps:['start','near','far','crown','dear']});
+  await bar.getByRole('button',{name:'Start over'}).click();
+  await expect(star(/^Crown, locked/)).toBeVisible();
+  await bar.getByRole('button',{name:'Builds'}).click();
+  await page.getByRole('menuitem',{name:/^Queen/}).click();
+  await expect(star(/^Crown, complete/)).toBeVisible();
+  await expect(bar.getByLabel('Points left')).toContainText('0 left');
+  expect(await stored(root,crown)).toEqual(crown);
+});
+
+test('a skill gets a picture and a size, and stands where it was put',async({fixture:{page,root}})=>{
+  const {tree,crown}=await constellation(root);
+  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  const star=page.getByRole('button',{name:/^Crown,/});
+  await star.click();
+  const panel=page.getByRole('complementary',{name:'Skill Crown'});
+  await panel.getByText('Notable',{exact:true}).click();
+  await expect.poll(async()=>(await stored(root,crown)).progression.size).toBe('notable');
+  await panel.getByRole('button',{name:'Choose a picture'}).click();
+  await panel.getByRole('button',{name:'Icons',exact:true}).click();
+  await panel.getByRole('searchbox').first().fill('crown');
+  await panel.getByRole('button',{name:/crown/i}).or(panel.getByRole('option',{name:/crown/i})).first().click();
+  await expect.poll(async()=>(await stored(root,crown)).symbol).toBe('crown');
+  await expect(star.locator('.icon')).toBeVisible();
+  await panel.getByRole('button',{name:'Close panel'}).click();
+  const near=page.getByRole('button',{name:/^Near star,/}),before=(await near.boundingBox())!,first=(await star.boundingBox())!;
+  await page.mouse.move(before.x+20,before.y+20);await page.mouse.down();await page.mouse.move(before.x+60,before.y-40,{steps:6});await page.mouse.up();
+  await expect.poll(async()=>(await stored(root,tree)).progression.places.near).not.toEqual([160,-90]);
+  const after=(await near.boundingBox())!;
+  expect(Math.abs(after.x-before.x-40)).toBeLessThan(4);expect(Math.abs(after.y-before.y+60)).toBeLessThan(4);
+  // The others stay exactly where they were, and nothing jumps after saving.
+  await page.waitForTimeout(500);
+  expect(await star.boundingBox()).toEqual(first);
+  expect(await near.boundingBox()).toEqual(after);
+  await page.getByRole('button',{name:'Settings'}).click();
+  await page.getByRole('button',{name:'Arrange again'}).click();
+  await expect.poll(async()=>(await stored(root,tree)).progression.places).toBeUndefined();
+});
+
+test('on a phone the builder works by touch and stays inside the screen',async({fixture:{page,root}})=>{
+  await constellation(root,false);
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Show structure'}).click();
+  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  await page.getByRole('button',{name:'Builder',exact:true}).click();
+  await page.getByRole('button',{name:/^Crown,/}).click();
+  await expect(page.getByRole('button',{name:/^Crown, complete/})).toBeVisible();
+  for(const item of [page.locator('.lx-card'),page.getByRole('group',{name:'Builder'})]){
+    const box=(await item.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);expect(box.y+box.height).toBeLessThanOrEqual(844);
+  }
+  await page.screenshot({path:'dist/phone-builder.png'});
+});

@@ -4,6 +4,7 @@ const { randomUUID } = require('node:crypto');
 const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
 const { readScope, continuation, fail } = require('../query/access.cjs');
+const { projectFolders, standsIn } = require('../query/places.cjs');
 const { canReadDefinitions } = require('../query/definitions.cjs');
 
 const id = z.string().refine(isId);
@@ -146,12 +147,14 @@ function sheetPage(index, scope, { cursor: handle, mode, ref: target, limit = 50
     if (target && !visible(context, target)) return { items: [], next: null, total: 0, complete: true, revision };
     const resume = continuation(context, ['sheetPage', mode, target, limit], handle);
     const named = (header, key) => ({ ref: { project, id: key }, ...(grant.field('name') && { name: header.name }) });
+    const known = mode === 'directory' ? projectFolders(index, context) : new Map();
     function describe(row) {
       if (mode !== 'directory' && mode !== 'containing' && !grant.field('links')) return;
       const header = stored(index, context, row.id);
       if (!header) return;
       if (mode === 'directory') {
         const item = named(header, row.id);
+        if (standsIn(known, header.folder, 'pages')) item.folder = header.folder;
         if (grant.field('order') && header.order !== undefined) item.order = header.order;
         if (grant.field('view') && typeof header.view?.mode === 'string') item.mode = header.view.mode;
         return item;

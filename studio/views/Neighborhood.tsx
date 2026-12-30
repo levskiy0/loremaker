@@ -81,14 +81,12 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const foreign=page?settings.placements.filter(p=>p.ref.project!==project).map(p=>p.ref).slice(0,50):[];
   const labelsOf=useRequest(foreign.length?{type:'workspaceLabels',refs:foreign}:undefined)?.data?.items;
   const near=graph.data?.nodes??[];
-  // On a large board, focusing a node shows its surroundings and the path
-  // that led here. The overview returns when nothing is selected.
-  const local=!!anchor&&near.length>5&&records.length>30;
   const all=new Map<string,Summary>();
   // Reserve room for saved occurrences without reordering entities
   // already in this neighborhood. Auto-layout depends on that order.
   const reserved=new Set(placedItems.map(item=>item.ref.id));
-  for(const item of [...near,...page?[]:local?records.filter(item=>item.ref.id===anchor):records,...placedItems]){
+  // Choosing a node adds its surroundings and takes nothing off the board.
+  for(const item of [...page?[]:records,...near,...placedItems]){
     const id=item.ref.id;
     if(all.has(id)||id===project)continue;
     if(reserved.delete(id)||all.size+reserved.size<200)all.set(id,item);
@@ -229,7 +227,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const manual=settings.view.layout==='manual';
   const model:Model={nodes,edges:drawn,focus,selected,dense,names:look.names,zones:manual||look.group==='none'?undefined:areas};
 
-  const input:Input={signature:'',topology:'',still,spacing:look.spacing==='compact'?.72:look.spacing==='wide'?1.45:1,aspect:Math.max(.68,Math.min(2.15,bounds.width/(bounds.height||1))),
+  const input:Input={signature:'',topology:'',arrangement:JSON.stringify([look.group,look.spacing]),still,spacing:look.spacing==='compact'?.72:look.spacing==='wide'?1.45:1,aspect:Math.max(.68,Math.min(2.15,bounds.width/(bounds.height||1))),
     focus:nodes.findIndex(node=>node.key===focus),
     items:nodes.map((node,i)=>{
       const {x,y}=visible[i],fixed=x!==undefined&&y!==undefined?{x,y}:positions.get(node.key);
@@ -242,7 +240,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
       return source<0||target<0||source===target?[]:[{source,target,weight:edge.weight??2}];
     }),
     ...manual&&{manual:(i:number)=>location(i,nodes.length,bounds.width,bounds.height)}};
-  input.topology=JSON.stringify([focus,look.group,look.spacing,input.items.map(item=>item.key),input.links.map(link=>[link.source,link.target])]);
+  input.topology=JSON.stringify([input.arrangement,input.items.map(item=>item.key),input.links.map(link=>[link.source,link.target])]);
   input.signature=JSON.stringify([input.topology,input.items.map(item=>[item.fixed,item.pad]),manual&&[bounds.width<560,bounds.height],layout.resets]);
   useLayoutEffect(()=>{
     // Wait for relations and pictures. A half loaded board would jump twice.
@@ -271,7 +269,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     ...page&&spot?page.actions(spot.id):[],
     ...editable&&!page?[target.fixed?{label:'Unpin position',run:()=>movePin()}:
       {label:'Pin position',run:()=>movePin(layout.points.get(target.key))}]:[]
-  ]:page?[{label:'Add records',run:()=>page.onAdd(undefined,menu?.point)}]:[{label:'Create entity',run:()=>create(undefined,menu?.point)},{label:'Create category',run:createCategory}];
+  ]:page?[{label:'Add records',run:()=>page.onAdd(undefined,menu?.point)}]:[{label:'Create entity',run:()=>create(undefined,menu?.point)},{label:'Create category',run:()=>createCategory()}];
   const zoom=(by:number)=>camera.zoom(camera.view.scale+by);
   const open=(node:SceneNode)=>onSelect(node.id,'Wiki',node.key);
   useEffect(()=>{

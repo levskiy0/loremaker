@@ -105,6 +105,7 @@ function checkHeader(header) {
       fail('INVALID_MODULES', 'Expected a list of stable module keys');
     }
   }
+  if (header.kind === 'project') checkFolders(header.folders);
   if (header.kind === 'proposal') checkProposal(header);
   if (header.kind === 'sheet') checkSheet(header);
   if (header.kind === 'collection') checkCollection(header);
@@ -115,6 +116,16 @@ function checkHeader(header) {
     fail('INVALID_DESCRIPTION', 'Expected a short text');
   }
   return pathFor(header);
+}
+
+// Folders say where things stand. Records are kept by one category.
+function checkFolders(folders) {
+  if (folders === undefined) return;
+  const seen = new Set();
+  const valid = item => isObject(item) && isKey(item.id) && !seen.has(item.id) && !!seen.add(item.id) &&
+    typeof item.name === 'string' && ['pages', 'categories', 'records'].includes(item.kind) &&
+    (item.kind === 'records' ? isKey(item.of) : item.of === undefined) && optional(item.parent, isKey);
+  if (!Array.isArray(folders) || !folders.every(valid)) fail('INVALID_FOLDERS', 'Expected folders with an ID, a name and a kind');
 }
 
 // A plain draft note is allowed. A review envelope must be complete, so a

@@ -1,0 +1,53 @@
+import {describe,expect,it} from 'vitest';
+import {accepts,childrenOf,dropPlace,movePlaces,moveRecord,pathOf,type StoredPlace,type Subject} from '../../studio/places/model';
+import type {Entity} from '../../studio/entities/Drafts';
+
+const all:StoredPlace[]=[{id:'lir',name:'Lir',kind:'records',of:'places'},{id:'port',name:'Port',kind:'records',of:'places',parent:'lir'},
+  {id:'pier',name:'Pier',kind:'records',of:'places',parent:'port'},{id:'act',name:'Act',kind:'records',of:'quests'},
+  {id:'world',name:'World',kind:'categories'},{id:'maps',name:'Maps',kind:'pages'}];
+const doc=(rest:Partial<Entity>&{folder?:string})=>({lore:2,kind:'entity',id:'gate',name:'Gate',body:'',category:'places',...rest}) as Entity;
+const lines=(category:string)=>category==='harbours'?['harbours','places']:[category];
+const subject=(type:Subject['type'],id='x'):Subject=>({type,id,name:id});
+
+describe('folders',()=>{
+  it('keeps the category of a record when the folder belongs to one above it',()=>{
+    const moved=moveRecord(doc({category:'harbours',parent:'tower'}),{folder:'port',name:''},all,lines);
+    expect(moved).toMatchObject({category:'harbours',folder:'port'});
+    expect(moved).not.toHaveProperty('parent');
+  });
+  it('changes the category only with the place',()=>{
+    expect(moveRecord(doc({}),{folder:'act',name:''},all,lines)).toMatchObject({category:'quests',folder:'act'});
+    const out=moveRecord(doc({folder:'port'}),{category:'places',name:''},all,lines);
+    expect(out.category).toBe('places');expect(out).not.toHaveProperty('folder');
+    const nested=moveRecord(doc({folder:'port'}),{record:'tower',name:''},all,lines);
+    expect(nested.parent).toBe('tower');expect(nested).not.toHaveProperty('folder');
+    expect(()=>moveRecord(doc({}),{folder:'gone',name:''},all,lines)).toThrow();
+  });
+  it('never puts a folder into itself, below itself or among strangers',()=>{
+    for(const target of ['lir','port','pier','act','world'])expect(()=>movePlaces(all,['lir'],target),target).toThrow();
+    expect(pathOf(movePlaces(all,['pier'],'lir'),'pier')).toEqual(['lir','pier']);
+    expect(movePlaces(all,['port'],undefined).find(item=>item.id==='port')).not.toHaveProperty('parent');
+  });
+  it('moves what a deleted folder held one level up',()=>{
+    expect(dropPlace(all,'port').find(item=>item.id==='pier')?.parent).toBe('lir');
+    expect(dropPlace(all,'lir').find(item=>item.id==='port')).not.toHaveProperty('parent');
+  });
+  it('accepts each thing only where it belongs',()=>{
+    expect(accepts(all,subject('record'),{folder:'port',name:''})).toBe(true);
+    expect(accepts(all,subject('record'),{folder:'world',name:''})).toBe(false);
+    expect(accepts(all,subject('record'),{record:'x',name:''})).toBe(false);
+    expect(accepts(all,subject('record'),{name:''})).toBe(false);
+    expect(accepts(all,subject('category'),{folder:'world',name:''})).toBe(true);
+    expect(accepts(all,subject('category'),{folder:'port',name:''})).toBe(false);
+    expect(accepts(all,subject('category'),{category:'y',name:''})).toBe(false);
+    expect(accepts(all,subject('page'),{folder:'maps',name:''})).toBe(true);
+    expect(accepts(all,subject('page'),{folder:'world',name:''})).toBe(false);
+    expect(accepts(all,subject('folder','port'),{category:'places',name:''})).toBe(true);
+    expect(accepts(all,subject('folder','port'),{category:'quests',name:''})).toBe(false);
+    expect(accepts(all,subject('folder','lir'),{folder:'pier',name:''})).toBe(false);
+  });
+  it('sorts numbered folders the way people count',()=>{
+    const acts=['Act 10','Act 2','Act 1'].map((name,i):StoredPlace=>({id:'a'+i,name,kind:'pages'}));
+    expect(childrenOf(acts,undefined,'pages').map(item=>item.name)).toEqual(['Act 1','Act 2','Act 10']);
+  });
+});

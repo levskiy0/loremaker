@@ -60,3 +60,28 @@
 .lk-kit .lp-picks [role=option]:disabled{opacity:.5;cursor:default}
 @container main (max-width:460px){.lp-links{left:8px;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 104px);max-width:calc(100% - 16px)}}
 .lp-head[data-floating] .lk-toggle{min-height:32px;padding:0 8px;gap:7px;font-size:13px}
+/* The overview of a project, and the lists of its processes and skill trees. */
+.lp-page:has(>.lo-title,>.lo-grid),.lo-page{padding-bottom:96px}
+.lo-page>*,.lp-page>:is(.lo-grid,.lo-title){max-width:1120px}
+.lo-page>section{margin-top:30px}
+.lo-page>.lo-about{margin-top:0;max-width:760px}
+.lo-title{margin:0 0 12px;font-size:15px;line-height:22px;font-weight:600;color:var(--lk-text)}
+.lo-grid+.lo-title{margin-top:28px}
+.lk-kit .lo-title button{font:inherit;cursor:pointer}.lo-title button:hover{color:var(--lk-accent)}
+.lo-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:12px}
+.lo-grid+.lo-grid{margin-top:12px}
+.lo-grid[data-small]{grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr))}
+.lo-grid>li{display:grid;min-width:0}
+.lk-kit .lo-card{display:grid;grid-template-columns:auto minmax(0,1fr);align-content:start;gap:4px 10px;padding:13px 15px;border-radius:12px;background:#ffffff08;text-align:left;cursor:pointer}
+.lk-kit .lo-card:hover{background:var(--lk-hover)}
+.lk-kit .lo-card:focus-visible{outline:2px solid var(--lk-focus);outline-offset:-2px}
+.lo-icon{display:grid;place-items:center;height:20px;color:var(--lk-accent)}
+.lo-card strong{font-size:14px;line-height:20px;font-weight:580;overflow-wrap:anywhere}
+.lo-card :is(.lo-text,small){grid-column:2;font-size:13px;line-height:18px}
+.lo-text{color:var(--lk-secondary);display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.lo-card small{color:var(--lk-muted)}
+.lo-grid[data-small] .lo-card{grid-template-columns:auto minmax(0,1fr) auto}
+.lo-grid[data-small] small{grid-column:3;line-height:20px;font-variant-numeric:tabular-nums}
+@container main (max-width:460px){.lo-grid[data-small]{gap:8px}.lo-page>section{margin-top:24px}}
+.lo-about .lrt-text[data-full] .tiptap:has(>p.is-editor-empty:only-child){min-height:1.7em}
+.lb-pages .lb-row[data-folder] .lb-name>svg:last-child{color:var(--lk-muted);margin-left:-4px}

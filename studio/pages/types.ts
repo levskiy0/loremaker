@@ -2,13 +2,13 @@ import type {Header,Issue,Operation,Ref,Scalar,Summary} from '../host';
 import type {Placement,View} from '../views/registry';
 
 // Everything that opens as a page of its own, beside the graph and the wiki.
-export type PageKind='board'|'dashboard'|'schedule'|'plan'|'schema'|'proposals'|'flow'|'tree';
+export type PageKind='board'|'dashboard'|'schedule'|'plan'|'schema'|'proposals'|'flow'|'tree'|'home'|'flows'|'trees';
 export type Page={kind:PageKind,id?:string};
 
 export type SheetLink={id:string,to:Ref,label?:string,focus?:Ref,fromPlacement?:string};
 export type SheetDoc={ref:Ref,name?:string,order?:number,cohort?:string,placements:Placement[],links:SheetLink[],
   view?:View & {lanes?:string,start?:string,end?:string,category?:string,mode:string}};
-export type SheetSummary={ref:Ref,name?:string,order?:number,mode?:string};
+export type SheetSummary={ref:Ref,name?:string,order?:number,mode?:string,folder?:string};
 export type SheetTarget={state:'ready'|'denied'|'unavailable'|'ambiguous'|'external',sheetRef?:Ref,focus?:Ref,focusState?:string,reason?:string};
 
 export type SchemaNode={ref:Ref,kind:'category'|'type'|'field'|'relation',name:string,role?:string,fieldCount?:number,
@@ -44,10 +44,14 @@ export type Run={id:string,status:string,step:string,current?:{flow:string,step:
   stop?:string,trace:{seq:number,flow:string,step:string,kind:string,result?:string}[]};
 
 export type RankNode={node:string,name?:string,rank:number,maxRank:number,cost:number,state:'plain'|'ready'|'learned'|'locked'|'maximum',field?:string,requires?:unknown,
-  reasons:{code:string,node?:string,need?:number,of?:{node:string,need:number}[]}[],prerequisites:{node:string,rank:number,group?:string}[]};
-export type Progress={subject:Ref,tree:Ref,points:number,ranks:Record<string,number>,milestones:string[],commands:string[],
+  reasons:{code:string,node?:string,need?:number,of?:{node:string,need:number}[]}[],prerequisites:{node:string,rank:number,group?:string}[],
+  // Its picture or that of its category, what it says and the numbers it gives per rank.
+  face?:{art?:unknown,symbol?:string,asset?:Asset},description?:string,size?:'small'|'notable'|'keystone',gives?:Gain[]};
+export type Build={id:string,name:string,points:number,steps:string[]};
+export type Gain={key:string,name:string,unit?:string,value:number};
+export type Progress={subject?:Ref,tree:Ref,points:number,ranks:Record<string,number>,milestones:string[],commands:string[],
   history:{command:string,node:string,cost:number}[]};
-export type Progression={tree:{id:string,name?:string,points:number,subjectCategory?:string},progress?:Progress,nodes:RankNode[],ops:Operation[]};
+export type Progression={tree:{id:string,name?:string,points:number,subjectCategory?:string,look?:'web',places?:Record<string,[number,number]>,builds?:Build[]},progress?:Progress,nodes:RankNode[],ops:Operation[],skipped?:string[]};
 
 export type WidgetKind='count'|'sum'|'status'|'trend'|'list'|'graph'|'approvals';
 export type Widget={id:string,title?:string,kind:WidgetKind,binding:{category?:string,cohort?:string,outbox?:true,connector?:string},

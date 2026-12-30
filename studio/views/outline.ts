@@ -1,7 +1,8 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {Page,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
-import {firstOpen,folderTree,totalOf,type Folder} from '../schema/tree';
+import {firstOpen,folderTree,inside,shelved,totalOf,type Folder} from '../schema/tree';
+import {childrenOf,pathOf,type Place} from '../places/model';
 import {passing,useKept,useRequest,useWorkspace} from '../entities/data';
 
 export type Arrange='folders'|'tree'|'list';
@@ -13,6 +14,8 @@ export const readArrange=():Arrange=>{
 export const keepArrange=(value:Arrange)=>{try{localStorage.setItem(key,value)}catch{/* Storage can be refused. */}};
 
 export type Entry=
+  // A place holds categories, or records of one category.
+  {kind:'place',key:string,place:Place,total:number,depth:number,open:boolean,categories:string[]}|
   {kind:'folder',key:string,folder:Folder,total:number,depth:number,open:boolean}|
   {kind:'row',key:string,item:Summary,peers:Summary[],depth:number,open:boolean}|
   {kind:'more',key:string,branch:string,depth:number}|
@@ -20,7 +23,9 @@ export type Entry=
 type Branch={stamp:string,pages:Page[],anchor?:string,earlier?:boolean,failed?:boolean};
 const pageRows=50,maxPages=4;
 const root='root',folderKey=(id:string)=>'category/'+id,recordKey=(id:string)=>'record/'+id;
-const source=(branch:string)=>branch===root?{parent:null}:branch.startsWith('record/')?{parent:branch.slice(7)}:{parent:null,category:branch.slice(9)};
+export const placeKey=(id:string)=>'folder/'+id;
+const noPlaces:Place[]=[];
+
 
 // What was open stays open when the person visits the graph and returns.
 const remembered=new Map<string,{open:string[],lead?:string}>();
@@ -32,6 +37,10 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
   const {readerVersion}=useWorkspace();
   const enabled=arrange!=='list';
   const byFolder=enabled&&arrange==='folders';
+  // Only the panel sorts by the folders of a person. A table groups by category.
+  const side=place==='side';
+  const source=(branch:string)=>branch===root?{parent:null}:branch.startsWith('record/')?{parent:branch.slice(7)}:
+    branch.startsWith('folder/')?{parent:null,folder:branch.slice(7)}:{parent:null,category:branch.slice(9),...side&&{folder:null}};
   const memory=place+project+'/'+arrange;
   const [state,setState]=useState<{memory:string,open?:Set<string>,lead?:string}>(()=>restore(memory));
   const current=state.memory===memory?state:restore(memory);
@@ -43,9 +52,13 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
   // An answer that is about to be asked again is not a missing name. Folders
   // drawn too early would move under the pointer when their names arrive.
   const nameless=!!names?.error&&!passing(names.error);
-  const folders=useMemo(()=>found&&(definitions||nameless)?
-    folderTree(definitions?.items??[],new Map(found.items.map(item=>[item.category,item.total]))):undefined,[found,definitions,nameless]);
-  const open=current.open??new Set(folders?firstOpen(folders).map(folderKey):[]);
+  const places=side?found?.folders??noPlaces:noPlaces;
+  const folders=useMemo(()=>{
+    if(!found||!definitions&&!nameless)return;
+    const totals=new Map(found.items.map(item=>[item.category,item.total]));
+    return side?shelved(definitions?.items??[],totals,places):folderTree(definitions?.items??[],totals);
+  },[found,definitions,nameless,side,places]);
+  const open=current.open??new Set(folders?[...firstOpen(folders).map(folderKey),...places.filter(item=>item.kind==='categories').map(item=>placeKey(item.id))]:[]);
   const [branches,setBranches]=useState<Map<string,Branch>>(new Map());
   const live=useRef(branches);live.current=branches;
   const [sought,seek]=useState<{id:string,busy:boolean}>();
@@ -62,13 +75,17 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     if(!signal?.aborted)put(name,{stamp:at,pages,anchor,earlier:!!anchor});
   }
 
-  const entries:Entry[]=[],wanted:string[]=[];
+  // Lists arrive one after another. A record that has just moved could stand in
+  // the old and in the new one, so it is shown once.
+  const entries:Entry[]=[],wanted:string[]=[],shown=new Set<string>();
   function branch(name:string,depth:number){
     wanted.push(name);
     const data=branches.get(name);
     if(data?.earlier)entries.push({kind:'earlier',key:name+'/earlier',branch:name,depth});
     for(const page of data?.pages??[])for(const item of page.items){
       const id=recordKey(item.ref.id),expanded=!!item.children&&open.has(id);
+      if(shown.has(id))continue;
+      shown.add(id);
       entries.push({kind:'row',key:id,item,peers:page.items,depth,open:expanded});
       if(expanded)branch(id,depth+1);
     }
@@ -79,11 +96,28 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
       const expanded=open.has(folderKey(folder.id));
       entries.push({kind:'folder',key:folderKey(folder.id),folder,total:totalOf(folder),depth,open:expanded});
       if(!expanded)continue;
+      shelf(childrenOf(places,undefined,'records',folder.id),depth+1);
       visit(folder.children,depth+1);
       if(folder.total)branch(folderKey(folder.id),depth+1);
     }
   }
-  if(byFolder)visit(folders??[],0);else if(enabled)branch(root,0);
+  function shelf(list:Place[],depth:number){
+    for(const place of list){
+      const key=placeKey(place.id),expanded=open.has(key),held=(folders??[]).filter(folder=>folder.folder===place.id);
+      const below=(id:string):string[]=>[id,...places.filter(item=>item.parent===id).flatMap(item=>below(item.id))],all=below(place.id);
+      const categories=place.kind==='categories'?(folders??[]).filter(folder=>folder.folder&&all.includes(folder.folder)):[];
+      entries.push({kind:'place',key,place,depth,open:expanded,categories:categories.flatMap(inside),
+        total:place.kind==='records'?places.reduce((sum,item)=>sum+(all.includes(item.id)?item.total:0),0):categories.reduce((sum,folder)=>sum+totalOf(folder),0)});
+      if(!expanded)continue;
+      shelf(childrenOf(places,place.id,place.kind),depth+1);
+      visit(held,depth+1);
+      if(place.kind==='records'&&place.total)branch(key,depth+1);
+    }
+  }
+  if(byFolder){
+    shelf(childrenOf(places,undefined,'categories'),0);
+    visit((folders??[]).filter(folder=>!folder.folder||!places.some(item=>item.id===folder.folder)),0);
+  }else if(enabled)branch(root,0);
 
   const pending=wanted.filter(name=>branches.get(name)?.stamp!==stamp);
   const work=JSON.stringify([stamp,pending]);
@@ -111,6 +145,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     return ()=>abort.abort();
   },[work,client,enabled]);
 
+  const show=(...names:string[])=>{turns.current++;save(new Set([...open,...names]))};
   const save=(next:Set<string>,lead=current.lead)=>{
     remembered.set(memory,{open:[...next],lead});
     setState({memory,open:next,lead});
@@ -156,9 +191,12 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
             if(below)return [folder.id,...below];
           }
         };
-        names.push(...(path(folders??[])??[top.category]).map(folderKey));
+        // A record in a folder stands under the category that owns the folder.
+        const own=places.find(item=>item.id===top.folder),line=path(folders??[])??[top.category];
+        const chain=own?line.slice(0,line.indexOf(own.of!)+1||undefined):line,shelfOf=(folders??[]).find(folder=>folder.id===chain[0])?.folder;
+        names.push(...pathOf(places,shelfOf).map(placeKey),...chain.map(folderKey),...own?pathOf(places,own.id).map(placeKey):[]);
       }
-      const home=item.parent?recordKey(item.parent):byFolder?folderKey(item.category!):root;
+      const home=item.parent?recordKey(item.parent):!byFolder?root:side&&item.folder?placeKey(item.folder):folderKey(item.category!);
       const shown=(data?:Branch)=>data?.pages.some(page=>page.items.some(row=>row.ref.id===id));
       if(!shown(live.current.get(home))){
         const first=await client.query({type:'page',...source(home),ordered:true,children:true,limit:pageRows});
@@ -171,7 +209,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     finally{seek({id,busy:false})}
   }
   const lead=byFolder?current.lead&&found?.items.some(item=>item.category===current.lead)?current.lead:undefined:undefined;
-  return {enabled,byFolder,entries,folders:folders??[],toggle,extend,reveal,sought:sought?.id,lead,
+  return {enabled,byFolder,entries,folders:folders??[],places,toggle,show,extend,reveal,sought:sought?.id,lead,
     restart:(name:string)=>put(name,{stamp:'',pages:[]}),
     collapse:()=>save(new Set(),undefined),anyOpen:open.size>0,
     failed:wanted.some(name=>branches.get(name)?.failed)||!!counts?.error&&!passing(counts.error),

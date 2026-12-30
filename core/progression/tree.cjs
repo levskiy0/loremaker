@@ -3,10 +3,12 @@ const { isDeepStrictEqual } = require('node:util');
 const { isId, isMap } = require('../v2/value.cjs');
 const { fail } = require('../query/access.cjs');
 const { canReadDefinitions } = require('../query/definitions.cjs');
+const { compileSchema } = require('../v2/schema.cjs');
 const { evaluate, validateExpr, recordContext } = require('../scenarios/conditions.cjs');
 const { categoryRole, edgesByRole, moduleRead, reference } = require('../scenarios/definition.cjs');
 
 const maxNodes = 500, maxLog = 1000;
+const sizes = ['small', 'notable', 'keystone'];
 
 function reject(code, detail) {
   throw Object.assign(new Error(detail ? `${code}: ${detail}` : code), { code });
@@ -36,6 +38,8 @@ function compileTree(ref, catalog) {
   if (doc?.kind !== 'entity' || categoryRole(catalog, doc.category) !== 'tree') fail('NOT_FOUND');
   const data = { ...doc.attributes, ...doc.progression };
   const points = data.points ?? 0;
+  // A constellation opens from any learned neighbour, cards in their order.
+  const web = data.look === 'web';
   if (!whole(points, 0)) reject('INVALID_RANK', doc.id);
   const nodes = {};
   let count = 0;
@@ -55,9 +59,11 @@ function compileTree(ref, catalog) {
     nodes[child.id] = { id: child.id, name: child.name, maxRank: Number(maxRank), cost: Number(cost), prerequisites,
       ...field !== undefined && { field }, ...requires !== undefined && { requires } };
   }
-  const needs = node => [...node.prerequisites, ...mentioned(node.requires, doc.id)];
+  const asked = node => [...mentioned(node.requires, doc.id)];
+  // Lines of a constellation run both ways, so only conditions can close a circle.
+  const needs = node => web ? asked(node) : [...node.prerequisites, ...asked(node)];
   for (const node of Object.values(nodes)) {
-    for (const need of needs(node)) {
+    for (const need of [...node.prerequisites, ...asked(node)]) {
       if (!Object.hasOwn(nodes, need.node)) reject('UNKNOWN_REQUIREMENT', `${node.id} -> ${need.node}`);
       if (need.rank > nodes[need.node].maxRank) reject('IMPOSSIBLE_REQUIREMENT', `${node.id} -> ${need.node}`);
     }
@@ -72,8 +78,22 @@ function compileTree(ref, catalog) {
     done.add(id);
   }
   Object.keys(nodes).forEach(visit);
-  return { ref, id: doc.id, name: doc.name, subjectCategory: data.subjectCategory, points: Number(points), nodes };
+  return { ref, id: doc.id, name: doc.name, subjectCategory: data.subjectCategory, points: Number(points),
+    ...web && { look: 'web', links: neighbours(nodes) }, nodes };
 }
+
+// Who stands beside whom, and the rank that opens the way.
+function neighbours(nodes) {
+  const links = new Map(Object.keys(nodes).map(id => [id, []]));
+  for (const { id, prerequisites } of Object.values(nodes)) {
+    for (const { node, rank } of prerequisites) {
+      links.get(id).push({ node, need: rank });
+      links.get(node).push({ node: id, need: 1 });
+    }
+  }
+  return links;
+}
+const starts = node => !node.prerequisites.length;
 
 // Saved state is kept per tree on the subject. A trial replaces it wholesale.
 function newProgress(tree, subject, stored = {}) {
@@ -93,7 +113,9 @@ function rankOf(node, ranks, catalog, subject) {
 
 function checkSubject(tree, progress, { catalog, subject, authorized }) {
   if (authorized === false) fail('ACCESS_DENIED');
-  if (!isDeepStrictEqual(progress.subject, subject) || progress.tree.id !== tree.id) reject('SUBJECT_MISMATCH');
+  // A build for nobody in particular has no record to check.
+  if (!subject && !progress.subject && progress.tree.id === tree.id) return;
+  if (!subject || !isDeepStrictEqual(progress.subject, subject) || progress.tree.id !== tree.id) reject('SUBJECT_MISMATCH');
   const doc = subject.project === catalog.projectId ? catalog.get(subject.id) : undefined;
   if (doc?.kind !== 'entity') fail('NOT_FOUND');
   if (!tree.subjectCategory) return;
@@ -103,6 +125,7 @@ function checkSubject(tree, progress, { catalog, subject, authorized }) {
 
 // Each entry is one thing that must hold. Edges sharing a group form one any-of entry.
 function requirements(tree, node) {
+  if (tree.look === 'web') return node.requires !== undefined ? [{ expr: node.requires, reason: { code: 'CONDITION' } }] : [];
   const clause = need => ({ op: 'gte', left: { rank: { tree: tree.ref, node: need.node } }, right: { value: need.rank } });
   const groups = Map.groupBy(node.prerequisites.filter(n => n.group !== undefined), n => n.group);
   return [
@@ -124,10 +147,29 @@ function unmet(tree, progress, node, { catalog, subject }) {
       return catalog.get(subject.id)?.progress?.[ref.id]?.ranks?.[target];
     }
   });
-  return requirements(tree, node).flatMap(({ expr, reason }) => {
+  const missing = requirements(tree, node).flatMap(({ expr, reason }) => {
     const result = evaluate(expr, context);
-    return result === 'true' ? [] : [{ ...reason, result }];
+    // Nobody can tell what a condition on the person gives without a person.
+    return result === 'true' || !subject && result === 'unknown' ? [] : [{ ...reason, result }];
   });
+  if (tree.look !== 'web' || starts(node)) return missing;
+  const learned = id => rankOf(tree.nodes[id], progress.ranks, catalog, subject);
+  const beside = tree.links.get(node.id);
+  if (learned(node.id) > 0 || beside.some(({ node: id, need }) => learned(id) >= need)) return missing;
+  return [{ code: 'REQUIRES_ANY', of: beside, result: 'false' }, ...missing];
+}
+
+// In a constellation learned skills must still hold on to a start.
+function adrift(tree, progress, { catalog, subject }) {
+  const rank = id => rankOf(tree.nodes[id], progress.ranks, catalog, subject);
+  const held = new Set(Object.values(tree.nodes).filter(node => starts(node) && rank(node.id) > 0).map(node => node.id));
+  for (const id of held) {
+    for (const { node } of tree.links.get(id)) {
+      const need = tree.links.get(node).find(item => item.node === id && rank(id) >= item.need);
+      if (need && rank(node) > 0) held.add(node);
+    }
+  }
+  return progress.history.find(({ node }) => rank(node) > 0 && !held.has(node))?.node;
 }
 
 const nodeOf = (tree, id) => Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : fail('NOT_FOUND');
@@ -173,7 +215,26 @@ function undo(tree, progress, context, nodeId) {
   for (const { node: bought } of next.history) {
     if (unmet(tree, next, nodeOf(tree, bought), context).length) reject('DEPENDENT_RANK', bought);
   }
+  if (tree.look === 'web') {
+    const lost = adrift(tree, next, context);
+    if (lost) reject('DEPENDENT_RANK', lost);
+  }
   return next;
+}
+
+// A whole way at once: either every step of it or none. A saved build may be
+// older than its tree. Then what is no longer possible is left out.
+function walk(tree, progress, steps, commandId, context, partial) {
+  const skipped = [];
+  steps.forEach((id, i) => {
+    try {
+      progress = upgrade(tree, progress, id, `${commandId}/${i}`, context);
+    } catch (error) {
+      if (!partial) throw error;
+      skipped.push(id);
+    }
+  });
+  return { progress, skipped };
 }
 
 function award(progress, milestoneId, amount) {
@@ -210,12 +271,51 @@ const queries = {
   // Without a subject it is the tree itself, as its author draws it.
   progression: { ...target, subject: reference.optional() },
   progressionUpgrade: { ...target, node: id, commandId: z.string().min(1).max(128) },
-  progressionUndo: { ...target, node: id.optional() },
+  progressionWalk: { ...target, subject: reference.optional(), steps: z.array(id).min(1).max(maxNodes),
+    commandId: z.string().min(1).max(120), partial: z.boolean().optional() },
+  progressionUndo: { ...target, subject: reference.optional(), node: id.optional() },
   progressionAward: { ...target, milestone: id, amount: z.int().nonnegative() }
 };
 const codes = ['LOCKED', 'MAX_RANK', 'INSUFFICIENT_POINTS', 'DEPENDENT_RANK', 'NOTHING_TO_UNDO', 'SUBJECT_TYPE',
   'SUBJECT_MISMATCH', 'INVALID_AWARD', 'INVALID_RANK', 'INVALID_EXPRESSION', 'UNKNOWN_REQUIREMENT',
   'IMPOSSIBLE_REQUIREMENT', 'REQUIREMENT_CYCLE', 'TREE_LIMIT'];
+
+// What a skill looks like and what it gives: its picture, or that of its
+// category, its size and its numbers.
+function appearance(catalog, tree) {
+  let schema;
+  return id => {
+    const doc = catalog.get(id);
+    const face = { art: doc.art, symbol: doc.symbol, asset: doc.asset };
+    if (Object.values(face).every(value => value === undefined)) {
+      for (let at = catalog.get(doc.category); at && !face.symbol && !face.asset; at = catalog.get(at.parent)) {
+        Object.assign(face, { symbol: at.symbol, asset: at.asset });
+      }
+    }
+    schema ??= compileSchema(catalog.definitions());
+    const fields = schema.categories.get(doc.category)?.fields ?? new Map();
+    const gives = Object.entries(doc.attributes ?? {}).flatMap(([key, value]) => {
+      const field = fields.get(key);
+      if (!['integer', 'number', 'decimal'].includes(field?.type) || ['maxRank', 'cost'].includes(key)) return [];
+      const number = Number(value);
+      return value === '' || value === null || !number ? [] : [{ key, name: field.def.name ?? key, unit: field.def.unit, value: number }];
+    });
+    const size = { ...doc.attributes, ...doc.progression }.size;
+    return { face, ...typeof doc.description === 'string' && { description: doc.description.slice(0, 1000) },
+      ...sizes.includes(size) && tree.look === 'web' && { size }, ...gives.length && { gives } };
+  };
+}
+
+// Places of the constellation and builds somebody saved. Neither changes a rule.
+function kept(doc, tree) {
+  const { places, builds } = doc.progression ?? {};
+  const spots = Object.entries(isMap(places) ? places : {}).filter(([id, at]) => Object.hasOwn(tree.nodes, id) &&
+    Array.isArray(at) && at.length === 2 && at.every(Number.isFinite));
+  const saved = (Array.isArray(builds) ? builds : []).filter(build => isMap(build) && isId(build.id) &&
+    typeof build.name === 'string' && whole(build.points, 0) && Array.isArray(build.steps) && build.steps.every(isId));
+  return { ...spots.length && { places: Object.fromEntries(spots) },
+    ...saved.length && { builds: saved.map(({ id, name, points, steps }) => ({ id, name, points: Number(points), steps })) } };
+}
 
 function read(index, scope, type, params) {
   return moduleRead(index, scope, 'progression', (catalog, access) => {
@@ -223,16 +323,20 @@ function read(index, scope, type, params) {
     const { subject } = params;
     const drawn = node => ({ prerequisites: node.prerequisites, ...node.field !== undefined && { field: node.field },
       ...node.requires !== undefined && { requires: node.requires } });
-    const { nodes: _, ...summary } = tree;
-    if (!subject) {
+    const { nodes: _, links: __, ...rules } = tree;
+    const summary = { ...rules, ...kept(catalog.get(tree.id), tree) };
+    const look = appearance(catalog, tree);
+    if (!subject && !params.trial) {
       return { tree: summary, ops: [], nodes: Object.values(tree.nodes).map(node => ({ node: node.id, name: node.name, rank: 0,
-        maxRank: node.maxRank, cost: node.cost, state: 'plain', reasons: [], ...drawn(node) })) };
+        maxRank: node.maxRank, cost: node.cost, state: 'plain', reasons: [], ...drawn(node), ...look(node.id) })) };
     }
     const context = { catalog, subject };
-    const saved = subject.project === catalog.projectId ? catalog.get(subject.id)?.progress?.[tree.id] : undefined;
+    const saved = subject?.project === catalog.projectId ? catalog.get(subject.id)?.progress?.[tree.id] : undefined;
     const before = newProgress(tree, subject, params.trial ?? saved);
     checkSubject(tree, before, context);
-    const progress = type === 'progressionUpgrade'
+    const walked = type === 'progressionWalk' &&
+      walk(tree, before, params.steps, params.commandId, context, params.partial);
+    const progress = walked ? walked.progress : type === 'progressionUpgrade'
       ? upgrade(tree, before, params.node, params.commandId, context)
       : type === 'progressionUndo' ? undo(tree, before, context, params.node)
       : type === 'progressionAward' ? award(before, params.milestone, params.amount) : before;
@@ -244,10 +348,10 @@ function read(index, scope, type, params) {
     }
     // Recompute from the proposed records, as they will read after the save.
     const nodes = Object.values(tree.nodes).map(node => ({
-      ...availability(tree, progress, node.id, context), ...drawn(node)
+      ...availability(tree, progress, node.id, context), ...drawn(node), ...look(node.id)
     }));
-    return { tree: summary, progress, nodes, ops };
+    return { tree: summary, progress, nodes, ops, ...walked && { skipped: walked.skipped } };
   });
 }
 
-module.exports = { compileTree, availability, upgrade, undo, award, newProgress, rankOf, queries, codes, read };
+module.exports = { compileTree, availability, upgrade, walk, undo, award, newProgress, rankOf, queries, codes, read };

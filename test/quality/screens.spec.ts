@@ -28,7 +28,7 @@ const onPage=(name:string)=>(page:Page)=>openPage(page,name);
 
 const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
   emberfall:{
-    'game-graph':page=>view(page,'Graph'),'game-map':onPage('World map'),'game-quest':onPage('The dark lighthouse'),'game-skills':onPage('Ash’s skills'),
+    'game-overview':onPage('Overview'),'game-graph':page=>view(page,'Graph'),'game-map':onPage('World map'),'game-quest':onPage('The dark lighthouse'),'game-skills':onPage('Ash’s skills'),
     'game-character':record('Ash','Wiki'),'game-panel':async page=>{
       await record('Ash','Graph')(page);
       // The live graph comes to rest a little differently every time and has a picture of its own.

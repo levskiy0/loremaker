@@ -143,12 +143,12 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       return next;
     });
   }
-  function create(parent?:string,point?:Point,category=''){
-    if(busy){queueCreate([parent,point,category]);return}
+  function create(parent?:string,point?:Point,category='',folder?:string){
+    if(busy){queueCreate([parent,point,category,folder]);return}
     if(!editable||!base)return;
     const id='ent-'+crypto.randomUUID();
     try{
-      drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category,body:'',parent});
+      drafts.put(ref(id),base,{lore:2,kind:'entity',id,name:'',category,body:'',parent,...folder&&{folder}} as Entity);
       if(point)place(derivedKey(id),point);
       navigate({view,folder:position.folder,page:position.page,selection:id});
     }catch(e){notice((e as Error).message)}

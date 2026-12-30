@@ -1,12 +1,12 @@
 import {createElement} from 'react';
-import {Boxes,CalendarRange,GitPullRequestArrow,LayoutDashboard,ListChecks,Network,SquareKanban,TrendingUp,Workflow,type LucideIcon} from 'lucide-react';
+import {Boxes,CalendarRange,Compass,GitPullRequestArrow,LayoutDashboard,ListChecks,Network,SquareKanban,TrendingUp,Workflow,type LucideIcon} from 'lucide-react';
 import {readDocument,type Header,type Operation,type Ref} from '../host';
 import {useKept,useRequest,useWorkspace,type Workspace} from '../entities/data';
 import {useSchema} from '../schema/controls';
 import type {Folder} from '../schema/tree';
 import type {Page,PageKind,SheetSummary} from './types';
 
-export type Entry={ref:Ref,name:string,page:Page,mode:string,order?:number};
+export type Entry={ref:Ref,name:string,page:Page,mode:string,order?:number,folder?:string};
 export const modes:Record<string,{name:string,icon:LucideIcon,kind:PageKind}>={
   graph:{name:'Board',icon:Network,kind:'board'},
   dashboard:{name:'Dashboard',icon:LayoutDashboard,kind:'dashboard'},
@@ -14,7 +14,7 @@ export const modes:Record<string,{name:string,icon:LucideIcon,kind:PageKind}>={
   timeline:{name:'Timeline',icon:CalendarRange,kind:'schedule'},
   plan:{name:'Plan',icon:ListChecks,kind:'plan'}
 };
-const other:Partial<Record<PageKind,LucideIcon>>={schema:Boxes,proposals:GitPullRequestArrow,flow:Workflow,tree:TrendingUp};
+const other:Partial<Record<PageKind,LucideIcon>>={schema:Boxes,proposals:GitPullRequestArrow,flow:Workflow,tree:TrendingUp,home:Compass,flows:Workflow,trees:TrendingUp};
 export const modeOf=(mode?:string)=>mode&&Object.hasOwn(modes,mode)?mode:'graph';
 export function PageIcon({mode,kind,size=15}:{mode?:string,kind?:PageKind,size?:number}){
   return createElement(kind&&other[kind]||modes[modeOf(mode)].icon,{size});
@@ -24,17 +24,19 @@ export const canvases=new Set<PageKind>(['board','schema','flow','tree']);
 
 export function entryOf(item:SheetSummary):Entry{
   const mode=modeOf(item.mode);
-  return {ref:item.ref,name:item.name||'Untitled',page:{kind:modes[mode].kind,id:item.ref.id},mode,order:item.order};
+  return {ref:item.ref,name:item.name||'Untitled',page:{kind:modes[mode].kind,id:item.ref.id},mode,order:item.order,folder:item.folder};
 }
 // Processes and skill trees are records, found by what their category means.
-function useRole(role:'scenario'|'tree'):string[]{
+export type Kind='flow'|'tree';
+export function useRole(role:'scenario'|'tree'){
   const {project}=useSchema();
   const kinds=useRequest({type:'definitions',kind:'category',role,limit:20});
-  return useKept(kinds?.data,project+role,kinds?.error)?.items.map(item=>item.ref.id)??[];
+  const found=useKept(kinds?.data,project+role,kinds?.error);
+  return {ready:!!found||!!kinds?.error,items:found?.items.filter(item=>item.role===role).map(item=>({id:item.ref.id,name:item.name??'Untitled'}))??[]};
 }
 // What a record in the tree opens: a process and a skill tree are drawn.
 export function useDrawn(folders:Folder[]){
-  const flows=useRole('scenario'),trees=useRole('tree'),drawn=new Map<string,'flow'|'tree'>();
+  const flows=useRole('scenario').items.map(item=>item.id),trees=useRole('tree').items.map(item=>item.id),drawn=new Map<string,'flow'|'tree'>();
   (function visit(list:Folder[],above?:'flow'|'tree'){
     for(const folder of list){
       const kind=flows.includes(folder.id)?'flow':trees.includes(folder.id)?'tree':above;
@@ -46,7 +48,7 @@ export function useDrawn(folders:Folder[]){
 }
 function useStructurePages(role:'scenario'|'tree'):Entry[]{
   const {project}=useSchema();
-  const clauses=useRole(role).map(category=>({op:'descendant-of' as const,category}));
+  const clauses=useRole(role).items.map(({id:category})=>({op:'descendant-of' as const,category}));
   const read=useRequest(clauses.length?{type:'members',limit:12,cohort:{filter:clauses.length===1?clauses[0]:{op:'any',clauses}}}:undefined);
   const found=useKept(read?.data,project+role,read?.error),kind=role==='scenario'?'flow' as const:'tree' as const;
   return clauses.length?found?.items.map(({ref,name}):Entry=>({ref,name:name||'Untitled',mode:kind,page:{kind,id:ref.id}}))??[]:[];
@@ -58,7 +60,7 @@ export function usePages(){
   const found=useKept(sheets?.data,project,sheets?.error),planned=useKept(plans?.data,project,plans?.error);
   const flows=useStructurePages('scenario'),trees=useStructurePages('tree');
   return {ready:!!found,items:[...found?.items.map(entryOf)??[],
-    ...planned?.items.map(({ref,name}):Entry=>({ref,name,mode:'plan',page:{kind:'plan',id:ref.id}}))??[],...flows,...trees]};
+    ...planned?.items.map(({ref,name,folder}):Entry=>({ref,name,folder,mode:'plan',page:{kind:'plan',id:ref.id}}))??[],...flows,...trees]};
 }
 
 type Host=Pick<Workspace,'write'|'openPage'|'notice'|'client'|'page'|'onSelect'>;
@@ -114,13 +116,16 @@ export function usePageActions(){
       if(page?.id===entry.ref.id)workspace.onSelect(undefined,'Graph');
     }catch(error){fail('Not deleted.')(error as Error)}
   }
-  // The order is written only for the pages whose place really changed.
-  const reorder=(entries:Entry[])=>write('page/order',async base=>{
+  // The order is written only for the pages whose place really changed. The
+  // page that was moved also takes the folder of the place it moved to.
+  const reorder=(entries:Entry[],moved?:{id:string,folder?:string})=>write('page/order',async base=>{
     const ops:Operation[]=[],undo:Operation[]=[];
     for(const [order,entry] of entries.entries()){
-      if(entry.order===order)continue;
+      const settles=entry.ref.id===moved?.id&&entry.folder!==moved.folder;
+      if(entry.order===order&&!settles)continue;
       const doc=await readDocument(client,entry.ref,base);
-      ops.push({op:'put',doc:{...doc,order}});undo.push({op:'put',doc});
+      const {folder,...rest}=doc as Doc & {folder?:string};
+      ops.push({op:'put',doc:{...rest,order,...settles?moved.folder&&{folder:moved.folder}:folder!==undefined&&{folder}} as Doc});undo.push({op:'put',doc});
     }
     return {ops,undo};
   }).catch(fail('Not moved.'));
