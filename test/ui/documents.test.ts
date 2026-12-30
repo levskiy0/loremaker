@@ -42,6 +42,10 @@ describe('documents of a record',()=>{
     expect(names(remove(body,'Smelting#0'))).toEqual(['Trade']);
     expect(remove(remove(body,'Smelting#0'),'Trade#0')).toBe('Story');
   });
+  test('a document that is already gone never takes another one with it',()=>{
+    expect(()=>remove(body,'Gone#0')).toThrow('somewhere else');
+    expect(()=>move(body,'Gone#0',1)).toThrow('somewhere else');
+  });
   test('a new name never repeats another one',()=>{
     expect(free([],'Document')).toBe('Document');
     expect(free(['Document','document 2'],'Document')).toBe('Document 3');

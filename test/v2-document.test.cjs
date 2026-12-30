@@ -187,6 +187,7 @@ test('an entity keeps a short description beside its article', () => {
 
 test('a plain opening line becomes the description, anything richer stays an article', () => {
   const { lead } = require('../core/v2/texts.cjs');
+  assert.equal(lead('a'.repeat(280)).description.length, 280);
   assert.deepEqual(lead('Hard metal.\n'), { description: 'Hard metal.', body: '' });
   assert.deepEqual(lead('Hard metal.\n\nFound deep.\n\n- a'), { description: 'Hard metal.', body: 'Found deep.\n\n- a' });
   for (const text of ['', '# Title', '- item', 'Two\nlines', 'With `code`', 'A **bold** word', '| a |', '[x](y)', '1. one', '> quote',

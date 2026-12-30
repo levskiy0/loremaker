@@ -20,6 +20,8 @@ const targets = [
   { file: 'core/templates/apply.cjs', run: node('domain-template'), floor: 75 },
   { file: 'core/ops/widgets.cjs', run: node('ops-widgets'), floor: 70 },
   { file: 'core/planning/tasks.cjs', run: node('agent-tasks'), floor: 70 },
+  { file: 'core/v2/texts.cjs', run: node('v2-document', 'v2-import'), floor: 70 },
+  { file: 'studio/entities/documents.ts', run: vitest('documents.test.ts'), floor: 75 },
   { file: 'studio/kit/layered.ts', run: vitest('layered.test.ts'), floor: 60 },
   { file: 'studio/views/Projection.ts', run: vitest('projection.test.tsx'), floor: 70 },
   { file: 'studio/views/scheduleModel.ts', run: vitest('schedule.test.ts'), floor: 70 },
