@@ -12,7 +12,7 @@ const mara=make('entity','mara',{name:'Mara',category:'people'}) as Doc & {id:st
 const svg=Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300"><rect width="400" height="300" fill="#c06050"/><circle cx="200" cy="150" r="90" fill="#f0c060"/></svg>');
 const panel=(page:Page)=>page.locator('.li-inspector');
 
-test('art and a script are added, seen, saved to disk and taken off right in the panel',async({fixture:{page,root}})=>{
+test('art and a script are added, seen, saved to disk and taken off right in the panel',async({fixture:{page,root,app}},info)=>{
   await put(root,[people,mara]);
   await page.getByRole('treeitem',{name:'Mara'}).click();
   const art=panel(page).getByRole('group',{name:'Art'}),script=panel(page).getByRole('group',{name:'Script'});
@@ -32,11 +32,20 @@ test('art and a script are added, seen, saved to disk and taken off right in the
   await expect(page.getByRole('dialog').getByRole('img',{name:'Mara at sea'})).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const download=page.waitForEvent('download');
-  await script.getByRole('button',{name:'Download Scene one.pdf'}).click();
-  const file=await download;
-  expect(file.suggestedFilename()).toBe('Scene one.pdf');
-  expect(await readFile(await file.path(),'utf8')).toBe('%PDF-1.4 scene');
+  const target=info.outputPath('saved.pdf'),save=script.getByRole('button',{name:'Download Scene one.pdf'});
+  if(app){
+    // The desktop asks where to put it. The test answers for the person.
+    await app.evaluate(({session},path)=>session.defaultSession.once('will-download',(_,item)=>{(globalThis as any).savedAs=item.getFilename();item.setSavePath(path)}),target);
+    await save.click();
+    await expect.poll(()=>app.evaluate(()=>(globalThis as any).savedAs)).toBe('Scene one.pdf');
+  }else{
+    const download=page.waitForEvent('download');
+    await save.click();
+    const file=await download;
+    expect(file.suggestedFilename()).toBe('Scene one.pdf');
+    await file.saveAs(target);
+  }
+  await expect.poll(()=>readFile(target,'utf8').catch(()=>'')).toBe('%PDF-1.4 scene');
   // Taking the art off keeps the file, so undo shows it again at once.
   await art.hover();await art.getByRole('button',{name:'Remove image of Art'}).click();
   await expect(art.getByRole('button',{name:'Add image to Art'})).toBeVisible();

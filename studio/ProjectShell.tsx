@@ -251,7 +251,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     function key(event:KeyboardEvent){
       if(event.defaultPrevented||editor||catalog||commands||document.querySelector('dialog[open]:not(.lj-large)'))return;
       if(document.querySelector('.lj-large[open]')&&event.code!=='KeyS')return;
-      const typing=(event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable=true]');
+      const typing=(event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false])');
       if((event.ctrlKey||event.metaKey)&&event.code==='Backslash'){event.preventDefault();showSide(!panel);return}
       if((event.ctrlKey||event.metaKey)&&event.code==='KeyK'||event.key==='/'&&!typing) {
         event.preventDefault();

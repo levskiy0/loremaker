@@ -655,8 +655,7 @@ test('inherited JSON stays absent after an override is undone or reset',async({f
   await write(root,{lore:2,kind:'category',id:'food',name:'Food',body:'',parent:'items'});
   const original={lore:2,kind:'entity',id:'a',name:'Apple',category:'food',body:''};
   await write(root,original);
-  const file=pathFor(original);
-  const payload=async()=>parseDoc(file,await readFile(join(root,file))).attributes?.payload;
+  const payload=async()=>(await stored(root,original)).attributes?.payload;
   await click('Apple');
   const json=page.locator('.cm-content[aria-label="Request JSON"]');
   const value=page.getByRole('table',{name:'Properties'});

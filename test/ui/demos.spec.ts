@@ -39,7 +39,7 @@ test('a long process fits the window and its answers stay apart',async({example}
   await open(page,'The dark lighthouse');
   const last=page.getByRole('button',{name:/^The light stays dark/}).last();
   await expect(last).toBeVisible();
-  const window=page.viewportSize()!;
+  const window=await page.evaluate(()=>({width:innerWidth,height:innerHeight}));
   for(const step of await page.locator('.lg-box').all()){
     const box=await boxOf(step);
     expect(box.y).toBeGreaterThan(60);

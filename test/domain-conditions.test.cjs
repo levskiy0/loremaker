@@ -43,6 +43,64 @@ test('typed fields: needs_review and hidden sources are unknown', () => {
     context({}, hidden, ref('ann'))), 'unknown');
 });
 
+test('every type compares by its own rules', () => {
+  const literal = (type, value, rest) => ({ value, type, ...rest });
+  const is = (op, left, right) => evaluate({ op, left, right }, context({}));
+  const table = (type, low, high) => ['eq', 'gt', 'gte', 'lt', 'lte'].map(op =>
+    [is(op, literal(type, low), literal(type, high)), is(op, literal(type, low), literal(type, low))]);
+  const ordered = [['false', 'true'], ['false', 'false'], ['false', 'true'], ['true', 'false'], ['true', 'true']];
+  assert.deepEqual(table('integer', 9, 10), ordered);
+  assert.deepEqual(table('date', '2026-09-30', '2026-10-01'), ordered);
+  // The same moments written in two zones, where the text sorts the other way.
+  assert.deepEqual(table('datetime', '2026-05-01T12:00:00+05:00', '2026-05-01T09:00:00Z'), ordered);
+  assert.equal(is('eq', literal('datetime', '2026-05-01T12:00:00+05:00'), literal('datetime', '2026-05-01T07:00:00Z')), 'true');
+  assert.deepEqual([is('eq', { value: 'a' }, { value: 'a' }), is('eq', { value: 'a' }, { value: 'b' }), is('gt', { value: 'b' }, { value: 'a' })],
+    ['true', 'false', 'unknown']);
+  assert.deepEqual([is('eq', { value: true }, { value: true }), is('eq', { value: true }, { value: false }), is('eq', { value: true }, { value: 'true' })],
+    ['true', 'false', 'unknown']);
+  assert.deepEqual([is('eq', { value: ref('ann') }, { value: ref('ann') }), is('eq', { value: ref('ann') }, { value: ref('bob') }),
+    is('eq', { value: ref('ann') }, { value: { project: 'other', id: 'ann' } })], ['true', 'false', 'false']);
+});
+
+test('money needs the same currency, unless the other side takes any unit', () => {
+  const than = (right, amount = { amount: '10.00', currency: 'USD' }) =>
+    evaluate({ op: 'gte', left: { input: 'amount' }, right: { type: 'decimal', ...right } }, context({ amount }));
+  assert.equal(than({ value: '10', unit: 'USD' }), 'true');
+  assert.equal(than({ value: '10', unit: 'EUR' }), 'unknown');
+  assert.equal(than({ value: '10' }), 'unknown');
+  assert.equal(than({ value: '10', anyUnit: true }), 'true');
+  assert.equal(than({ value: '10', unit: 'USD' }, { amount: '10.00', currency: 'EUR' }), 'unknown');
+  assert.equal(than({ value: '10', unit: 'USD' }, { amount: 'ten', currency: 'USD' }), 'unknown');
+});
+
+test('a finished process is known only for somebody', () => {
+  const done = { op: 'eq', left: { completed: ref('first') }, right: { value: true } };
+  const read = options => evaluate(done, recordContext(world(), options));
+  assert.equal(read({}), 'unknown');
+  assert.equal(read({ subject: ref('ann') }), 'false');
+  assert.equal(read({ subject: ref('ann'), progress: { milestones: ['second'] } }), 'false');
+  assert.equal(read({ subject: ref('ann'), progress: { milestones: ['second', 'first'] } }), 'true');
+});
+
+test('an operand says exactly one thing, and says it whole', () => {
+  const codes = left => validateExpr({ op: 'eq', left, right: { value: 1 } }, []).map(i => i.code);
+  const wrong = [{}, null, { value: 1, input: 'a' }, { input: 1 }, { value: NaN }, { value: 'x', type: 'integer' },
+    { completed: 'first' }, { rank: { tree: ref('t') } }, { rank: { tree: 't', node: 'n' } },
+    { field: 'level' }, { field: { ref: 'someone', path: 'level' } }, { field: { ref: 'subject' } }, { field: { ref: ref('ann'), path: 3 } }];
+  for (const left of wrong) assert.deepEqual(codes(left), ['INVALID_OPERAND'], JSON.stringify(left));
+  for (const left of [{ value: 2 }, { rank: { tree: ref('t'), node: 'n' } }, { field: { ref: 'subject', path: 'level' } },
+    { field: { ref: ref('ann'), path: 'level' } }]) assert.deepEqual(codes(left), [], JSON.stringify(left));
+  assert.deepEqual(codes({ completed: ref('first') }), ['TYPE_MISMATCH']);
+  assert.deepEqual(validateExpr({ op: 'any', of: [] }), [{ code: 'EMPTY_CLAUSES' }]);
+  // Seven groups around a comparison and 64 clauses in one group still fit.
+  let deep = over('1');
+  for (let i = 0; i < 7; i++) deep = { op: 'any', of: [deep] };
+  assert.deepEqual(validateExpr(deep, [money]), []);
+  assert.equal(evaluate(deep, context({ amount: '2' })), 'true');
+  assert.equal(evaluate({ op: 'all', of: [deep] }, context({ amount: '2' })), 'unknown');
+  assert.deepEqual(validateExpr({ op: 'all', of: Array(64).fill(over('1')) }, [money]), []);
+});
+
 test('expressions are an allowlisted, bounded tree', () => {
   const declarations = [money, { key: 'note', type: 'text' }];
   const codes = expr => validateExpr(expr, declarations).map(i => i.code);

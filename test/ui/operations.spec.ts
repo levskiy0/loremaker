@@ -135,11 +135,15 @@ test('an outside action leaves only after its exact text was approved, and only 
     await writeFile(join(state,'connectors.json'),JSON.stringify({[root]:[{id:'mail',type:'http',endpoint:'http://127.0.0.1:'+(server.address() as {port:number}).port,status:true,actions:{'send-reply':{effect:'Sends one email',idempotent:true}}}]}));
     await put(root,[invoices,...bills,sheet([{id:'out',kind:'approvals',binding:{outbox:true}}])]);
     const stage=(target:string,text:string)=>page.evaluate(async([target,text])=>{
+      const step={type:'stage',action:{provider:'mail',actionId:'send-reply',target,args:{text},expectedVersion:null}};
+      const desktop=(window as any).loreDesktop;
+      if(desktop){const reply=await desktop.v2.action(step);if(reply?.error)throw Error(JSON.stringify(reply.error));return}
       const token=Object.values(sessionStorage).find(value=>/^[a-f0-9]{64}$/.test(value));
       const reply=await fetch('/api/v2/action',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-        body:JSON.stringify({type:'stage',action:{provider:'mail',actionId:'send-reply',target,args:{text},expectedVersion:null}})});
+        body:JSON.stringify(step)});
       if(!reply.ok)throw Error(await reply.text());
     },[target,text]);
+    await expect(page.getByRole('button',{name:'Money',exact:true})).toBeVisible();
     await stage('ana@example.test','Paid today');
     await page.getByRole('button',{name:'Money',exact:true}).click();
     const outbox=widget(page,'External actions'),panel=page.getByRole('complementary',{name:'Action'});

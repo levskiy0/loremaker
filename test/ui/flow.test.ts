@@ -14,6 +14,16 @@ test('reads a condition as a sentence',()=>{
   expect(say({op:'eq',left:{input:'kind'},right:{value:'vip'}},names)).toBe('Kind is VIP customer');
   expect([say(undefined,names),say({op:'eq',left:{input:'age'}},names)]).toEqual(['','']);
 });
+test('a sentence keeps brackets, answers and missing parts honest',()=>{
+  const one={op:'eq',left:{input:'age'},right:{value:3}};
+  expect(say({op:'all',of:[{op:'any',of:[one]},one]},names)).toBe('Days since delivery is 3 and Days since delivery is 3');
+  expect(say({op:'any',of:[one,one]},names)).toBe('Days since delivery is 3 or Days since delivery is 3');
+  // Only "is yes" and "is no" turn into words about completion.
+  expect(say({op:'eq',left:{input:'paid'},right:{value:true}},names)).toBe('Paid is yes');
+  expect(say({op:'eq',left:{input:'paid'},right:{value:''}},names)).toBe('Paid is …');
+  expect(say({op:'eq',left:{completed:ref('first')},right:{input:'paid'}},names)).toBe('First quest is Paid');
+  expect(say({op:'eq',left:{field:{ref:'subject',path:'home.city'}},right:{value:'Rome'}},names)).toBe('City is Rome');
+});
 const step=(relations:unknown[]=[])=>({lore:2,kind:'entity',id:'s',category:'c',body:'',relations}) as unknown as StepDoc;
 test('an arrow replaces the one that left the same way, answers add up',()=>{
   const once=connect(step([{id:'x',type:'owns',weight:3,target:ref('z')}]),'then',ref('a'),'step','next','e1');
@@ -24,6 +34,13 @@ test('an arrow replaces the one that left the same way, answers add up',()=>{
   const answers=connect(connect(step(),'then',ref('a'),'choice','','e1','Yes'),'then',ref('a'),'choice','','e2','Maybe');
   expect(answers.relations!.map((edge:any)=>[edge.outcome,edge.label])).toEqual([['e1','Yes'],['e2','Maybe']]);
   expect(disconnect(both,edge=>edge.target?.id==='a').relations).toHaveLength(1);
+});
+test('removing an arrow keeps every other one',()=>{
+  const both=connect(connect(step(),'then',ref('a'),'condition','true','e1'),'then',ref('b'),'condition','false','e2');
+  expect(disconnect(both,edge=>edge.target?.id==='a').relations!.map((edge:any)=>edge.id)).toEqual(['e2']);
+  // The same outcome of another kind of link is not the same arrow.
+  const other=connect(step([{id:'x',type:'uses',weight:1,target:ref('z')}]),'then',ref('a'),'step','next','e1');
+  expect(other.relations).toHaveLength(2);
 });
 test('offers the way out that is still free',()=>{
   expect([freeOutcome('condition',[]),freeOutcome('condition',['true']),freeOutcome('condition',['false','true']),freeOutcome('step',['next']),freeOutcome('choice',['a']),freeOutcome('end',[])]).toEqual(['true','false','unknown','next','',undefined]);

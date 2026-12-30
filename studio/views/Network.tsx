@@ -12,7 +12,7 @@ type Props={
   onMove:(key:string,point:Point)=>void,onConnect:(from:SceneNode,to?:SceneNode)=>void,children?:ReactNode
 };
 const typing=(target:EventTarget|null)=>target instanceof HTMLElement&&
-  !!target.closest('input,textarea,select,[contenteditable=true],dialog');
+  !!target.closest('input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog');
 
 export function Network({model,layout,camera,connecting,still,manual,onPeek,onSelect,onOpen,onMenu,onMove,onConnect,children}:Props){
   const surface=useRef<HTMLDivElement>(null);

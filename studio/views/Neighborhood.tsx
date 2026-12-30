@@ -277,7 +277,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   useEffect(()=>{
     function shortcut(event:globalThis.KeyboardEvent){
       if(event.metaKey||event.ctrlKey||event.altKey||event.repeat||
-        (event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable=true],dialog,.lk-menu'))return;
+        (event.target as HTMLElement).closest?.('input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog,.lk-menu'))return;
       if(event.code==='KeyV')setConnecting(false);
       if(event.code==='KeyC'&&editable)setConnecting(true);
     }
@@ -365,7 +365,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
         onCloseAutoFocus={e=>{
           e.preventDefault();
           // An action may already have opened a field to type in.
-          if(!document.activeElement?.closest('input,textarea,[contenteditable=true]'))menu.trigger.focus({preventScroll:true});
+          if(!document.activeElement?.closest('input,textarea,[contenteditable]:not([contenteditable=false])'))menu.trigger.focus({preventScroll:true});
         }} onKeyDown={event=>{
           const buttons=[...event.currentTarget.querySelectorAll('button')];
           const i=buttons.indexOf(document.activeElement as HTMLButtonElement);

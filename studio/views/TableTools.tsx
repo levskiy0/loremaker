@@ -98,7 +98,7 @@ export function Grip({table,index,label,width,focusable=true,keep}:{table:RefObj
 }
 export const actionsWidth=84;
 
-const typing=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input,textarea,[contenteditable=true]');
+const typing=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input,textarea,[contenteditable]:not([contenteditable=false])');
 // The right or the middle button moves the sheet, like on the board. Without
 // movement the right button opens the menu of the row under it.
 export function useSheetDrag(area:RefObject<HTMLElement|null>,menu:(target:Element,at:{x:number,y:number})=>void){

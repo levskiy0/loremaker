@@ -28,7 +28,7 @@ export async function studio({host,root,home,profile,cacheDir,grant,workspace}:O
     if (host==='electron') {
       app=await _electron.launch({
         args:[resolve('test/ui/home-electron.cjs'),'--user-data-dir='+profile,...(home?[]:['--project',root])],
-        env:{...process.env,LORE_TEST_PROFILE:profile,LORE_STATE_DIR:join(sandbox,'state')}
+        env:{...process.env,LORE_TEST_PROFILE:profile,LORE_STATE_DIR:process.env.LORE_STATE_DIR??join(sandbox,'state')}
       });
       shutdown=async()=>{
         errors.push(...await app!.evaluate(()=>{

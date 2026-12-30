@@ -95,7 +95,9 @@ test('the name is typed in the heading itself, which keeps its place, size and l
   for(const [view,next] of [['Graph','Mara of the salt port'],['Wiki','Mara']]){
     await page.getByRole('button',{name:view,exact:true}).click();
     const look=()=>name.evaluate(node=>{const {x,y,height}=node.getBoundingClientRect(),{font,letterSpacing}=getComputedStyle(node);return [x,y,height,font,letterSpacing].join()});
-    const before=await look();
+    // The panel may still be arriving. Measure once it rests.
+    let before='';
+    await expect.poll(async()=>{const last=before;before=await look();return before===last}).toBe(true);
     await name.click();
     await expect(name).toBeFocused();
     expect(await look()).toBe(before);
@@ -113,6 +115,21 @@ test('the name is typed in the heading itself, which keeps its place, size and l
   await page.keyboard.press('Enter');
   await expect(name).toHaveText('Mara');
   expect((await stored(root,hero)).name).toBe('Mara');
+});
+
+test('keys typed into a name are letters, never commands',async({fixture:{page,root}})=>{
+  const hero=make('entity','mara',{name:'Mara',category:'people'});
+  await put(root,[make('category','people',{name:'People'}),hero]);
+  await page.getByRole('treeitem',{name:'Mara'}).click();
+  const name=page.getByLabel('Entity name',{exact:true}),connect=page.getByRole('button',{name:'Connect',exact:true});
+  await name.click();await page.keyboard.press('ControlOrMeta+a');
+  // On a board "/" opens search, C starts a link and Space drags the board.
+  await page.keyboard.type('c / v');
+  await expect(name).toBeFocused();
+  await expect(page.getByRole('combobox',{name:'Search records and commands'})).toHaveCount(0);
+  await expect(connect).toHaveAttribute('aria-pressed','false');
+  await page.keyboard.press('Enter');
+  await expect.poll(async()=>(await stored(root,hero)).name).toBe('c / v');
 });
 
 test('the table names the unit next to the number and drops it while the cell is typed',async({fixture:{page,root}})=>{
