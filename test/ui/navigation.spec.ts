@@ -1,5 +1,14 @@
 import {test,expect,find,openRecords,rename,visit} from './session';
 import type {Locator,Page} from 'playwright/test';
+import {readdir,readFile} from 'node:fs/promises';
+import {join} from 'node:path';
+const {parseDoc}=require('../../core/v2/document.cjs');
+
+type Doc=Record<string,any>;
+async function records(root:string):Promise<Doc[]>{
+  const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md')&&!/(^|\/)\./.test(file));
+  return Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))));
+}
 
 const side=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
 const node=(page:Page,name:string)=>side(page).getByRole('treeitem',{name,exact:true});
@@ -49,6 +58,56 @@ test('hiding a folder takes its records off the graph and one click brings them 
   await expect(side(page)).toContainText('1 category hidden on the graph');
   await side(page).getByRole('button',{name:'Show all'}).click();
   await expect(place).toBeVisible();
+});
+
+test('the graph shows one category with the records linked to it',async({example})=>{
+  const {page,root}=await example('sea-of-glass');
+  // What the files say is the measure, also for records past the first page.
+  const docs=await records(root),by=(name:string)=>docs.filter(doc=>doc.category===docs.find(item=>item.kind==='category'&&item.name===name)!.id);
+  const touching=(one:Doc[],other:Doc[])=>one.filter(a=>other.some(b=>[[a,b],[b,a]].some(([from,to])=>
+    from.parent===to.id||(from.relations??[]).some((edge:Doc)=>edge.target.id===to.id))));
+  const places=by('Места'),guilds=by('Фракции'),tied=touching(guilds,places);
+  expect(tied.length).toBeGreaterThan(0);expect(tied.length).toBeLessThan(guilds.length);
+  const board=page.getByRole('region',{name:'Neighborhood'}),count=(n:number)=>expect(board).toHaveAttribute('data-nodes',String(n));
+  const run=async(row:string,command:string)=>{
+    await node(page,row).hover();
+    await side(page).getByRole('button',{name:'Actions for '+row,exact:true}).click();
+    await page.getByRole('menuitem',{name:command}).click();
+  };
+  await run('Места','Show only this on the graph');
+  await count(places.length);
+  await expect(side(page)).toContainText('Only Места on the graph');
+  await expect(page.getByRole('button',{name:'Next page'})).toHaveCount(0);
+
+  await run('Фракции','Add only its linked records');
+  await count(places.length+tied.length);
+  // A record of the added category without a link stays away.
+  const stray=guilds.find(doc=>!tied.includes(doc))!;
+  await expect(board.locator('[data-entity="'+tied[0].id+'"]')).toHaveCount(1);
+  await expect(board.locator('[data-entity="'+stray.id+'"]')).toHaveCount(0);
+
+  const rest=touching(docs.filter(doc=>doc.kind==='entity'&&!places.includes(doc)),places);
+  const links=side(page).getByRole('switch',{name:'With linked records'});
+  await expect(links).toBeChecked();
+  await links.click();
+  await count(places.length);
+  await links.click();
+  await count(places.length+rest.length);
+  await run('Фракции','Hide on the graph');
+  await count(places.length+rest.length-tied.length);
+
+  // Without the panel the board has the same choice in its own filter.
+  await side(page).getByRole('button',{name:'Hide structure'}).click();
+  await page.getByRole('button',{name:'Graph scope'}).click();
+  const link=page.getByRole('list',{name:'Categories on the board'}).getByRole('button',{name:'Only linked records of Фракции'});
+  await expect(link).toHaveAttribute('aria-pressed','false');
+  await link.click();
+  await expect(link).toHaveAttribute('aria-pressed','true');
+  await count(places.length+rest.length);
+  await page.getByRole('button',{name:'Show all'}).click();
+  await expect(page.getByRole('switch',{name:'With linked records of other categories'})).toHaveCount(0);
+  // Everything together is read in pages again.
+  await expect(page.getByRole('button',{name:'Next page'})).toBeVisible();
 });
 
 test('one dialog finds records, browses a category and runs commands from the keyboard',async({example})=>{

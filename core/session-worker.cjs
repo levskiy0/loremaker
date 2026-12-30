@@ -18,7 +18,7 @@ const planning = require('./planning/tasks.cjs');
 const proposals = require('./planning/proposals.cjs');
 const { search } = require('./search/lexical.cjs');
 const { context } = require('./search/evidence.cjs');
-const { neighbors, impact, links } = require('./query/graph.cjs');
+const { neighbors, impact, links, around } = require('./query/graph.cjs');
 const { schemaWindow } = require('./query/schema-graph.cjs');
 const { assetReads } = require('./assets/library.cjs');
 const { sheetReads } = require('./workspace/sheets.cjs');
@@ -157,6 +157,7 @@ function read({ type, relay, ...params }) {
     case 'version': return documentVersion(index, scope, params.ref);
     case 'rowLinks': return rowLinks(index, scope, params.parents);
     case 'links': return links(index, scope, params.ids);
+    case 'around': return around(index, scope, params);
     case 'locateChild': {
       const { ref, ...options } = params;
       return locateChild(index, scope, ref, options);

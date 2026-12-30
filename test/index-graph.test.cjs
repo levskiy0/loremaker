@@ -8,7 +8,7 @@ const { buildIndex } = require('../core/index/worker.cjs');
 const { openIndex } = require('../core/index/store.cjs');
 const { compileScope } = require('../core/query/access.cjs');
 const { payloads } = require('../core/query/cache.cjs');
-const { neighbors, impact, links } = require('../core/query/graph.cjs');
+const { neighbors, impact, links, around } = require('../core/query/graph.cjs');
 
 const ref = id => ({ project: 'shop', id });
 const edge = (id, target, weight = 3) => ({ id, type: 'uses', weight, target: ref(target) });
@@ -144,6 +144,50 @@ test('links join only the listed records and expose nothing beyond the grant', a
   for (const bad of [undefined, 'a', [1], Array.from({ length: 201 }, (_, i) => 'n' + i)]) {
     assert.throws(() => links(index, scope, bad), { code: 'INVALID_QUERY' });
   }
+});
+
+test('a board of chosen categories brings only the linked records of others', async t => {
+  const place = (id, relations, fields) => item(id, relations, { category: 'places', ...fields });
+  const { index, scope } = await fixture(t, [
+    { kind: 'category', id: 'places' }, { kind: 'category', id: 'ores' }, { kind: 'category', id: 'people' },
+    place('mine', [edge('gives', 'iron')]), place('port'), place('cellar', [], { audiences: ['internal'] }),
+    item('iron', [], { category: 'ores' }), item('gold', [edge('found', 'port')], { category: 'ores' }),
+    item('tin', [edge('alloy', 'iron')], { category: 'ores' }), item('silver', [edge('stored', 'cellar')], { category: 'ores' }),
+    item('smith', [edge('lives', 'port')], { category: 'people' }), item('guard', [], { category: 'people', parent: 'mine' })
+  ]);
+  const board = (categories, linked = [], rights) => around(index, { ...scope, ...rights }, { categories, linked });
+  const seen = (...args) => ids(board(...args)).sort();
+  assert.deepEqual(seen(['places']), ['cellar', 'mine', 'port']);
+  // Both directions count. A link of a link does not.
+  assert.deepEqual(seen(['places'], ['ores']), ['cellar', 'gold', 'iron', 'mine', 'port', 'silver']);
+  assert.deepEqual(seen(['places'], ['people']), ['cellar', 'guard', 'mine', 'port', 'smith']);
+  // A category that is shown whole does not shrink to its linked records.
+  assert.deepEqual(seen(['ores'], ['ores']), ['gold', 'iron', 'silver', 'tin']);
+  assert.deepEqual(seen([], ['ores']), []);
+  const whole = board(['places'], ['ores']);
+  assert.deepEqual([whole.revision, whole.complete, whole.next, whole.edges], [index.revision, true, null, []]);
+  assert.equal(whole.nodes.find(node => node.ref.id === 'iron').category, 'ores');
+
+  // What a reader cannot open neither shows nor explains another record.
+  const reader = { audiences: ['public'] };
+  assert.deepEqual(seen(['places'], ['ores'], reader), ['gold', 'iron', 'mine', 'port']);
+  assert.deepEqual(seen(['places'], ['ores'], { allowedCategories: ['places'] }), ['cellar', 'mine', 'port']);
+  assert.deepEqual(seen(['places'], ['ores'], { allowedFields: ['name'] }), []);
+  assert.deepEqual(seen(['places'], ['ores', 'people'], { allowedFields: ['name', 'category'] }), ['cellar', 'mine', 'port']);
+  for (const bad of [undefined, {}, { categories: 'places' }, { categories: [1] }, { categories: [], linked: Array.from({ length: 201 }, (_, i) => 'c' + i) }]) {
+    assert.throws(() => around(index, scope, bad), { code: 'INVALID_QUERY' });
+  }
+});
+
+test('a board of chosen categories stops at two hundred records and says so', async t => {
+  const many = count => Array.from({ length: count }, (_, i) => item('n' + i, i ? [] : [edge('far', 'ore')], { order: i }));
+  const { index, scope, publish } = await fixture(t, [{ kind: 'category', id: 'ores' }, item('ore', [], { category: 'ores' }), ...many(199)]);
+  const read = () => around(index, scope, { categories: ['items'], linked: ['ores'] });
+  assert.deepEqual([read().nodes.length, read().complete], [200, true]);
+  await publish(item('n199'));
+  assert.deepEqual([read().nodes.length, read().complete, ids(read()).includes('ore')], [200, false, false]);
+  await publish(item('n200'));
+  assert.deepEqual([read().nodes.length, read().complete], [200, false]);
 });
 
 test('links report a partial result at the edge budget', async t => {

@@ -17,6 +17,29 @@ let coldOnly = false;
 const error = code => Object.assign(new Error(code), { code });
 const idle = 60000;
 
+// Whether anything in the project was written since a given moment. Only
+// asked after a failed build, so an ordinary opening never walks the tree.
+async function writtenSince(root, since) {
+  const folders = [root];
+  for (const folder of folders) {
+    try {
+      // The writer lock of the build itself comes and goes in the root.
+      if (folder !== root && (await fs.promises.stat(folder)).ctimeMs > since) return true;
+      for (const entry of await fs.promises.readdir(folder, { withFileTypes: true })) {
+        const file = path.join(folder, entry.name);
+        if (entry.name.startsWith('.')) continue;
+        if (entry.isDirectory()) folders.push(file);
+        else if (entry.isFile() && (await fs.promises.stat(file)).ctimeMs > since) return true;
+      }
+    } catch (error) {
+      // Gone between two steps, which is a change as well.
+      if (error.code === 'ENOENT') return true;
+      throw error;
+    }
+  }
+  return false;
+}
+
 // One message in flight. Keep queued work on the host so cancellation
 // drops superseded queries before serialization and IPC buffer allocation.
 function channel(data, editor, onCorrupt) {
@@ -252,10 +275,13 @@ function pool({ identify, ...data }, firstMember) {
       // A clone, a copy or an agent can still be writing files. The build that
       // saw them move is thrown away, and the next one waits a little longer.
       for (let attempt = 1; ; attempt++) {
+        const began = Date.now();
         result = await buildIndex(root, cacheDir, controller.signal, progress, { manifestHash });
         const moved = !result.complete && result.diagnostics?.some(issue => issue.code === 'CONFLICT');
-        if (!moved || attempt === 8 || closing || controller.signal.aborted) break;
-        await delay(100 * attempt);
+        if (result.complete || attempt === 20 || closing || controller.signal.aborted) break;
+        // Files that do not fit together yet may only be waiting for the rest.
+        if (!moved && !await writtenSince(root, began - 1500)) break;
+        await delay(Math.min(100 * attempt, 1000));
         if (closing || controller.signal.aborted) break;
         // The manifest itself may be what moved. The next build expects the
         // new one, as long as it is still the project this session was granted.

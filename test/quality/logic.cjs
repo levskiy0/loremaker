@@ -24,6 +24,7 @@ const targets = [
   { file: 'studio/entities/documents.ts', run: vitest('documents.test.ts'), floor: 75 },
   { file: 'studio/kit/layered.ts', run: vitest('layered.test.ts'), floor: 60 },
   { file: 'studio/views/Projection.ts', run: vitest('projection.test.tsx'), floor: 70 },
+  { file: 'studio/views/visibility.ts', run: vitest('visibility.test.ts'), floor: 85 },
   { file: 'studio/views/scheduleModel.ts', run: vitest('schedule.test.ts'), floor: 70 },
   { file: 'studio/ops/widgets.ts', run: vitest('widgets.test.ts'), floor: 80 },
   { file: 'studio/presentations/model.ts', run: vitest('presentations.test.tsx'), floor: 75 },

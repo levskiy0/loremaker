@@ -1,7 +1,7 @@
 const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
 const { readScope, continuation, fail, usageVisible } = require('./access.cjs');
-const { summaries } = require('./page.cjs');
+const { summaries, candidates } = require('./page.cjs');
 const { canReadDefinitions } = require('./definitions.cjs');
 
 const id = z.string().refine(isId);
@@ -365,4 +365,48 @@ function links(index, scope, input) {
   }, null, 'graph');
 }
 
-module.exports = { neighbors, impact, links };
+// A board of whole categories, with the records of other categories only where
+// they touch one of these. Its links are asked for like those of any board.
+const chosen = z.strictObject({ categories: z.array(id).max(200), linked: z.array(id).max(200).default([]) });
+function around(index, scope, input) {
+  const parsed = chosen.safeParse(input);
+  if (!parsed.success) fail('INVALID_QUERY');
+  const { categories, linked } = parsed.data;
+  return readScope(index, scope, context => {
+    const { grant, revision } = context;
+    const w = { revision, nodes: [], edges: [], complete: true, next: null };
+    if (!grant.field('category')) return w;
+    const summary = summaries(context), found = new Set();
+    let bytes = 0;
+    function add(id) {
+      if (found.has(id)) return true;
+      const node = summary(id);
+      bytes += size(node);
+      if (found.size === 200 || bytes > maxBytes) return w.complete = false;
+      found.add(id);
+      w.nodes.push(node);
+      return true;
+    }
+    for (const category of new Set(categories)) {
+      if (!grant.category(category)) continue;
+      for (const row of candidates(context, { category })) if (!add(row.id)) return w;
+    }
+    const wanted = new Set(linked);
+    if (!wanted.size) return w;
+    const { rows } = adjacency(context, { minWeight: 1, direction: 'both', includeContainment: true }, { visits: 0 });
+    try {
+      for (const node of [...found]) {
+        for (const { family, source, target } of rows(node, null, false)) {
+          const other = family && context.entity(source === node ? target : source);
+          if (other && wanted.has(other.category) && !add(other.id)) return w;
+        }
+      }
+    } catch (error) {
+      if (error !== visitLimit) throw error;
+      w.complete = false;
+    }
+    return w;
+  }, null, 'graph');
+}
+
+module.exports = { neighbors, impact, links, around };

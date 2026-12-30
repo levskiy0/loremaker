@@ -1569,6 +1569,31 @@ test('compact category fields supply expanded member defaults even when all rows
   assert.deepEqual(item.values.one.value,{score:8});
 });
 
+test('a project that is still being written opens once its files fit together', async t => {
+  // A record arrives before its category, and another one is only half there.
+  const f = fixture(t, [doc('category', 'items', { name: 'Items' }), doc('entity', 'early', { category: 'late' })]);
+  const half = path.join(f.root, 'categories/items/objects/half.md');
+  fs.mkdirSync(path.dirname(half), { recursive: true });
+  fs.writeFileSync(half, '---\nlore: 2\nkind: ent');
+  const session = await f.open(), opened = session.ready();
+  await delay(700);
+  f.write(doc('category', 'late', { name: 'Late' }));
+  f.write(doc('entity', 'half', { category: 'items' }));
+  await opened;
+  const { items } = await session.query({ type: 'page' });
+  assert.deepEqual(items.map(item => item.ref.id).sort(), ['early', 'half']);
+  await session.close();
+
+  // Files at rest are not coming. The mistake is named without a long wait.
+  fs.rmSync(f.cacheDir, { recursive: true, force: true });
+  fs.writeFileSync(half, '---\nlore: 2\nkind: ent');
+  await delay(1600);
+  const broken = await f.open(), started = Date.now();
+  await assert.rejects(broken.ready());
+  assert.ok(Date.now() - started < 1500);
+  assert.equal((await broken.query({ type: 'manifest' })).diagnostics[0].code, 'UNCLOSED_HEADER');
+});
+
 test('a manifest edited while the project opens is read again, and a replaced project is refused', async t => {
   const f = fixture(t, [doc('category', 'items', { name: 'Items' })]);
   const manifest = path.join(f.root, 'project.md');

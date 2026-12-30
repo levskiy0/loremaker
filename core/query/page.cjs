@@ -310,4 +310,4 @@ function section(index, scope, ref, offset = 0, relay) {
   }, cursor);
 }
 
-module.exports = { page, folders, section, summaries, locateChild, rowLinks };
+module.exports = { page, folders, section, summaries, candidates, locateChild, rowLinks };

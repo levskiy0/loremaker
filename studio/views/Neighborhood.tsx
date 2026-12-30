@@ -9,7 +9,7 @@ import type {Graph,Summary} from '../host';
 import {categoryOf,nodeSize,useGraph} from './ViewEditor';
 import {project as projectScene,type Anchor,type ScenePlacement} from './Projection';
 import {defaults,setPreferences,usePreferences} from './preferences';
-import {setHidden,useHidden} from './visibility';
+import {everything,setFilter,shownAs,useFilter,type Filter} from './visibility';
 import {CategoryFilter} from './CategoryFilter';
 import {RadioGroup} from '../kit/Inputs';
 import {Rows,rowHeight,type Port} from './Rows';
@@ -17,7 +17,7 @@ import {layoutOf} from '../presentations/model';
 import {ruleFor,type Placement,type View} from './registry';
 import {sameRef,type RowWindow} from './anchors';
 import {hasPicture,tint} from '../entities/Picture';
-import {useFaces,useRequest,useWindow,useWorkspace,type Point} from '../entities/data';
+import {passing,useFaces,useRequest,useWindow,useWorkspace,type Point} from '../entities/data';
 import type {Camera,Input,Layout} from './layout';
 import {Network,type Menu} from './Network';
 import type {Model,SceneEdge,SceneNode} from './Scene';
@@ -64,7 +64,10 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const [depth,setDepth]=useState<1|2|3>(2);
   const look=usePreferences(),showWeak=look.weak||!!page;
   const [connecting,setConnecting]=useState(false);
-  const filtered=useHidden(project),hidden=page?[]:filtered,change=(ids:string[])=>setHidden(project,ids);
+  const wanted=useFilter(project),asked=page?everything:wanted,change=(filter:Filter)=>setFilter(project,filter);
+  // A few chosen categories are read whole, not just from the page at hand.
+  const few=asked.only&&(asked.only.length?{type:'around' as const,categories:asked.only.slice(0,200),linked:asked.linked.slice(0,200)}:undefined);
+  const scoped=useRequest(few),scoping=!!few&&!scoped?.data&&(!scoped?.error||passing(scoped.error));
   const [menu,setMenu]=useState<Menu>();
   const [peek,setPeek]=useState<string>();
   const draft=selection?drafts.read({project,id:selection}):undefined;
@@ -84,9 +87,11 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const all=new Map<string,Summary>();
   // Reserve room for saved occurrences without reordering entities
   // already in this neighborhood. Auto-layout depends on that order.
-  const reserved=new Set(placedItems.map(item=>item.ref.id));
+  const reserved=new Set(asked.only?[]:placedItems.map(item=>item.ref.id));
   // Choosing a node adds its surroundings and takes nothing off the board.
-  for(const item of [...page?[]:records,...near,...placedItems]){
+  const loaded=[...page?[]:records,...near,...placedItems];
+  // The record being read never disappears.
+  for(const item of asked.only?[...loaded.filter(item=>item.ref.id===selection),...scoped?.data?.nodes??[]]:loaded){
     const id=item.ref.id;
     if(all.has(id)||id===project)continue;
     if(reserved.delete(id)||all.size+reserved.size<200)all.set(id,item);
@@ -96,15 +101,16 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const joined=useRequest(ids.length>1?{type:'links',ids}:undefined);
   // Follow-up requests depend on the new IDs. Keep the last whole picture for
   // the same reader until they arrive, so the board never blinks or restarts.
-  const pending=!page&&!!ref.id&&!graph.data&&!graph.error||placed.length>0&&!extra||placed.length>100&&!rest||loading||ids.length>1&&!joined;
+  const pending=scoping||!page&&!!ref.id&&!graph.data&&!graph.error||placed.length>0&&!extra||placed.length>100&&!rest||loading||ids.length>1&&!joined;
   const stamp=project+'/'+(page?.id??'')+'/'+editable+'/'+readerVersion;
-  const held=useRef<{stamp:string,base:string,all:Map<string,Summary>,faces:typeof fresh,edges?:Graph['edges']}>(undefined);
+  const held=useRef<{stamp:string,base:string,all:Map<string,Summary>,filter:Filter,faces:typeof fresh,edges?:Graph['edges']}>(undefined);
   const keep=pending&&held.current?.stamp===stamp&&(held.current.base===base||records.length>0);
-  if(!keep)held.current={stamp,base,all,faces:fresh,edges:joined?.data?.edges};
+  if(!keep)held.current={stamp,base,all,filter:asked,faces:fresh,edges:joined?.data?.edges};
   const {all:shown,faces,edges:links}=held.current!;
+  const filter=scoping?held.current!.filter:asked,off=(item:Summary)=>shownAs(filter,item.category??'')==='off';
   const categories=new Map<string,string>();
   for(const item of shown.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??(editable?'…':'Category'));
-  const passes=(item:Summary)=>!hidden.includes(item.category??'')||item.ref.id===selection;
+  const passes=(item:Summary)=>item.ref.id===selection||!off(item)&&(shownAs(filter,item.category??'')==='all'||shown.has(item.ref.id));
   const items=[...shown.values()].filter(passes).map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
   const outside:Summary[]=foreign.map((ref,i)=>{const found=labelsOf?.[i];return {ref,name:found?.state==='ready'?found.name:'Linked record'}});
   const window=page?undefined:graph.data;
@@ -191,7 +197,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
       count:frames.has(node.key)?frames.get(node.key)?.total??undefined:children.get(id)??0,
       round:size.round,width:size.width,height:size.height,r,compact:size.compact,dot,
       fixed:!page&&node.x!==undefined&&node.y!==undefined,focus:lead,near:close,trail:past.has(id)&&node.key!==selected,
-      exception:hidden.includes(item.category??''),rank:ranks.get(node.key)!,
+      exception:off(item),rank:ranks.get(node.key)!,
       mounted:table?<Rows parent={item.ref} client={client} onSelect={onSelect} ports={counts.get(node.id)}
         name={item.name??undefined} columns={ruleFor(settings.view,categoryOf(item,face))?.columns??layoutOf(face).columns}
         collapsed={node.collapsed??appearance.children.name==='collapsed'}
@@ -287,7 +293,14 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     document.addEventListener('keydown',escape,true);
     return ()=>{document.removeEventListener('keydown',shortcut);document.removeEventListener('keydown',escape,true)};
   },[editable,connecting]);
-  const chosen=[...categories.keys()].filter(id=>!hidden.includes(id)).length;
+  const chosen=asked.only?asked.only.length:[...categories.keys()].filter(id=>shownAs(asked,id)==='all').length;
+  // Asking for a few categories is asking to see them, wherever the camera was.
+  const framed=useRef(asked);
+  useEffect(()=>{
+    if(framed.current===asked)return;
+    framed.current=asked;
+    if(asked.only)camera.set({touched:false});
+  },[asked,camera]);
   const drop=page&&editable?{
     onDragOver:(event:React.DragEvent)=>{if(event.dataTransfer.types.includes(dragType)){event.preventDefault();event.dataTransfer.dropEffect='copy'}},
     onDrop:(event:React.DragEvent)=>{
@@ -303,9 +316,9 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
       {editable&&<TooltipButton label={page?'Add records':'Create entity'} onClick={()=>page?page.onAdd():create()}><Plus size={19}/></TooltipButton>}
       <i/>
       {!page&&!manual&&<TooltipButton label="Arrange automatically" onClick={reset}><WandSparkles size={17}/></TooltipButton>}
-      {!page&&<><Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{chosen<categories.size&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
+      {!page&&<><Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{(asked.only||chosen<categories.size)&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
-          <CategoryFilter items={[...shown.values()]} names={categories} hidden={hidden} change={change} onSelect={onSelect}
+          <CategoryFilter items={[...shown.values()]} names={categories} filter={asked} change={change} onSelect={onSelect}
             colorOf={id=>nodes.find(node=>node.item===id)?.color??tint(id)}/>
         </Popover.Content></Popover.Portal>
       </Popover.Root>
@@ -346,10 +359,11 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
         else if(selection&&!draft)onSelect();
       }}
       onConnect={(from,to)=>{setConnecting(false);addRelation(from.id,from.key,to?.id)}}/>
-    {!visible.length&&!page&&<Button className="la-clear" variant="secondary" onClick={()=>change([])}>Clear category filters</Button>}
+    {!visible.length&&!page&&!pending&&<Button className="la-clear" variant="secondary" onClick={()=>change(everything)}>Clear category filters</Button>}
     <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
       {rowLinks&&!rowLinks.complete&&<small>Partial row links</small>}
-      {graph.next&&<Button onClick={graph.next}>More neighbors</Button>}
+      {asked.only&&scoped?.data&&!scoped.data.complete&&<small>Only the first {scoped.data.nodes.length} records fit</small>}
+      {graph.next&&!asked.only&&<Button onClick={graph.next}>More neighbors</Button>}
     </div>
     <div className="la-zoom">
       <TooltipButton label="Zoom out" onClick={()=>zoom(-.15)}><Minus size={15}/></TooltipButton>
