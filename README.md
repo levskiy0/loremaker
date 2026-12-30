@@ -92,7 +92,7 @@ The [tour](docs/example-tour.md) walks through each one in a few clicks. Home cr
 - [Market Database](examples/market/): a shop database with tables, keys, rules, migrations and a schema board.
 - [Northlight Studio](examples/northlight/): a five-person company with staffing, invoices, payroll, a ledger and a dashboard with decisions.
 - [Ferry Booking](examples/ferry/): a small product with services, an API, a database, screens and a pipeline.
-- [Purchase approval](examples/market/) and [Sea of glass](examples/sea-of-glass/) are projects of the first format, in Russian. They stay here to prove that older folders still open.
+- [Purchase approval](examples/approval/) and [Sea of glass](examples/sea-of-glass/) are projects of the first format, in Russian. They stay here to prove that older folders still open.
 
 ## Design notes
 
