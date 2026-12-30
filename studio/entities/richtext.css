@@ -47,9 +47,6 @@
 .lrt-error{margin-top:8px}
 .lrt-error span{display:flex;gap:6px;margin-top:6px}
 
-.la-prose nav{display:flex;flex-wrap:wrap;gap:4px 6px;margin:2px 0 18px -9px}
-.la-prose nav a{padding:3px 9px;border-radius:6px;font-size:13px;line-height:20px;color:var(--lk-muted);text-decoration:none}
-.la-prose nav a:hover{background:var(--lk-hover);color:var(--lk-text)}
 
 .lrt-insert{z-index:30}
 .lrt-insert>div{position:relative}

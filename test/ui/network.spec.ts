@@ -81,14 +81,18 @@ test('drag then navigate during layout',async({fixture:{page,root}})=>{
   // The path travelled so far stays visible but muted.
   await expect(button(page,'Node 2')).toHaveAttribute('data-trail','true');
   await expect(button(page,'Node 3')).not.toHaveAttribute('data-trail','true');
-  const cameraBefore=(await read(page)).camera;
+  // The board first brings the chosen node into view.
+  let cameraBefore='';
+  await expect.poll(async()=>{const old=cameraBefore;cameraBefore=(await read(page)).camera;return old===cameraBefore},{intervals:[200]}).toBe(true);
   await button(page,'Node 0').click();
   await button(page,'Zoom out').click();
   await button(page,'Zoom out').click();
   expect((await read(page)).camera).not.toBe(cameraBefore);
   await button(page,'Back').click();
   await expect(button(page,'Node 3')).toHaveAttribute('aria-pressed','true');
-  await expect.poll(async()=>(await read(page)).camera).toBe(cameraBefore);
+  // The view stays: nothing pulls it towards the chosen node a moment later.
+  await page.waitForTimeout(400);
+  expect((await read(page)).camera).toBe(cameraBefore);
   for(const line of await page.locator('.la-edges [data-edge-id]').all()){
     await expect(line.locator('line')).toHaveCount(1);
     await expect(line.locator('path')).toHaveCount(0);

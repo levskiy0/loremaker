@@ -152,6 +152,12 @@ export async function openSchema(page:Page){
 // asked the target whether it takes the drop.
 export async function drag(page:Page,from:Locator,to:Locator){
   await from.scrollIntoViewIfNeeded();
+  // Aim like a person: only once the page has stopped moving.
+  for(let last='',left=40;left--;){
+    const now=JSON.stringify([await from.boundingBox(),await to.boundingBox()]);
+    if(now===last)break;
+    last=now;await page.waitForTimeout(80);
+  }
   const start=(await from.boundingBox())!,end=(await to.boundingBox())!;
   const middle=(box:typeof start)=>[box.x+box.width/2,box.y+box.height/2] as const,[x,y]=middle(start),[left,top]=middle(end);
   await page.mouse.move(x,y);await page.mouse.down();

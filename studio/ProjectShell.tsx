@@ -121,6 +121,17 @@ export function ProjectShell({client}:{client:SessionClient}){
   const {desktop}=client;
   const name=manifest?.title??'Project';
   const editable=!!manifest?.complete && !manifest.stale && manifest.editable===true && !error;
+  // Every save is checked for a blink. Only a check that drags on is worth a line that moves the page.
+  const checking=!!manifest?.stale,[waiting,wait]=useState(false);
+  useEffect(()=>{
+    if(!checking)return wait(false);
+    const timer=setTimeout(()=>wait(true),900);
+    return ()=>clearTimeout(timer);
+  },[checking]);
+  const allowed=useRef(false);
+  const passing=checking||!!manifest&&!manifest.complete;
+  if(!passing)allowed.current=editable;
+  const creates=editable||passing&&!waiting&&!error&&allowed.current;
   const trigger=useRef<HTMLButtonElement>(null);
   const [readerVersion,invalidateReader]=useState(0);
   const board=useEditing(client,manifest,editable,setNotice,records?.revision);
@@ -317,10 +328,10 @@ export function ProjectShell({client}:{client:SessionClient}){
                 <Button className="ls-find" aria-label="Search and commands" title="Search and commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
                   onClick={()=>setCommands(true)}><Search size={15}/><span>Search</span><kbd>⌘K</kbd></Button>
               {!!draftCommands.length&&manifest?.editable&&<Menu label="Drafts" commands={draftCommands}/>}
-              {editable&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
+              {creates&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
             </div>
           </header>
-          {manifest?.stale&&<Feedback state="Stale">Checking for changes. Editing is paused.</Feedback>}
+          {waiting&&<Feedback state="Stale">Checking for changes. Editing is paused.</Feedback>}
           {failed?<div className="ls-empty">
             <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
             <Button variant="secondary" onClick={()=>reload(n=>n+1)}>Retry</Button>

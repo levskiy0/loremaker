@@ -125,7 +125,7 @@ test('category creation survives repeat submit and keeps a stable ID for Unicode
   await name.fill('Щука и 青');
   await name.press('Enter');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('status')).toContainText('Щука и 青');
+  await expect(page.getByRole('status').filter({hasText:'Щука и 青'})).toBeVisible();
   const files=await fixture.markdownFiles();
   expect(files).toHaveLength(2);
   const path=files.find(file=>file.endsWith('/category.md'))!;

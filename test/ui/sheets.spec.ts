@@ -5,9 +5,17 @@ import {join} from 'node:path';
 const {parseDoc}=require('../../core/v2/document.cjs');
 
 async function documents(root:string,kind:string){
-  const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md'));
-  const docs=await Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))));
-  return docs.filter(doc=>doc.kind===kind);
+  const read=async()=>{
+    const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md'));
+    return (await Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))))).filter(doc=>doc.kind===kind);
+  };
+  // A save swaps files. Two equal answers in a row are the saved state.
+  for(let last=await read().catch(()=>undefined),left=40;;left--){
+    await new Promise(done=>setTimeout(done,30));
+    const next=await read().catch(()=>undefined);
+    if(next&&last?.length===next.length||!left)return next??[];
+    last=next;
+  }
 }
 const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
 async function addPage(page:Page,kind:string){

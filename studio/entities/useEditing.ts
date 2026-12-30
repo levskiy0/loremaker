@@ -123,7 +123,9 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(current&&!modified(current)&&last.position.selection!==selection)drafts.drop(current.ref);
     const previous=document.activeElement;
     setHistory(history.slice(0,-1));move(last.position);setError('');
-    if(last.position.view==='Graph')camera.set(last.camera);
+    if(last.position.view==='Graph'){
+      if(last.position.selection!==selection||view!=='Graph')camera.restore(last.camera);else camera.set(last.camera);
+    }
     requestAnimationFrame(()=>{
       // A faster follow-up action may already have opened a new menu.
       if(document.activeElement!==document.body&&document.activeElement!==previous)return;

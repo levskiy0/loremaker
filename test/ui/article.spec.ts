@@ -1,4 +1,4 @@
-import {test,expect,stored,type Page} from './session';
+import {test,expect,stored,visit,type Page} from './session';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 const {formatDoc,pathFor}=require('../../core/v2/document.cjs');
@@ -96,4 +96,35 @@ test('text the editor cannot keep opens as its source and is saved exactly',asyn
   await expect(description(page)).toHaveText('Glass.');
   await expect.poll(()=>saved()).toBe(body+' more');
   expect(await saved('reef')).toBe('Glass.');
+});
+
+test('a text keeps its place when the editor takes over from the plain one',async({example})=>{
+  const {page}=await example('sea-of-glass');
+  // The plain text is drawn first and the editor replaces it a moment later.
+  for(const view of ['Graph','Wiki'] as const){
+    await page.reload();
+    await expect(page.locator('.ls-shell')).toBeVisible();
+    await page.evaluate(()=>{
+      const seen:Record<string,string[]>={};
+      (window as any).places=()=>seen;
+      const look=()=>{
+        for(const node of document.querySelectorAll('.ld-reading,.lrt-text')){
+          const first=node.querySelector('p')?.getBoundingClientRect(),all=node.getBoundingClientRect();
+          const next=(node.closest('.le-intro')??node).nextElementSibling?.getBoundingClientRect();
+          if(!first||!all.height)continue;
+          const place=[first.left,first.top-(node.parentElement!.getBoundingClientRect().top),first.width,first.height,next?next.top-node.parentElement!.getBoundingClientRect().top:0].map(Math.round).join();
+          const list=seen[document.querySelector('.ls-shell')!.getAttribute('data-view')!]??=[];
+          const row=(node.matches('.lrt-text')?'editor ':'plain ')+place;
+          if(!list.includes(row))list.push(row);
+        }
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await visit(page,'Адмирал Роан',view);
+    await expect(page.locator('.lrt-text').first()).toBeVisible();
+    await page.waitForTimeout(500);
+    const places=await page.evaluate(()=>(window as any).places() as Record<string,string[]>);
+    for(const [name,list] of Object.entries(places))expect(new Set(list.map(row=>row.split(' ')[1])).size,name+' '+list.join(' | ')).toBe(1);
+  }
 });

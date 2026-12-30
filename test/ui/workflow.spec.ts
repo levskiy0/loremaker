@@ -193,6 +193,7 @@ test('a condition is written without a single key or unit typed by hand',async({
   await expect(step(page,'In time\\?')).toContainText('or Order ID is A-17');
   await side(page).getByRole('button',{name:'Remove condition 2'}).click();
   await expect.poll(async()=>(await rule()).op).toBe('lte');
+  await expect(side(page).getByRole('button',{name:'Remove condition 2'})).toHaveCount(0);
   // An arrow drawn from the free side of a decision asks nothing.
   await side(page).getByRole('button',{name:'Remove No'}).click();
   await expect(page.getByRole('button',{name:/to fix$/})).toBeVisible();

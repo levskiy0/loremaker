@@ -119,7 +119,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
 
   // A search or a relation can select a node outside the current frame.
   useEffect(()=>{
-    if(!model.selected||!camera.view.touched)return;
+    if(camera.takeKept()||!model.selected||!camera.view.touched)return;
     const show=()=>{
       const p=layout.points.get(model.selected!),el=surface.current;
       if(!p||!el)return;

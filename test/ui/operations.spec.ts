@@ -182,3 +182,24 @@ test('an outside action leaves only after its exact text was approved, and only 
     expect(sent).toHaveLength(2);
   }finally{server.closeAllConnections();await new Promise(done=>server.close(done))}
 });
+
+test('saving never makes the page jump',async({fixture:{page,root}})=>{
+  await put(root,[invoices,...bills,sheet([{id:'sum',title:'Money in',kind:'sum',binding,field:'total'},{id:'count',title:'How many',kind:'count',binding}])]);
+  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await expect(widget(page,'Money in')).toContainText('EUR');
+  await page.evaluate(()=>{
+    const seen=new Set<string>();
+    (window as any).tops=()=>[...seen];
+    const look=()=>{seen.add([Math.round(document.querySelector('.lw-grid')!.getBoundingClientRect().top),
+      // The buttons of the page and its cards stay too.
+      ...['.ls-tools button','.lw-page header button','.lw-card [role=separator]'].map(name=>document.querySelectorAll(name).length)].join());requestAnimationFrame(look)};
+    look();
+  });
+  for(const id of ['count','sum','count']){
+    await widget(page,id==='sum'?'Money in':'How many').getByRole('button',{name:/^Actions for/}).click();
+    await page.getByRole('menuitem',{name:'Move earlier'}).click();
+    await expect.poll(async()=>((await stored(root,sheet())).view.widgets as Doc[])[0].id).toBe(id);
+    await page.waitForTimeout(400);
+  }
+  expect(await page.evaluate(()=>(window as any).tops())).toHaveLength(1);
+});

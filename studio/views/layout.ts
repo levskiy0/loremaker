@@ -20,6 +20,11 @@ export function below(surface:HTMLElement,least:number){
 export class Camera extends Signal{
   view:View={x:0,y:0,scale:1,touched:false};
   private size?:{width:number,height:number};
+  private kept=false;
+  // Going back returns to the very view a person left.
+  restore(view:View){this.set(view);this.kept=true}
+  // True once, for the selection that came with the restored view.
+  takeKept(){const kept=this.kept;this.kept=false;return kept}
   // An opened inspector covers part of the board. Keep the rest where it was.
   resize(width:number,height:number){
     const old=this.size;
