@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom/vitest';
 import {expect,test,vi} from 'vitest';
-import {act,render,screen,within,waitFor} from '@testing-library/react';
+import {act,fireEvent,render,screen,within,waitFor} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {ProjectShell} from '../../studio/ProjectShell';
 import {connectHost,type Ref} from '../../studio/host';
@@ -161,6 +161,8 @@ test('temporary verification preserves the staged editor but revoked access tear
   }});
   const client=await connectHost();
   const instance=render(<ProjectShell client={client}/>);
+  // These records are looked at on the graph, and a project opens on its overview.
+  fireEvent.click(await screen.findByRole('button',{name:'Graph'}));
   async function change(update:Partial<typeof manifest>){
     current={...manifest,...update};
     await act(async()=>{publish(current)});

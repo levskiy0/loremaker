@@ -72,9 +72,9 @@ function About({project}:{project:string}){
     })}/></section>;
 }
 // The first page of a project: what it is about and everything it consists of.
-export function Overview({name}:{name:string}){
+export function Overview({name,start}:{name:string,start?:ReactNode}){
   const {project}=useSchema(),{openPage,openFolder}=useWorkspace();
-  const pages=usePages().items.filter(item=>Object.hasOwn(modes,item.mode));
+  const listed=usePages(),pages=listed.items.filter(item=>Object.hasOwn(modes,item.mode));
   const flows=useDrawnGroups('flow'),trees=useDrawnGroups('tree');
   const totals=useRequest({type:'folders'}),found=useKept(totals?.data,project,totals?.error);
   const names=useRequest({type:'definitions',kind:'category',limit:100}),known=useKept(names?.data,project,names?.error);
@@ -82,6 +82,7 @@ export function Overview({name}:{name:string}){
   const folders=found&&known?folderTree(known.items,new Map(found.items.map(item=>[item.category,item.total]))).filter(folder=>!drawn.has(folder.id)):[];
   return <div className="lp-page lo-page"><PageHead id={project} name={name} kind="home"/>
     <About key={project} project={project}/>
+    {listed.ready&&!pages.length&&start}
     {!!pages.length&&<section aria-label="Boards and plans"><h2 className="lo-title">Boards and plans</h2><ul className="lo-grid">
       {pages.map(entry=><Card key={entry.ref.id} icon={<PageIcon mode={entry.mode}/>} name={entry.name} note={modes[entry.mode].name} open={()=>openPage(entry.page)}/>)}</ul></section>}
     {([['flow',flows],['tree',trees]] as const).map(([kind,{groups,name}])=>!!groups.length&&<section key={kind} aria-label={name}>

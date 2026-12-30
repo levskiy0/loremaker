@@ -314,6 +314,14 @@ export function ProjectShell({client}:{client:SessionClient}){
     ...editable&&board.canUndo&&!board.busy?[{label:'Undo last change',run:()=>void board.undo()}]:[],
     {label:panel?'Hide structure':'Show structure',run:()=>showSide(!panel)}];
   const failed=error||manifest?.state==='degraded'||manifest?.state==='cancelled';
+  // Where an empty project begins, on its overview as well as on the graph.
+  const empty=!!records&&!records.items.length&&!records.next&&!selection;
+  const start=<div className="ls-empty">
+    <div className="ls-symbol">{search?<Search size={32}/>:<Network size={35}/>}</div>
+    <h1>No entities yet</h1>
+    <p>{editable?'Group related entities in a category.':'There are no visible entities in this project.'}</p>
+    <div className="ls-actions">{create}{editable&&<Button variant="secondary" onClick={()=>setSets(true)}><PackagePlus size={17}/>Add a ready set</Button>}{open}</div>
+  </div>;
   return <>
     <RightClick items={common}/>
     {catalog&&<Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>}
@@ -352,19 +360,14 @@ export function ProjectShell({client}:{client:SessionClient}){
             <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
             <Button variant="secondary" onClick={()=>reload(n=>n+1)}>Retry</Button>
           </div>:!records?<div className="ls-empty"><Feedback state="Loading">Opening project…</Feedback></div>:
-          !records.items.length && !records.next&&!selection&&view!=='Page'?<div className="ls-empty">
-            <div className="ls-symbol">{search?<Search size={32}/>:<Network size={35}/>}</div>
-            <h1>No entities yet</h1>
-            <p>{editable?'Group related entities in a category.':'There are no visible entities in this project.'}</p>
-            <div className="ls-actions">{create}{editable&&<Button variant="secondary" onClick={()=>setSets(true)}><PackagePlus size={17}/>Add a ready set</Button>}{open}</div>
-          </div>:<>
+          empty&&view!=='Page'?start:<>
             {view==='Graph'?<>
               <Neighborhood/>
               {(cursor||records.next)&&<div className="la-step ls-dock">
                 {cursor&&<Button onClick={()=>setCursor(null)}>First page</Button>}
                 {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
               </div>}
-            </>:view==='Table'?<Table/>:view==='Page'&&board.page?<PageView page={board.page} project={name}/>:<Wiki/>}
+            </>:view==='Table'?<Table/>:view==='Page'&&board.page?<PageView page={board.page} project={name} start={empty?start:undefined}/>:<Wiki/>}
           </>}
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}

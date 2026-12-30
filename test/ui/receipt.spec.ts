@@ -1,5 +1,5 @@
 import {test,expect,chromium,_electron,type Page,type BrowserContext,type ElectronApplication} from 'playwright/test';
-import {openSchema} from './session';
+import {onGraph,openSchema} from './session';
 import {fork,type ChildProcess} from 'node:child_process';
 import {once} from 'node:events';
 import {dirname,join,resolve,sep} from 'node:path';
@@ -79,6 +79,7 @@ async function launch(host:string,folder:string,scenario:string,trace:string) {
     }
     page.on('pageerror',e=>errors.push(e.message));
     await expect(button(page,'Cohorts')).toBeEnabled({timeout:12000});
+    await onGraph(page);
     const version=app?await app.evaluate(()=>process.versions.electron):ctx!.browser()!.version();
     const events=()=>readFileSync(trace,'utf8').trim().split('\n').filter(Boolean).map(line=>JSON.parse(line));
     async function verify(){

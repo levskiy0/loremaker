@@ -1568,3 +1568,36 @@ test('compact category fields supply expanded member defaults even when all rows
   assert.deepEqual(item.resolvedDefault,{score:5});
   assert.deepEqual(item.values.one.value,{score:8});
 });
+
+test('a manifest edited while the project opens is read again, and a replaced project is refused', async t => {
+  const f = fixture(t, [doc('category', 'items', { name: 'Items' })]);
+  const manifest = path.join(f.root, 'project.md');
+  // The session has just identified the project and its first build has not read it yet.
+  const session = await f.open();
+  f.write(doc('project', 'shop', { name: 'Новый магазин' }));
+  const opened = await until(async () => {
+    const now = await session.query({ type: 'manifest' });
+    assert.notEqual(now.state, 'degraded', JSON.stringify(now));
+    return now.complete && now;
+  });
+  assert.equal(opened.title, 'Новый магазин');
+  await session.close();
+
+  // A save that empties the file first is still the same project.
+  fs.rmSync(f.cacheDir, { recursive: true, force: true });
+  const torn = await f.open();
+  fs.writeFileSync(manifest, '');
+  await delay(150);
+  f.write(doc('project', 'shop', { name: 'После записи' }));
+  assert.equal((await until(async () => {
+    const now = await torn.query({ type: 'manifest' });
+    return now.complete && now;
+  })).title, 'После записи');
+  await torn.close();
+
+  // Another project in the same folder never inherits this session's grant.
+  fs.rmSync(f.cacheDir, { recursive: true, force: true });
+  const replaced = await f.open();
+  f.write(doc('project', 'other', { name: 'Чужой' }));
+  await assert.rejects(replaced.ready(), /ACCESS_DENIED/);
+});

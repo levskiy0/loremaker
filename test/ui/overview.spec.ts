@@ -58,3 +58,36 @@ test('a project without processes has no empty lines for them, and the overview 
   await expect.poll(()=>fits(page)).toBe(true);
   for(const card of await page.locator('.lo-card').all())expect((await card.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 });
+// The plain reload, without the step to the graph that the other tests take.
+const reopen=async(page:Page)=>{await Object.getPrototypeOf(page).reload.call(page);await page.locator('.ls-modes').waitFor()};
+const mode=(page:Page,name:string)=>page.getByRole('group',{name:'Project view'}).getByRole('button',{name,exact:true});
+test('a project opens on its overview, and the graph is one click and one step back away',async({example})=>{
+  const {page}=await example('emberfall');
+  await reopen(page);
+  await expect(page.getByRole('heading',{name:'Emberfall',level:1})).toBeVisible();
+  await expect(pages(page).getByRole('listitem').filter({hasText:'Overview'})).toHaveAttribute('aria-current','page');
+  await expect(page.getByRole('button',{name:'Back',exact:true})).toBeDisabled();
+  await expect(page.getByRole('button',{name:'Create category'})).toHaveCount(0);
+  await mode(page,'Graph').click();
+  await expect(page.locator('.la-node').first()).toBeVisible();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Emberfall',level:1})).toBeVisible();
+  // A record picked beside the overview opens in its panel.
+  await page.getByRole('treeitem',{name:'Port Ember',exact:true}).click();
+  await expect(page.locator('.li-inspector').getByRole('heading',{name:'Port Ember',level:2})).toBeVisible();
+});
+test('an empty project says on its overview how to begin',async({fixture:{page}})=>{
+  await reopen(page);
+  await expect(page.getByRole('heading',{name:'Untitled project',level:1})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'No entities yet'})).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  await page.screenshot({path:'dist/empty-phone.png'});
+  await expect.poll(()=>fits(page)).toBe(true);
+  await page.setViewportSize({width:1440,height:900});
+  await page.screenshot({path:'dist/empty.png'});
+  await page.getByRole('button',{name:'Add a ready set'}).click();
+  await expect(page.getByRole('dialog',{name:'Ready sets'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Create category'}).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});

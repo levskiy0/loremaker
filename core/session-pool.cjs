@@ -129,7 +129,8 @@ function channel(data, editor, onCorrupt) {
   };
 }
 
-function pool(data, firstMember) {
+// Everything in `data` is copied to the workers, so the function stays apart.
+function pool({ identify, ...data }, firstMember) {
   const { root, cacheDir, project, hash } = data;
   let readers, editor, retiring, attachedDir, sameFile;
   const members = new Set();
@@ -226,7 +227,7 @@ function pool(data, firstMember) {
       return true;
     } finally { if (!index) reader.close(); }
   }
-  function start(member, identify) {
+  function start(member, again = false) {
     buildOwner = member;
     controller = new AbortController();
     failure = phase = diagnostics = undefined;
@@ -240,7 +241,7 @@ function pool(data, firstMember) {
         if (closing) return;
       }
       let manifestHash = hash;
-      if (identify) {
+      if (again) {
         if (barrier()) fail('INDEX_PENDING');
         const info = await identify(root);
         if (info.root !== root || info.project !== project) fail('ACCESS_DENIED');
@@ -256,6 +257,13 @@ function pool(data, firstMember) {
         if (!moved || attempt === 8 || closing || controller.signal.aborted) break;
         await delay(100 * attempt);
         if (closing || controller.signal.aborted) break;
+        // The manifest itself may be what moved. The next build expects the
+        // new one, as long as it is still the project this session was granted.
+        const info = await identify(root).catch(() => undefined);
+        if (info?.version === 2) {
+          if (info.root !== root || info.project !== project) fail('ACCESS_DENIED');
+          manifestHash = info.hash;
+        }
       }
       phase = undefined;
       if (closing) return;
@@ -399,9 +407,9 @@ function pool(data, firstMember) {
       controller.abort();
       return true;
     },
-    retry(member, identify) {
+    retry(member) {
       checkAttachment();
-      if (!index && !build) start(member, identify);
+      if (!index && !build) start(member, true);
       return ready();
     }
   };

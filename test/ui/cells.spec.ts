@@ -92,8 +92,10 @@ test('the name is typed in the heading itself, which keeps its place, size and l
   await put(root,[make('category','people',{name:'People'}),hero]);
   await page.getByRole('treeitem',{name:'Mara'}).click();
   const name=page.getByLabel('Entity name',{exact:true});
-  for(const [view,next] of [['Graph','Mara of the salt port'],['Wiki','Mara']]){
+  for(const [view,now,next] of [['Graph','Mara','Mara of the salt port'],['Wiki','Mara of the salt port','Mara']]){
     await page.getByRole('button',{name:view,exact:true}).click();
+    // The file is written a moment before the screen hears of it.
+    await expect(name).toHaveText(now);
     const look=()=>name.evaluate(node=>{const {x,y,height}=node.getBoundingClientRect(),{font,letterSpacing}=getComputedStyle(node);return [x,y,height,font,letterSpacing].join()});
     // The panel may still be arriving. Measure once it rests.
     let before='';

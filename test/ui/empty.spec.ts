@@ -1,4 +1,4 @@
-import {test,expect,studio} from './session';
+import {test,expect,onGraph,studio} from './session';
 import {join} from 'node:path';
 import {cp,mkdir,readFile,readdir,unlink,writeFile} from 'node:fs/promises';
 const {formatDoc,parseDoc}=require('../../core/v2/document.cjs');
@@ -22,6 +22,8 @@ test('manifest only',async({fixture})=>{
   if (host==='electron') {
     await button('Home').click();
     await page.getByRole('listitem').getByRole('button',{name:'Река 青',exact:true}).click();
+    // Opened again, a project begins on its overview.
+    await onGraph(page);
   } else {
     expect(new URL(page.url()).hash).toBe('');
     await page.reload();

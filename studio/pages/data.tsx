@@ -59,7 +59,7 @@ export function usePages(){
   const plans=useRequest({type:'plans',limit:100});
   const found=useKept(sheets?.data,project,sheets?.error),planned=useKept(plans?.data,project,plans?.error);
   const flows=useStructurePages('scenario'),trees=useStructurePages('tree');
-  return {ready:!!found,items:[...found?.items.map(entryOf)??[],
+  return {ready:!!found&&(!!planned||!!plans?.error),items:[...found?.items.map(entryOf)??[],
     ...planned?.items.map(({ref,name,folder}):Entry=>({ref,name,folder,mode:'plan',page:{kind:'plan',id:ref.id}}))??[],...flows,...trees]};
 }
 

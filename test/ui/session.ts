@@ -61,11 +61,21 @@ export async function studio({host,root,home,profile,cacheDir,grant,workspace}:O
       await page.goto(server.url);
     }
     if (host==='electron') page.on('pageerror',error=>errors.push(error.message));
+    if(!home)await onGraph(page);
     return {page,app,root,host,profile,cacheDir,close,
       pick:(folder:string)=>app!.evaluate((_,value)=>{(globalThis as any).selection=value;},folder),
       markdownFiles:async()=> (await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md')).sort()
     };
   } catch(error) {await close();throw error;}
+}
+
+// A project opens on its overview. Most tests are about records and begin on
+// the graph, also after a reload. `overview.spec` looks at the first page itself.
+export async function onGraph(page:Page){
+  const open=()=>page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph',exact:true}).click({timeout:15000});
+  const reload=page.reload.bind(page);
+  page.reload=async options=>{const response=await reload(options);await open();return response};
+  await open();
 }
 
 type Studio=Awaited<ReturnType<typeof studio>>;

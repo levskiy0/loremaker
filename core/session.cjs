@@ -230,7 +230,7 @@ async function connect(info, profile, options = {}, local = false) {
     return ops.decide(checked(bodies.action, input), scope.principal);
   }
   const member = { notify, expire };
-  shared = await acquire({ root, project, cacheDir, hash: info.hash }, member);
+  shared = await acquire({ root, project, cacheDir, hash: info.hash, identify }, member);
   shared.members.add(member);
   const unsubscribe = registry.subscribe(() => notify({ workspaceChanged: true }));
   warm();
@@ -274,7 +274,7 @@ async function connect(info, profile, options = {}, local = false) {
     const next = await identify(root);
     if (next.project !== project) fail('ACCESS_DENIED');
     grant();
-    shared = await acquire({ root, project, cacheDir, hash: next.hash }, member);
+    shared = await acquire({ root, project, cacheDir, hash: next.hash, identify }, member);
     if (closed) {
       if (!shared.members.size) await shared.close();
       fail('CLOSED');
@@ -409,7 +409,7 @@ async function connect(info, profile, options = {}, local = false) {
       waits.add(cancel);
     });
     try {
-      const result = restart ? shared.retry(member, identify) : shared.ready(verify);
+      const result = restart ? shared.retry(member) : shared.ready(verify);
       return await Promise.race([result, cancelled]);
     } finally {
       waits.delete(cancel);

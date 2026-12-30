@@ -90,3 +90,4 @@
 .lk-kit .lo-run{position:absolute;right:9px;bottom:9px;min-height:30px;padding:0 10px;background:#ffffff0f;font-size:13px}
 .lk-kit .lo-run:hover{background:var(--lk-primary);color:white}
 .lo-grid>li:has(.lo-run) small{margin-top:9px}
+.lo-page>.ls-empty{flex:none;padding:56px 0 24px;overflow:visible}

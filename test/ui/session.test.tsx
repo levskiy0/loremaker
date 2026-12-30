@@ -20,6 +20,8 @@ function setup() {
     emit:(state=manifest.state)=>publish({...manifest,state})
   };
 }
+// A project opens on its overview; these tests watch a record on the graph.
+const onGraph=async()=>{fireEvent.click(await screen.findByRole('button',{name:'Graph'}))};
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 
 it('discards a superseded reply even if the host has already completed the operation',async()=>{
@@ -121,6 +123,7 @@ async function renderWorkspace(writes?:{preview:()=>Promise<unknown>,commit:()=>
   });
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
+  await onGraph();
   await screen.findByRole('button',{name:'Apple'});
   return async(next:boolean,busy=false,error='')=>act(async()=>{
     editable=next;pending=busy;failure=error;
@@ -180,6 +183,7 @@ it('revoking edit access hides a cached draft and private properties even at the
   });
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
+  await onGraph();
   fireEvent.click(await screen.findByRole('button',{name:'Apple'}));
   const field=await screen.findByRole('textbox',{name:'Article'});
   expect(screen.getByRole('textbox',{name:'Description'})).toHaveTextContent('Private summary');
@@ -229,6 +233,7 @@ it.each(['Wiki','Graph'])('same-revision reader narrowing drops the old %s conte
   });
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
+  await onGraph();
   fireEvent.click(await screen.findByRole('button',{name:'Public'}));
   fireEvent.click(screen.getByRole('button',{name:view}));
   expect(await screen.findByText('Private details')).toBeVisible();
@@ -275,6 +280,7 @@ it('an open relation loads only its own type, retries a failed read and keeps a 
   });
   const client=await connectHost();
   render(<ProjectShell client={client}/>);
+  await onGraph();
   fireEvent.click(await screen.findByRole('button',{name:'Apple'}));
   const tags=await screen.findByLabelText('Tags');
   fireEvent.change(tags,{target:{value:'partial'}});

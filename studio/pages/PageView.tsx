@@ -8,9 +8,10 @@ import {Tree} from '../progression/Tree';
 import {Schedule} from '../views/Schedule';
 import {Dashboard} from '../ops/Dashboard';
 import {DrawnList,Overview} from './Overview';
+import type {ReactNode} from 'react';
 import type {Page} from './types';
 
-export function PageView({page,project}:{page:Page,project:string}){
+export function PageView({page,project,start}:{page:Page,project:string,start?:ReactNode}){
   if(page.kind==='board'&&page.id)return <Board key={page.id} id={page.id}/>;
   if(page.kind==='schema')return <SchemaGraph key={page.id??''} id={page.id}/>;
   if(page.kind==='plan'&&page.id)return <Plan key={page.id} id={page.id}/>;
@@ -19,7 +20,7 @@ export function PageView({page,project}:{page:Page,project:string}){
   if(page.kind==='tree'&&page.id)return <Tree key={page.id+!!page.run} id={page.id} play={page.run}/>;
   if(page.kind==='schedule'&&page.id)return <Schedule key={page.id} id={page.id}/>;
   if(page.kind==='dashboard'&&page.id)return <Dashboard key={page.id} id={page.id}/>;
-  if(page.kind==='home')return <Overview name={project}/>;
+  if(page.kind==='home')return <Overview name={project} start={start}/>;
   if(page.kind==='flows')return <DrawnList key="flows" kind="flow"/>;
   if(page.kind==='trees')return <DrawnList key="trees" kind="tree"/>;
   return <Missing/>;

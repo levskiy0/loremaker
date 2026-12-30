@@ -24,7 +24,8 @@ type Step={position:Position,trigger:Element|null,camera:CameraView};
 export function useEditing(client:SessionClient,manifest:Manifest|undefined,editable:boolean,notice:(text:string)=>void,pageRevision?:string){
   const [drafts]=useState(()=>new Drafts());
   useSyncExternalStore(drafts.subscribe,drafts.snapshot);
-  const [position,move]=useState<Position>({view:'Graph'});
+  // A project opens on its overview: what it is about and what it holds.
+  const [position,move]=useState<Position>({view:'Page',page:{kind:'home'}});
   const [history,setHistory]=useState<Step[]>([]);
   const [busy,setBusy]=useState(false);
   const [removal,setRemoval]=useState<{id:string,base:string}>();
