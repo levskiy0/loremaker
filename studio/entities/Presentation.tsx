@@ -205,9 +205,9 @@ export function Identity({name,face,category,description,editable,doc,full,save,
       <button className="li-picture" aria-label="Change image" aria-expanded={editable?picture:undefined} disabled={!editable} onClick={togglePicture}>
         <Glyph face={face} doc={doc}/>{editable&&<Camera size={16}/>}
       </button>
-      {editable?<NameEdit value={name} save={save} open={open} buttonRef={editRef}/>:<h2>{name}</h2>}
+      {editable?<NameEdit id={refId} value={name} save={save} open={open} buttonRef={editRef}/>:<h2>{name}</h2>}
     </div>
-    {editable?<DescriptionEdit value={description??''} save={save}/>:description&&<p className="ld-lead">{description}</p>}
+    {editable?<DescriptionEdit id={refId} value={description??''} save={save}/>:description&&<p className="ld-lead">{description}</p>}
     {editable&&picture&&doc&&<Appearance doc={doc}/>}
     <div className="li-actions">
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}

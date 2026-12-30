@@ -6,31 +6,52 @@ export type Save=(update:(doc:Entity)=>Entity)=>Promise<unknown>;
 const text=(value:unknown)=>JSON.stringify(value)??'';
 // Shows a change at once and keeps showing it until the project answers.
 // Several quick changes count as one, so nothing flickers back in between.
-export function useAhead<T>(value:T){
-  const [ahead,set]=useState<{value:T,over?:string}>();
-  const latest=useRef(value);
-  const pending=useRef(0);
-  const batch=useRef({from:'',size:0});
-  useLayoutEffect(()=>{latest.current=value});
-  const now=text(value);
-  const {undone}=useWorkspace();
+// With a name the change is shared: the same field in another view starts from
+// what was just typed, not from what the project has not replaced yet.
+type Early={ahead?:{value:unknown,over?:string},pending:number,batch:{from:string,size:number},latest:unknown,watchers:Set<()=>void>};
+const shared=new Map<string,Early>();
+const early=(latest:unknown):Early=>({pending:0,batch:{from:'',size:0},latest,watchers:new Set()});
+export function useAhead<T>(value:T,name?:string){
+  const [own]=useState(()=>early(value));
+  const state=(name!==undefined?shared.get(name):undefined)??own;
+  const [,redraw]=useState(0);
+  useLayoutEffect(()=>{
+    if(name!==undefined&&!shared.has(name))shared.set(name,state);
+    const watcher=()=>redraw(n=>n+1);
+    state.watchers.add(watcher);
+    return ()=>{
+      state.watchers.delete(watcher);
+      forget(name,state);
+    };
+  },[name,state]);
+  useLayoutEffect(()=>{state.latest=value});
+  const set=(ahead:Early['ahead'])=>{if(state.ahead===ahead)return;state.ahead=ahead;for(const watcher of [...state.watchers])watcher()};
+  const now=text(value),{ahead}=state;
+  const {undone}=useWorkspace(),seen=useRef(undone);
   // Once the project shows something else, or the edit is undone, the early copy is spent.
-  useEffect(()=>{set(old=>old?.over!==undefined&&old.over!==now?undefined:old)},[now]);
-  useEffect(()=>{if(!pending.current)set(undefined)},[undone]);
-  const shown=ahead&&(ahead.over===undefined||ahead.over===now)?ahead.value:value;
+  useEffect(()=>{if(ahead?.over!==undefined&&ahead.over!==now)set(undefined)},[now,ahead]);
+  useEffect(()=>{if(seen.current===undone)return;seen.current=undone;if(!state.pending)set(undefined)},[undone]);
+  const shown=ahead&&(ahead.over===undefined||ahead.over===now)?ahead.value as T:value;
   async function run(next:T,save:()=>Promise<unknown>){
-    if(!pending.current++)batch.current={from:text(latest.current),size:0};
-    batch.current.size++;
+    if(!state.pending++)state.batch={from:text(state.latest),size:0};
+    state.batch.size++;
     set({value:next});
     let failure:unknown;
     try{await save()}catch(e){failure=e}
     // One edit whose answer is already here is over, even if the project merged
     // it into something else. After several, the answer may belong to an older one.
-    const answered=batch.current.size===1&&text(latest.current)!==batch.current.from;
-    if(!--pending.current)set(failure||answered||text(latest.current)===text(next)?undefined:{value:next,over:text(latest.current)});
+    const answered=state.batch.size===1&&text(state.latest)!==state.batch.from;
+    if(!--state.pending)set(failure||answered||text(state.latest)===text(next)?undefined:{value:next,over:text(state.latest)});
+    forget(name,state);
     if(failure)throw failure;
   }
   return [shown,run] as const;
+}
+// Nobody shows the field any more. The answer comes within moments, and a
+// copy kept longer could hide a change made somewhere else.
+function forget(name:string|undefined,state:Early){
+  if(name===undefined||state.watchers.size||state.pending)return;
+  setTimeout(()=>{if(!state.watchers.size&&!state.pending&&shared.get(name)===state)shared.delete(name)},state.ahead?3000:0);
 }
 
 // Holds typing for a moment, then saves it. Leaving the field, the record or

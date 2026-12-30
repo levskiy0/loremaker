@@ -1,8 +1,8 @@
 import {expect,stored,test} from './session';
 import type {Page} from '@playwright/test';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-const {formatDoc,pathFor}=require('../../core/v2/document.cjs');
+const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
 async function seed(root:string,docs:Record<string,unknown>[]){
   await Promise.all(docs.map(async doc=>{
@@ -89,6 +89,54 @@ test('a folder at the top collects categories, survives a reload and a found rec
   await page.getByRole('option',{name:/Pier/}).first().click();
   await expect(node(page,'Pier')).toHaveAttribute('aria-selected','true');
   await expect(node(page,'Pier')).toHaveAttribute('aria-level','4');
+});
+
+test('the graph shows one folder of a category with what is linked to it',async({fixture:{page,root}})=>{
+  const manifest=parseDoc('project.md',await readFile(join(root,'project.md'))),project=manifest.id;
+  await writeFile(join(root,'project.md'),formatDoc({...manifest,folders:[{id:'port',name:'Port',kind:'records',of:'places'},
+    {id:'docks',name:'Docks',kind:'records',of:'places',parent:'port'},{id:'hills',name:'Hills',kind:'records',of:'places'}]}));
+  await world(root);
+  await seed(root,[{kind:'relation',id:'lives',name:'Lives in'},{kind:'category',id:'ores',name:'Ores'},
+    {kind:'entity',id:'gate',name:'Gate',category:'places',folder:'port'},{kind:'entity',id:'yard',name:'Yard',category:'places',folder:'docks'},
+    {kind:'entity',id:'well',name:'Well',category:'places',folder:'hills'},{kind:'entity',id:'cellar',name:'Cellar',category:'places',parent:'gate'},
+    {kind:'entity',id:'mara',name:'Mara',category:'people',relations:[{id:'r',type:'lives',weight:5,target:{project,id:'yard'}}]},
+    {kind:'entity',id:'ivar',name:'Ivar',category:'people',relations:[{id:'r',type:'lives',weight:5,target:{project,id:'well'}}]},
+    {kind:'entity',id:'iron',name:'Iron',category:'ores',relations:[{id:'r',type:'lives',weight:5,target:{project,id:'gate'}}]}]);
+  await expect(node(page,'Port')).toBeVisible();
+  const shown=(...names:string[])=>expect.poll(()=>page.locator('.la-node[data-entity]').evaluateAll(nodes=>nodes.map(item=>(item as HTMLElement).dataset.entity).sort())).toEqual(names.sort());
+  await actions(page,'Port','Show only this on the graph');
+  await shown('gate','yard','cellar');
+  await expect(side(page)).toContainText('Only Port on the graph');
+  await actions(page,'People','Add only its linked records');
+  await shown('gate','yard','cellar','mara');
+  await side(page).getByRole('switch',{name:'With linked records'}).click();
+  await shown('gate','yard','cellar','mara','iron');
+
+  // The eye takes a folder inside away, and brings a neighbour in.
+  await side(page).getByRole('switch',{name:'With linked records'}).click();
+  await node(page,'Port').locator('[data-flip]').click();
+  await node(page,'Docks').hover();
+  await side(page).getByRole('button',{name:'Hide Docks on the graph'}).click();
+  await shown('gate','cellar');
+  await node(page,'Hills').hover();
+  await side(page).getByRole('button',{name:'Show Hills on the graph'}).click();
+  await shown('gate','cellar','well','ivar');
+  await expect(side(page)).toContainText('Only Port and Hills on the graph');
+
+  // Without the panel, as on a phone, the filter of the board knows folders too.
+  await side(page).getByRole('button',{name:'Hide structure'}).click();
+  await page.getByRole('button',{name:'Graph scope'}).click();
+  const list=page.getByRole('list',{name:'Categories on the board'});
+  await list.getByRole('button',{name:'Expand Places'}).click();
+  await list.getByRole('button',{name:'Expand Port'}).click();
+  await expect(list.getByRole('checkbox',{name:'Docks'})).not.toBeChecked();
+  await list.getByRole('button',{name:'Show only Docks'}).click();
+  await shown('yard');
+  await page.getByRole('button',{name:'Show all'}).click();
+  await shown('gate','tower','yard','well','cellar','pier','mara','ivar','iron');
+  // Hiding one folder leaves everything else where it was.
+  await list.getByRole('checkbox',{name:'Port'}).click();
+  await shown('tower','well','pier','mara','ivar','iron');
 });
 
 test('a new record starts in the folder it was asked for',async({fixture:{page,root}})=>{

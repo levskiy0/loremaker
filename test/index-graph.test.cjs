@@ -155,7 +155,7 @@ test('a board of chosen categories brings only the linked records of others', as
     item('tin', [edge('alloy', 'iron')], { category: 'ores' }), item('silver', [edge('stored', 'cellar')], { category: 'ores' }),
     item('smith', [edge('lives', 'port')], { category: 'people' }), item('guard', [], { category: 'people', parent: 'mine' })
   ]);
-  const board = (categories, linked = [], rights) => around(index, { ...scope, ...rights }, { categories, linked });
+  const board = (all, linked = [], rights) => around(index, { ...scope, ...rights }, { all, linked });
   const seen = (...args) => ids(board(...args)).sort();
   assert.deepEqual(seen(['places']), ['cellar', 'mine', 'port']);
   // Both directions count. A link of a link does not.
@@ -174,15 +174,42 @@ test('a board of chosen categories brings only the linked records of others', as
   assert.deepEqual(seen(['places'], ['ores'], { allowedCategories: ['places'] }), ['cellar', 'mine', 'port']);
   assert.deepEqual(seen(['places'], ['ores'], { allowedFields: ['name'] }), []);
   assert.deepEqual(seen(['places'], ['ores', 'people'], { allowedFields: ['name', 'category'] }), ['cellar', 'mine', 'port']);
-  for (const bad of [undefined, {}, { categories: 'places' }, { categories: [1] }, { categories: [], linked: Array.from({ length: 201 }, (_, i) => 'c' + i) }]) {
+  for (const bad of [undefined, { all: 'places' }, { all: [1] }, { rest: 'some' }, { linked: Array.from({ length: 201 }, (_, i) => 'c' + i) }]) {
     assert.throws(() => around(index, scope, bad), { code: 'INVALID_QUERY' });
   }
+});
+
+test('a folder follows its category on a board until it is named itself', async t => {
+  const at = (id, folder, fields) => item(id, [], { category: 'places', ...folder && { folder }, ...fields });
+  const { index, scope } = await fixture(t, [
+    { kind: 'project', id: 'shop', folders: [{ id: 'coast', name: 'Coast', kind: 'records', of: 'places' },
+      { id: 'cape', name: 'Cape', kind: 'records', of: 'places', parent: 'coast' }, { id: 'hills', name: 'Hills', kind: 'records', of: 'places' }] },
+    { kind: 'category', id: 'places' }, { kind: 'category', id: 'ruins', parent: 'places' }, { kind: 'category', id: 'ores' },
+    at('port', 'coast'), at('light', 'cape'), at('mine', 'hills'), at('loose'), at('tower', 'coast', { category: 'ruins' }),
+    at('pier', undefined, { parent: 'port' }), item('sailor', [], { category: 'items', parent: 'port' }),
+    item('salt', [edge('found', 'port')], { category: 'ores' }), item('iron', [edge('found', 'mine')], { category: 'ores' })
+  ]);
+  const seen = input => ids(around(index, scope, input)).sort();
+  // With the folder come the folders in it, records of narrower categories and what lies inside a record.
+  assert.deepEqual(seen({ all: ['coast'] }), ['light', 'pier', 'port', 'tower']);
+  assert.deepEqual(seen({ all: ['cape'] }), ['light']);
+  assert.deepEqual(seen({ all: ['coast'], off: ['cape'] }), ['pier', 'port', 'tower']);
+  assert.deepEqual(seen({ all: ['places'], off: ['coast'] }), ['loose', 'mine']);
+  assert.deepEqual(seen({ all: ['places', 'cape'], off: ['coast'] }), ['light', 'loose', 'mine']);
+  // Its links are those of its own records.
+  assert.deepEqual(seen({ all: ['coast'], linked: ['ores'] }), ['light', 'pier', 'port', 'salt', 'tower']);
+  assert.deepEqual(seen({ all: ['hills'], rest: 'linked' }), ['iron', 'mine']);
+  assert.deepEqual(seen({ all: ['ores'], linked: ['hills'] }), ['iron', 'mine', 'salt']);
+  assert.deepEqual(seen({ rest: 'all', off: ['coast', 'ores'] }), ['loose', 'mine', 'sailor']);
+  assert.deepEqual(seen({ all: ['nowhere'] }), []);
+  // A reader without folders is not told that one exists.
+  assert.deepEqual(ids(around(index, { ...scope, allowedFields: ['name', 'category', 'parent'] }, { all: ['coast'] })), []);
 });
 
 test('a board of chosen categories stops at two hundred records and says so', async t => {
   const many = count => Array.from({ length: count }, (_, i) => item('n' + i, i ? [] : [edge('far', 'ore')], { order: i }));
   const { index, scope, publish } = await fixture(t, [{ kind: 'category', id: 'ores' }, item('ore', [], { category: 'ores' }), ...many(199)]);
-  const read = () => around(index, scope, { categories: ['items'], linked: ['ores'] });
+  const read = () => around(index, scope, { all: ['items'], linked: ['ores'] });
   assert.deepEqual([read().nodes.length, read().complete], [200, true]);
   await publish(item('n199'));
   assert.deepEqual([read().nodes.length, read().complete, ids(read()).includes('ore')], [200, false, false]);

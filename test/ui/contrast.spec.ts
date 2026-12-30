@@ -1,5 +1,7 @@
 import {test,expect} from './session';
 import type {Locator,Page} from 'playwright/test';
+import {readdir,readFile} from 'node:fs/promises';
+import {join} from 'node:path';
 
 // Read the rendered colors after CSS transitions, including translucent fills.
 async function contrasts(control:Locator) {
@@ -110,6 +112,32 @@ test('keyboard focus follows menu navigation even while another item is hovered'
   expect(await add.boundingBox()).toEqual(before);
   await page.keyboard.press('Escape');
   await expect(alex).toBeFocused();
+});
+
+test('a name changed twice in a row, in two views, keeps the last one',async({fixture:{page,root}})=>{
+  await create(page);
+  const button=buttons(page),name=page.getByLabel('Entity name',{exact:true});
+  // Nobody waits for the file between the two views.
+  await button('Graph').click();
+  await name.fill('First');await name.press('Enter');
+  await button('Wiki').click();
+  // The very first thing a view shows is already the new name.
+  await expect(name).toBeVisible();
+  expect(await name.textContent()).toBe('First');
+  await name.fill('Second');await name.press('Enter');
+  await button('Graph').click();
+  await expect(name).toBeVisible();
+  expect(await name.textContent()).toBe('Second');
+  // A save swaps the file, so for a blink there may be none.
+  await expect.poll(async()=>{
+    const file=(await readdir(root,{recursive:true})).find(name=>/objects\/.*\.md$/.test(name));
+    return file?readFile(join(root,file),'utf8').catch(()=>''):'';
+  }).toContain('name: Second');
+  await expect(name).toHaveText('Second');
+  await expect(page.locator('.ld-name [role=alert]')).toHaveCount(0);
+  // Taken back one step at a time.
+  await page.getByRole('button',{name:'Undo last change'}).click();
+  await expect(name).toHaveText('First');
 });
 
 test('renaming by keyboard returns focus to the name after saving and after Escape',async({fixture:{page}})=>{

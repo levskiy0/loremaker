@@ -45,7 +45,7 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   ({type:'members',cohort:Cohort|string,limit?:number} & Cursor) |
   {type:'aggregate',view:GroupView} |
   ({type:'definitions',role?:string,kind:DefinitionKind|'cohort',text?:string,ids?:string[],limit?:number} & Cursor) |
-  {type:'rowLinks',parents:string[]} | {type:'links',ids:string[]} | {type:'around',categories:string[],linked?:string[]} |
+  {type:'rowLinks',parents:string[]} | {type:'links',ids:string[]} | {type:'around',rest?:'all'|'linked'|'off',all?:string[],linked?:string[],off?:string[]} |
   {type:'locateChild',ref:Ref,category?:string,ordered?:boolean,descending?:boolean} |
   {type:'folders'} |
   ({type:'page',folder?:string|null,children?:boolean,related?:string,exactName?:string,ordered?:boolean,descending?:boolean,category?:string,parent?:string|null,ids?:string[],seek?:string,limit?:number} & Cursor) |

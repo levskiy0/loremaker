@@ -10,17 +10,19 @@ import {Editor,Reference} from './Fields';
 import {ordered,replaced,useAhead,useStaged,type Save} from './inline';
 import {useWorkspace} from './data';
 
+// The same field of a record in the panel, on the page and in the next view.
+function useShared(field:string,id?:string){const {project}=useSchema();return id&&JSON.stringify([project,id,field])}
 // The name is typed right in the heading. Nothing opens, moves or changes size.
-export function NameEdit({save,...props}:{value:string,save:Save,open?:number,buttonRef?:ReactRef<HTMLElement>}){
-  return <Heading label="Entity name" commit={(before,next)=>save(doc=>replaced(doc,'name',before,next))} {...props}/>;
+export function NameEdit({save,id,...props}:{id?:string,value:string,save:Save,open?:number,buttonRef?:ReactRef<HTMLElement>}){
+  return <Heading label="Entity name" of={useShared('name',id)} commit={(before,next)=>save(doc=>replaced(doc,'name',before,next))} {...props}/>;
 }
 // What the record is, in a sentence or two. A longer text has its own place.
-export function DescriptionEdit({value,save}:{value:string,save:Save}){
-  return <Heading optional label="Description" placeholder="Add a description…" value={value}
+export function DescriptionEdit({id,value,save}:{id?:string,value:string,save:Save}){
+  return <Heading optional of={useShared('description',id)} label="Description" placeholder="Add a description…" value={value}
     commit={(before,next)=>save(doc=>replaced(doc,'description',before||undefined,next||undefined))}/>;
 }
-export function Heading({value,label,commit:write,open,buttonRef,optional,placeholder}:{optional?:boolean,placeholder?:string,value:string,label:string,commit:(before:string,next:string)=>Promise<unknown>,open?:number,buttonRef?:ReactRef<HTMLElement>}){
-  const [shown,run]=useAhead(value);
+export function Heading({value,of,label,commit:write,open,buttonRef,optional,placeholder}:{optional?:boolean,of?:string,placeholder?:string,value:string,label:string,commit:(before:string,next:string)=>Promise<unknown>,open?:number,buttonRef?:ReactRef<HTMLElement>}){
+  const [shown,run]=useAhead(value,of);
   const [dirty,mark]=useState(false);
   const [error,warn]=useState('');
   const started=useRef(value),field=useRef<HTMLDivElement>(null);

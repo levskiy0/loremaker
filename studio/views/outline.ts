@@ -209,7 +209,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     finally{seek({id,busy:false})}
   }
   const lead=byFolder?current.lead&&found?.items.some(item=>item.category===current.lead)?current.lead:undefined:undefined;
-  return {enabled,byFolder,entries,folders:folders??[],categories:definitions?.items.map(item=>item.ref.id)??[],places,toggle,show,extend,reveal,sought:sought?.id,lead,
+  return {enabled,byFolder,entries,folders:folders??[],places,toggle,show,extend,reveal,sought:sought?.id,lead,
     restart:(name:string)=>put(name,{stamp:'',pages:[]}),
     collapse:()=>save(new Set(),undefined),anyOpen:open.size>0,
     failed:wanted.some(name=>branches.get(name)?.failed)||!!counts?.error&&!passing(counts.error),

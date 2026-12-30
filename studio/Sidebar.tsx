@@ -8,7 +8,7 @@ import {Resizer,useWidth} from './kit/Resizer';
 import {Glyph} from './entities/Picture';
 import {useFaces,useKept,useRequest,useSteady,useWorkspace} from './entities/data';
 import {useSchema} from './schema/controls';
-import {everything,filtered,flipped,setFilter,show as showing,shownAs,showOnly,useFilter} from './views/visibility';
+import {everything,filtered,flipped,folderOf,setFilter,show as showing,showOnly,stateOf,useFilter,type Branch} from './views/visibility';
 import {inside,type Folder as Category} from './schema/tree';
 import {accepts,childrenOf,pathOf,type Place,type Subject,type Target} from './places/model';
 import {usePlaceActions} from './places/usePlaces';
@@ -168,14 +168,18 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     next?.focus();
   }
   const first=outline.entries.find(entry=>entry.kind==='row'&&entry.item.ref.id===selection)??outline.entries.find(entry=>entry.kind==='folder'||entry.kind==='row'||entry.kind==='place');
-  // Also the categories that only live inside other records, such as steps.
-  const all=[...new Set([...outline.folders.flatMap(inside),...outline.categories])];
+  const deeper=(id:string):string[]=>places.filter(item=>item.parent===id).flatMap(item=>[folderOf(item.id),...deeper(item.id)]);
+  const ofCategories=(ids:string[]):Branch=>({own:ids,below:places.filter(item=>item.of&&ids.includes(item.of)).map(item=>folderOf(item.id)),above:[]});
+  const ofFolder=(place:Place):Branch=>({own:[folderOf(place.id)],below:deeper(place.id),above:[...pathOf(places,place.parent).reverse().map(folderOf),place.of!]});
   function narrowed(){
-    const {only,hidden}=filter,many=(n:number)=>n===1?'1 category':n+' categories';
-    if(!only)return many(hidden.length)+' hidden on the graph';
-    const flat=(folder:Category):Category[]=>[folder,...folder.children.flatMap(flat)];
-    const name=outline.folders.flatMap(flat).find(folder=>inside(folder).sort().join()===[...only].sort().join())?.name;
-    return 'Only '+(name||many(only.length))+' on the graph';
+    const {rest,set}=filter,keys=Object.keys(set);
+    if(rest==='all')return (keys.length===1?'1 '+(keys[0].startsWith('folder/')?'folder':'category'):keys.length+(keys.some(key=>key.startsWith('folder/'))?' groups':' categories'))+' hidden on the graph';
+    // A category speaks for the narrower ones that came with it.
+    const flat=(folder:Category):{id:string,name:string,under:string[]}[]=>[{id:folder.id,name:folder.name,under:folder.children.flatMap(inside)},...folder.children.flatMap(flat)];
+    const whole=keys.filter(key=>set[key]==='all'),known=outline.folders.flatMap(flat);
+    const names=[...known.filter(item=>whole.includes(item.id)&&!known.some(other=>whole.includes(other.id)&&other.under.includes(item.id))),
+      ...places.filter(item=>whole.includes(folderOf(item.id)))].map(item=>item.name||'Untitled');
+    return 'Only '+(names.length>2?names.length+' groups':names.join(' and ')||'links')+' on the graph';
   }
   function show(entry:Entry):ReactNode{
     const style={paddingLeft:6+14*Math.min(entry.depth,10)};
@@ -185,8 +189,9 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     const item=entry.kind==='row'?entry.item:undefined,place=entry.kind==='place'?entry.place:undefined,category=entry.kind==='folder'?entry.folder:undefined;
     const branch=!item||!!item.children,own=subjectOf(entry)!;
     const name=own.name||'Untitled';
-    const ids=view!=='Graph'?[]:category?inside(category):entry.kind==='place'?entry.categories:[];
-    const off=!!ids.length&&ids.every(id=>shownAs(filter,id)==='off'),linked=!!ids.length&&!off&&ids.every(id=>shownAs(filter,id)!=='all');
+    const ids=category?inside(category):entry.kind==='place'?entry.categories:[];
+    const group=view!=='Graph'?undefined:place?.kind==='records'?ofFolder(place):ids.length?ofCategories(ids):undefined;
+    const state=group&&stateOf(filter,group),off=state==='off',linked=state==='linked';
     const id=item?.ref.id;
     const selected=item?id===selection:!!category&&view==='Table'&&!selection&&page===category.id;
     const kind=drawn.get(category?.id??place?.of??item?.category??'');
@@ -198,11 +203,11 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
       item?[{name:'Open in Wiki',run:()=>{onSelect(id,'Wiki');onVisit()}},{name:'Show on the graph',run:()=>{onSelect(id,'Graph');onVisit()}}]:
       category?[{name:'Open as table',run:()=>{openFolder(category.id);onVisit()}}]:[];
     if(item&&kind&&!several&&item.children)commands.unshift({name:kind==='flow'?'Play':'Open the builder',run:()=>{openPage({kind,id:item.ref.id,run:true});onVisit()}});
-    if(ids.length){
-      commands.push({name:'Show only this on the graph',run:()=>setFilter(project,showOnly(ids,all))},
-        {name:'Show with linked records',run:()=>setFilter(project,showOnly(ids,all,true))});
-      if(filter.only&&off)commands.push({name:'Add only its linked records',run:()=>setFilter(project,showing(filter,ids,'linked',all))});
-      if(linked)commands.push({name:'Hide on the graph',run:()=>setFilter(project,showing(filter,ids,'off',all))});
+    if(group){
+      commands.push({name:'Show only this on the graph',run:()=>setFilter(project,showOnly(group.own))},
+        {name:'Show with linked records',run:()=>setFilter(project,showOnly(group.own,true))});
+      if(filter.rest!=='all'&&off)commands.push({name:'Add only its linked records',run:()=>setFilter(project,showing(filter,group,'linked'))});
+      if(linked)commands.push({name:'Hide on the graph',run:()=>setFilter(project,showing(filter,group,'off'))});
     }
     if(editable&&!several){
       if(category)commands.push({name:'New folder inside',run:()=>void addPlace('records',category.id)});
@@ -250,9 +255,9 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
             if(event.key==='Escape'){event.stopPropagation();event.currentTarget.value=name;event.currentTarget.blur()}
           }}/>:<span title={name}>{name}</span>}</span>
       {(entry.kind==='folder'||entry.kind==='place')&&<small>{entry.total}</small>}
-      {!!ids.length&&<button type="button" className="lb-add lb-eye" tabIndex={-1} aria-pressed={off} data-linked={linked||undefined}
+      {group&&<button type="button" className="lb-add lb-eye" tabIndex={-1} aria-pressed={off} data-linked={linked||undefined}
         aria-label={(off||linked?'Show ':'Hide ')+name+' on the graph'} title={linked?'Only its linked records are on the graph. Click to show all of them.':(off?'Show':'Hide')+' on the graph. Alt-click shows only this one.'}
-        onClick={event=>setFilter(project,event.altKey?showOnly(ids,all):flipped(filter,ids,all))}>
+        onClick={event=>setFilter(project,event.altKey?showOnly(group.own):flipped(filter,group))}>
         {off?<EyeOff size={14}/>:linked?<Link2 size={14}/>:<Eye size={14}/>}</button>}
       {createIn&&<button type="button" className="lb-add" tabIndex={-1} aria-label={'Create inside '+name} title={'Create inside '+name}
         onClick={add}><Plus size={13}/></button>}
@@ -272,9 +277,9 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
         {name:'New category',icon:<Table2 size={15}/>,run:()=>createCategory()},{name:'New folder',icon:<Folder size={15}/>,run:()=>void addPlace('categories')}]}/>}</div>
     <label className="lb-find"><Search size={14}/><input type="search" aria-label="Filter records" placeholder="Filter" value={text}
       onChange={event=>setText(event.target.value)} onKeyDown={event=>{if(event.key==='Escape'&&text){event.stopPropagation();setText('')}}}/></label>
-    {view==='Graph'&&filtered(filter)&&<div className="lb-hidden">{filter.only?<Eye size={13}/>:<EyeOff size={13}/>}<span>{narrowed()}</span>
+    {view==='Graph'&&filtered(filter)&&<div className="lb-hidden">{filter.rest!=='all'?<Eye size={13}/>:<EyeOff size={13}/>}<span>{narrowed()}</span>
       <Button onClick={()=>setFilter(project,everything)}>Show all</Button>
-      {filter.only&&<Switch label="With linked records" checked={!!filter.linked.length} onChange={on=>setFilter(project,showOnly(filter.only!,all,on))}/>}</div>}
+      {filter.rest!=='all'&&<Switch label="With linked records" checked={filter.rest==='linked'} onChange={on=>setFilter(project,{...filter,rest:on?'linked':'off'})}/>}</div>}
     <div role="tree" aria-label="Records" ref={list} className="lb-tree" onKeyDown={navigate}>
       {(wanted?matches.map((item):Entry=>({kind:'row',key:item.ref.id,item:{...item,children:0},peers:matches,depth:0,open:false})):outline.entries).map(show)}
       {wanted&&search?.data&&!matches.length&&<p role="status">Nothing matches “{wanted}”.</p>}

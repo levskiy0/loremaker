@@ -70,8 +70,11 @@ test('the graph shows one category with the records linked to it',async({example
   expect(tied.length).toBeGreaterThan(0);expect(tied.length).toBeLessThan(guilds.length);
   const board=page.getByRole('region',{name:'Neighborhood'}),count=(n:number)=>expect(board).toHaveAttribute('data-nodes',String(n));
   const run=async(row:string,command:string)=>{
-    await node(page,row).hover();
-    await side(page).getByRole('button',{name:'Actions for '+row,exact:true}).click();
+    // The tree can still be filling in and slide away from the pointer.
+    await expect(async()=>{
+      await node(page,row).hover();
+      await side(page).getByRole('button',{name:'Actions for '+row,exact:true}).click({timeout:800});
+    }).toPass();
     await page.getByRole('menuitem',{name:command}).click();
   };
   await run('Места','Show only this on the graph');
@@ -88,9 +91,7 @@ test('the graph shows one category with the records linked to it',async({example
 
   const rest=touching(docs.filter(doc=>doc.kind==='entity'&&!places.includes(doc)),places);
   const links=side(page).getByRole('switch',{name:'With linked records'});
-  await expect(links).toBeChecked();
-  await links.click();
-  await count(places.length);
+  await expect(links).not.toBeChecked();
   await links.click();
   await count(places.length+rest.length);
   await run('Фракции','Hide on the graph');

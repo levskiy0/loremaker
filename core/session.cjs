@@ -68,7 +68,8 @@ const querySchema = z.discriminatedUnion('type', [
   variant('definitionFields', { parent: id.optional(), bundles: z.array(id).max(100).optional(), cursor }),
   variant('context', contextFields),
   variant('rowLinks', { parents: z.array(id).max(50) }), variant('links', { ids: z.array(id).max(200) }),
-  variant('around', { categories: z.array(id).max(200), linked: z.array(id).max(200).optional() }),
+  variant('around', { rest: z.enum(['all', 'linked', 'off']).optional(), all: z.array(id).max(200).optional(),
+    linked: z.array(id).max(200).optional(), off: z.array(id).max(200).optional() }),
   variant('locateChild', { ref, category: id.optional(), descending: z.boolean().optional(), ordered: z.boolean().optional() }),
   variant('folders'),
   variant('page', {

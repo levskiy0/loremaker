@@ -54,6 +54,13 @@ function shelves(index, context) {
     const folder = row.parent === null ? lookup?.get(project, row.id)?.folder : undefined;
     return folder !== undefined && fitting(row.category).has(folder) ? folder : undefined;
   }
+  // The folder a person finds a record under, also deep inside another record.
+  function under(row) {
+    let top = row;
+    for (const seen = new Set(); top.parent !== null && !seen.has(top.id); top = context.entity(top.parent) ?? { parent: null }) seen.add(top.id);
+    const folder = top.id === undefined ? undefined : of(top);
+    return folder !== undefined && fitting(row.category).has(folder) ? folder : undefined;
+  }
   function totals() {
     const counts = new Map();
     if (records.length) for (const { id } of db.prepare('SELECT id FROM placed WHERE project=?').iterate(project)) {
@@ -62,7 +69,7 @@ function shelves(index, context) {
     }
     return counts;
   }
-  return { known, fitting, of, totals };
+  return { known, fitting, of, under, totals };
 }
 
 module.exports = { directory, projectFolders, standsIn, shelves };

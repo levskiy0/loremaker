@@ -12,7 +12,7 @@ import {entity} from './entities/Drafts';
 import {CohortEditor} from './views/CohortEditor';
 import {GraphProvider} from './views/ViewEditor';
 import {Neighborhood} from './views/Neighborhood';
-import {useFilter} from './views/visibility';
+import {question,useFilter} from './views/visibility';
 import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
 import {PageView} from './pages/PageView';
@@ -140,8 +140,8 @@ export function ProjectShell({client}:{client:SessionClient}){
   const [readerVersion,invalidateReader]=useState(0);
   const board=useEditing(client,manifest,editable,setNotice,records?.revision);
   const {view,selection}=board;
-  // A few chosen categories are on the board whole, so it has no pages.
-  const few=!!useFilter(manifest?.project??'').only;
+  // Chosen categories and folders are on the board whole, so it has no pages.
+  const few=!!question(useFilter(manifest?.project??''));
   const openSearch=(text:string)=>{setSearch(text);setCommands(true)};
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?

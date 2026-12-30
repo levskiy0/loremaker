@@ -1,47 +1,58 @@
 import {expect,test} from 'vitest';
-import {everything,filtered,flipped,show,showOnly,shownAs,type Filter} from '../../studio/views/visibility';
+import {everything,filtered,flipped,folderOf,question,show,showOnly,shownAs,stateOf,type Branch,type Filter} from '../../studio/views/visibility';
 
-const all=['places','ores','people','notes'];
-const look=(filter:Filter)=>all.map(id=>shownAs(filter,id)).join(' ');
+// Places hold a coast with a cape in it, and hills. Ores have no folders.
+const coast=folderOf('coast'),cape=folderOf('cape'),hills=folderOf('hills');
+const whole=(id:string,below:string[]=[]):Branch=>({own:[id],below,above:[]});
+const places=whole('places',[coast,cape,hills]),ores=whole('ores');
+const onCoast:Branch={own:[coast],below:[cape],above:['places']},onCape:Branch={own:[cape],below:[],above:[coast,'places']};
+const look=(filter:Filter)=>[['places'],[coast,'places'],[cape,coast,'places'],[hills,'places'],['ores']].map(path=>shownAs(filter,path)).join(' ');
 
 test('a category is hidden and shown again without touching the others',()=>{
-  expect(look(everything)).toBe('all all all all');
+  expect(look(everything)).toBe('all all all all all');
   expect(filtered(everything)).toBe(false);
-  const less=show(everything,['ores','notes'],'off',all);
-  expect(look(less)).toBe('all off all off');
+  const less=show(everything,places,'off');
+  expect(look(less)).toBe('off off off off all');
   expect(filtered(less)).toBe(true);
-  expect(look(show(less,['ores'],'off',all))).toBe('all off all off');
-  const back=show(less,['ores','notes'],'all',all);
-  expect(look(back)).toBe('all all all all');
-  expect(filtered(back)).toBe(false);
-  // A category made later is on the graph, as nobody has hidden it.
-  expect(shownAs(less,'new')).toBe('all');
+  // The records at hand are enough for that.
+  expect(question(less)).toBeUndefined();
+  expect(show(less,places,'all')).toEqual(everything);
+  expect(shownAs(less,['new'])).toBe('all');
 });
 
-test('one category can stand alone or bring its links along',()=>{
-  const alone=showOnly(['places'],all),linked=showOnly(['places'],all,true);
-  expect(look(alone)).toBe('all off off off');
-  expect(look(linked)).toBe('all linked linked linked');
-  expect([filtered(alone),filtered(linked)]).toEqual([true,true]);
-  expect(shownAs(alone,'new')).toBe('off');
-  // Places with the ores found there, and nothing else.
-  expect(look(show(alone,['ores'],'linked',all))).toBe('all linked off off');
-  expect(look(show(linked,['people','notes'],'off',all))).toBe('all linked off off');
-  expect(look(show(linked,['ores'],'all',all))).toBe('all all linked linked');
+test('a category or a folder can stand alone or bring its links along',()=>{
+  expect(look(showOnly(['places']))).toBe('all all all all off');
+  expect(look(showOnly(['places'],true))).toBe('all all all all linked');
+  const alone=showOnly([coast]);
+  expect(look(alone)).toBe('off all all off off');
+  expect(shownAs(alone,['new'])).toBe('off');
+  expect(look(show(alone,ores,'linked'))).toBe('off all all off linked');
+  expect(question(show(alone,ores,'linked'))).toEqual({type:'around',rest:'off',all:['coast'],linked:['ores'],off:[]});
+  expect(question(showOnly(['places'],true))).toEqual({type:'around',rest:'linked',all:['places'],linked:[],off:[]});
 });
 
-test('asking for links keeps what was hidden, and showing everything ends the filter',()=>{
-  const less=show(everything,['notes'],'off',all);
-  expect(look(show(less,['ores'],'linked',all))).toBe('all linked all off');
-  const alone=showOnly(['places'],all);
-  expect(show(alone,['ores','people','notes'],'all',all)).toBe(everything);
-  expect(look(show(alone,['places'],'off',all))).toBe('off off off off');
-  expect(filtered(show(alone,['places'],'off',all))).toBe(true);
+test('a folder goes with what is around it until it is named',()=>{
+  const less=show(everything,onCoast,'off');
+  expect(look(less)).toBe('all off off all all');
+  expect(question(less)).toEqual({type:'around',rest:'all',all:[],linked:[],off:['coast']});
+  const part=show(less,onCape,'all');
+  expect(look(part)).toBe('all off all all all');
+  // Naming the whole forgets the exceptions in it.
+  expect(show(part,onCoast,'all')).toEqual(everything);
+  expect(look(show(part,places,'off'))).toBe('off off off off all');
+  // The same as around it is no exception.
+  expect(show(less,onCape,'off')).toEqual(less);
+  expect(question(show(everything,ores,'linked'))).toMatchObject({rest:'all',linked:['ores']});
 });
 
 test('the eye shows a branch that is partly away and hides one that is whole',()=>{
-  const less=show(everything,['ores'],'off',all);
-  expect(look(flipped(less,['ores','people'],all))).toBe('all all all all');
-  expect(look(flipped(less,['places','people'],all))).toBe('off off off all');
-  expect(look(flipped(showOnly(['places'],all,true),['ores'],all))).toBe('all all linked linked');
+  const less=show(everything,onCoast,'off');
+  expect([stateOf(less,places),stateOf(less,onCoast),stateOf(less,onCape),stateOf(less,ores)]).toEqual([undefined,'off','off','all']);
+  expect(flipped(less,places)).toEqual(everything);
+  expect(look(flipped(everything,places))).toBe('off off off off all');
+  expect(look(flipped(less,onCoast))).toBe('all all all all all');
+  expect(look(flipped(showOnly(['places'],true),ores))).toBe('all all all all all');
+  const several:Branch={own:['places','ores'],below:[],above:[]};
+  expect(stateOf(showOnly(['places']),several)).toBeUndefined();
+  expect(look(flipped(showOnly(['places']),several))).toBe('all all all all all');
 });

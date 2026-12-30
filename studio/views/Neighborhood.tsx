@@ -9,7 +9,7 @@ import type {Graph,Summary} from '../host';
 import {categoryOf,nodeSize,useGraph} from './ViewEditor';
 import {project as projectScene,type Anchor,type ScenePlacement} from './Projection';
 import {defaults,setPreferences,usePreferences} from './preferences';
-import {everything,setFilter,shownAs,useFilter,type Filter} from './visibility';
+import {everything,question,setFilter,shownAs,useFilter,type Filter} from './visibility';
 import {CategoryFilter} from './CategoryFilter';
 import {RadioGroup} from '../kit/Inputs';
 import {Rows,rowHeight,type Port} from './Rows';
@@ -66,7 +66,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const [connecting,setConnecting]=useState(false);
   const wanted=useFilter(project),asked=page?everything:wanted,change=(filter:Filter)=>setFilter(project,filter);
   // A few chosen categories are read whole, not just from the page at hand.
-  const few=asked.only&&(asked.only.length?{type:'around' as const,categories:asked.only.slice(0,200),linked:asked.linked.slice(0,200)}:undefined);
+  const few=question(asked),narrow=asked.rest!=='all';
   const scoped=useRequest(few),scoping=!!few&&!scoped?.data&&(!scoped?.error||passing(scoped.error));
   const [menu,setMenu]=useState<Menu>();
   const [peek,setPeek]=useState<string>();
@@ -87,11 +87,11 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const all=new Map<string,Summary>();
   // Reserve room for saved occurrences without reordering entities
   // already in this neighborhood. Auto-layout depends on that order.
-  const reserved=new Set(asked.only?[]:placedItems.map(item=>item.ref.id));
+  const reserved=new Set(few?[]:placedItems.map(item=>item.ref.id));
   // Choosing a node adds its surroundings and takes nothing off the board.
   const loaded=[...page?[]:records,...near,...placedItems];
   // The record being read never disappears.
-  for(const item of asked.only?[...loaded.filter(item=>item.ref.id===selection),...scoped?.data?.nodes??[]]:loaded){
+  for(const item of few?[...loaded.filter(item=>item.ref.id===selection),...scoped?.data?.nodes??[]]:loaded){
     const id=item.ref.id;
     if(all.has(id)||id===project)continue;
     if(reserved.delete(id)||all.size+reserved.size<200)all.set(id,item);
@@ -107,10 +107,12 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const keep=pending&&held.current?.stamp===stamp&&(held.current.base===base||records.length>0);
   if(!keep)held.current={stamp,base,all,filter:asked,faces:fresh,edges:joined?.data?.edges};
   const {all:shown,faces,edges:links}=held.current!;
-  const filter=scoping?held.current!.filter:asked,off=(item:Summary)=>shownAs(filter,item.category??'')==='off';
+  const filter=scoping?held.current!.filter:asked,exact=!!question(filter);
+  // The project has already chosen. The open record is the only guest.
+  const off=(item:Summary)=>exact?scoped?.data?!scoped.data.nodes.some(node=>node.ref.id===item.ref.id):false:shownAs(filter,[item.category??''])==='off';
   const categories=new Map<string,string>();
   for(const item of shown.values())if(item.category)categories.set(item.category,faces.get(item.ref.id)?.categoryName??(editable?'…':'Category'));
-  const passes=(item:Summary)=>item.ref.id===selection||!off(item)&&(shownAs(filter,item.category??'')==='all'||shown.has(item.ref.id));
+  const passes=(item:Summary)=>item.ref.id===selection||(exact?shown.has(item.ref.id):!off(item));
   const items=[...shown.values()].filter(passes).map(item=>({...item,hint:categoryOf(item,faces.get(item.ref.id))}));
   const outside:Summary[]=foreign.map((ref,i)=>{const found=labelsOf?.[i];return {ref,name:found?.state==='ready'?found.name:'Linked record'}});
   const window=page?undefined:graph.data;
@@ -293,13 +295,13 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     document.addEventListener('keydown',escape,true);
     return ()=>{document.removeEventListener('keydown',shortcut);document.removeEventListener('keydown',escape,true)};
   },[editable,connecting]);
-  const chosen=asked.only?asked.only.length:[...categories.keys()].filter(id=>shownAs(asked,id)==='all').length;
+  const chosen=narrow?Object.values(asked.set).filter(as=>as==='all').length:[...categories.keys()].filter(id=>shownAs(asked,[id])==='all').length;
   // Asking for a few categories is asking to see them, wherever the camera was.
   const framed=useRef(asked);
   useEffect(()=>{
     if(framed.current===asked)return;
     framed.current=asked;
-    if(asked.only)camera.set({touched:false});
+    if(asked.rest!=='all')camera.set({touched:false});
   },[asked,camera]);
   const drop=page&&editable?{
     onDragOver:(event:React.DragEvent)=>{if(event.dataTransfer.types.includes(dragType)){event.preventDefault();event.dataTransfer.dropEffect='copy'}},
@@ -316,7 +318,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
       {editable&&<TooltipButton label={page?'Add records':'Create entity'} onClick={()=>page?page.onAdd():create()}><Plus size={19}/></TooltipButton>}
       <i/>
       {!page&&!manual&&<TooltipButton label="Arrange automatically" onClick={reset}><WandSparkles size={17}/></TooltipButton>}
-      {!page&&<><Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{(asked.only||chosen<categories.size)&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
+      {!page&&<><Popover.Root><Popover.Trigger asChild><Button variant="icon" className="la-scope" title="Filter by category" aria-label="Graph scope"><ListFilter size={17}/>{(narrow||chosen<categories.size)&&<sub>{chosen}</sub>}</Button></Popover.Trigger>
         <Popover.Portal><Popover.Content side="right" sideOffset={12} collisionPadding={8} className="lk-kit lk-menu la-fly">
           <CategoryFilter items={[...shown.values()]} names={categories} filter={asked} change={change} onSelect={onSelect}
             colorOf={id=>nodes.find(node=>node.item===id)?.color??tint(id)}/>
@@ -362,8 +364,8 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     {!visible.length&&!page&&!pending&&<Button className="la-clear" variant="secondary" onClick={()=>change(everything)}>Clear category filters</Button>}
     <div className="la-stats"><span>{visible.length} {visible.length===1?'node':'nodes'} · {edges.length} {edges.length===1?'link':'links'}</span>
       {rowLinks&&!rowLinks.complete&&<small>Partial row links</small>}
-      {asked.only&&scoped?.data&&!scoped.data.complete&&<small>Only the first {scoped.data.nodes.length} records fit</small>}
-      {graph.next&&!asked.only&&<Button onClick={graph.next}>More neighbors</Button>}
+      {few&&scoped?.data&&!scoped.data.complete&&<small>Only the first {scoped.data.nodes.length} records fit</small>}
+      {graph.next&&!few&&<Button onClick={graph.next}>More neighbors</Button>}
     </div>
     <div className="la-zoom">
       <TooltipButton label="Zoom out" onClick={()=>zoom(-.15)}><Minus size={15}/></TooltipButton>

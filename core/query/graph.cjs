@@ -2,6 +2,7 @@ const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
 const { readScope, continuation, fail, usageVisible } = require('./access.cjs');
 const { summaries, candidates } = require('./page.cjs');
+const { shelves } = require('./places.cjs');
 const { canReadDefinitions } = require('./definitions.cjs');
 
 const id = z.string().refine(isId);
@@ -365,17 +366,33 @@ function links(index, scope, input) {
   }, null, 'graph');
 }
 
-// A board of whole categories, with the records of other categories only where
-// they touch one of these. Its links are asked for like those of any board.
-const chosen = z.strictObject({ categories: z.array(id).max(200), linked: z.array(id).max(200).default([]) });
+// A board of chosen categories and folders. A folder follows its category until
+// it is named itself. What is `linked` comes only where it touches a record
+// that is shown for its own sake. Links are asked for like those of any board.
+const listed = z.array(id).max(200).default([]);
+const chosen = z.strictObject({ rest: z.enum(['all', 'linked', 'off']).default('off'), all: listed, linked: listed, off: listed });
 function around(index, scope, input) {
   const parsed = chosen.safeParse(input);
   if (!parsed.success) fail('INVALID_QUERY');
-  const { categories, linked } = parsed.data;
+  const { rest, ...lists } = parsed.data;
+  const named = new Map(['off', 'linked', 'all'].flatMap(state => lists[state].map(id => [id, state])));
   return readScope(index, scope, context => {
-    const { grant, revision } = context;
+    const { grant, revision, db, project } = context;
     const w = { revision, nodes: [], edges: [], complete: true, next: null };
     if (!grant.field('category')) return w;
+    const shelf = shelves(index, context), folders = [...named.keys()].some(id => shelf.known.has(id));
+    function stateOf(row) {
+      if (folders) for (let up = shelf.under(row); up !== undefined; up = shelf.known.get(up).parent) if (named.has(up)) return named.get(up);
+      return named.get(row.category) ?? rest;
+    }
+    // Only categories that can hold a shown record are walked.
+    const wanted = new Set(lists.all.filter(id => !shelf.known.has(id)));
+    const below = db.prepare('SELECT category FROM ancestry WHERE project=? AND ancestor=?');
+    for (const id of lists.all) {
+      const folder = shelf.known.get(id);
+      if (folder?.kind === 'records') for (const { category } of below.all(project, folder.of)) wanted.add(category);
+    }
+    const sources = rest === 'all' ? [{}] : [...wanted].filter(id => grant.category(id)).map(category => ({ category }));
     const summary = summaries(context), found = new Set();
     let bytes = 0;
     function add(id) {
@@ -387,18 +404,20 @@ function around(index, scope, input) {
       w.nodes.push(node);
       return true;
     }
-    for (const category of new Set(categories)) {
-      if (!grant.category(category)) continue;
-      for (const row of candidates(context, { category })) if (!add(row.id)) return w;
+    let walked = 0;
+    for (const source of sources) {
+      for (const row of candidates(context, source, undefined, undefined, shelf)) {
+        if (++walked > 20000) { w.complete = false; return w; }
+        if (stateOf(row) === 'all' && !add(row.id)) return w;
+      }
     }
-    const wanted = new Set(linked);
-    if (!wanted.size) return w;
+    if (rest !== 'linked' && !lists.linked.length) return w;
     const { rows } = adjacency(context, { minWeight: 1, direction: 'both', includeContainment: true }, { visits: 0 });
     try {
       for (const node of [...found]) {
         for (const { family, source, target } of rows(node, null, false)) {
           const other = family && context.entity(source === node ? target : source);
-          if (other && wanted.has(other.category) && !add(other.id)) return w;
+          if (other && !found.has(other.id) && stateOf(other) === 'linked' && !add(other.id)) return w;
         }
       }
     } catch (error) {
