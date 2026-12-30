@@ -1,6 +1,6 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { evaluate, validateExpr, recordContext } = require('../core/scenarios/conditions.cjs');
+const { evaluate, validateExpr, recordContext, accepts } = require('../core/scenarios/conditions.cjs');
 const { compileFlow } = require('../core/scenarios/definition.cjs');
 const { world, flow, step, to, choice, ref } = require('./domain-fixtures.cjs');
 
@@ -71,6 +71,26 @@ test('money needs the same currency, unless the other side takes any unit', () =
   assert.equal(than({ value: '10', anyUnit: true }), 'true');
   assert.equal(than({ value: '10', unit: 'USD' }, { amount: '10.00', currency: 'EUR' }), 'unknown');
   assert.equal(than({ value: '10', unit: 'USD' }, { amount: 'ten', currency: 'USD' }), 'unknown');
+});
+
+test('a value is accepted only in its declared shape', () => {
+  const ok = (decl, ...values) => values.map(value => accepts(decl, value));
+  assert.deepEqual(ok({ type: 'integer', unit: 'day' }, { value: 3, unit: 'day' }, 3, { value: 3, unit: 'hour' }, { value: 3.5, unit: 'day' }), [true, true, false, false]);
+  assert.deepEqual(ok({ type: 'enum', options: ['a', { key: 'b' }] }, 'a', 'b', 'c', 1), [true, true, false, false]);
+  assert.deepEqual(ok({ type: 'enum', options: ['a'], open: true }, 'own', 1), [true, false]);
+  assert.deepEqual(ok({ type: 'reference' }, ref('ann'), 'ann', { ...ref('ann'), extra: 1 }), [true, false, false]);
+  assert.deepEqual(ok({ type: 'reference', open: true }, 'steel', ref('ann')), [true, true]);
+  assert.deepEqual(ok({ type: 'boolean' }, true, 'true', null, undefined), [true, false, false, false]);
+  assert.deepEqual(ok({ type: 'text' }, 'x', 1), [true, false]);
+});
+
+test('missing ranks and malformed trees stay unknown instead of failing', () => {
+  const trained = { op: 'gte', left: { rank: { tree: ref('t'), node: 'fence' } }, right: { value: 2 } };
+  const read = rank => evaluate(trained, recordContext(world(), { rank }));
+  assert.deepEqual([read(), read(() => undefined), read(() => 1), read(() => 2)], ['unknown', 'unknown', 'false', 'true']);
+  for (const expr of [null, 'x', { op: 'all' }, { op: 'all', of: [] }, { op: 'any', of: Array(65).fill(trained) }, { op: 'eq' },
+    { op: 'eq', left: null, right: { value: 1 } }]) assert.equal(evaluate(expr, recordContext(world())), 'unknown', JSON.stringify(expr)?.slice(0, 40));
+  assert.equal(evaluate({ op: 'eq', left: { input: 'ghost' }, right: { value: 1 } }, recordContext(world(), { variables: { ghost: 1 } })), 'unknown');
 });
 
 test('a finished process is known only for somebody', () => {

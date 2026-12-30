@@ -6,7 +6,7 @@ const path = require('node:path');
 const { formatDoc, pathFor } = require('../core/v2/document.cjs');
 const { openSession } = require('../core/session.cjs');
 const { compileFlow } = require('../core/scenarios/definition.cjs');
-const { startRun, advance } = require('../core/scenarios/run.cjs');
+const { startRun, advance, createRuns } = require('../core/scenarios/run.cjs');
 const { doc, ref, to, choice, step, flow, world } = require('./domain-fixtures.cjs');
 
 const inputs = [{ key: 'orderId', name: 'Order ID', type: 'text', required: true },
@@ -123,6 +123,42 @@ test('loops need input and runs are bounded', () => {
   const stops = [stepLimit.stop, run.stop, runner(nested, 'f0').start({}).stop];
   assert.deepEqual(stops, ['STEP_LIMIT', 'RUN_LIMIT', 'STACK_LIMIT']);
   assert.ok(run.trace.length <= 1001);
+});
+
+test('a process that may not start says why, alone and inside another one', () => {
+  const gate = { op: 'gte', left: { input: 'age' }, right: { value: 18, type: 'integer' } };
+  const adult = flow('adult', { inputs: [{ key: 'age', type: 'integer', required: true }], requires: gate }, [
+    step('start', { type: 'start' }, to('end')), step('end', { type: 'end', result: 'in' })]);
+  const alone = runner([adult], 'adult');
+  const unknown = alone.start({});
+  assert.deepEqual([unknown.status, unknown.step, unknown.waiting.reasons], ['blocked', 'adult-start', [{ input: 'age' }]]);
+  assert.deepEqual([alone.start({ age: 17 }).status, alone.start({ age: 18 }).outcome], ['blocked', 'in']);
+  const door = flow('door', { inputs: [{ key: 'years', type: 'integer' }] }, [
+    step('start', { type: 'start' }, to('call')),
+    step('call', { type: 'subscenario', call: ref('adult'), inputs: { age: { input: 'years' } } }, to('end')),
+    step('end', { type: 'end', result: 'open' })]);
+  const nested = runner([adult, door], 'door');
+  assert.deepEqual([nested.start({ years: 17 }).stop, nested.start({ years: 18 }).outcome], ['BLOCKED', 'open']);
+  // What the other process needs is asked for, not guessed.
+  const asks = nested.start({});
+  assert.deepEqual([asks.status, asks.step, asks.waiting.inputs[0].key], ['waiting_input', 'door-call', 'years']);
+  assert.equal(advance(asks, event(asks, 'e1', 'input', { years: 30 }), nested.context).run.outcome, 'open');
+});
+
+test('two windows cannot move one run at once, and old runs make room', () => {
+  const runs = createRuns();
+  const keep = (id, seq, from) => runs.keep({ type: 'scenarioStep', ...from !== undefined && { state: { seq: from } } }, { state: { id, seq } }, 'ann');
+  const seen = (id, owner = 'ann') => runs.attach({ type: 'scenarioInspect', run: id }, owner).state.seq;
+  keep('a', 1);
+  keep('a', 2, 1);
+  assert.throws(() => keep('a', 2, 1), { code: 'CONFLICT' });
+  assert.equal(seen('a'), 2);
+  assert.throws(() => seen('a', 'bob'), { code: 'NOT_FOUND' });
+  for (let i = 0; i < 1000; i++) keep('n' + i, 1);
+  assert.throws(() => seen('a'), { code: 'NOT_FOUND' });
+  assert.equal(seen('n999'), 1);
+  runs.keep({ type: 'scenarioReset', run: 'n999' }, {}, 'ann');
+  assert.throws(() => seen('n999'), { code: 'NOT_FOUND' });
 });
 
 test('session runs are private, replayable, gated by the module and never write', async t => {

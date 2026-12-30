@@ -69,3 +69,22 @@ test('titles and widths have sensible defaults',()=>{
   expect(titleOf({...base,title:'Mine'},'Invoices')).toBe('Mine');
   expect([widthOf(base),widthOf(resized(base,8)),widthOf(resized(base,7)),widthOf(resized(base,100))]).toEqual([3,8,6,12]);
 });
+
+test('sums stay sums and counts stay counts when a period is empty',()=>{
+  const bucket=(key:string,rest={})=>({key,label:key,count:1,...rest});
+  expect(filled([bucket('2026-01'),bucket('2026-03')])[1]).toEqual({key:'2026-02',label:'2026-02',count:0});
+  expect(filled([bucket('2026-01',{sum:'5'}),bucket('2026-03',{sum:'1'})])[1]).toEqual({key:'2026-02',label:'2026-02',count:0,sum:'0'});
+});
+test('periods read as their month or day in any time zone',()=>{
+  expect(periodName('2026-01')).toMatch(/26/);
+  expect(periodName('2026-01')).not.toBe(periodName('2026-02'));
+  expect(periodName('2026-03-09','week')).toMatch(/9/);
+  expect(periodName('2026','year')).toBe('2026');
+});
+test('a feed and outside actions need no records, everything else names what it lacks',()=>{
+  const with_=(rest:Partial<Widget>)=>lacks({...base,...rest} as Widget);
+  expect([with_({binding:{outbox:true}}),with_({binding:{connector:'mail'}}),with_({})]).toEqual([undefined,undefined,undefined]);
+  expect([with_({binding:{}}),with_({kind:'status'}),with_({kind:'trend'}),with_({kind:'approvals'}),with_({kind:'approvals',field:'state',pending:[]})].every(Boolean)).toBe(true);
+  expect(with_({kind:'approvals',field:'state',pending:['Waiting']})).toBeUndefined();
+  expect([titleOf({...base,binding:{connector:'mail'}}),titleOf({...base,binding:{outbox:true}})]).toEqual(['Activity','External actions']);
+});

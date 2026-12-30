@@ -148,6 +148,51 @@ test('a template cannot carry code, credentials or grants', async t => {
   assert.deepEqual(f.files(), ['project.md']);
 });
 
+test('a removed record stays removed, a reinstall fills only what is missing', async t => {
+  const f = await fixture(t);
+  const plan = () => f.ask({ type: 'templatePlan', template: 'shop', samples: true });
+  const first = await plan();
+  await f.apply(first.ops);
+  const { items } = await f.ask({ type: 'page' });
+  const all = await Promise.all(items.map(async ({ ref }) => (await f.ask({ type: 'get', ref })).header));
+  const gone = all.find(item => !all.some(other => other.relations?.some(link => link.target.id === item.id)));
+  await f.apply([{ op: 'remove', id: gone.id }]);
+  const again = await plan();
+  assert.deepEqual(again.issues.map(i => [i.code, i.id]), [['LOCAL_REMOVAL', gone.id]]);
+  assert.deepEqual([again.ops, again.counts.skipped], [[], 1]);
+});
+
+test('a source is exactly one whole template', async t => {
+  const f = await fixture(t);
+  const source = (extra, documents = '[]') => `---\nlore: 2\nkind: template\nid: own\nname: Own\ndocuments: ${documents}\n${extra}---\n`;
+  const plan = query => f.ask({ type: 'templatePlan', ...query });
+  assert.equal((await plan({ source: source('') })).counts.created, 0);
+  await assert.rejects(plan({}), { code: 'INVALID_QUERY' });
+  await assert.rejects(plan({ template: 'shop', source: source('') }), { code: 'INVALID_QUERY' });
+  await assert.rejects(plan({ template: 'nothing' }), { code: 'NOT_FOUND' });
+  const things = count => '[' + Array.from({ length: count }, (_, i) => `{kind: category, id: c${i}, name: C}`).join(', ') + ']';
+  assert.equal((await plan({ source: source('', things(99)) })).counts.created, 99);
+  await assert.rejects(plan({ source: source('', things(100)) }), { code: 'TEMPLATE_LIMIT' });
+  for (const [extra, documents] of [['', '{}'], ['samples: 1\n'], ['requires: [magic]\n'], ['parameters: [{key: a, type: list}]\n'], ['parameters: [{key: __proto__, type: text}]\n'],
+    ['parameters: [1]\n'], ['', '[{kind: category, id: a, name: A}, {kind: category, id: a, name: B}]'], ['', '[{kind: category, name: A}]'], ['', '[1]']]) {
+    await assert.rejects(plan({ source: source(extra, documents) }), { code: 'INVALID_TEMPLATE' }, extra + documents);
+  }
+  // Every parameter type takes its own values and nothing else.
+  const typed = (type, value) => plan({ source: source(`parameters: [{key: p, type: ${type}}]\n`), parameters: { p: value } }).then(() => true, error => error.code);
+  const no = 'INVALID_PARAMETER';
+  assert.deepEqual(await Promise.all([typed('text', 'a'), typed('text', 1), typed('integer', 1), typed('integer', 1.5), typed('number', 1.5), typed('number', '1.5'),
+    typed('decimal', '1.50'), typed('decimal', 'x'), typed('boolean', false), typed('boolean', 'false')]), [true, no, true, no, true, no, true, no, true, no]);
+});
+
+test('an exported record keeps a parent that travels and drops one that stays', async t => {
+  const f = await fixture(t, [doc('category', 'tools'), doc('entity', 'box', { category: 'tools' }), doc('entity', 'drill', { category: 'tools', parent: 'box' })]);
+  const samples = async ids => parseDoc('templates/kit.md', Buffer.from((await f.ask({ type: 'templateExport', id: 'kit', name: 'Kit', ids })).source)).samples;
+  assert.equal((await samples(['drill'])).find(item => item.id === 'drill').parent, undefined);
+  assert.equal((await samples(['drill', 'box'])).find(item => item.id === 'drill').parent, '@box');
+  await assert.rejects(samples(['blank']), { code: 'INVALID_TEMPLATE' });
+  await assert.rejects(samples(['ghost']), { code: 'NOT_FOUND' });
+});
+
 test('parameters are typed and applied', async t => {
   const f = await fixture(t);
   const plan = await f.ask({ type: 'templatePlan', template: 'shop', samples: true, parameters: { euWindow: 21 } });

@@ -18,6 +18,9 @@ describe('money arithmetic',()=>{
     expect(sum(['10','-2.55',3,'not a number',undefined])).toBe('10.45');
     expect(sum(['-0.01'])).toBe('-0.01');
     expect(sum([])).toBe('0');
+    // Prices with a different number of digits, in any order.
+    expect([sum(['1.5','0.25']),sum(['0.25','1.5']),sum(['0.001','2','0.10'])]).toEqual(['1.75','1.75','2.101']);
+    expect([sum(['99999999999999999999.99','0.01']),sum(['-5','2.5','2.5'])]).toEqual(['100000000000000000000.00','0.0']);
     expect(sum(['9007199254740993','0.01'])).toBe('9007199254740993.01');
   });
   test('multiplies quantity by price exactly',()=>{
@@ -60,6 +63,11 @@ describe('request command',()=>{
     expect(text).toContain("-d '{\"name\":\"O'\\''Brien\"}'");
     expect(text).not.toContain('page=');
     expect(curl('GET','/','',[])).toBe("curl 'https://api.example.com/'");
+  });
+  test('a body names its own type, JSON when nothing is said',()=>{
+    expect(curl('POST','/files','',[],{contentType:'text/csv',example:'a,b'})).toContain("'Content-Type: text/csv'");
+    expect(curl('POST','/files','',[],{example:'{}'})).toContain("'Content-Type: application/json'");
+    expect(curl('GET','/files','',[])).toBe("curl 'https://api.example.com/files'");
   });
   test('highlighting never changes the text',()=>{
     const source='{"a\\"b": [1, -2.5e3, true, null, "x: 1"]}';
