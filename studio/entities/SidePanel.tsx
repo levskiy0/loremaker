@@ -1,4 +1,4 @@
-import {useLayoutEffect,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {useLayoutEffect,useRef,useState,type ComponentProps,type CSSProperties,type ReactNode} from 'react';
 import {createPortal} from 'react-dom';
 import {ChevronRight,X} from 'lucide-react';
 import {Button} from '../kit/Controls';
@@ -8,8 +8,8 @@ import './side.css';
 
 // Everything picked on a page opens in the same panel as a record: the same
 // place, the same saved width, the same heading that is typed in directly.
-export function SidePanel({label,kind,icon,color='var(--lk-accent)',name,noun='Name',rename,actions,close,children}:{
-  label:string,kind:string,icon:ReactNode,color?:string,name?:string,noun?:string,rename?:(name:string)=>Promise<unknown>|void,actions?:ReactNode,close:()=>void,children?:ReactNode
+export function SidePanel({label,kind,icon,color='var(--lk-accent)',name,noun='Name',rename,actions,close,events,children}:{
+  events?:Pick<ComponentProps<'div'>,'onInputCapture'|'onBlur'|'onKeyDown'>,  label:string,kind:string,icon:ReactNode,color?:string,name?:string,noun?:string,rename?:(name:string)=>Promise<unknown>|void,actions?:ReactNode,close:()=>void,children?:ReactNode
 }){
   const frame=useRef<HTMLElement>(null),size=useWidth('inspector');
   const [shell,setShell]=useState<Element|null>();
@@ -19,7 +19,7 @@ export function SidePanel({label,kind,icon,color='var(--lk-accent)',name,noun='N
     <Resizer target={frame} {...size}/>
     <header><span className="la-kind" style={{color}}>{icon}</span><strong>{kind}</strong>{actions}
       <Button variant="icon" data-close aria-label="Close panel" title="Close panel" onClick={close}><X size={18}/></Button></header>
-    <div className="lk-body">
+    <div className="lk-body" {...events}>
       {name!==undefined&&<div className="le-intro"><div className="li-identity"><span className="li-glyph" style={{'--li-color':color} as CSSProperties}>{icon}</span>
         {rename?<Heading value={name} label={noun} commit={async(_,next)=>rename(next)}/>:<h2>{name}</h2>}</div></div>}
       {children}

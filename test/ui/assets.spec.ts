@@ -1,4 +1,4 @@
-import {test,expect,visit,find} from './session';
+import {test,expect,visit,find,stored} from './session';
 import type {Page} from 'playwright/test';
 import {deflateSync,crc32} from 'node:zlib';
 import {readdir,readFile,rm} from 'node:fs/promises';
@@ -72,13 +72,12 @@ test('a record without its own picture shows the one of its category',async({exa
   await expect(images(page).getByRole('option',{name:'Docker',selected:true})).toBeVisible();
   await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model'}).click();
   await page.getByRole('region',{name:'Data model'}).getByRole('button',{name:/^Category Services/}).click();
-  await page.getByRole('complementary',{name:'Category Services'}).getByRole('button',{name:'All settings'}).click();
-  const editor=page.getByRole('dialog');
+  const editor=page.getByRole('complementary',{name:'Category Services'});
+  await editor.getByRole('button',{name:'Picture',exact:true}).click();
   await editor.getByRole('button',{name:'Images',exact:true}).click();
   await editor.getByRole('option',{name:'Docker'}).click();
-  await editor.getByRole('button',{name:'Review changes'}).click();
-  await page.getByRole('button',{name:'Confirm changes'}).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(editor.getByRole('button',{name:'Remove image'})).toBeVisible();
+  await expect.poll(async()=>(await stored(root,{kind:'category',id:'cat-service'})).asset).toBeTruthy();
   await visit(page,'Notifier');
   await pictures(page);
   await inspector(page).getByRole('button',{name:'Remove image'}).click();

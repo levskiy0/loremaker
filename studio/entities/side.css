@@ -23,3 +23,25 @@
 .la-tools{display:flex;justify-content:flex-end;gap:0}.lp-props.la-fields .la-tools .lk-button{width:26px}
 .la-fields .la-new th{width:auto;color:var(--lk-muted);border-bottom:0}
 .la-options .lk-field{grid-template-columns:calc(38% - 8px) minmax(0,1fr)}
+/* The settings of a field unfold inside the table, yet they are a form: names on the left, values on the same line as the types. */
+.la-side .ls-schema small{color:var(--lk-muted)}.la-side .ls-layouts label:has(:checked) small{color:#dfe4ff}
+.la-side .ls-schema{container-type:normal}.la-side .ls-schema>p:first-child{margin-top:0}
+.la-fields .la-options>td{height:auto;padding:4px 0 12px;background:none}
+.lk-kit .lp-props.la-fields .la-set{margin:0;padding:2px 0 0;border:0}
+.lk-kit .la-side .lp-props .la-set .lk-field,.lk-kit.la-side .lp-props .la-set .lk-field{display:grid;grid-template-columns:calc(38% - 8px) minmax(0,1fr);align-items:center;gap:8px;min-height:34px;padding-block:1px}
+.lk-kit.la-side .lp-props .la-set .lk-field>.lk-label{display:block}
+.lp-props.la-fields .la-set .lk-button{opacity:1;width:auto}
+.lp-props.la-fields .la-set .lk-button.lk-icon{width:26px}
+.la-side .la-form :is(.ls-line:not(.ls-definition),.ls-end){margin-left:calc(38% + 9px);justify-content:flex-start}
+.la-side .la-form .lk-field .lk-switch{margin-left:9px}
+.la-side .la-form .lk-segmented{margin:2px 0}.la-side .la-form .lk-segmented label{padding-inline:4px;font-size:12px}
+.la-side .la-form .ls-end .lk-button{margin-left:-10px}
+.la-side .la-form>.la-hint{margin:2px 0 6px calc(38% + 9px);font-size:12px;color:var(--lk-muted)}
+.la-side .ls-add{display:flex;align-items:center;gap:9px;color:var(--lk-muted);min-height:34px}
+.la-side .ls-inner>.lk-field:first-child{border-top:0}
+/* Everything in a row starts at the top, so the name stands beside its type and not beside the note under it. */
+.la-fields tbody tr:not(.la-options)>:is(th,td){vertical-align:top;padding-block:2px}
+.la-fields tbody th>span,.la-fields td:nth-child(2)>span{display:inline-block;line-height:30px;vertical-align:top}
+.la-fields tbody th>svg{height:30px;vertical-align:top}
+.la-fields td:nth-child(2)>small{margin-top:-6px;padding-bottom:4px}
+.la-fields td:last-child .la-tools{min-height:30px;align-items:center}

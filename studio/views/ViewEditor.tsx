@@ -87,13 +87,13 @@ function Preview({appearance,name,face,count}:{appearance:Appearance,name:string
   </div>;
 }
 
-export function CategoryAppearance({id,name,parent,style,patch}:{
-  id:string,name:string,parent?:string,style:Style&{shape?:unknown},patch:(next:Style&{shape?:ShapeChoice})=>void
+export function CategoryAppearance({id,name,parent,style,patch,bare}:{
+  bare?:boolean,id:string,name:string,parent?:string,style:Style&{shape?:unknown},patch:(next:Style&{shape?:ShapeChoice})=>void
 }){
   const {client,editable,base,project}=useSchema();
   const [inherited,setInherited]=useState<Face>();
+  useEffect(()=>{setInherited(undefined)},[client,parent]);
   useEffect(()=>{
-    setInherited(undefined);
     if(!editable||!parent||!client)return;
     const abort=new AbortController();
     client.query({type:'faces',ids:[parent]},abort.signal).then(page=>{
@@ -105,7 +105,7 @@ export function CategoryAppearance({id,name,parent,style,patch}:{
     zoomDetail:style.zoomDetail??inherited?.zoomDetail};
   const appearance=resolveAppearance({id,ref:{project,id}},graphView,hint);
   return <>
-    <div className="ls-heading"><h3>Appearance</h3>
+    <div className={bare?'ls-end':'ls-heading'}>{!bare&&<h3>Appearance</h3>}
       <Button disabled={!style.renderer&&!style.children&&!style.zoomDetail} onClick={()=>patch(reset)}>
         <RotateCcw size={14}/>Reset category</Button></div>
     <Preview appearance={appearance} name={name||'Category'} face={inherited&&{...inherited,shape:(style.shape||inherited.shape) as Face['shape']}} count={0}/>

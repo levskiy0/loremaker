@@ -18,8 +18,10 @@ function useCategoryFields(parent?:string,bundles?:string[]){
   const [fields,setFields]=useState<Choice[]>([]);
   const [error,setError]=useState('');
   const query=JSON.stringify([parent,bundles]);
+  // A save only reads the same question again, so the last answer stays until the new one.
+  useEffect(()=>{setFields([])},[client,query]);
   useEffect(()=>{
-    setFields([]);setError('');
+    setError('');
     if(!client||!editable||!parent&&!bundles?.length)return;
     const abort=new AbortController();
     client.query({type:'definitionFields',parent,bundles},abort.signal).then(page=>{
@@ -29,7 +31,7 @@ function useCategoryFields(parent?:string,bundles?:string[]){
   },[client,base,editable,query]);
   return {fields,error};
 }
-export function ReadingLayout({doc,patch}:{doc:Definition,patch:(change:Partial<Definition>)=>void}){
+export function ReadingLayout({doc,patch,bare}:{bare?:boolean,doc:Definition,patch:(change:Partial<Definition>)=>void}){
   const own=doc.presentation as Record<string,unknown>|undefined;
   const layout=layoutOf({presentation:own});
   const inherited=useCategoryFields(doc.parent,doc.bundles);
@@ -57,8 +59,8 @@ export function ReadingLayout({doc,patch}:{doc:Definition,patch:(change:Partial<
   }
   const columns:Column[]=isColumns(layout.columns)?layout.columns:[];
   const available=[...new Map([nameColumn,...child.fields.map(f=>({key:f.key,label:f.name,type:f.type,origin:f.origin}) as Column),...columns].map(c=>[c.key,c])).values()];
-  return <section className="ls-section">
-    <h3>How it reads</h3>
+  return <section className={bare?undefined:'ls-section'}>
+    {!bare&&<h3>How it reads</h3>}
     <div role="radiogroup" aria-label="Page layout" className="ls-layouts">
       {(Object.keys(kinds) as Kind[]).map(kind=>{
         const Icon=icons[kind];

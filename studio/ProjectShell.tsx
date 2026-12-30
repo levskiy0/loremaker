@@ -20,11 +20,12 @@ import {Sidebar} from './Sidebar';
 import {QuickOpen,type Action} from './QuickOpen';
 import {Templates} from './schema/Templates';
 import {Schema} from './schema/Schema';
+import {DefinitionPanel} from './schema/Definition';
 import {Catalog} from './kit/Catalog';
 import {Workspace} from './Workspace';
 import {readDocument,type DefinitionKind,type Ref,type SessionClient,type Manifest,type Page} from './host';
 
-type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean,open?:{kind:DefinitionKind,id?:string,field?:string}};
+type Editor={kind:'project'|'category'|'schema'|'cohort',base:string,project:string,name:string,paused?:boolean,open?:{kind:DefinitionKind}};
 const narrow=()=>typeof matchMedia!=='undefined'&&matchMedia('(max-width: 900px)').matches;
 const readSide=()=>{
   if(narrow())return false;
@@ -100,6 +101,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const [error,setError]=useState('');
   const [version,reload]=useState(0);
   const [editor,setEditor]=useState<Editor>();
+  const [definition,inspect]=useState<{id:string,field?:string}>();
   const [side,setSide]=useState(readSide);
   // The table has its own tabs, so it starts without the structure panel.
   const [wide,setWide]=useState(false);
@@ -140,7 +142,9 @@ export function ProjectShell({client}:{client:SessionClient}){
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>edit('schema',{kind,id,field}),records:visible,search:openSearch,notice:setNotice};
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:()=>edit('category'),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>id?inspect({id,field}):edit('schema',{kind}),records:visible,search:openSearch,notice:setNotice};
+  // Going somewhere else closes the settings that were opened on the way.
+  useEffect(()=>inspect(undefined),[selection,view,board.page?.kind,board.page?.id]);
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -216,7 +220,12 @@ export function ProjectShell({client}:{client:SessionClient}){
     const timeout=setTimeout(()=>setNotice(''),4500);
     return ()=>clearTimeout(timeout);
   },[notice]);
+  const later=useRef<Pick<Editor,'kind'|'open'>>(undefined),reopen=useRef(edit);
+  reopen.current=edit;
+  useEffect(()=>{if(editable&&later.current){const {kind,open}=later.current;later.current=undefined;reopen.current(kind,open)}},[editable]);
   function edit(kind:Editor['kind'],open?:Editor['open']){
+    // Asked for in the blink of a save: it opens as soon as the save is through.
+    later.current=!editable&&passing&&allowed.current?{kind,open}:undefined;
     if(editable&&manifest.revision)setEditor({kind,open,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
   }
   async function createEntity(){
@@ -275,7 +284,7 @@ export function ProjectShell({client}:{client:SessionClient}){
       }else if((event.ctrlKey||event.metaKey)&&event.code==='KeyS'&&board.current){
         event.preventDefault();board.save();
       }else if(event.key==='Escape'&&!document.querySelector('.lk-menu')){
-        if(side&&narrow())setSide(false);else if(selection)board.onSelect();
+        if(side&&narrow())setSide(false);else if(definition)inspect(undefined);else if(selection)board.onSelect();
         else document.querySelector<HTMLElement>('.la-side [data-close]')?.click();
       }
     }
@@ -352,6 +361,7 @@ export function ProjectShell({client}:{client:SessionClient}){
           </>}
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
+        {definition&&!failed&&manifest&&<DefinitionPanel key={JSON.stringify(definition)} {...definition} close={()=>inspect(undefined)}/>}
         {linked&&manifest?.revision&&!failed&&<Workspace client={board.guarded} initial={linked.target} close={()=>showWorkspace(undefined)}/>}
         {sets&&editable&&<Templates close={()=>setSets(false)}/>}
         {commands&&<QuickOpen actions={actions} recent={[...new Set([selection,...board.trail].filter((id):id is string=>!!id))]} initial={search} close={()=>{setCommands(false);setSearch('')}}/>}
@@ -362,7 +372,7 @@ export function ProjectShell({client}:{client:SessionClient}){
             setEditor(undefined);
             if(id)board.onSelect(id);
           }}/>:
-          <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'} open={editor.open}
+          <Schema client={board.guarded} project={editor.project} base={editor.base} create={editor.kind==='category'} open={editor.open} inspect={id=>inspect({id})}
             diagram={()=>{setEditor(undefined);board.openPage({kind:'schema'})}}
             editable={editable} close={()=>setEditor(undefined)}
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}

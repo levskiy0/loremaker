@@ -1,22 +1,22 @@
-import {createContext,useContext,useEffect,useId,useState} from 'react';
+import {createContext,Fragment,useContext,useId,useState} from 'react';
 import {ArrowDown,ArrowUp,Boxes,ChevronRight,Plus,SlidersHorizontal,Trash2} from 'lucide-react';
 import {Button,Field,Pager,TagInput,pageSize,pageStart} from '../kit/Controls';
 import {RadioGroup,Switch} from '../kit/Inputs';
-import {DefinitionPicker,Navigation,SchemaContext,Select,Sheet,TextField,message,useNames,useSchema} from './controls';
-import {asList,createDefinition,dependencies,descriptor,fieldType,isPrimitive,keyFor,optionKey,optionName,primitiveNames,
+import {DefinitionPicker,SchemaContext,Select,Sheet,TextField,Typed,useNames,useSchema} from './controls';
+import {valid} from './draft';
+import {asList,createDefinition,dependencies,descriptor,fieldType,freeKey,isPrimitive,keyFor,optionKey,optionName,primitiveNames,
   type Attribute,type Definition,type Descriptor,type EnumOption} from './model';
-import type {ResponseFor} from '../host';
 import {templateFields,renderTemplate} from './template';
 
 // The value resolver checks uniqueness only for named members with a
 // category origin. Propagate relation scope through nested composites.
-// The field to open at once when its list is set up from a record.
-export const OpenField=createContext<string|undefined>(undefined);
+// In the panel of a definition a field unfolds under its row. A form is only for something new.
+export const InPlace=createContext(false);
 export const FieldScope=createContext<'category'|'relation'>('category');
 
 const choices=Object.entries(primitiveNames).map(([id,name])=>({id,name}));
 const numeric=(type:string)=>['number','integer','decimal'].includes(type);
-function EnumOptions({value=[],onChange}:{value?:EnumOption[],onChange:(options:EnumOption[])=>void}){
+export function EnumOptions({value=[],onChange}:{value?:EnumOption[],onChange:(options:EnumOption[])=>void}){
   const id=useId();
   return <Field label="Options" htmlFor={id}>
     <TagInput id={id} item="option" label="Options" value={value.map(optionKey)}
@@ -25,7 +25,7 @@ function EnumOptions({value=[],onChange}:{value?:EnumOption[],onChange:(options:
 }
 
 function Rules({value,onChange,member}:{value:Descriptor,onChange:(next:Partial<Descriptor>)=>void,member:boolean}){
-  const scope=useContext(FieldScope);
+  const scope=useContext(FieldScope),inPlace=useContext(InPlace);
   const {type='composite'}=value;
   function bound(text:string){return !text?undefined:type==='decimal'?text:Number(text)}
   return <>
@@ -51,14 +51,9 @@ function Rules({value,onChange,member}:{value:Descriptor,onChange:(next:Partial<
       <TextField label="Default" type={type==='date'?'date':type==='integer'||type==='number'?'number':'text'}
         step={type==='integer'?1:'any'} value={String(value.default??'')} placeholder="Unset"
         onChange={text=>onChange({default:numeric(type)?bound(text):text||undefined})}/>)}
-    {member&&value.default!==undefined&&<Button onClick={()=>onChange({default:undefined})}>Clear default</Button>}
+    {/* In the panel an emptied box already means no default. */}
+    {member&&value.default!==undefined&&!(inPlace&&isPrimitive(type)&&!['reference','map','list','composite'].includes(type))&&<Button onClick={()=>onChange({default:undefined})}>Clear default</Button>}
   </>;
-}
-
-function valid(value:Descriptor):boolean {
-  if(value.type==='enum')return !!value.options?.length;
-  if(value.type==='map'||value.type==='list')return valid(descriptor(value.type==='map'?value.values:value.items));
-  return true;
 }
 
 // Each mounted field or inline type owns its pending definitions. Only an
@@ -75,7 +70,7 @@ function useInlineTypes<T extends Partial<Descriptor>>(onSave:(value:T)=>void) {
 }
 function InlineType({onSave,...props}:EditorProps){
   const {context,apply}=useInlineTypes(onSave);
-  return <SchemaContext.Provider value={context}><TypeBuilder {...props} inline onSave={apply}/></SchemaContext.Provider>;
+  return <SchemaContext.Provider value={context}><InPlace.Provider value={false}><TypeBuilder {...props} inline onSave={apply}/></InPlace.Provider></SchemaContext.Provider>;
 }
 
 const fillable=(type:string)=>['text','enum','reference'].includes(type);
@@ -99,8 +94,9 @@ function Filling({value,onChange}:{value:Descriptor,onChange:(next:Descriptor)=>
   </>;
 }
 
-function ValueEditor({value,onChange,label='Field type',depth=0}:{
-  value:Descriptor,onChange:(next:Descriptor)=>void,label?:string,depth?:number
+export function ValueEditor({value,onChange,label='Field type',depth=0,typed}:{
+  // The type is already chosen next to the name.
+  typed?:boolean,value:Descriptor,onChange:(next:Descriptor)=>void,label?:string,depth?:number
 }){
   const {staged,stage}=useSchema();
   const [creating,setCreating]=useState<Definition>();
@@ -113,9 +109,9 @@ function ValueEditor({value,onChange,label='Field type',depth=0}:{
   const nested=value.type==='list'?'items':value.type==='map'?'values':undefined;
   const inline=staged.map(({id,name})=>({id,name}));
   return <>
-    <DefinitionPicker kind="type" label={label} value={value.type} options={[...choices,...inline]} onChange={change}/>
+    {!typed&&<DefinitionPicker kind="type" label={label} value={value.type} options={[...choices,...inline]} onChange={change}/>}
     {fillable(value.type)&&<Filling value={value} onChange={onChange}/>}
-    <div className="ls-end"><Button onClick={()=>setCreating(createDefinition('type'))}><Plus size={15}/>New type</Button></div>
+    {!typed&&<div className="ls-end"><Button onClick={()=>setCreating(createDefinition('type'))}><Plus size={15}/>New type</Button></div>}
     {creating&&<InlineType draft={creating} onCancel={()=>setCreating(undefined)} onSave={doc=>{
       stage(doc);change(doc.id);setCreating(undefined);
     }}/>}
@@ -144,9 +140,9 @@ function FieldForm({draft,onSave,onCancel,existing}:{draft:Attribute,onSave:(fie
       onChange={name=>setField({...field,name,key:keyEdited?field.key:keyFor(name)})}/>
     <TextField label="Field key" value={field.key} error={keyError} required readOnly={existing}
       onChange={key=>{setKeyEdited(true);setField({...field,key})}}/>
-    <OpenField.Provider value={undefined}><SchemaContext.Provider value={context}>
+    <SchemaContext.Provider value={context}>
       <ValueEditor value={field} onChange={next=>setField({...next,name:field.name,key:field.key})}/>
-    </SchemaContext.Provider></OpenField.Provider>
+    </SchemaContext.Provider>
   </Sheet>;
 }
 
@@ -165,10 +161,8 @@ export function Fields({fields=[],onChange,title='Fields',single=false,validatio
   fields?:Attribute[],title?:string,onChange:(fields:Attribute[])=>void,single?:boolean,validation?:boolean
 }){
   const scope=useContext(FieldScope);
-  const wanted=useContext(OpenField),at=fields.findIndex(field=>field.key===wanted);
+  const inPlace=useContext(InPlace),[open,setOpen]=useState<string>();
   const [editing,setEditing]=useState<{index:number,draft:Attribute}>();
-  // The panel below has to stand before a second one opens over it.
-  useEffect(()=>{if(at>=0)setEditing({index:at,draft:fields[at]})},[]);
   const [start,setStart]=useState(0);
   const {staged}=useSchema();
   const offset=Math.min(start,pageStart(fields.length-1));
@@ -188,15 +182,17 @@ export function Fields({fields=[],onChange,title='Fields',single=false,validatio
   }
   return <section className="ls-section">
     <div className="ls-heading"><h3>{title}</h3>
-      {!single&&!validation&&<Button variant="secondary" onClick={()=>setEditing({index:fields.length,draft:{key:'',name:'',type:'text'}})}>
+      {!single&&!validation&&!inPlace&&<Button variant="secondary" onClick={()=>setEditing({index:fields.length,draft:{key:'',name:'',type:'text'}})}>
         <Plus size={15}/>Add field
       </Button>}
     </div>
-    {!fields.length&&<p>Choose a built-in type, a typed list or a reusable composite.</p>}
+    {!fields.length&&!inPlace&&<p>Choose a built-in type, a typed list or a reusable composite.</p>}
     {visible.map((field,i)=>{
       const index=offset+i;
-      return <div className="ls-line ls-definition" key={JSON.stringify([field.key,visible.slice(0,i).filter(item=>item.key===field.key).length])}>
-        <Button className="ls-expand" aria-label={'Edit '+field.name} onClick={()=>setEditing({index,draft:field})}>
+      const key=JSON.stringify([field.key,visible.slice(0,i).filter(item=>item.key===field.key).length]),change=(next:Descriptor)=>onChange(fields.map((old,i)=>i===index?{...next,name:(next as Attribute).name??field.name,key:field.key}:old));
+      return <Fragment key={key}><div className="ls-line ls-definition">
+        <Button className="ls-expand" aria-label={'Edit '+field.name} aria-expanded={inPlace?open===key:undefined}
+          onClick={()=>inPlace?setOpen(open===key?undefined:key):setEditing({index,draft:field})}>
           <span>{field.name}<small>{validation?constraints(field,scope==='category'):fieldType(field,names)+(field.required?' · Required':'')}</small></span><ChevronRight size={14}/>
         </Button>
         {!single&&!validation&&<>
@@ -207,8 +203,12 @@ export function Fields({fields=[],onChange,title='Fields',single=false,validatio
           <Button variant="icon" aria-label={'Remove '+field.name} title="Remove field"
             onClick={()=>onChange(fields.filter((_,i)=>i!==index))}><Trash2 size={15}/></Button>
         </>}
-      </div>;
+      </div>
+      {inPlace&&open===key&&<div className="ls-inner"><TextField label="Field name" value={field.name} onChange={name=>change({...field,name} as Descriptor)}/>
+        <ValueEditor value={field} onChange={change}/></div>}</Fragment>;
     })}
+    {inPlace&&!single&&!validation&&<div className="ls-add"><Plus size={14}/><Typed label="New inner field" placeholder="Add field" value="" again
+      save={async name=>onChange([...fields,{key:freeKey(name,fields.map(field=>field.key)),name,type:'text'}])}/></div>}
     <Pager offset={offset} total={fields.length} onChange={setStart}/>
     {editing&&<FieldForm {...editing} existing={editing.index<fields.length} onCancel={()=>setEditing(undefined)}
       onSave={field=>{
@@ -217,36 +217,39 @@ export function Fields({fields=[],onChange,title='Fields',single=false,validatio
   </section>;
 }
 
-function Usages({id,isNew}:{id:string,isNew:boolean}){
-  const {client,project,base,editable}=useSchema();
-  const [stack,setStack]=useState<(string|null)[]>([null]);
-  const cursor=stack.at(-1);
+// How a value of this type is typed in and printed, with sample data to try it.
+export function TypeLook({doc,update}:{doc:Definition,update:(patch:Partial<Definition>)=>void}){
+  const [samples,setSamples]=useState(new Map<string,string>());
   const [offset,setOffset]=useState(0);
-  const [result,setResult]=useState<ResponseFor<{type:'impact',ref:{id:string,project:string}}>>();
-  const [error,setError]=useState('');
-  useEffect(()=>{
-    if(isNew||!client||!editable)return;
-    const controller=new AbortController();
-    setResult(undefined);setOffset(0);setError('');
-    client.query({type:'impact',ref:{project,id},cursor,fresh:true},controller.signal).then(page=>{
-      if(controller.signal.aborted)return;
-      if(page.revision!==base)setError(message('STALE_BASE'));
-      else setResult(page);
-    },e=>{if(!controller.signal.aborted)setError(message(e))});
-    return ()=>controller.abort();
-  },[id,client,base,project,cursor,isNew,editable]);
-  if(isNew||!client)return <p>No saved usages yet.</p>;
-  if(error||!editable)return <p role="alert">{error||'Editing paused.'}</p>;
-  if(!result)return <p role="status">Loading usages…</p>;
-  const nodes=result.nodes.filter(row=>row.ref.id!==id);
+  const {enumeration,fields,template}=look(doc);
+  const preview=renderTemplate(template,fields,samples);
   return <>
-    {nodes.slice(offset,offset+pageSize).map(row=><p key={row.ref.id}>{row.name??'Untitled'}</p>)}
-    {!nodes.length&&result.complete&&<p>No saved usages.</p>}
-    {!result.complete&&!result.next&&<p role="status">Only part of the usage list is available.</p>}
-    <Pager offset={offset} total={nodes.length} onChange={setOffset}/>
-    <Navigation previous={cursor?()=>setStack(stack.slice(0,-1)):undefined}
-      next={result.next?()=>setStack([...stack,result.next]):undefined}/>
+    <Select label="Editor" value={doc.editor==='stacked'?'stacked':'inline'} options={[{id:'inline',name:'Inline'},{id:'stacked',name:'Stacked'}]}
+      onChange={editor=>update({editor})}/>
+    {enumeration?<p>Enum values display their option labels.</p>:<>
+      <TextField label="Display template" value={template} onChange={display=>update({display})}
+        error={preview===undefined?'Use only the field paths below, enclosed in braces.':undefined}/>
+      <div className="ls-line">{fields.slice(offset,offset+pageSize).map(f=><Button key={f.key} onClick={()=>update({display:template+'{'+f.key+'}'})}>
+        {'{'+f.key+'}'}
+      </Button>)}</div>
+      <section className="ls-section"><h3>Test data</h3>
+        {fields.slice(offset,offset+pageSize).map(f=>{
+          const props={label:'Sample '+f.name,value:samples.get(f.key)??'',onChange:(value:string)=>setSamples(new Map(samples).set(f.key,value))};
+          return f.type==='enum'?<Select {...props} key={f.key} options={(f.options??[]).map(o=>({id:optionKey(o),name:optionName(o)}))}/>:
+            <TextField {...props} key={f.key}/>;
+        })}
+        <Pager offset={offset} total={fields.length} onChange={setOffset}/>
+        <output aria-label="Display preview">{preview||'Enter sample values'}</output>
+      </section>
+    </>}
   </>;
+}
+// Only the controls use fallbacks. Unknown hints stay in the source
+// document unless the author explicitly edits them.
+export function look(doc:Definition){
+  const fields=templateFields(doc.attributes??[]);
+  return {enumeration:(doc.type??(doc.options?'enum':'composite'))==='enum',fields,
+    template:typeof doc.display==='string'?doc.display:fields.map(f=>'{'+f.key+'}').join(' ')};
 }
 
 export type EditorProps={
@@ -257,22 +260,15 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
   const [doc,setDoc]=useState(draft);
   const {editable}=useSchema();
   const [tab,setTab]=useState('Fields');
-  const [samples,setSamples]=useState(new Map<string,string>());
-  const [offset,setOffset]=useState(0);
   const update=(patch:Partial<Definition>)=>setDoc({...doc,...patch});
-  const enumeration=(doc.type??(doc.options?'enum':'composite'))==='enum';
-  const fields=templateFields(doc.attributes??[]);
-  // Only the controls use fallbacks. Unknown hints stay in the source
-  // document unless the author explicitly edits them.
-  const template=typeof doc.display==='string'?doc.display:fields.map(f=>'{'+f.key+'}').join(' ');
-  const preview=renderTemplate(template,fields,samples);
-  const invalid=enumeration?!doc.options?.length:preview===undefined;
+  const {enumeration,fields,template}=look(doc);
+  const invalid=enumeration?!doc.options?.length:renderTemplate(template,fields,new Map())===undefined;
   return <Sheet title={inline||isNew?'New type':'Edit type'} icon={Boxes} action={inline?'Use type':'Review changes'}
     dirty={doc!==draft} busy={busy} error={error} onClose={onCancel} disabled={!editable||busy||!doc.name?.trim()||invalid||doc===draft}
     onSubmit={()=>onSave({...doc,name:doc.name.trim()})}>
     <TextField initial label="Type name" required value={doc.name} onChange={name=>update({name})}/>
     <RadioGroup segmented label="Type settings" value={tab} onChange={setTab}
-      options={['Fields','Appearance','Validation','Usages'].map(name=>({id:name,name}))}/>
+      options={['Fields','Appearance','Validation'].map(name=>({id:name,name}))}/>
     {tab==='Fields'&&<>
       <Select label="Structure" value={enumeration?'enum':'composite'}
         options={[{id:'composite',name:'Composite'},{id:'enum',name:'Enum'}]} onChange={type=>{
@@ -282,26 +278,7 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
         <Switch label="Allow own text" checked={!!doc.open} onChange={open=>update({open:open||undefined})}/></>:
         <Fields fields={doc.attributes} onChange={attributes=>update({attributes})}/>}
     </>}
-    {tab==='Appearance'&&<>
-      <Select label="Editor" value={doc.editor==='stacked'?'stacked':'inline'} options={[{id:'inline',name:'Inline'},{id:'stacked',name:'Stacked'}]}
-        onChange={editor=>update({editor})}/>
-      {enumeration?<p>Enum values display their option labels.</p>:<>
-        <TextField label="Display template" value={template} onChange={display=>update({display})}
-          error={preview===undefined?'Use only the field paths below, enclosed in braces.':undefined}/>
-        <div className="ls-line">{fields.slice(offset,offset+pageSize).map(f=><Button key={f.key} onClick={()=>update({display:template+'{'+f.key+'}'})}>
-          {'{'+f.key+'}'}
-        </Button>)}</div>
-        <section className="ls-section"><h3>Test data</h3>
-          {fields.slice(offset,offset+pageSize).map(f=>{
-            const props={label:'Sample '+f.name,value:samples.get(f.key)??'',onChange:(value:string)=>setSamples(new Map(samples).set(f.key,value))};
-            return f.type==='enum'?<Select {...props} key={f.key} options={(f.options??[]).map(o=>({id:optionKey(o),name:optionName(o)}))}/>:
-              <TextField {...props} key={f.key}/>;
-          })}
-          <Pager offset={offset} total={fields.length} onChange={setOffset}/>
-          <output aria-label="Display preview">{preview||'Enter sample values'}</output>
-        </section>
-      </>}
-    </>}
+    {tab==='Appearance'&&<TypeLook doc={doc} update={update}/>}
     {tab==='Validation'&&<>
       {enumeration?<><p>Only the listed option keys are valid.</p>
         <EnumOptions value={doc.options} onChange={options=>update({options})}/></>:<>
@@ -309,7 +286,6 @@ export function TypeBuilder({draft,onSave,onCancel=()=>{},inline=false,isNew=fal
         <Fields validation title="Field rules" fields={doc.attributes} onChange={attributes=>update({attributes})}/>
       </>}
     </>}
-    {tab==='Usages'&&<Usages id={doc.id} isNew={isNew||inline}/>}
     {invalid&&tab!=='Appearance'&&<p className="lk-error">{enumeration?'Add an option.':'Check the template in Appearance.'}</p>}
   </Sheet>;
 }

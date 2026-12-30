@@ -164,13 +164,9 @@ test('a category chooses its page layout without touching Markdown',async({examp
   await openSchema(page);
   await page.getByRole('searchbox',{name:/Search/}).last().fill('Screens');
   await page.getByRole('dialog').getByRole('button',{name:/Screens/}).first().click();
-  const sheet=page.getByRole('dialog').last();
+  const sheet=page.locator('.la-side');
   await expect(sheet.getByRole('radio',{name:/^Profile/})).toBeChecked();
   await sheet.getByRole('combobox',{name:'Subtitle'}).click();
   await page.getByRole('option',{name:'Not shown'}).click();
-  await sheet.getByRole('button',{name:'Review changes'}).click();
-  await expect(page.getByRole('dialog').last()).toContainText('Checkout');
-  await expect(page.getByRole('dialog').last()).not.toContainText('scr-');
-  await page.getByRole('button',{name:'Confirm changes'}).click();
   await expect.poll(async()=>{try{return (await reader(root,'cat-screen')()).presentation}catch{}}).toEqual({kind:'profile',facts:[]});
 });

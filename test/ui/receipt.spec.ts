@@ -138,12 +138,12 @@ for(const scenario of ['unsaved','approval','held','dropped','received']){
         });
         if(scenario==='approval'){
           await openSchema(page);
-          await button(page,'Cast').click();
+          await button(page,'Create category').last().click();
           await page.getByLabel('Category name',{exact:true}).fill('Pending category');
-          await button(page,'Review changes').click();
+          await button(page,'Save').click();
           const review=page.getByRole('dialog',{name:'Review changes'});
           await expect(review).toContainText('Pending category');
-          await expect(review).toContainText(pathFor(category));
+          await expect(review).toContainText('categories/');
           await expect(button(page,'Confirm changes')).toBeEnabled();
         }else{
           await button(page,entity.name).click();

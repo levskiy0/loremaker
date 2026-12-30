@@ -2,11 +2,11 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {Boxes,ChevronRight,Plus,Workflow} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {RadioGroup} from '../kit/Inputs';
-import {readDocument,type DefinitionKind,type Operation,type Review,type SessionClient,type Summary} from '../host';
+import {type DefinitionKind,type Operation,type Review,type SessionClient,type Summary} from '../host';
 import {SchemaContext,Navigation,Sheet,TextField,message,useDefinitions} from './controls';
 import {compactId,createDefinition,dependencies,groups,names,type Definition} from './model';
 import {CategoryEditor} from './CategoryEditor';
-import {OpenField,TypeBuilder} from './TypeBuilder';
+import {TypeBuilder} from './TypeBuilder';
 import {RelationEditor} from './RelationEditor';
 import {SchemaReview} from './SchemaReview';
 
@@ -36,12 +36,12 @@ function Directory({select,busy,error,diagram}:{diagram?:()=>void,select:(kind:D
 }
 
 type Props={client:SessionClient,base:string,project:string,editable:boolean,create:boolean,
-  // Opened on one definition, from the diagram.
-  open?:{kind:DefinitionKind,id?:string,field?:string},diagram?:()=>void,close:()=>void,saved:(message:string)=>void};
+  // Something new of one kind. What exists is edited in its own panel.
+  open?:{kind:DefinitionKind},inspect:(id:string)=>void,diagram?:()=>void,close:()=>void,saved:(message:string)=>void};
 type Preview={diff:Review,ops:Operation[],doc:Definition,offset:number};
-export function Schema({client,base,project,editable,create,open,diagram,close,saved}:Props) {
-  const [draft,setDraft]=useState<Definition|undefined>(()=>create?createDefinition('category'):open&&!open.id?createDefinition(open.kind):undefined);
-  const [isNew,setNew]=useState(create||!!open&&!open.id);
+export function Schema({client,base,project,editable,create,open,inspect,diagram,close,saved}:Props) {
+  const [draft,setDraft]=useState<Definition|undefined>(()=>create?createDefinition('category'):open?createDefinition(open.kind):undefined);
+  const [isNew,setNew]=useState(create||!!open);
   const [staged,setStaged]=useState<Definition[]>([]);
   const [preview,setPreview]=useState<Preview>();
   const [error,setError]=useState('');
@@ -83,17 +83,11 @@ export function Schema({client,base,project,editable,create,open,diagram,close,s
     finally {running.current=false;setBusy(false)}
   }
   function select(kind:DefinitionKind,item?:Summary){
+    if(item){close();inspect(item.ref.id);return}
     entry.current=document.activeElement;
-    void run(async()=>{
-      const doc=item?await readDocument(client,item.ref,base):createDefinition(kind);
-      if(doc.kind!==kind)throw Error('STALE_BASE');
-      // Only project headers require a name. Keep nameless definitions blank
-      // until the author supplies a display label, retaining their original ID.
-      setNew(!item);
-      setDraft({...doc,kind,name:typeof doc.name==='string'?doc.name:''});
-    });
+    setNew(true);
+    setDraft(createDefinition(kind));
   }
-  useEffect(()=>{if(open?.id)select(open.kind,{ref:{project,id:open.id}} as Summary)},[]);
   async function commit({diff,doc}:Preview){
     if(diff.counts.blocking||!writable.current)throw Error('ACCESS_DENIED');
     await client.commit(diff.reviewId);
@@ -128,9 +122,9 @@ export function Schema({client,base,project,editable,create,open,diagram,close,s
     {!create&&!open&&<Sheet title="Schema" icon={Boxes} onClose={close} busy={busy}>
       <Directory select={select} diagram={diagram} busy={busy||!editable} error={draft?'':error}/>
     </Sheet>}
-    <OpenField.Provider value={open?.field}>{draft&&(draft.kind==='type'?<TypeBuilder draft={draft} {...settings}/>:
+    {draft&&(draft.kind==='type'?<TypeBuilder draft={draft} {...settings}/>:
       draft.kind==='relation'?<RelationEditor draft={draft} {...settings}/>:
-        <CategoryEditor category={draft} client={client} {...settings}/>)}</OpenField.Provider>
+        <CategoryEditor category={draft} client={client} {...settings}/>)}
     {preview&&<SchemaReview diff={preview.diff} summary={preview.doc.name} offset={preview.offset} busy={busy}
       onConfirm={()=>run(()=>commit(preview))} error={settings.error} onPage={paginate}
       onCancel={()=>{setPreview(undefined);setError('');restore(submit.current)}}/>}

@@ -21,14 +21,17 @@ export function fold(id:string,value:boolean){
 }
 const watch=(listener:()=>void)=>{listeners.add(listener);return ()=>{listeners.delete(listener)}};
 
-export function Group({id,title,label,count,icon,action,open:forced,className='li-section',children}:{
+export function Group({id,title,label,count,icon,action,open:forced,className='li-section',closed,children}:{
+  // Starts folded until the person opens it. That choice is remembered too.
+  closed?:boolean,
   id:string,title:string,label?:string,count?:number,icon?:ReactNode,action?:ReactNode,open?:boolean,className?:string,children:ReactNode
 }){
   const body=useId();
-  const open=!useSyncExternalStore(watch,read).includes(id)||!!forced;
+  const mark=closed?id+':open':id;
+  const open=useSyncExternalStore(watch,read).includes(mark)===!!closed||!!forced;
   return <section className={className+' lk-fold'} aria-label={label??title}>
     <div className="le-heading">{icon}
-      <h3><button type="button" aria-expanded={open} aria-controls={body} onClick={()=>fold(id,open)}>{title}<ChevronDown size={14}/></button></h3>
+      <h3><button type="button" aria-expanded={open} aria-controls={body} onClick={()=>fold(mark,open!==!!closed)}>{title}<ChevronDown size={14}/></button></h3>
       {count!==undefined&&<span>{count}</span>}{action}</div>
     <div id={body} hidden={!open}>{open&&children}</div>
   </section>;

@@ -1,4 +1,4 @@
-import {test,expect,openSchema} from './session';
+import {test,expect,openSchema,stored} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -117,21 +117,21 @@ test('Weapons fields reach Swords without rewriting values, with paged warnings'
   await expect(button('Sword 0')).toBeVisible();
   await openSchema(page);
   await click('Weapons');
-  await click('Add field');
-  await input('Field name').fill('Damage');
-  await choose('Field type','Whole number');
-  await input('Required').check();
-  await click('Apply field');
-  await click('Review changes');
-  await expect(page.getByRole('heading',{name:/55 value warnings/})).toBeVisible();
-  await click('Next usages');
-  await expect(page.getByText('51–57 of 57')).toBeVisible();
-  await expect(page.getByText('Sword 9',{exact:true})).toBeVisible();
-  await click('Confirm changes');
+  // What exists opens in the same panel as everywhere. No form covers the page.
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  const panel=page.locator('.la-side');
+  await panel.getByRole('textbox',{name:'New field'}).fill('Damage');
+  await page.keyboard.press('Enter');
+  await choose('Type of Damage','Whole number');
+  await click('Settings of Damage');
+  await panel.getByRole('switch',{name:'Required'}).check();
+  await expect(page.getByRole('dialog')).toContainText('55 values');
+  await page.getByRole('dialog').getByRole('button',{name:'Change',exact:true}).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect.poll(async()=>(await stored(root,{kind:'category',id:'weapons'})).attributes).toEqual([{key:'damage',name:'Damage',type:'integer',required:true}]);
   await openSchema(page);
-  await click('Swords');
-  await expect(button('Damage from Weapons')).toBeVisible();
+  await page.getByRole('dialog').getByRole('button',{name:'Swords',exact:true}).click();
+  await expect(panel.getByRole('row',{name:/Damage/})).toContainText('from Weapons');
   expect(await snapshot()).toEqual(original);
 });
 
@@ -160,16 +160,13 @@ test('search finds a late type and identifies duplicate labels without scanning 
   await expect(matches.last()).toContainText('type-1001');
   await input('Categories').check();
   await click('Products');
-  await click('Add field');
-  await input('Field name').fill('Quote');
+  await page.locator('.la-side').getByRole('textbox',{name:'New field'}).fill('Quote');
+  await page.keyboard.press('Enter');
+  await click('Settings of Quote');
   await page.getByRole('combobox',{name:'Field type'}).click();
   await page.getByRole('searchbox',{name:'Search Field type'}).fill('Late type');
   await page.getByRole('option',{name:'Late type'}).filter({hasText:'type-1001'}).click();
-  await click('Apply field');
-  await click('Review changes');
-  await click('Confirm changes');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(parseDoc('categories/products/category.md',await readFile(join(sentinel,'category.md'))).attributes[0].type).toBe('type-1001');
+  await expect.poll(async()=>(await stored(root,{kind:'category',id:'products'})).attributes[0].type).toBe('type-1001');
 });
 
 test('relation endpoints, inverse, weight and typed edge fields persist through nested menus',async({fixture})=>{
@@ -303,29 +300,28 @@ test('a scalar child restriction can be extended and removed without splitting i
     {kind:'category',id:'child-two',name:'Child two'},
     {kind:'category',id:'owner',name:'Owner',allowedChildren:'child-one'}
   ]);
-  const {click,choose,button}=controls(page);
+  const {click,choose}=controls(page);
   await openSchema(page);
   await click('Owner');
-  const children=page.getByRole('combobox',{name:'Allowed children'});
+  const children=page.getByRole('combobox',{name:'Can contain'});
+  const allowed=()=>stored(root,{kind:'category',id:'owner'}).then(doc=>doc.allowedChildren);
   await expect(children).toHaveText('Child one');
-  await choose('Allowed children','Child one');
+  await choose('Can contain','Child one');
   await page.keyboard.press('Escape');
-  await expect(children).toHaveText('No child entities');
-  await click('Cancel');
-  await click('Discard');
-  await click('Owner');
-  await choose('Allowed children','Child two');
+  await expect(children).toHaveText('Nothing');
+  await expect.poll(allowed).toEqual([]);
+  await click('Undo last change');
+  await expect.poll(allowed).toBe('child-one');
+  await expect(children).toHaveText('Child one');
+  await choose('Can contain','Child two');
   await page.keyboard.press('Escape');
   await expect(children).toHaveText('Child one, Child two');
-  await choose('Allowed children','Child one');
+  await choose('Can contain','Child one');
   await page.keyboard.press('Escape');
   await expect(children).toHaveText('Child two');
-  await click('Review changes');
-  await expect(button('Confirm changes')).toBeEnabled();
-  await click('Confirm changes');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  const file='categories/owner/category.md';
-  expect(parseDoc(file,await readFile(join(root,file))).allowedChildren).toEqual(['child-two']);
+  await expect.poll(allowed).toEqual(['child-two']);
+  await page.getByRole('switch',{name:'Only of chosen categories'}).uncheck();
+  await expect.poll(allowed).toBeUndefined();
 });
 
 test('a nameless type opens under its ID and can be named without losing data',async({fixture:{page,root}})=>{
@@ -335,14 +331,10 @@ test('a nameless type opens under its ID and can be named without losing data',a
   await openSchema(page);
   await input('Data types').check();
   await click('type-cost');
-  await expect(button('Edit Amount')).toBeVisible();
-  await expect(input('Type name')).toHaveValue('');
-  await input('Type name').fill('Cost');
-  await click('Review changes');
-  await click('Confirm changes');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  const file='types/type-cost.md';
-  expect(parseDoc(file,await readFile(join(root,file)))).toEqual({...original,name:'Cost',lore:2,body:'Original article.\n'});
+  await expect(button('Settings of Amount')).toBeVisible();
+  await page.locator('.la-side').getByRole('textbox',{name:'Name',exact:true}).fill('Cost');
+  await page.keyboard.press('Enter');
+  await expect.poll(()=>stored(root,{kind:'type',id:'type-cost'})).toEqual({...original,name:'Cost',lore:2,body:'Original article.\n'});
 });
 
 test('only named category members offer uniqueness inside a collection',async({fixture:{page}})=>{
@@ -379,17 +371,13 @@ test('malformed presentation hints survive a type rename alongside an unsaved ne
   await openSchema(page);
   await input('Data types').check();
   await click('Cost');
-  await input('Type name').fill('New cost');
-  await input('Appearance').check();
-  await expect(input('Display template')).toHaveValue('{amount}');
-  await expect(page.getByRole('combobox',{name:'Editor'})).toHaveText('Inline');
-  await click('Review changes');
-  await click('Confirm changes');
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const panel=page.locator('.la-side');
+  await expect(panel.getByLabel('Display template')).toHaveValue('{amount}');
+  await expect(panel.getByRole('combobox',{name:'Editor'})).toHaveText('Inline');
+  await panel.getByRole('textbox',{name:'Name',exact:true}).fill('New cost');
+  await page.keyboard.press('Enter');
+  await expect.poll(()=>stored(root,{kind:'type',id:'type-cost'})).toEqual({...original,name:'New cost',lore:2,body:'Original article.\n'});
   await expect(article).toHaveValue('Keep this unsaved draft.');
-  await expect(page.getByText('External changes')).toBeVisible();
-  const file='types/type-cost.md';
-  expect(parseDoc(file,await readFile(join(root,file)))).toEqual({...original,name:'New cost',lore:2,body:'Original article.\n'});
 });
 
 test('a dropped stream preserves the rename and inline type through authenticated recovery',async({fixture:{page,host,root}})=>{

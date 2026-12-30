@@ -40,16 +40,17 @@ test('a text field becomes a list of records or own words, and nothing written b
   await page.getByRole('treeitem',{name:'Sabre'}).click();
   // The field itself says how it is filled.
   await page.locator('.li-inspector').getByRole('button',{name:'Set up Metal'}).click();
-  const field=page.getByRole('dialog',{name:'Edit field'});
+  // The settings unfold in the panel of the category, over the record.
+  const field=page.locator('.la-side').getByRole('group',{name:'Settings of Metal'});
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await field.getByText('List or own text').click();
   await field.getByText('Records',{exact:true}).click();
   await field.getByRole('combobox',{name:'Target categories'}).click();
   await page.getByRole('option',{name:'Materials'}).click();
   await page.keyboard.press('Escape');
-  await field.getByRole('button',{name:'Apply field'}).click();
-  await page.getByRole('button',{name:'Review changes'}).click();
-  await page.getByRole('button',{name:'Confirm changes'}).click();
   await expect.poll(async()=>(await stored(root,swords)).attributes[0]).toEqual({key:'metal',name:'Metal',type:'reference',target:['materials'],open:true});
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.la-side')).toHaveCount(0);
   const cell=page.locator('.li-inspector').getByRole('row').filter({has:page.getByRole('rowheader',{name:'Metal'})});
   await expect(cell).toContainText('Steel');
   expect((await stored(root,sabre)).attributes.metal).toBe('Steel');
@@ -77,10 +78,7 @@ test('opening a list to own words keeps its usual value',async({fixture:{page,ro
   await put(root,[{...swords,attributes:[swords.attributes[0],list]},...world.slice(1)]);
   await page.getByRole('treeitem',{name:'Sabre'}).click();
   await page.locator('.li-inspector').getByRole('button',{name:'Set up Grade'}).click();
-  const field=page.getByRole('dialog',{name:'Edit field'});
+  const field=page.locator('.la-side').getByRole('group',{name:'Settings of Grade'});
   await field.getByText('List or own text').click();
-  await field.getByRole('button',{name:'Apply field'}).click();
-  await page.getByRole('button',{name:'Review changes'}).click();
-  await page.getByRole('button',{name:'Confirm changes'}).click();
   await expect.poll(async()=>(await stored(root,swords)).attributes[1]).toEqual({...list,open:true});
 });

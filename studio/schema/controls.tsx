@@ -1,4 +1,4 @@
-import {createContext,useContext,useEffect,useId,useState,type ReactNode,type ComponentProps} from 'react';
+import {createContext,useContext,useEffect,useId,useRef,useState,type ReactNode,type ComponentProps} from 'react';
 import {createPortal} from 'react-dom';
 import {Button,Combobox,Field,MultiSelect,type Option} from '../kit/Controls';
 import {Confirmation,Drawer,type DrawerProps} from '../kit/Overlays';
@@ -107,8 +107,9 @@ export function useNames(kind:DefinitionKind,ids:string[]){
   },[client,base,editable,kind,query]);
   return names;
 }
-export function DefinitionPicker({label,kind,value,onChange,options=[],exclude,placeholder,multiple}:{
-  label:string,kind:DefinitionKind,options?:Option[],exclude?:string,placeholder?:string
+// The caller can pass names it already shows, so they never blink while a save settles.
+export function DefinitionPicker({label,kind,value,onChange,options=[],exclude,placeholder,multiple,known}:{
+  label:string,kind:DefinitionKind,options?:Option[],exclude?:string|Set<string>,placeholder?:string,known?:Map<string,string>
 }&({multiple?:false,value?:string,onChange:(id:string)=>void}|{multiple:true,value:string[],onChange:(ids:string[])=>void})){
   const id=useId();
   const [open,setOpen]=useState(false);
@@ -116,13 +117,30 @@ export function DefinitionPicker({label,kind,value,onChange,options=[],exclude,p
   const selected=asList(value);
   const names=useNames(kind,selected.filter(id=>id&&!options.some(item=>item.id===id)));
   const local=remote.previous?[]:options.filter(item=>item.name.toLowerCase().includes(remote.text.toLowerCase().trim()));
-  const display=selected.slice(0,50).map(id=>options.find(o=>o.id===id)?.name??names.get(id)??'…').join(', ')+(selected.length>50?'…':'');
+  const display=selected.slice(0,50).map(id=>options.find(o=>o.id===id)?.name??names.get(id)??known?.get(id)??'…').join(', ')+(selected.length>50?'…':'');
   const common={id,label,placeholder,open,onOpenChange:setOpen,remote:{...remote,display},
-    options:[...local,...named(remote.items.filter(item=>item.ref.id!==exclude))]};
+    options:[...local,...named(remote.items.filter(item=>typeof exclude==='object'?!exclude.has(item.ref.id):item.ref.id!==exclude))]};
   return <Field label={label} htmlFor={id}>
     {multiple?<MultiSelect {...common} value={value} onChange={onChange}/>:
       <Combobox {...common} value={value??''} onChange={onChange}/>}
   </Field>;
+}
+// Text that is always ready to be typed in and looks like plain text until then.
+export function Typed({label,value,placeholder,save,again}:{label:string,value:string,placeholder?:string,save:(text:string)=>Promise<unknown>,again?:boolean}){
+  const [text,setText]=useState<string>();
+  const cancel=useRef(false);
+  function commit(){
+    const next=text?.trim();
+    if(cancel.current||!next||next===value){cancel.current=false;setText(undefined);return}
+    if(again)setText(undefined);
+    // The new words stay until the project has them, so the old ones never flash.
+    void save(next).finally(()=>setText(now=>now===text?undefined:now));
+  }
+  return <input className="la-typed" aria-label={label} placeholder={placeholder} value={text??value} onChange={event=>setText(event.target.value)} onBlur={commit} onKeyDown={event=>{
+    if(event.nativeEvent.isComposing)return;
+    if(event.key==='Enter'){event.preventDefault();if(again)commit();else event.currentTarget.blur()}
+    if(event.key==='Escape'&&text!==undefined){event.preventDefault();event.stopPropagation();cancel.current=true;event.currentTarget.blur()}
+  }}/>;
 }
 export function Navigation({previous,next}:{previous?:()=>void,next?:()=>void}){
   return previous||next?<div className="lk-pages">

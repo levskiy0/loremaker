@@ -110,10 +110,9 @@ test('category fallback is inherited, replaceable and reset without changing a p
   await expect(node).toHaveAttribute('data-renderer','circle');
   await openSchema(page);
   await button('Kits').click();
+  await button('On the graph').click();
   await button('Reset category').click();
   await expect(preview).toContainText('Table');
-  await button('Review changes').click();
-  await button('Confirm changes').click();
   await expect(node).toHaveAttribute('data-renderer','table');
   expect(await readFile(join(root,'project.md'))).toEqual(before);
 });

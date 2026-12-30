@@ -46,7 +46,7 @@ export function box(node:SchemaNode,names:Map<string,string>,edges:SchemaEdge[])
 }
 
 export function SchemaGraph({id}:{id?:string}){
-  const {openPage,editSchema,openSets}=useWorkspace();
+  const {openPage,editSchema,openSets,selection}=useWorkspace();
   const {project,editable}=useSchema();
   const [picked,pick]=useState<string|undefined>(id);
   const [hidden,setHidden]=useState<Kind[]>([]),[service,setService]=useState(false);
@@ -68,7 +68,7 @@ export function SchemaGraph({id}:{id?:string}){
   if(!data)return <div className="ls-empty" aria-busy={!read?.error||undefined}>{read?.error&&<><h1>The schema is not available</h1><p>You may have no access to it.</p></>}</div>;
   const focus=(target?:string)=>{pick(target);openPage({kind:'schema',id:target})};
   return <div className="lp-canvas">
-    <Diagram label="Data model" nodes={boxes} edges={lines} selected={picked} onSelect={pick} onOpen={target=>editable&&editSchema(kindOf(data.nodes,target),target)}>
+    <Diagram label="Data model" nodes={boxes} edges={lines} selected={picked} onSelect={pick}>
       {!nodes.length&&<div className="lp-note"><h2>{data.nodes.length?'Everything is hidden':'No definitions yet'}</h2>
         <p>{data.nodes.length?'Choose what to show in the bar above.':'Categories, their fields and data types appear here.'}</p></div>}
     </Diagram>
@@ -80,8 +80,7 @@ export function SchemaGraph({id}:{id?:string}){
       {editable&&<Menu label="New" commands={[...(Object.keys(kinds) as Kind[]).map(kind=>({name:kinds[kind].name,run:()=>editSchema(kind)})),{name:'Ready set…',run:openSets}]}/>}
     </PageHead>
     {!data.complete&&<p className="lp-links ls-partial" role="status">Only a part of the schema is shown. Select a definition to see everything around it.</p>}
-    {selected&&<Definition key={selected.ref.id} node={selected} nodes={data.nodes} edges={data.edges} names={names} pick={pick} around={id!==selected.ref.id?()=>focus(selected.ref.id):undefined}/>}
+    {selected&&!selection&&<Definition complete={data.complete&&!id} key={selected.ref.id} node={selected} nodes={data.nodes} edges={data.edges} names={names} pick={pick} around={id!==selected.ref.id?()=>focus(selected.ref.id):undefined}/>}
   </div>;
 }
-const kindOf=(nodes:SchemaNode[],id:string)=>nodes.find(node=>node.ref.id===id)!.kind;
 

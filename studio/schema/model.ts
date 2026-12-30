@@ -28,6 +28,13 @@ export function descriptor(item?:Descriptor|string):Descriptor {
   return typeof item==='string'?{type:item}:item??{type:'text'};
 }
 export const keyFor=(name:string)=>name.trim().toLowerCase().replace(/[^\p{L}\p{N}_]+/gu,'_').replace(/^_+|_+$/g,'');
+// A key is only for files and links. People choose the name, the key follows.
+export function freeKey(name:string,used:Iterable<string>){
+  const taken=new Set(used),base=keyFor(name)||'field';
+  let key=base;
+  for(let i=2;taken.has(key);i++)key=base+'_'+i;
+  return key;
+}
 export const primitiveNames:Record<string,string>={
   text:'Text',markdown:'Markdown',integer:'Whole number',number:'Number',decimal:'Decimal',boolean:'Yes / no',
   url:'URL',date:'Date',datetime:'Date and time',enum:'Choice',reference:'Link',image:'Image',file:'File',list:'List',map:'Map',composite:'Group of fields'
