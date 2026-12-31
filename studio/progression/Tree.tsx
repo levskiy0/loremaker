@@ -23,7 +23,7 @@ import {RecordPicker} from '../pages/Pickers';
 import type {Build,Progress,Progression,RankNode} from '../pages/types';
 import {codeOf,connectNeed,countNeeds,explainLock,faults,points,refusals,waitsFor,type NeedEdge,type SkillDoc} from './model';
 import {BuilderBar,BuildSummary,faceOf,SkillCard} from './Builder';
-import {diameter,gainText,settle,wayTo} from './web';
+import {arranger,diameter,gainText,wayTo} from './web';
 import '../flow/flow.css';
 import './tree.css';
 
@@ -31,6 +31,7 @@ export function Tree({id,play}:{id:string,play?:boolean}){
   const {client,update,write,notice,onSelect}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const ref={project,id};
   const [who,setWho]=useState<string>(),[real,setReal]=useState(false),[trial,setTrial]=useState<Progression>();
+  const [arrange]=useState(arranger);
   const [picked,pick]=useState<string>(),[panel,setPanel]=useState<'skill'|'settings'|'summary'>(),[choosing,choose]=useState(false),[busy,setBusy]=useState(false);
   // A build starts from nothing. It belongs to nobody, or tries a person on.
   const [building,build]=useState(!!play),[hover,point]=useState<string>();
@@ -128,7 +129,7 @@ export function Tree({id,play}:{id:string,play?:boolean}){
   const condition=(value:unknown)=>describe(value,names);
   const about=building?hover??picked:undefined,ahead=about?wayTo(nodes,about,web):undefined,onWay=new Set(ahead&&'path' in ahead?ahead.path:[]);
   const label=(node:RankNode)=>(node.name??'Skill')+(played?', '+{ready:'can be learned',learned:'learned',locked:'locked',maximum:'complete',plain:''}[node.state]+', rank '+node.rank+' of '+node.maxRank:', '+node.maxRank+(node.maxRank===1?' rank':' ranks'));
-  const spots=web?settle(nodes,tree.places):undefined;
+  const spots=web?arrange(nodes,tree.places):undefined;
   const boxes=nodes.map((node):DiagramNode=>web?{id:node.node,width:diameter(node),height:diameter(node),shape:'round',label:label(node),caption:node.size==='keystone'?<b>{node.name}</b>:node.name,
     content:<span className="lx-star" data-state={played?node.rank?'learned':node.state:'plain'} data-size={node.size} data-way={onWay.has(node.node)||undefined}>{hasPicture(node.face)?<Picture {...node.face}/>:<Sparkles size={20}/>}
       {node.maxRank>1&&<b>{played?node.rank+'/':'×'}{node.maxRank}</b>}</span>}:({id:node.node,width:196,height:72,tone:node.state==='ready'?'ready':node.state==='locked'?'quiet':undefined,

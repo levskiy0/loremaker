@@ -48,6 +48,15 @@ function rings(nodes:RankNode[]):Map<string,Spot>{
   }
   return spots;
 }
+// Math.hypot to the last digit, several times faster. The scaling matters: a
+// plain square root rounds differently, and over hundreds of steps that moves
+// the stars of every tree without saved places.
+export function distance(x:number,y:number):number{
+  const most=Math.max(Math.abs(x),Math.abs(y));
+  if(!most)return 0;
+  const a=x/most,b=y/most;
+  return Math.sqrt(a*a+b*b)*most;
+}
 // Rings know nothing of lines between branches. Joined skills draw together and
 // strangers move apart, always in the same way, until few lines cross.
 const crowd=240;
@@ -55,15 +64,21 @@ function relax(nodes:RankNode[],spots:Map<string,Spot>):Map<string,Spot>{
   if(nodes.length<3||nodes.length>crowd)return spots;
   const at=nodes.map(({node})=>({...spots.get(node)!})),index=new Map(nodes.map(({node},i)=>[node,i]));
   const lines=nodes.flatMap(({prerequisites},i)=>prerequisites.flatMap(({node})=>index.has(node)?[[i,index.get(node)!]]:[]));
-  const push=(shove:(gap:number)=>number,moves:Spot[])=>{
-    for(let i=0;i<at.length;i++)for(let j=i+1;j<at.length;j++){
-      const x=at[i].x-at[j].x,y=at[i].y-at[j].y,gap=Math.hypot(x,y)||1,by=shove(gap)/gap;
-      moves[i].x+=x*by;moves[i].y+=y*by;moves[j].x-=x*by;moves[j].y-=y*by;
+  const moves=at.map(()=>({x:0,y:0}));
+  const push=(shove:(gap:number)=>number)=>{
+    for(const move of moves)move.x=move.y=0;
+    for(let i=0;i<at.length;i++){
+      const a=at[i],own=moves[i];
+      for(let j=i+1;j<at.length;j++){
+        const b=at[j],other=moves[j],x=a.x-b.x,y=a.y-b.y,gap=distance(x,y)||1,by=shove(gap)/gap;
+        if(!by)continue;
+        own.x+=x*by;own.y+=y*by;other.x-=x*by;other.y-=y*by;
+      }
     }
   };
   for(let left=260;left--;){
-    const moves=at.map(()=>({x:0,y:0})),most=step*.5*left/260+1;
-    push(gap=>step*step/gap,moves);
+    const most=step*.5*left/260+1;
+    push(gap=>step*step/gap);
     for(const [i,j] of lines){
       const x=at[i].x-at[j].x,y=at[i].y-at[j].y,by=Math.hypot(x,y)/step;
       moves[i].x-=x*by;moves[i].y-=y*by;moves[j].x+=x*by;moves[j].y+=y*by;
@@ -71,8 +86,7 @@ function relax(nodes:RankNode[],spots:Map<string,Spot>):Map<string,Spot>{
     moves.forEach(({x,y},i)=>{const size=Math.hypot(x,y)||1,by=Math.min(size,most)/size;at[i].x+=x*by;at[i].y+=y*by});
   }
   for(let left=60;left--;){
-    const moves=at.map(()=>({x:0,y:0}));
-    push(gap=>Math.max(0,room-gap)/2,moves);
+    push(gap=>Math.max(0,room-gap)/2);
     moves.forEach(({x,y},i)=>{at[i].x+=x;at[i].y+=y});
   }
   // The first start stays in the middle.
@@ -95,6 +109,16 @@ export function settle(nodes:RankNode[],kept:Record<string,[number,number]>={}):
     waiting=waiting.filter(node=>node!==next);
   }
   return spots;
+}
+// A tree is drawn again on every hover and every learned rank, and its stars
+// stay where they are. Only its skills, lines and saved places move them.
+export function arranger(){
+  let known:string|undefined,spots=new Map<string,Spot>();
+  return (nodes:RankNode[],kept:Record<string,[number,number]>={})=>{
+    const shape=JSON.stringify([nodes.map(({node,prerequisites})=>[node,prerequisites.map(need=>need.node)]),kept]);
+    if(shape!==known){spots=settle(nodes,kept);known=shape}
+    return spots;
+  };
 }
 
 export type Way={path:string[],cost:number}|{blocked:string};

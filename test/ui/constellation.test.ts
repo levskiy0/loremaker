@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {gainText,settle,totals,wayTo} from '../../studio/progression/web';
+import {arranger,distance,gainText,settle,totals,wayTo} from '../../studio/progression/web';
 import type {RankNode} from '../../studio/pages/types';
 
 type Need=string|{node:string,rank?:number,group?:string};
@@ -75,9 +75,30 @@ describe('places of a constellation',()=>{
   });
   it('lays out a very large tree in no time',()=>{
     const big=[node('s'),...Array.from({length:239},(_,i)=>node('n'+i,[i<6?'s':'n'+Math.floor(i/3)]))];
-    // Work of the processor, not of the clock, so that a busy machine is not taken for slow code.
-    const times=[0,1,2].map(()=>{const from=process.cpuUsage();expect(settle(big).size).toBe(240);const {user,system}=process.cpuUsage(from);return (user+system)/1000});
-    expect(Math.min(...times)).toBeLessThan(400);
+    // Against the same number of bare distances on the same machine, so that
+    // neither a slow nor a busy one is taken for slow code.
+    const quickest=(work:()=>void)=>Math.min(...[0,1,2].map(()=>{const from=process.cpuUsage();work();const {user,system}=process.cpuUsage(from);return (user+system)/1000}));
+    let sum=0;
+    const bare=quickest(()=>{for(let i=0;i<320*240*239/2;i++)sum+=Math.hypot(i%977,i%613)});
+    expect(sum).toBeGreaterThan(0);
+    const spent=quickest(()=>{expect(settle(big).size).toBe(240)});
+    expect(spent).toBeLessThan(bare*3);
+  });
+  it('measures distances exactly as Math.hypot does, so that no star moves',()=>{
+    expect(distance(0,0)).toBe(0);
+    for(let i=1;i<2000;i++){const x=Math.sin(i)*i*3.7,y=Math.cos(i*7)*900/i;expect(distance(x,y)).toBe(Math.hypot(x,y))}
+  });
+  it('is worked out again only when the skills, their lines or the saved places change',()=>{
+    const arrange=arranger(),first=arrange(wide);
+    expect([...first]).toEqual([...settle(wide)]);
+    // Hovering, learning and a fresh answer of the same tree leave the stars where they are.
+    expect(arrange(wide.map(item=>({...item,rank:1,state:'learned' as const})),{})).toBe(first);
+    const joined=[...wide,node('new',['s'])],more=arrange(joined);
+    expect(more.has('new')).toBe(true);
+    const relinked=[...wide,node('new',[wide.at(-1)!.node])];
+    expect([...arrange(relinked)]).toEqual([...settle(relinked)]);
+    const places={[wide[0].node]:[40,50] as [number,number]};
+    expect(arrange(relinked,places).get(wide[0].node)).toEqual({x:40,y:50});
   });
   it('keeps saved places and finds room for a new skill beside its neighbour',()=>{
     const kept=Object.fromEntries([...settle(wide)].map(([id,at])=>[id,[at.x,at.y] as [number,number]]));
