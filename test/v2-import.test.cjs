@@ -247,6 +247,8 @@ test('refuse occupied destinations, overlaps, aliased paths and collisions witho
   await assert.rejects(importV1(root, at('collision')), /collision/i);
   assert.equal(fs.readFileSync(path.join(root, collision), 'utf8'), 'Unrelated note');
   assert.ok(!fs.existsSync(at('collision')) || !files(at('collision')).length);
+  // Folders are read in no fixed order: leave the link as the only reason to refuse.
+  fs.rmSync(path.join(root, collision));
   fs.symlinkSync(at('busy/keep.md'), at('source/unsafe.md'));
   await assert.rejects(importV1(root, at('unsafe')), /link|unsafe/i);
 });
