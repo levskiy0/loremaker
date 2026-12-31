@@ -18,7 +18,9 @@ function watchTree(root, listener, { folders = process.platform === 'linux' } = 
   const watched = new Map();
   let closed = false, failed = () => {};
   const full = key => path.join(root, key);
-  const look = key => fs.lstatSync(full(key), { throwIfNoEntry: false });
+  const look = key => fs.lstatSync(full(key), { throwIfNoEntry: false, bigint: true });
+  // Linux gives the number of a deleted folder to the next one at once.
+  const identity = stat => stat.ino + '/' + stat.birthtimeNs;
   function drop(key) {
     for (const [other, { watcher }] of watched) {
       if (other !== key && !other.startsWith(key + '/')) continue;
@@ -32,7 +34,7 @@ function watchTree(root, listener, { folders = process.platform === 'linux' } = 
     if (!stat?.isDirectory()) return;
     const watcher = fs.watch(full(key), { persistent: false }, (_, name) => change(key, name));
     watcher.on('error', error => { if (!closed) { drop(key); failed(error); } });
-    watched.set(key, { watcher, ino: stat.ino });
+    watched.set(key, { watcher, id: identity(stat) });
     for (const entry of fs.readdirSync(full(key), { withFileTypes: true })) {
       const child = key ? key + '/' + entry.name : entry.name;
       if (tell) listener(child);
@@ -51,12 +53,20 @@ function watchTree(root, listener, { folders = process.platform === 'linux' } = 
     if (closed) return;
     if (!name) return listener(undefined);
     const key = folder ? folder + '/' + name : name;
-    listener(key);
-    if (name.startsWith('.')) return;
     try {
+      // Linux tells of the folder itself, deleted or moved, by its own name.
+      // The watcher is dead then, whatever stands under that name now.
+      if (folder && name === path.posix.basename(folder) && !look(key)) {
+        listener(key);
+        listener(folder);
+        drop(folder);
+        return enter(folder, true);
+      }
+      listener(key);
+      if (name.startsWith('.')) return;
       const stat = look(key), known = watched.get(key);
       // The same name can be another folder by now.
-      if (known && (!stat?.isDirectory() || stat.ino !== known.ino)) drop(key);
+      if (known && (!stat?.isDirectory() || identity(stat) !== known.id)) drop(key);
       if (stat?.isDirectory() && !watched.has(key)) enter(key, true);
     } catch (error) { failed(error); }
   }
