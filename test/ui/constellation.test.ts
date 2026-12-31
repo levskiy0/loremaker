@@ -75,8 +75,8 @@ describe('places of a constellation',()=>{
   });
   it('lays out a very large tree in no time',()=>{
     const big=[node('s'),...Array.from({length:239},(_,i)=>node('n'+i,[i<6?'s':'n'+Math.floor(i/3)]))];
-    // The best of three, so that a busy machine is not taken for slow code.
-    const times=[0,1,2].map(()=>{const from=performance.now();expect(settle(big).size).toBe(240);return performance.now()-from});
+    // Work of the processor, not of the clock, so that a busy machine is not taken for slow code.
+    const times=[0,1,2].map(()=>{const from=process.cpuUsage();expect(settle(big).size).toBe(240);const {user,system}=process.cpuUsage(from);return (user+system)/1000});
     expect(Math.min(...times)).toBeLessThan(400);
   });
   it('keeps saved places and finds room for a new skill beside its neighbour',()=>{
