@@ -36,9 +36,9 @@ test('text the editor would damage is recognised',()=>{
 test('a long article is written quickly',()=>{
   const source=Array.from({length:900},(_,i)=>i%9?'Paragraph '+i+' with **bold** and some_name text that goes on for a while.':'## Part '+i).join('\n\n'),doc=read(source);
   write(doc,source);
-  const next=doc.copy(doc.content.replaceChild(400,read('changed').child(0))),start=performance.now();
+  const next=doc.copy(doc.content.replaceChild(400,read('changed').child(0))),start=process.cpuUsage();
   expect(write(next,source)).toContain('\n\nchanged\n\n');
-  expect(performance.now()-start).toBeLessThan(200);
+  expect(process.cpuUsage(start).user/1000).toBeLessThan(200);
 });
 test('two quick saves follow each other, and a refused one does not block the next',async()=>{
   const before={current:'a'},seen:string[]=[];

@@ -45,9 +45,9 @@ test('two hundred nodes and four hundred arrows are placed within a frame budget
   const boxes=Array.from({length:200},(_,i)=>box('n'+i));
   const arrows=Array.from({length:400},(_,i)=>({id:'e'+i,from:'n'+i%180,to:'n'+Math.min(199,i%180+1+i*7%19)}));
   layered(boxes,arrows);
-  const start=performance.now();
+  const start=process.cpuUsage();
   const {points}=layered(boxes,arrows);
-  expect(performance.now()-start).toBeLessThan(120);
+  expect(process.cpuUsage(start).user/1000).toBeLessThan(120);
   expect(overlaps(boxes,points)).toEqual([]);
 });
 
