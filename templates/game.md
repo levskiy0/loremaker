@@ -133,6 +133,11 @@ documents:
       - key: effect
         name: Effect
         type: text
+      - key: blade
+        name: Blade length
+        type: number
+        unit: cm
+        min: 0
     presentation:
       kind: profile
       subtitle: effect
@@ -336,6 +341,33 @@ samples:
       danger: deadly
       mood: No wind, no echo
   - kind: entity
+    id: loc-tavern
+    name: The Last Lamp
+    category: "@cat-place"
+    description: A tavern on the pier, two floors high. Mira lives above it and keeps her bench there.
+    parent: "@loc-port"
+    attributes:
+      danger: safe
+      mood: Fish soup and gossip
+  - kind: entity
+    id: loc-pier
+    name: Long pier
+    category: "@cat-place"
+    description: The Kestrel is moored at its end.
+    parent: "@loc-port"
+    attributes:
+      danger: safe
+      mood: Ropes and wet boards
+  - kind: entity
+    id: loc-market
+    name: Lamp market
+    category: "@cat-place"
+    description: Lampwrights sell here every evening. The brass is cheap, the glass is not.
+    parent: "@loc-port"
+    attributes:
+      danger: safe
+      mood: Forty lamps, no two alike
+  - kind: entity
     id: hero-ash
     name: Ash
     category: "@cat-hero"
@@ -532,6 +564,18 @@ samples:
       material: Hemp and tar
       price: 4
       effect: Opens the cliff shortcut
+  - kind: entity
+    id: itm-blade
+    name: Keeper’s blade
+    category: "@cat-item"
+    description: "The short sword of a lighthouse keeper. Its drawing holds the real sizes: change the blade here and the drawing can follow."
+    attributes:
+      material:
+        project: "@project"
+        id: "@mat-deepsalt"
+      price: 120
+      effect: Glows near the Quiet Deep
+      blade: 71
   - kind: entity
     id: ship-kestrel
     name: Kestrel
@@ -1513,5 +1557,1222 @@ samples:
         x: 170
         y: 330
     links: []
+  - kind: sheet
+    id: draw-world
+    name: The world
+    order: 2
+    view:
+      mode: drawing
+      layout: manual
+    drawing:
+      unit: km
+      relation: "@rel-road"
+      category: "@cat-place"
+      grid:
+        step: 1
+      sheets:
+        - id: map
+          name: Map
+          kind: plan
+      shapes:
+        - id: sea
+          type: area
+          sheet: map
+          look: water
+          points:
+            - - 0
+              - 0
+            - - 64
+              - 0
+            - - 64
+              - 42
+            - - 0
+              - 42
+          name: Ember Sea
+        - id: mainland
+          type: area
+          sheet: map
+          look: land
+          points:
+            - - 0
+              - 0
+            - - 58
+              - 0
+            - - 56
+              - 5
+              - -0.2
+            - - 50
+              - 9
+              - 0.25
+            - - 43
+              - 9
+              - -0.2
+            - - 36
+              - 13
+              - 0.3
+            - - 28
+              - 15
+              - -0.15
+            - - 22
+              - 21
+              - 0.25
+            - - 13
+              - 25
+              - -0.2
+            - - 6
+              - 32
+              - 0.2
+            - - 0
+              - 34
+        - id: cinder
+          type: area
+          sheet: map
+          look: sand
+          points:
+            - - 36
+              - 13
+              - 0.3
+            - - 28
+              - 15
+              - -0.1
+            - - 25
+              - 11
+            - - 34
+              - 7
+            - - 43
+              - 9
+              - -0.2
+        - id: pines
+          type: area
+          sheet: map
+          look: forest
+          points:
+            - - 6
+              - 5
+              - 0.3
+            - - 18
+              - 4
+              - 0.2
+            - - 21
+              - 11
+              - 0.3
+            - - 12
+              - 15
+              - 0.3
+            - - 5
+              - 12
+              - 0.3
+          name: Whisper pines
+        - id: ridge
+          type: area
+          sheet: map
+          look: rock
+          points:
+            - - 27
+              - 2
+              - 0.15
+            - - 44
+              - 1
+              - 0.25
+            - - 45
+              - 5
+              - 0.2
+            - - 30
+              - 6
+              - 0.3
+          name: Broken ridge
+        - id: quiet
+          type: area
+          sheet: map
+          look: zone
+          color: "#7a6fb0"
+          points:
+            - - 38
+              - 27
+              - 0.41
+            - - 54
+              - 27
+              - 0.41
+            - - 54
+              - 38
+              - 0.41
+            - - 38
+              - 38
+              - 0.41
+        - id: ember-river
+          type: line
+          sheet: map
+          look: river
+          points:
+            - - 23
+              - 0
+              - -0.2
+            - - 23
+              - 7
+              - 0.25
+            - - 17
+              - 17
+              - -0.2
+            - - 18
+              - 23.4
+          name: Ember river
+        - id: road-coast
+          type: line
+          sheet: map
+          look: road
+          points:
+            - - 13
+              - 23
+              - 0.12
+            - - 24
+              - 14
+              - -0.12
+            - - 32
+              - 10
+          link:
+            from:
+              project: "@project"
+              id: "@loc-port"
+            to:
+              project: "@project"
+              id: "@loc-coast"
+            edge: edge-1
+        - id: road-light
+          type: line
+          sheet: map
+          look: path
+          points:
+            - - 32
+              - 10
+              - -0.15
+            - - 41
+              - 7
+              - 0.1
+            - - 53
+              - 4
+          link:
+            from:
+              project: "@project"
+              id: "@loc-coast"
+            to:
+              project: "@project"
+              id: "@loc-lighthouse"
+            edge: edge-3
+        - id: road-deep
+          type: line
+          sheet: map
+          look: border
+          points:
+            - - 13
+              - 23
+              - -0.2
+            - - 46
+              - 32.5
+          link:
+            from:
+              project: "@project"
+              id: "@loc-port"
+            to:
+              project: "@project"
+              id: "@loc-deep"
+            edge: edge-2
+        - id: port
+          type: place
+          sheet: map
+          at:
+            - 13
+            - 23
+          ref:
+            project: "@project"
+            id: "@loc-port"
+        - id: coast
+          type: place
+          sheet: map
+          at:
+            - 32
+            - 10
+          ref:
+            project: "@project"
+            id: "@loc-coast"
+        - id: lighthouse
+          type: place
+          sheet: map
+          at:
+            - 53
+            - 4
+          ref:
+            project: "@project"
+            id: "@loc-lighthouse"
+        - id: deep
+          type: place
+          sheet: map
+          at:
+            - 46
+            - 32.5
+          ref:
+            project: "@project"
+            id: "@loc-deep"
+        - id: sailing
+          type: dimension
+          sheet: map
+          from:
+            - 13
+            - 23
+          to:
+            - 46
+            - 32.5
+          offset: 4
+  - kind: sheet
+    id: draw-port
+    name: Port Ember
+    order: 3
+    view:
+      mode: drawing
+      layout: manual
+    drawing:
+      of:
+        project: "@project"
+        id: "@loc-port"
+      unit: m
+      category: "@cat-place"
+      grid:
+        step: 1
+      sheets:
+        - id: town
+          name: Town
+          kind: plan
+      shapes:
+        - id: shore
+          type: area
+          sheet: town
+          look: land
+          points:
+            - - 0
+              - 0
+            - - 180
+              - 0
+            - - 180
+              - 62
+              - -0.1
+            - - 120
+              - 70
+              - 0.12
+            - - 60
+              - 66
+              - -0.1
+            - - 0
+              - 78
+        - id: harbour
+          type: area
+          sheet: town
+          look: water
+          points:
+            - - 0
+              - 78
+              - 0.1
+            - - 60
+              - 66
+              - -0.12
+            - - 120
+              - 70
+              - 0.1
+            - - 180
+              - 62
+            - - 180
+              - 130
+            - - 0
+              - 130
+          name: Harbour
+        - id: high-street
+          type: line
+          sheet: town
+          look: road
+          width: 6
+          points:
+            - - 0
+              - 36
+              - 0.06
+            - - 70
+              - 44
+              - -0.06
+            - - 180
+              - 34
+          name: High street
+        - id: pier-lane
+          type: line
+          sheet: town
+          look: road
+          width: 4
+          points:
+            - - 92
+              - 43
+            - - 92
+              - 70
+        - id: coast-path
+          type: line
+          sheet: town
+          look: path
+          points:
+            - - 150
+              - 36
+              - 0.2
+            - - 180
+              - 12
+          name: To Cinder Coast
+        - id: pier
+          type: area
+          sheet: town
+          look: wood
+          points:
+            - - 88
+              - 66
+            - - 96
+              - 66
+            - - 96
+              - 112
+            - - 88
+              - 112
+          ref:
+            project: "@project"
+            id: "@loc-pier"
+        - id: square
+          type: area
+          sheet: town
+          look: sand
+          points:
+            - - 28
+              - 10
+            - - 62
+              - 10
+            - - 62
+              - 34
+            - - 28
+              - 34
+          ref:
+            project: "@project"
+            id: "@loc-market"
+        - id: tavern
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 100
+              - 50
+            - - 112
+              - 50
+            - - 112
+              - 59
+            - - 100
+              - 59
+          ref:
+            project: "@project"
+            id: "@loc-tavern"
+        - id: house-1
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 72
+              - 12
+            - - 86
+              - 12
+            - - 86
+              - 22
+            - - 72
+              - 22
+        - id: house-2
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 92
+              - 10
+            - - 104
+              - 10
+            - - 104
+              - 23
+            - - 92
+              - 23
+        - id: house-3
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 112
+              - 14
+            - - 128
+              - 14
+            - - 128
+              - 24
+            - - 112
+              - 24
+        - id: house-4
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 134
+              - 10
+            - - 144
+              - 10
+            - - 144
+              - 24
+            - - 134
+              - 24
+        - id: house-5
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 8
+              - 48
+            - - 21
+              - 48
+            - - 21
+              - 58
+            - - 8
+              - 58
+        - id: house-6
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 28
+              - 48
+            - - 39
+              - 48
+            - - 39
+              - 57
+            - - 28
+              - 57
+        - id: house-7
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 48
+              - 50
+            - - 64
+              - 50
+            - - 64
+              - 59
+            - - 48
+              - 59
+        - id: house-8
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 122
+              - 48
+            - - 136
+              - 48
+            - - 136
+              - 58
+            - - 122
+              - 58
+        - id: house-9
+          type: area
+          sheet: town
+          look: building
+          points:
+            - - 144
+              - 46
+            - - 157
+              - 46
+            - - 157
+              - 57
+            - - 144
+              - 57
+        - id: stalls
+          type: item
+          sheet: town
+          size:
+            - 3
+            - 2
+          at:
+            - 34
+            - 17
+          count: 6
+          step: 4.5
+          look: table
+        - id: stalls-2
+          type: item
+          sheet: town
+          size:
+            - 3
+            - 2
+          at:
+            - 34
+            - 26
+          count: 6
+          step: 4.5
+          look: table
+        - id: kestrel
+          type: item
+          sheet: town
+          size:
+            - 5
+            - 18
+          at:
+            - 103
+            - 98
+          color: "#77c8ef"
+          ref:
+            project: "@project"
+            id: "@ship-kestrel"
+        - id: pier-length
+          type: dimension
+          sheet: town
+          from:
+            - 88
+            - 66
+          to:
+            - 88
+            - 112
+          offset: -6
+  - kind: sheet
+    id: draw-tavern
+    name: The Last Lamp
+    order: 4
+    view:
+      mode: drawing
+      layout: manual
+    drawing:
+      of:
+        project: "@project"
+        id: "@loc-tavern"
+      unit: m
+      grid:
+        step: 0.5
+      sheets:
+        - id: ground
+          name: Ground floor
+          kind: plan
+          level: 0
+          height: 3.2
+        - id: upper
+          name: Upper floor
+          kind: plan
+          level: 3.2
+          height: 2.8
+        - id: section-a
+          name: Section A
+          kind: section
+          line:
+            - - -1.5
+              - 4
+            - - 13.5
+              - 4
+        - id: facade
+          name: Facade
+          kind: facade
+          line:
+            - - -1.5
+              - 10
+            - - 13.5
+              - 10
+          depth: 2
+      shapes:
+        - id: taproom
+          type: room
+          sheet: ground
+          points:
+            - - 0
+              - 0
+            - - 8
+              - 0
+            - - 8
+              - 9
+            - - 0
+              - 9
+          name: Taproom
+          look: hall
+        - id: kitchen
+          type: room
+          sheet: ground
+          points:
+            - - 8
+              - 0
+            - - 12
+              - 0
+            - - 12
+              - 5
+            - - 8
+              - 5
+          name: Kitchen
+          look: service
+        - id: store
+          type: room
+          sheet: ground
+          points:
+            - - 8
+              - 5
+            - - 12
+              - 5
+            - - 12
+              - 9
+            - - 8
+              - 9
+          name: Store
+          look: service
+        - id: ground-shell
+          type: wall
+          sheet: ground
+          width: 0.4
+          points:
+            - - 0
+              - 0
+            - - 12
+              - 0
+            - - 12
+              - 9
+            - - 0
+              - 9
+            - - 0
+              - 0
+        - id: g-inner
+          type: wall
+          sheet: ground
+          points:
+            - - 8
+              - 0
+            - - 8
+              - 9
+        - id: g-cross
+          type: wall
+          sheet: ground
+          points:
+            - - 8
+              - 5
+            - - 12
+              - 5
+        - id: front
+          type: door
+          sheet: ground
+          at:
+            - 3
+            - 9
+          width: 1.6
+          look: double
+        - id: to-kitchen
+          type: door
+          sheet: ground
+          at:
+            - 8
+            - 2.5
+          turn: 90
+        - id: to-store
+          type: door
+          sheet: ground
+          at:
+            - 10
+            - 5
+        - id: window-1
+          type: door
+          sheet: ground
+          at:
+            - 6
+            - 9
+          width: 1.4
+          look: window
+        - id: window-2
+          type: door
+          sheet: ground
+          at:
+            - 0
+            - 4
+          turn: 90
+          width: 1.4
+          look: window
+        - id: bar
+          type: item
+          sheet: ground
+          look: shelf
+          size:
+            - 0.8
+            - 4
+          at:
+            - 6.6
+            - 3.5
+          high: 1.1
+          name: Bar
+        - id: tables
+          type: item
+          sheet: ground
+          look: round
+          size:
+            - 1.2
+            - 1.2
+          at:
+            - 1.8
+            - 3.9
+          count: 2
+          step: 2.1
+          high: 0.75
+        - id: tables-2
+          type: item
+          sheet: ground
+          look: round
+          size:
+            - 1.2
+            - 1.2
+          at:
+            - 1.8
+            - 6.4
+          count: 2
+          step: 2.1
+          high: 0.75
+        - id: stove
+          type: item
+          sheet: ground
+          size:
+            - 1.4
+            - 0.8
+          at:
+            - 10.9
+            - 3.8
+          high: 0.9
+          name: Stove
+        - id: stairs-up
+          type: lift
+          sheet: ground
+          at:
+            - 1.4
+            - 1.4
+          width: 2
+          to:
+            sheet: upper
+        - id: g-width
+          type: dimension
+          sheet: ground
+          from:
+            - 0
+            - 0
+          to:
+            - 12
+            - 0
+          offset: 1.2
+        - id: g-depth
+          type: dimension
+          sheet: ground
+          from:
+            - 12
+            - 0
+          to:
+            - 12
+            - 9
+          offset: 1.2
+        - id: landing
+          type: room
+          sheet: upper
+          points:
+            - - 0
+              - 0
+            - - 4
+              - 0
+            - - 4
+              - 9
+            - - 0
+              - 9
+          name: Landing
+          look: open
+        - id: mira-room
+          type: room
+          sheet: upper
+          points:
+            - - 4
+              - 0
+            - - 12
+              - 0
+            - - 12
+              - 5
+            - - 4
+              - 5
+          name: Mira’s workshop
+        - id: guest
+          type: room
+          sheet: upper
+          points:
+            - - 4
+              - 5
+            - - 12
+              - 5
+            - - 12
+              - 9
+            - - 4
+              - 9
+          name: Guest room
+        - id: upper-shell
+          type: wall
+          sheet: upper
+          width: 0.4
+          points:
+            - - 0
+              - 0
+            - - 12
+              - 0
+            - - 12
+              - 9
+            - - 0
+              - 9
+            - - 0
+              - 0
+        - id: u-inner
+          type: wall
+          sheet: upper
+          points:
+            - - 4
+              - 0
+            - - 4
+              - 9
+        - id: u-cross
+          type: wall
+          sheet: upper
+          points:
+            - - 4
+              - 5
+            - - 12
+              - 5
+        - id: to-mira
+          type: door
+          sheet: upper
+          at:
+            - 4
+            - 3.4
+          turn: 90
+        - id: to-guest
+          type: door
+          sheet: upper
+          at:
+            - 4
+            - 6.5
+          turn: 90
+        - id: u-window-1
+          type: door
+          sheet: upper
+          at:
+            - 3
+            - 9
+          width: 1.4
+          look: window
+        - id: u-window-2
+          type: door
+          sheet: upper
+          at:
+            - 8
+            - 9
+          width: 1.8
+          look: window
+        - id: bench
+          type: item
+          sheet: upper
+          look: table
+          size:
+            - 3
+            - 0.9
+          at:
+            - 8
+            - 3.9
+          high: 0.9
+          name: Lens bench
+        - id: bed
+          type: item
+          sheet: upper
+          size:
+            - 2
+            - 1.6
+          at:
+            - 10.6
+            - 7.8
+          high: 0.5
+          name: Bed
+        - id: stairs-down
+          type: lift
+          sheet: upper
+          at:
+            - 1.4
+            - 1.4
+          width: 2
+          to:
+            sheet: ground
+        - id: mira
+          type: place
+          sheet: upper
+          at:
+            - 6
+            - 2
+          ref:
+            project: "@project"
+            id: "@npc-mira"
+        - id: roof-a
+          type: area
+          sheet: section-a
+          look: wood
+          points:
+            - - 0.8
+              - -6
+            - - 7.5
+              - -9
+            - - 14.2
+              - -6
+          name: Roof
+        - id: height-a
+          type: dimension
+          sheet: section-a
+          from:
+            - 13.7
+            - 0
+          to:
+            - 13.7
+            - -6
+          offset: -1.3
+        - id: roof-f
+          type: area
+          sheet: facade
+          look: wood
+          points:
+            - - 0.8
+              - -6
+            - - 7.5
+              - -9
+            - - 14.2
+              - -6
+        - id: sign
+          type: item
+          sheet: facade
+          size:
+            - 2.4
+            - 0.7
+          at:
+            - 4.5
+            - -2.75
+          name: The Last Lamp
+          color: "#f5c65d"
+  - kind: sheet
+    id: draw-blade
+    name: Keeper’s blade
+    order: 5
+    view:
+      mode: drawing
+      layout: manual
+    drawing:
+      of:
+        project: "@project"
+        id: "@itm-blade"
+      unit: cm
+      grid:
+        step: 1
+      sheets:
+        - id: front
+          name: Front
+          kind: view
+        - id: side
+          name: Side
+          kind: view
+      shapes:
+        - id: blade
+          type: area
+          sheet: front
+          look: steel
+          points:
+            - - -2.6
+              - 71
+            - - -2.2
+              - 12
+              - 0.18
+            - - 0
+              - 0
+              - 0.18
+            - - 2.2
+              - 12
+            - - 2.6
+              - 71
+          name: Blade
+        - id: fuller
+          type: line
+          sheet: front
+          look: thin
+          points:
+            - - 0
+              - 14
+            - - 0
+              - 60
+        - id: guard
+          type: area
+          sheet: front
+          look: gold
+          points:
+            - - -9
+              - 71
+            - - 9
+              - 71
+              - 0.9
+            - - 9
+              - 74
+              - 0.12
+            - - -9
+              - 74
+              - 0.9
+          name: Guard
+        - id: grip
+          type: area
+          sheet: front
+          look: leather
+          points:
+            - - -1.7
+              - 74.5
+            - - 1.7
+              - 74.5
+              - -0.08
+            - - 1.5
+              - 87.5
+            - - -1.5
+              - 87.5
+              - -0.08
+          name: Grip
+        - id: pommel
+          type: area
+          sheet: front
+          look: gold
+          points:
+            - - 0
+              - 87.2
+              - 0.414
+            - - 2.4
+              - 89.6
+              - 0.414
+            - - 0
+              - 92
+              - 0.414
+            - - -2.4
+              - 89.6
+              - 0.414
+        - id: whole
+          type: dimension
+          sheet: front
+          from:
+            - -2.6
+            - 0
+          to:
+            - -2.6
+            - 92
+          offset: -16
+        - id: blade-size
+          type: dimension
+          sheet: front
+          from:
+            - -2.6
+            - 0
+          to:
+            - -2.6
+            - 71
+          offset: -9
+          field:
+            ref:
+              project: "@project"
+              id: "@itm-blade"
+            path:
+              - blade
+        - id: guard-size
+          type: dimension
+          sheet: front
+          from:
+            - -9
+            - 71
+          to:
+            - 9
+            - 71
+          offset: 5
+        - id: grip-size
+          type: dimension
+          sheet: front
+          from:
+            - 1.7
+            - 74.5
+          to:
+            - 1.7
+            - 87.5
+          offset: 10
+        - id: blade-side
+          type: area
+          sheet: side
+          look: steel
+          points:
+            - - -0.35
+              - 72
+            - - -0.3
+              - 10
+            - - 0
+              - 0
+            - - 0.3
+              - 10
+            - - 0.35
+              - 72
+        - id: guard-side
+          type: area
+          sheet: side
+          look: gold
+          points:
+            - - -1.4
+              - 71
+            - - 1.4
+              - 71
+            - - 1.4
+              - 74
+            - - -1.4
+              - 74
+        - id: grip-side
+          type: area
+          sheet: side
+          look: leather
+          points:
+            - - -1.2
+              - 74
+            - - 1.2
+              - 74
+              - -0.08
+            - - 1.1
+              - 87.5
+            - - -1.1
+              - 87.5
+              - -0.08
+        - id: pommel-side
+          type: area
+          sheet: side
+          look: gold
+          points:
+            - - 0
+              - 87.2
+              - 0.414
+            - - 1.8
+              - 89.6
+              - 0.414
+            - - 0
+              - 92
+              - 0.414
+            - - -1.8
+              - 89.6
+              - 0.414
+        - id: thick
+          type: dimension
+          sheet: side
+          from:
+            - -1.4
+            - 71
+          to:
+            - 1.4
+            - 71
+          offset: 5
+        - id: whole-side
+          type: dimension
+          sheet: side
+          from:
+            - 0
+            - 0
+          to:
+            - 0
+            - 92
+          offset: -8
 ---
 Characters, places, items, quests with choices and upgrade trees.

@@ -20,7 +20,7 @@ Open **The dark lighthouse** and press **Try it** to play the quest as text. The
   p.category('cat-material', 'Materials', { color: '#a9b4c4', symbol: 'gem', attributes: [
     choice('rarity', 'Rarity', ['Common', 'Rare', 'Unique'], { default: 'common' }), field('found', 'Found in', 'reference', { target: 'cat-place' })] });
   p.category('cat-item', 'Items', { color: '#73cdb5', shape: 'square', symbol: 'package', attributes: [
-    field('material', 'Material', 'reference', { target: 'cat-material', open: true }), field('price', 'Price', 'integer', { unit: 'coins', min: 0 }), text('effect', 'Effect')],
+    field('material', 'Material', 'reference', { target: 'cat-material', open: true }), field('price', 'Price', 'integer', { unit: 'coins', min: 0 }), text('effect', 'Effect'), field('blade', 'Blade length', 'number', { unit: 'cm', min: 0 })],
     presentation: { kind: 'profile', subtitle: 'effect', facts: ['material', 'price'] } });
   p.category('cat-ship', 'Ships', { color: '#77c8ef', shape: 'hexagon', symbol: 'ship', attributes: [
     field('crew', 'Crew', 'integer', { min: 0 }), field('speed', 'Speed', 'integer', { unit: 'knots', min: 0 })],
@@ -43,6 +43,11 @@ Open **The dark lighthouse** and press **Try it** to play the quest as text. The
     'Dark since the night the Warden took its lens. The first quest ends here.');
   p.entity('loc-deep', 'The Quiet Deep', 'cat-place', { attributes: { danger: 'deadly', mood: 'No wind, no echo' } },
     'Ships drift here with their lamps still burning. Reachable once the lighthouse shows the way.');
+
+  p.entity('loc-tavern', 'The Last Lamp', 'cat-place', { parent: 'loc-port', attributes: { danger: 'safe', mood: 'Fish soup and gossip' } },
+    'A tavern on the pier, two floors high. Mira lives above it and keeps her bench there.');
+  p.entity('loc-pier', 'Long pier', 'cat-place', { parent: 'loc-port', attributes: { danger: 'safe', mood: 'Ropes and wet boards' } }, 'The Kestrel is moored at its end.');
+  p.entity('loc-market', 'Lamp market', 'cat-place', { parent: 'loc-port', attributes: { danger: 'safe', mood: 'Forty lamps, no two alike' } }, 'Lampwrights sell here every evening. The brass is cheap, the glass is not.');
 
   p.entity('hero-ash', 'Ash', 'cat-hero', { mark: 'star', attributes: { role: 'Courier', height: 172, wants: 'To pay for the ship', home: p.ref('loc-port'), level: 2, trust: 1 },
     links: [['rel-lives', 'loc-port'], ['rel-knows', 'npc-mira', { how: 'Apprentice' }, 3], ['rel-carries', 'itm-lantern', {}, 2]] },
@@ -74,6 +79,7 @@ Short sentences. Ash answers a question with a question when money is involved.
   p.entity('itm-lantern', 'Courier lantern', 'cat-item', { attributes: { material: p.ref('mat-brass'), price: 15, effect: 'Shows hidden footprints' } }, 'The first tool. Every puzzle in the demo can be solved with it.');
   p.entity('itm-lens', 'Lighthouse lens', 'cat-item', { mark: 'key-round', attributes: { material: p.ref('mat-driftglass'), effect: 'Lights the way to the Quiet Deep' } }, 'The object both quests are about.');
   p.entity('itm-rope', 'Tarred rope', 'cat-item', { attributes: { material: 'Hemp and tar', price: 4, effect: 'Opens the cliff shortcut' } }, 'Sold by Tam.');
+  p.entity('itm-blade', 'Keeper’s blade', 'cat-item', { attributes: { material: p.ref('mat-deepsalt'), price: 120, effect: 'Glows near the Quiet Deep', blade: 71 } }, 'The short sword of a lighthouse keeper. Its drawing holds the real sizes: change the blade here and the drawing can follow.');
   p.entity('ship-kestrel', 'Kestrel', 'cat-ship', { attributes: { crew: 2, speed: 7 }, links: [] }, 'A small two-mast ship with room for one cabin upgrade at a time. See **Kestrel upgrades**.');
 
   const gte = (path, value) => ({ op: 'gte', left: { field: { ref: 'subject', path } }, right: { value } });
@@ -139,6 +145,7 @@ Short sentences. Ash answers a question with a question when money is involved.
 
   p.sheet('sheet-map', 'World map', 1, { mode: 'graph' }, [['loc-port', 0, 0], ['loc-coast', 320, -120], ['loc-lighthouse', 640, -190], ['loc-deep', 420, 250],
     ['npc-mira', -260, -110], ['hero-ash', -300, 60], ['npc-tam', -200, 210], ['npc-warden', 720, 260], ['ship-kestrel', 170, 330]]);
+  require('./emberfall-drawings.cjs')(p);
   p.plan('plan-demo', 'Demo in spring', [
     ['write-one', 'Write the first quest', 'Ira', 'done', '2026-02-13', [], ['qst-lighthouse']],
     ['draw-port', 'Draw Port Ember', 'Leo', 'review', '2026-02-20', [], ['loc-port']],

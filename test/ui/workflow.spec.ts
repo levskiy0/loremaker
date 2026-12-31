@@ -313,3 +313,22 @@ test('a quest that waits for something says what, and can be tried anyway',async
   await trial(page).getByRole('button',{name:'Play anyway'}).click();
   await expect(trial(page).getByRole('list',{name:'Steps so far'})).toContainText('No wind, and still the ship moves.');
 });
+
+test('an answer given while a save is still being read waits for it and counts once',async({example},info)=>{
+  test.skip(info.project.name!=='browser','the desktop app has no requests to answer for');
+  const {page}=await example('emberfall');
+  await page.getByRole('treeitem',{name:'The dark lighthouse',exact:true}).click();
+  await page.getByRole('button',{name:'Try it'}).click();
+  // What the project answers while it reads its files again, for a start and for an answer.
+  const refused:Record<string,number>={};
+  await page.route('**/api/v2/query',async route=>{
+    const type=route.request().postData()?.match(/scenario(Start|Choose)/)?.[0];
+    if(!type||(refused[type]??0)>1)return route.continue();
+    refused[type]=(refused[type]??0)+1;
+    await route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:'INDEX_PENDING'})});
+  });
+  await trial(page).getByRole('button',{name:'Start',exact:true}).click();
+  await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click();
+  await expect(trial(page).locator('.lw-own')).toHaveText(['Run up the broken stairs']);
+  expect(refused).toEqual({scenarioStart:2,scenarioChoose:2});
+});

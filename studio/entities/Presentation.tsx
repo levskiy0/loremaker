@@ -30,6 +30,7 @@ import {Texts} from './Texts';
 import {DetailRow,Details,DetailsTable,DescriptionEdit,NameEdit} from './Direct';
 import {RelationEdit} from './LinkTable';
 import {useAhead,type Save} from './inline';
+import {DrawingOf} from '../drawing/Mini';
 import '../editor/editor.css';
 import '../editor/inspector.css';
 import './entities.css';
@@ -317,6 +318,7 @@ export function Presentation({refId,full=false,editRef}:{
         picture={picture} togglePicture={()=>showPicture(!picture)}
         showWiki={()=>onSelect(refId,'Wiki')} locate={()=>onSelect(refId,'Graph')} copy={copy}
         file={kept?.file} copySource={copySource}/>
+      <DrawingOf id={refId}/>
       {!full&&<GraphAppearance item={item} face={face} count={rows.data?.total??rows.data?.items.length}/>}
       {body!==undefined&&<Texts key={refId} refId={refId} body={body} partial={!!(section.next||section.previous)} editable={live} full={full} save={attributes.record}
         more={full&&<More {...section} label="article section"/>}/>}

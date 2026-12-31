@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { formatDoc, pathFor } = require('../core/v2/document.cjs');
 
-const names = fs.readdirSync(path.join(__dirname, 'source')).filter(name => name !== 'kit.cjs').map(name => path.basename(name, '.cjs'));
+const names = fs.readdirSync(path.join(__dirname, 'source')).filter(name => name !== 'kit.cjs' && !name.includes('-')).map(name => path.basename(name, '.cjs'));
 const files = name => new Map(require('./source/' + name + '.cjs')().map(doc => [pathFor(doc), formatDoc(doc)]));
 
 function write(root, content) {
@@ -20,7 +20,7 @@ function difference(root, content) {
     !fs.readFileSync(path.join(root, file)).equals(content.get(file)));
 }
 
-// The same demos as sets that join an existing project. Boards name their own
+// The same demos as sets that join an existing project. Boards and drawings name
 // records, so they travel with the samples. Other pages are part of the structure.
 const sets = { game: ['emberfall', 'Game world', 'Characters, places, items, quests with choices and upgrade trees.'],
   database: ['market', 'Database', 'Tables with columns and keys, business rules and migrations on a calendar.'],
@@ -34,7 +34,7 @@ function set(id) {
   const project = [...docs.values()].find(doc => doc.kind === 'project');
   const ids = [...docs.values()].filter(doc => doc.kind !== 'project' && doc.kind !== 'plan').map(doc => doc.id);
   const { template } = exportTemplate({ id, name: title, ids }, { projectId: project.id, get: key => docs.get(key) });
-  const page = doc => doc.kind === 'sheet' && !doc.placements?.length;
+  const page = doc => doc.kind === 'sheet' && !doc.placements?.length && !doc.drawing;
   const { documents, samples, parameters: _, ...head } = template;
   return formatDoc({ ...head, requires: project.modules ?? [], documents: [...documents, ...samples.filter(page)], samples: samples.filter(doc => !page(doc)), body: about });
 }

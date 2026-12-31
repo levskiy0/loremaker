@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Check,CircleAlert,Lock,Play,RotateCcw,Undo2,UserRound,X} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {RecordPicker} from '../pages/Pickers';
-import {useRequest,useWorkspace} from '../entities/data';
+import {settled,useRequest,useWorkspace} from '../entities/data';
 import {useSchema} from '../schema/controls';
 import type {Flow,Run} from '../pages/types';
 import {words} from '../planning/changes';
@@ -33,11 +33,12 @@ export function Runner({within,id,flows,names,ready,auto,onRun,onStep}:{within?:
   }
   const send=(run:string,{type,step,payload}:Answer)=>{
     const command={run,eventId:'event-'+crypto.randomUUID(),step};
-    return client.query(type==='choice'?{type:'scenarioChoose',...command,choice:payload as string}:{type:'scenarioStep',...command,inputs:payload as Record<string,unknown>});
+    // The same event is sent again, so an answer never counts twice.
+    return settled(()=>client.query(type==='choice'?{type:'scenarioChoose',...command,choice:payload as string}:{type:'scenarioStep',...command,inputs:payload as Record<string,unknown>}));
   };
   const start=(answers:Answer[]=[],who=subject)=>ask(async()=>{
     if(current.current)await client.query({type:'scenarioReset',run:current.current}).catch(()=>{});
-    let next:{run:Run}=await client.query({type:'scenarioStart',flow:{project,id},mode:'simulation',...forced.current&&{force:true},...who&&{subject:{project,id:who}}});
+    let next:{run:Run}=await settled(()=>client.query({type:'scenarioStart',flow:{project,id},mode:'simulation',...forced.current&&{force:true},...who&&{subject:{project,id:who}}}));
     const told:Record<number,string>={};
     log.current=[];
     for(const answer of answers){

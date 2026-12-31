@@ -16,7 +16,8 @@ export function fitting(widths:number[],room:number,active:number,more:number,ga
   }
   return shown.sort((a,b)=>a-b);
 }
-export function TabLine({label,tabs,active,onOpen}:{label:string,tabs:LineTab[],active:string,onOpen:(id:string)=>void}){
+// A snug line is as wide as its tabs, and only as long as there is room.
+export function TabLine({label,tabs,active,onOpen,snug}:{snug?:boolean,label:string,tabs:LineTab[],active:string,onOpen:(id:string)=>void}){
   const line=useRef<HTMLElement>(null),at=tabs.findIndex(tab=>tab.id===active);
   const [shown,setShown]=useState<number[]>();
   const key=JSON.stringify(tabs);
@@ -24,9 +25,11 @@ export function TabLine({label,tabs,active,onOpen}:{label:string,tabs:LineTab[],
     const box=line.current;
     if(!box)return;
     function measure(){
+      const widths=[...box!.querySelectorAll<HTMLElement>('[data-tab]')].map(tab=>tab.offsetWidth);
+      if(snug)box!.style.width=widths.reduce((sum,width)=>sum+width+2,0)+'px';
       const style=getComputedStyle(box!),room=box!.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight);
       if(room<=0)return;
-      const next=fitting([...box!.querySelectorAll<HTMLElement>('[data-tab]')].map(tab=>tab.offsetWidth),room,at,44);
+      const next=fitting(widths,room,at,44);
       setShown(old=>JSON.stringify(old)===JSON.stringify(next)?old:next);
     }
     measure();
@@ -35,7 +38,7 @@ export function TabLine({label,tabs,active,onOpen}:{label:string,tabs:LineTab[],
     // Names get their real width only when the font is there.
     void document.fonts?.ready.then(measure);
     return ()=>observer.disconnect();
-  },[key,at]);
+  },[key,at,snug]);
   const seen=new Set(shown??tabs.map((_,i)=>i)),rest=tabs.filter((_,i)=>!seen.has(i));
   return <nav ref={line} className="lr-tabs" aria-label={label}>
     {tabs.map((tab,i)=><button type="button" key={tab.id} data-tab data-child={tab.child||undefined} data-away={!seen.has(i)||undefined} aria-hidden={!seen.has(i)||undefined} tabIndex={seen.has(i)?undefined:-1}

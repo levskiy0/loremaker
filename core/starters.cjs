@@ -19,10 +19,17 @@ function documents(folder) {
     .map(file => parseDoc(file.split(path.sep).join('/'), fs.readFileSync(path.join(root, file)))).filter(Boolean);
 }
 
-// Categories and pages stay. Everything a person would delete first goes.
+// Without records only the settings of a drawing are of use.
+function blank(drawing) {
+  if (!drawing) return {};
+  return { drawing: { ...drawing, shapes: [] } };
+}
+
+// Categories and pages stay. Everything a person would delete first goes, and so
+// do the drawings of single records.
 function structure(docs) {
-  return docs.filter(doc => doc.kind !== 'entity' && doc.kind !== 'plan').map(doc =>
-    doc.kind === 'sheet' ? { ...doc, placements: [], links: [] } : doc.kind === 'project' ? { ...doc, body: '' } : doc);
+  return docs.filter(doc => doc.kind !== 'entity' && doc.kind !== 'plan' && !doc.drawing?.of).map(doc =>
+    doc.kind === 'sheet' ? { ...doc, placements: [], links: [], ...blank(doc.drawing) } : doc.kind === 'project' ? { ...doc, body: '' } : doc);
 }
 
 async function createProject(directory, name, id = 'blank', { samples = true } = {}) {

@@ -7,7 +7,7 @@ import {PageIcon,usePageActions} from './data';
 import type {PageKind} from './types';
 
 // The name of a page, edited where it is read, and what can be done here.
-export function PageHead({id,name,mode,kind,floating,children}:{id?:string,name:string,mode?:string,kind?:PageKind,floating?:boolean,children?:ReactNode}){
+export function PageHead({id,name,mode,kind,floating,before,children}:{before?:ReactNode,id?:string,name:string,mode?:string,kind?:PageKind,floating?:boolean,children?:ReactNode}){
   const editable=useSteady(useSchema().editable)&&!!id;
   const {rename}=usePageActions();
   const [text,setText]=useState<string>();
@@ -23,7 +23,7 @@ export function PageHead({id,name,mode,kind,floating,children}:{id?:string,name:
     void rename(id,next);
   }
   return <header className="lp-head" data-floating={floating||undefined}>
-    <span className="lp-icon"><PageIcon mode={mode} kind={kind} size={16}/></span>
+    <span className="lp-icon"><PageIcon mode={mode} kind={kind} size={16}/></span>{before}
     {text!==undefined?<input ref={input} className="lp-name" aria-label="Page name" value={text} onChange={event=>setText(event.target.value)} onBlur={save}
       onKeyDown={event=>{
         if(event.nativeEvent.isComposing)return;

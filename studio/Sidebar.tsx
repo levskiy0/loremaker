@@ -200,7 +200,7 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
     const flip=()=>outline.toggle(entry.key);
     const several=item&&picked.length>1&&picked.some(other=>other.id===id);
     const commands:Command[]=several?[{name:'Move '+picked.length+' records to…',run:()=>setMoving(picked)},{name:'Clear the choice',run:()=>setPicked([])}]:
-      item?[{name:'Open in Wiki',run:()=>{onSelect(id,'Wiki');onVisit()}},{name:'Show on the graph',run:()=>{onSelect(id,'Graph');onVisit()}}]:
+      item?[{name:'Open in Wiki',run:()=>{onSelect(id,'Wiki');onVisit()}},{name:'Show on the graph',run:()=>{onSelect(id,'Graph');onVisit()}},{name:'Open its drawing',run:()=>{openPage({kind:'drawing',of:id});onVisit()}}]:
       category?[{name:'Open as table',run:()=>{openFolder(category.id);onVisit()}}]:[];
     if(item&&kind&&!several&&item.children)commands.unshift({name:kind==='flow'?'Play':'Open the builder',run:()=>{openPage({kind,id:item.ref.id,run:true});onVisit()}});
     if(group){

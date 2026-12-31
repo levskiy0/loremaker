@@ -145,8 +145,11 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     return ()=>abort.abort();
   },[work,client,enabled]);
 
-  const show=(...names:string[])=>{turns.current++;save(new Set([...open,...names]))};
+  // Whoever opens something after a save must not bring back the folders of before.
+  const latest=useRef(open);latest.current=open;
+  const show=(...names:string[])=>{turns.current++;save(new Set([...latest.current,...names]))};
   const save=(next:Set<string>,lead=current.lead)=>{
+    latest.current=next;
     remembered.set(memory,{open:[...next],lead});
     setState({memory,open:next,lead});
   };
@@ -204,7 +207,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
       }
       // A folder opened or closed meanwhile is the newer wish.
       if(turns.current!==turn)return;
-      save(new Set([...open,...names]),byFolder?top.category??current.lead:undefined);
+      save(new Set([...latest.current,...names]),byFolder?top.category??current.lead:undefined);
     }catch{/* The row stays reachable through its folder. */}
     finally{seek({id,busy:false})}
   }

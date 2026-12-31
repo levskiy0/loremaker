@@ -68,6 +68,7 @@ test('places are sorted into folders by hand, by menu and several at once',async
 
 test('a folder at the top collects categories, survives a reload and a found record opens it',async({fixture:{page,root}})=>{
   await world(root);
+  await expect(node(page,'Mara')).toBeVisible();
   await side(page).getByRole('button',{name:'New category or folder'}).click();
   await page.getByRole('menuitem',{name:'New folder'}).click();
   await named(page,'New folder','World');
@@ -189,4 +190,19 @@ test('on a phone everything moves through the menu',async({fixture:{page,root}})
   await expect(node(page,'Lir')).toHaveAttribute('aria-level','2');
   await expect(node(page,'Gate')).toHaveAttribute('aria-level','3');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+test('what is folded while a folder is being saved stays folded',async({fixture:{page,root}})=>{
+  await world(root);
+  await expect(node(page,'Yard')).toBeVisible();
+  await expect(node(page,'Mara')).toBeVisible();
+  // The desktop app has no requests to slow down. The outline is the same there.
+  let slow=true;
+  await page.route('**/api/v2/preview',async route=>{if(slow){slow=false;await new Promise(done=>setTimeout(done,900))}await route.continue()});
+  await side(page).getByRole('button',{name:'New category or folder'}).click();
+  await page.getByRole('menuitem',{name:'New folder'}).click();
+  await node(page,'People').press('ArrowLeft');
+  await expect(node(page,'Mara')).toHaveCount(0);
+  await expect(side(page).getByRole('textbox',{name:'Rename New folder'})).toBeFocused();
+  await expect(node(page,'People')).toHaveAttribute('aria-expanded','false');
 });

@@ -278,6 +278,61 @@ A scenario step may name who says it in `step.speaker`, a local entity
 reference. Its `description` is the line. The body is a longer text and is
 read when there is no line.
 
+## Drawings
+
+A sheet with a `drawing` in its header is a map, a plan of a building or a
+drawing of an object, in real units. The settings stay in the header:
+
+```yaml
+view: {mode: drawing, layout: manual}
+drawing:
+  of: {project: my-game, id: loc-tavern}  # whose drawing it is, omit it for the world map
+  unit: m                                 # mm, cm, m or km
+  category: cat-place                     # where new records go
+  relation: rel-road                      # what a road between two places becomes
+  grid: {step: 0.5, snap: true}
+  sheets:
+    - {id: f1, name: Ground floor, kind: plan, level: 0, height: 3}
+    - {id: a, name: Section A, kind: section, line: [[-1, 4], [13, 4]], depth: 6}
+    - {id: front, name: Front, kind: view}
+```
+
+`plan` is seen from above. `section`, `facade` and `wall` are built from the
+plans along `line` and show what lies to its left. `view` is a blank sheet, for
+example the front of a sword. `base: {asset, at, width, opacity}` lays a
+picture from the library under a sheet.
+
+The shapes follow the header at once, one JSON object per line, before the
+article:
+
+````
+```lore-drawing
+{"id":"port","type":"place","at":[12,40],"ref":{"project":"my-game","id":"loc-port"}}
+{"id":"coast","type":"line","look":"road","points":[[12,40],[46,31,0.2],[80,42]]}
+{"id":"hall","type":"room","sheet":"f1","points":[[0,0],[8,0],[8,9],[0,9]],"name":"Hall"}
+{"id":"length","type":"dimension","sheet":"front","from":[0,0],"to":[0,62],"field":{"ref":{"project":"my-game","id":"itm-blade"},"path":["blade"]}}
+```
+````
+
+| Type | Needs | Also takes |
+| --- | --- | --- |
+| `place`, `door`, `lift` | `at` | `width`, `turn`, for a lift `to: {sheet, at}` |
+| `item` | `at`, `size` | `turn`, `count`, `step` for a row |
+| `line`, `wall`, `route` | `points`, two or more | `width`, for a route `sheets` with a sheet per point |
+| `area`, `room` | `points`, three or more | |
+| `dimension` | `from`, `to` | `offset`, `field`: the number of a record it speaks for |
+| `text` | `at`, `text` | |
+
+Every shape needs a unique `id` and can have `sheet`, `name`, `look`, `color`,
+`ref` to a record, `up` (above the floor) and `high`. Without a `sheet` it is
+on every plan. The third number of a point bends the way to the next one: the
+height of the arc over half its length, so 1 is a half circle and 0.2 a soft bow. Y grows downwards, heights grow
+upwards. On a `view` sheet the ground is at zero and up is minus.
+
+`link: {from, to, edge}` on a line points at a relation stored in the record
+`from`. A drawing holds up to 5000 shapes with up to 500 points each, and a
+broken line of the block is reported by its number.
+
 ## Ownership and relations
 
 An entity's optional `parent` is a local entity ID. Its `order` can specify

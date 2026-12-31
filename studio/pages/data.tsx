@@ -1,5 +1,5 @@
 import {createElement} from 'react';
-import {Boxes,CalendarRange,Compass,GitPullRequestArrow,LayoutDashboard,ListChecks,Network,SquareKanban,TrendingUp,Workflow,type LucideIcon} from 'lucide-react';
+import {Boxes,CalendarRange,Compass,DraftingCompass,GitPullRequestArrow,LayoutDashboard,ListChecks,Network,SquareKanban,TrendingUp,Workflow,type LucideIcon} from 'lucide-react';
 import {readDocument,type Header,type Operation,type Ref} from '../host';
 import {useKept,useRequest,useWorkspace,type Workspace} from '../entities/data';
 import {useSchema} from '../schema/controls';
@@ -12,15 +12,16 @@ export const modes:Record<string,{name:string,icon:LucideIcon,kind:PageKind}>={
   dashboard:{name:'Dashboard',icon:LayoutDashboard,kind:'dashboard'},
   board:{name:'Kanban',icon:SquareKanban,kind:'schedule'},
   timeline:{name:'Timeline',icon:CalendarRange,kind:'schedule'},
+  drawing:{name:'Drawing',icon:DraftingCompass,kind:'drawing'},
   plan:{name:'Plan',icon:ListChecks,kind:'plan'}
 };
-const other:Partial<Record<PageKind,LucideIcon>>={schema:Boxes,proposals:GitPullRequestArrow,flow:Workflow,tree:TrendingUp,home:Compass,flows:Workflow,trees:TrendingUp};
+const other:Partial<Record<PageKind,LucideIcon>>={schema:Boxes,proposals:GitPullRequestArrow,flow:Workflow,tree:TrendingUp,home:Compass,drawing:DraftingCompass,flows:Workflow,trees:TrendingUp};
 export const modeOf=(mode?:string)=>mode&&Object.hasOwn(modes,mode)?mode:'graph';
 export function PageIcon({mode,kind,size=15}:{mode?:string,kind?:PageKind,size?:number}){
   return createElement(kind&&other[kind]||modes[modeOf(mode)].icon,{size});
 }
 // A canvas fills the window. Every other page scrolls like a document.
-export const canvases=new Set<PageKind>(['board','schema','flow','tree']);
+export const canvases=new Set<PageKind>(['board','schema','flow','tree','drawing']);
 
 export function entryOf(item:SheetSummary):Entry{
   const mode=modeOf(item.mode);
@@ -72,7 +73,7 @@ export function usePageActions(){
   async function create(mode:string,extra:Record<string,unknown>={},name='New '+modes[mode].name.toLowerCase()){
     const id=newId(mode==='plan'?'plan':'sheet');
     const doc={lore:2 as const,kind:mode==='plan'?'plan':'sheet',id,name,body:'',
-      ...mode==='plan'?{tasks:[]}:{order:Date.now(),view:{mode,layout:mode==='graph'?'manual':'force',...mode==='dashboard'?{widgets:[]}:{}},placements:[],links:[]},...extra} as Header & {body:string};
+      ...mode==='plan'?{tasks:[]}:{order:Date.now(),view:{mode,layout:mode==='graph'?'manual':'force',...mode==='dashboard'?{widgets:[]}:{}},...mode==='drawing'?{drawing:{unit:'m',sheets:[{id:'map',name:'Map',kind:'plan'}],shapes:[]}}:{},placements:[],links:[]},...extra} as Header & {body:string};
     try{
       await write('page/'+id,()=>({ops:[{op:'put',doc}],undo:[{op:'remove',id}]}));
       openPage({kind:modes[mode].kind,id});

@@ -14,6 +14,8 @@ function fail(code, message) {
   throw error;
 }
 
+const drawing = require('./drawing.cjs').create(fail);
+
 function identity(id) {
   if (typeof id !== 'string' || !stableKey.test(id)) fail('INVALID_ID', 'Expected a lowercase path-safe ID');
   return id;
@@ -107,7 +109,7 @@ function checkHeader(header) {
   }
   if (header.kind === 'project') checkFolders(header.folders);
   if (header.kind === 'proposal') checkProposal(header);
-  if (header.kind === 'sheet') checkSheet(header);
+  if (header.kind === 'sheet') { checkSheet(header); drawing.check(header.drawing); }
   if (header.kind === 'collection') checkCollection(header);
   if ((header.kind === 'entity' || header.kind === 'category') && !optional(header.asset, isAsset)) {
     fail('INVALID_ASSET', 'Expected a collection ID and an asset ID');
@@ -216,9 +218,14 @@ function parseDoc(path, bytes) {
   checkNode(doc.contents);
   if (doc.warnings.length) fail('INVALID_YAML', doc.warnings[0].message);
   const header = doc.toJS({ maxAliasCount: 0 });
+  let body = content.slice(end.index + end[0].length);
+  if (header.kind === 'sheet') {
+    body = drawing.read(header, body);
+    if (header.drawing?.shapes) checkValue(header.drawing.shapes);
+  }
   const expected = checkHeader(header);
   if (expected !== path) fail('PATH_MISMATCH', `Expected ${expected}, found ${path}`);
-  return { ...header, body: content.slice(end.index + end[0].length) };
+  return { ...header, body };
 }
 
 function checkValue(value, parents = new Set()) {
@@ -243,12 +250,13 @@ function formatDoc({ body, ...header }) {
   checkHeader(header);
   checkValue(header);
   if (typeof body !== 'string') fail('INVALID_BODY', 'Expected a Markdown string');
-  const source = YAML.stringify(header, { aliasDuplicateObjects: false, lineWidth: 0 });
+  const { header: front, block } = header.kind === 'sheet' ? drawing.write(header) : { header, block: '' };
+  const source = YAML.stringify(front, { aliasDuplicateObjects: false, lineWidth: 0 });
   if (Buffer.byteLength(source) > MAX_HEADER) fail('HEADER_TOO_LARGE', 'Front matter exceeds 128 KiB');
-  if (Buffer.byteLength(source) + Buffer.byteLength(body) + 8 > MAX_DOCUMENT) {
+  if (Buffer.byteLength(source) + Buffer.byteLength(block) + Buffer.byteLength(body) + 8 > MAX_DOCUMENT) {
     fail('DOCUMENT_TOO_LARGE', 'Document exceeds 2 MiB');
   }
-  return Buffer.from(`---\n${source}---\n${body}`);
+  return Buffer.from(`---\n${source}---\n${block}${body}`);
 }
 
 function manifest(name) {

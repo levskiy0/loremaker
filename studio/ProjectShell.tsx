@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus,PackagePlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
+import {DraftingCompass,House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus,PackagePlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
@@ -257,11 +257,14 @@ export function ProjectShell({client}:{client:SessionClient}){
       }}))
   ];
   const openTable=()=>{if(view!=='Table')setWide(true);board.openFolder()};
+  // The drawing of the chosen record. Without one, the map of the world.
+  const openDrawing=()=>board.openPage({kind:'drawing',...selection&&{of:selection}},selection);
   const panel=side&&!(view==='Table'&&wide)&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
   const actions:Action[]=[
     ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>]] as const).filter(([id])=>id!==view)
       .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>board.onSelect(selection,id)})),
     ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'sets',name:'Add a ready set',icon:<PackagePlus size={15}/>,run:()=>setSets(true)},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Edit the schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
+    {id:'drawing',name:'Switch to Drawing',icon:<PageIcon kind="drawing"/>,run:openDrawing},
     {id:'overview',name:'Project overview',icon:<PageIcon kind="home"/>,run:()=>board.openPage({kind:'home'})},
     {id:'diagram',name:'Data model diagram',icon:<Boxes size={15}/>,run:()=>board.openPage({kind:'schema'})},
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
@@ -349,6 +352,7 @@ export function ProjectShell({client}:{client:SessionClient}){
                 <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>
                 <Button aria-pressed={view==='Wiki'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
                 <Button aria-pressed={view==='Table'} onClick={openTable}><Table2 size={15}/>Table</Button>
+                <Button aria-pressed={view==='Page'&&board.page?.kind==='drawing'} onClick={openDrawing}><DraftingCompass size={15}/>Drawing</Button>
               </div>
             </div>
             <div className="ls-tools">

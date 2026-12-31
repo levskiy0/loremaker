@@ -325,7 +325,7 @@ test('the header keeps the view on the left and search on the right at every wid
     const left=await box(modes),right=await box(search),create=await box(page.getByRole('button',{name:'Create',exact:true}));
     expect(left.x+left.width).toBeLessThanOrEqual(width===390?create.x:right.x);
     expect(right.x+right.width).toBeLessThanOrEqual(width);
-    await expect(modes.getByRole('button')).toHaveText(['Graph','Wiki','Table']);
+    await expect(modes.getByRole('button')).toHaveText(['Graph','Wiki','Table','Drawing']);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
 });

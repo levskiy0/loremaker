@@ -179,3 +179,17 @@ export async function drag(page:Page,from:Locator,to:Locator){
   await page.mouse.move(left,top,{steps:12});await page.mouse.move(left+3,top+3,{steps:3});
   await page.mouse.up();
 }
+
+// Saves what a button offers and returns the name it was offered under. The
+// desktop asks where to put it, and the test answers for the person.
+export async function savedFile({page,app}:Studio,click:()=>Promise<unknown>,target:string):Promise<string>{
+  if(app){
+    await app.evaluate(({session},path)=>{(globalThis as any).savedAs=undefined;session.defaultSession.once('will-download',(_,item)=>{item.setSavePath(path);item.once('done',()=>{(globalThis as any).savedAs=item.getFilename()})})},target);
+    await click();
+    await expect.poll(()=>app.evaluate(()=>(globalThis as any).savedAs)).toBeTruthy();
+    return app.evaluate(()=>(globalThis as any).savedAs);
+  }
+  const [file]=await Promise.all([page.waitForEvent('download'),click()]);
+  await file.saveAs(target);
+  return file.suggestedFilename();
+}

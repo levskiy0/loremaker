@@ -93,3 +93,40 @@ test('a large project opens, answers, scrolls and does not grow',async({},info)=
     expect.soft((report.elements as {all:number}).all,'elements on the page').toBeLessThan(30000);
   }finally{await ui.close();await rm(root,{recursive:true,force:true});await rm(cacheDir,{recursive:true,force:true})}
 });
+
+// The largest drawing the format allows: a mall of a hundred shops.
+test('a drawing of five thousand shapes opens at once and moves without jerks',async({},info)=>{
+  const {formatDoc,pathFor}=require('../../core/v2/document.cjs'),{dirname}=require('node:path');
+  const root=info.outputPath('mall'),cacheDir=info.outputPath('mall-cache');
+  await rm(root,{recursive:true,force:true});await rm(cacheDir,{recursive:true,force:true});
+  const shapes:object[]=[];
+  for(let i=0;i<100;i++){
+    const x=i%10*14,y=Math.floor(i/10)*14,at={sheet:'f1'};
+    shapes.push({id:'room-'+i,type:'room',...at,points:[[x,y],[x+12,y],[x+12,y+12],[x,y+12]],name:'Shop '+i},{id:'door-'+i,type:'door',...at,at:[x+6,y+12],width:2});
+    for(let k=0;k<48;k++)shapes.push({id:'i-'+i+'-'+k,type:'item',...at,look:k%3?'shelf':'table',at:[x+1+k%8*1.4,y+1.5+Math.floor(k/8)*1.7],size:[1.1,.5],high:1.5});
+  }
+  const docs=[{lore:2,kind:'project',id:'mall',name:'Mall',modules:[],body:''},{lore:2,kind:'sheet',id:'plan',name:'Plan',view:{mode:'drawing',layout:'manual'},drawing:{unit:'m',sheets:[{id:'f1',name:'Ground',kind:'plan',level:0,height:4},{id:'a',name:'Section',kind:'section',line:[[-1,6],[141,6]]}],shapes},body:''}];
+  for(const doc of docs){const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc))}
+  const ui=await studio({host:'browser',root,cacheDir}),{page}=ui;
+  try{
+    await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Overview',exact:true}).click();
+    const open=page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Plan',exact:true});
+    let started=performance.now();
+    await open.click();
+    await page.locator('.dw-shape[data-shape=room-99]').waitFor();
+    const opened=Math.round(performance.now()-started),box=(await page.locator('.dw-canvas').boundingBox())!,x=box.x+box.width/2,y=box.y+box.height/2;
+    const frames=(act:()=>Promise<void>)=>page.evaluate(()=>{const w=window as any;w.frames=[];w.stopped=false;let last=performance.now();const step=(now:number)=>{w.frames.push(now-last);last=now;w.stopped||requestAnimationFrame(step)};requestAnimationFrame(step)})
+      .then(act).then(()=>page.evaluate(()=>{const w=window as any;w.stopped=true;return (w.frames as number[]).slice(2)})).then(list=>summarize(list.map(Math.round),0,0) as {p50:number,p95:number});
+    const pan=await frames(async()=>{await page.mouse.move(x,y);await page.mouse.down({button:'right'});for(let i=0;i<60;i++)await page.mouse.move(x+i*3,y+i);await page.mouse.up({button:'right'})});
+    const zoom=await frames(async()=>{for(let i=0;i<30;i++){await page.mouse.wheel(0,i<15?-80:80);await page.waitForTimeout(16)}});
+    started=performance.now();
+    await page.locator('.dw-sheets').getByText('Section',{exact:true}).click();
+    await page.locator('.dw-part').first().waitFor();
+    const section=Math.round(performance.now()-started);
+    console.log(JSON.stringify({shapes:shapes.length,opened,pan,zoom,section}));
+    expect.soft(opened,'opening').toBeLessThan(1000);
+    expect.soft(pan.p95,'moving').toBeLessThan(51);
+    expect.soft(zoom.p95,'zooming').toBeLessThan(67);
+    expect.soft(section,'the section').toBeLessThan(500);
+  }finally{await ui.close();await rm(root,{recursive:true,force:true});await rm(cacheDir,{recursive:true,force:true})}
+});

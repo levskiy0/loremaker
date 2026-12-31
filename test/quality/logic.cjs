@@ -31,7 +31,13 @@ const targets = [
   { file: 'studio/progression/model.ts', run: vitest('progression.test.ts'), floor: 85 },
   { file: 'studio/flow/model.ts', run: vitest('flow.test.ts'), floor: 75 },
   { file: 'studio/places/model.ts', run: vitest('folders.test.ts'), floor: 70 },
-  { file: 'studio/progression/web.ts', run: vitest('constellation.test.ts'), floor: 60 }
+  { file: 'studio/progression/web.ts', run: vitest('constellation.test.ts'), floor: 60 },
+  { file: 'studio/drawing/section.ts', run: vitest('drawing.test.ts'), floor: 85 },
+  { file: 'studio/drawing/checks.ts', run: vitest('drawing.test.ts'), floor: 80 },
+  { file: 'studio/drawing/exchange.ts', run: vitest('drawing.test.ts'), floor: 85 },
+  { file: 'studio/drawing/model.ts', run: vitest('drawing.test.ts'), floor: 80 },
+  { file: 'studio/pages/detach.ts', run: vitest('drawing.test.ts'), floor: 85 },
+  { file: 'core/v2/drawing.cjs', run: node('drawings'), floor: 85 }
 ];
 
 const K = ts.SyntaxKind;

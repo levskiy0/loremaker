@@ -55,7 +55,7 @@ export type Query = {requestId?:string,fresh?:boolean} & (
   ({type:'section'|'impact',ref:Ref} & Cursor) |
   ({type:'neighbors',ref:Ref,depth?:1|2|3,direction?:'in'|'out'|'both',minWeight?:number,
     includeContainment?:boolean,includeNavigation?:boolean} & Cursor) |
-  {type:'sheet',ref:Ref} | {type:'sheetFollow',sheet:Ref,link:string} | {type:'sheetDuplicate',ref:Ref,name?:string} |
+  {type:'sheet',ref:Ref} | {type:'sheetFollow',sheet:Ref,link:string} | {type:'sheetDuplicate',ref:Ref,name?:string} | {type:'drawings',ref?:Ref} |
   ({type:'sheetPage',mode:'directory'|'incoming'|'outgoing'|'containing',ref?:Ref,project?:string,limit?:number} & Cursor) |
   ({type:'schemaWindow',id?:string,depth?:number} & Cursor) |
   ({type:'plans',limit?:number} & Cursor) | ({type:'planReady',planId:string,state?:P.TaskState,limit?:number} & Cursor) |
@@ -104,6 +104,7 @@ type Responses = {
   get:Result & {item:Summary & {kind:string},header?:Header,file?:string}, section:Omit<Page<string>,'total'>,
   neighbors:Graph,impact:Graph,
   sheet:Result & {state:string,sheet:P.SheetDoc}, sheetFollow:Result & P.SheetTarget, sheetDuplicate:Result & {doc:Header & {body:string}},
+  drawings:Result & {items:P.DrawingEntry[],path:P.DrawingEntry[],drawing?:Ref,own?:Ref,focus?:Ref},
   sheetPage:List<P.SheetSummary & {placements?:string[],link?:P.SheetLink,target?:{state:string,name?:string}}>,
   schemaWindow:List<never> & {nodes:P.SchemaNode[],edges:P.SchemaEdge[]},
   plans:List<{ref:Ref,name:string,tasks:number,folder?:string}>, planReady:List<P.Task> & {plan:{ref:Ref,name:string}},
@@ -148,7 +149,7 @@ export interface SessionClient {
 }
 type OperationName = 'query'|'preview'|'commit'|'cancel'|'review'|'decide'|'revert'|'asset'|'action';
 // Answers of the optional modules. Each carries its own shape.
-const own=/^(?:sheet|schemaWindow|plan|proposals|scenario|progression|widget|actions|connectors|template|features|assets|assetInfo|assetFile|assetUsages|images|thumbnail)/;
+const own=/^(?:sheet|drawings|schemaWindow|plan|proposals|scenario|progression|widget|actions|connectors|template|features|assets|assetInfo|assetFile|assetUsages|images|thumbnail)/;
 type Transport = Record<OperationName,(payload:unknown)=>Promise<unknown>> & {
   subscribe(fn:(data:unknown)=>void):()=>void
 };

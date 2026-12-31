@@ -20,6 +20,11 @@ attributes:
   - key: effect
     name: Effect
     type: text
+  - key: blade
+    name: Blade length
+    type: number
+    unit: cm
+    min: 0
 presentation:
   kind: profile
   subtitle: effect

@@ -236,7 +236,9 @@ function catalog(db, stagingProject, cacheDir) {
       WHERE d.project=? AND d.kind IN ('category','entity') AND instr(d.header,'"collection":')
         AND t.type='object' AND t.value->>'$.collection'=?
     UNION ALL SELECT d.id, p.value->>'$.asset.id', p.value->>'$.id' FROM documents d,
-      json_each(d.header,'$.placements') p WHERE d.project=? AND d.kind='sheet' AND p.value->>'$.asset.collection'=?`);
+      json_each(d.header,'$.placements') p WHERE d.project=? AND d.kind='sheet' AND p.value->>'$.asset.collection'=?
+    UNION ALL SELECT d.id, s.value->>'$.base.asset.id', NULL FROM documents d,
+      json_each(d.header,'$.drawing.sheets') s WHERE d.project=? AND d.kind='sheet' AND s.value->>'$.base.asset.collection'=?`);
   const local = () => stagingProject ?? meta.get()?.project;
   function header(id) {
     const row = find.get(id);
@@ -284,7 +286,7 @@ function catalog(db, stagingProject, cacheDir) {
       }
     },
     *assetUsages(collection) {
-      yield* assetUses.iterate(local(), collection, local(), collection, local(), collection);
+      yield* assetUses.iterate(...Array(4).fill([local(), collection]).flat());
     },
     *uniqueCandidates(origin, field, value, type) {
       const project = local();

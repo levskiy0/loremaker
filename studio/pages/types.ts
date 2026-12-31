@@ -1,13 +1,15 @@
 import type {Header,Issue,Operation,Ref,Scalar,Summary} from '../host';
 import type {Placement,View} from '../views/registry';
+import type {Drawing} from '../drawing/model';
 
 // Everything that opens as a page of its own, beside the graph and the wiki.
-export type PageKind='board'|'dashboard'|'schedule'|'plan'|'schema'|'proposals'|'flow'|'tree'|'home'|'flows'|'trees';
+export type PageKind='board'|'dashboard'|'schedule'|'plan'|'schema'|'proposals'|'flow'|'tree'|'home'|'flows'|'trees'|'drawing';
 // `run` opens a process already playing and a skill tree in its builder.
-export type Page={kind:PageKind,id?:string,run?:boolean};
+// `of` asks for the drawing of a record, `focus` for a record on it.
+export type Page={kind:PageKind,id?:string,run?:boolean,of?:string,focus?:string,sheet?:string};
 
 export type SheetLink={id:string,to:Ref,label?:string,focus?:Ref,fromPlacement?:string};
-export type SheetDoc={ref:Ref,name?:string,order?:number,cohort?:string,placements:Placement[],links:SheetLink[],
+export type SheetDoc={ref:Ref,name?:string,drawing?:Drawing,order?:number,cohort?:string,placements:Placement[],links:SheetLink[],
   view?:View & {lanes?:string,start?:string,end?:string,category?:string,mode:string}};
 export type SheetSummary={ref:Ref,name?:string,order?:number,mode?:string,folder?:string};
 export type SheetTarget={state:'ready'|'denied'|'unavailable'|'ambiguous'|'external',sheetRef?:Ref,focus?:Ref,focusState?:string,reason?:string};
@@ -77,3 +79,4 @@ export type AssetItem={asset:Asset,name:string,tags?:string[],width?:number,heig
 export type ActionRecord={id:string,state:'pending'|'rejected'|'dispatching'|'succeeded'|'failed'|'unknown',digest:string,
   action:{provider:string,actionId:string,target:string,args:Record<string,unknown>,expectedVersion:string|null,subject?:Ref},
   effect?:string,actor?:string,created?:number,updated?:number,receipt?:unknown,error?:string,lookup?:boolean};
+export type DrawingEntry={ref:Ref,name?:string,of?:Ref};

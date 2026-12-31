@@ -20,7 +20,7 @@ export function sizeOf(bytes?:number){
 const fileName=(item?:AssetItem)=>item&&!item.missing?item.name+(item.type==='file'&&item.extension&&item.extension!=='bin'?'.'+item.extension:''):'Missing file';
 
 // The original is read only when someone asks to see or keep it.
-function useOriginal(asset:Asset|undefined,wanted:boolean){
+export function useOriginal(asset:Asset|undefined,wanted:boolean){
   const {client}=useSchema(),[found,set]=useState<{url?:string,name?:string,missing?:boolean}>();
   useEffect(()=>{
     if(!wanted||!asset||!client)return;

@@ -27,7 +27,7 @@ test('the right button opens commands of the project and never the menu of the b
   const leaked=await browserMenus(page);
   // A row offers what its own button offers.
   await row.click({button:'right'});
-  await expect(menu.getByRole('menuitem')).toHaveText(['Open in Wiki','Show on the graph','Rename','Move to…','Delete']);
+  await expect(menu.getByRole('menuitem')).toHaveText(['Open in Wiki','Show on the graph','Open its drawing','Rename','Move to…','Delete']);
   await menu.getByRole('menuitem',{name:'Open in Wiki'}).click();
   await expect(page.getByRole('heading',{name:'Sabre',level:1}).or(page.getByRole('textbox',{name:'Name'})).first()).toBeVisible();
   // A link can be opened or copied.

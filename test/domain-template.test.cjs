@@ -39,6 +39,14 @@ async function fixture(t, docs = []) {
   return { root, session, ask, apply, files };
 }
 
+for (const id of ['company', 'database', 'design-system', 'game', 'shop', 'software']) for (const samples of [false, true])
+  test(`${id} joins an empty project ${samples ? 'with' : 'without'} its samples`, async t => {
+    const f = await fixture(t);
+    const plan = await f.ask({ type: 'templatePlan', template: id, samples });
+    const on = await f.ask({ type: 'features', set: Object.fromEntries(plan.missingModules.map(key => [key, true])) });
+    await f.apply([...plan.ops, ...on.ops]);
+  });
+
 test('repeat install and toggle features', async t => {
   const f = await fixture(t);
   const listed = await f.ask({ type: 'templates' });

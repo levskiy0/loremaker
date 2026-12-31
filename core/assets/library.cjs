@@ -2,6 +2,7 @@
 // files. Bytes are checked on the way in and again before every rendering.
 const fs = require('node:fs');
 const path = require('node:path');
+const { bases } = require('../v2/drawing.cjs');
 const { createHash, randomUUID } = require('node:crypto');
 const { isUtf8 } = require('node:buffer');
 const { setTimeout: delay } = require('node:timers/promises');
@@ -232,7 +233,10 @@ function* attributeAssets(value, depth = 0) {
 function* assetRefs(doc) {
   if (doc.kind === 'entity' || doc.kind === 'category') yield* attributeAssets(doc.attributes);
   if ((doc.kind === 'entity' || doc.kind === 'category') && doc.asset) yield doc.asset;
-  if (doc.kind === 'sheet') for (const item of doc.placements ?? []) if (item.asset) yield item.asset;
+  if (doc.kind === 'sheet') {
+    for (const item of doc.placements ?? []) if (item.asset) yield item.asset;
+    yield* bases(doc.drawing);
+  }
 }
 
 // Patch validation. The final document set must not point at a removed image.

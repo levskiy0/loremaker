@@ -22,6 +22,14 @@ function project(id, name, body, graph, modules = []) {
     sheet: (itemId, title, order, view, placements = [], links = []) => add('sheet', itemId, title, { order,
       view: { layout: 'manual', ...view },
       placements: placements.map(([target, x, y], i) => ({ id: 'place-' + (i + 1), ref: { project: id, id: target }, x, y })), links }),
+    // Shapes are written short: [sheet, type, id, geometry]. A line that names
+    // two records is the relation which already stands between them.
+    drawing: (itemId, title, order, { of, road, ...drawing }, shapes) => add('sheet', itemId, title, { order, view: { mode: 'drawing', layout: 'manual' },
+      drawing: { ...(of && { of: { project: id, id: of } }), ...drawing, shapes: shapes.map(([sheet, type, shapeId, { ref, link, field: bound, ...rest }]) => {
+        const to = target => ({ project: id, id: target }), edge = link && docs.find(doc => doc.id === link[0]).relations.find(item => item.target.id === link[1] && (!road || item.type === road));
+        return { id: shapeId, type, ...(sheet && { sheet }), ...rest, ...(ref && { ref: to(ref) }), ...(link && { link: { from: to(link[0]), to: to(link[1]), edge: edge.id } }),
+          ...(bound && { field: { ref: to(bound[0]), path: [bound[1]] } }) };
+      }) } }),
     plan: (itemId, title, tasks) => add('plan', itemId, title, { tasks: tasks.map(([taskId, name, owner, status, due, requires = [], targets = []]) =>
       ({ id: taskId, title: name, owner, status, due, ...(requires.length && { requires }),
         ...(targets.length && { targets: targets.map(target => ({ project: id, id: target })) }) })) }),

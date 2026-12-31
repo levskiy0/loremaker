@@ -7,6 +7,7 @@ import type {Placement} from '../views/registry';
 import {Camera,Layout,type View as CameraView} from '../views/layout';
 import type {Point,View} from './data';
 import type {Page} from '../pages/types';
+import {withoutRecord} from '../pages/detach';
 
 // What stops a save, in words a person can act on.
 const reasons:Record<string,string>={
@@ -201,6 +202,18 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       // Match the projection's collision handling before dropping a
       // derived point. An explicit occurrence can own its usual ID.
       removedKeys.push(derivedKey(id,new Set(original.map(p=>p?.id))));
+    }
+    // Boards lose its card. A drawing keeps the shape and only forgets whose it is.
+    for(let cursor:string|null=null;;){
+      const page:{items:{ref:Ref}[],next:string|null}=await client.query({type:'sheetPage',mode:'containing',ref:ref(id),limit:100,cursor});
+      for(const item of page.items){
+        if(ops.some(op=>op.op==='remove'&&op.id===item.ref.id))continue;
+        const waiting=ops.findIndex(op=>op.op==='put'&&op.doc.id===item.ref.id),change=ops[waiting];
+        const doc=change?.op==='put'?change.doc:await readDocument(client,item.ref,base);
+        const put={op:'put' as const,doc:withoutRecord(doc,ref(id))};
+        if(waiting<0){ops.push(put);undo?.push({op:'put',doc})}else ops[waiting]=put;
+      }
+      if(!(cursor=page.next))break;
     }
   }
 

@@ -21,6 +21,8 @@ export class Camera extends Signal{
   view:View={x:0,y:0,scale:1,touched:false};
   private size?:{width:number,height:number};
   private kept=false;
+  // A map in kilometres and a sword in millimetres need their own limits.
+  least=minScale;most=maxScale;
   // Going back returns to the very view a person left.
   restore(view:View){this.set(view);this.kept=true}
   // True once, for the selection that came with the restored view.
@@ -36,7 +38,7 @@ export class Camera extends Signal{
   set(next:Partial<View>){
     const view={...this.view,...next};
     if(![view.x,view.y,view.scale].every(Number.isFinite))return;
-    view.scale=Math.max(minScale,Math.min(maxScale,view.scale));
+    view.scale=Math.max(this.least,Math.min(this.most,view.scale));
     const old=this.view;
     if(view.x===old.x&&view.y===old.y&&view.scale===old.scale&&view.touched===old.touched)return;
     this.view=view;
@@ -45,7 +47,7 @@ export class Camera extends Signal{
   // Coordinates are measured from the middle of the board.
   zoom(scale:number,at:Point={x:0,y:0}){
     const {x,y,scale:old}=this.view;
-    const next=Math.max(minScale,Math.min(maxScale,scale));
+    const next=Math.max(this.least,Math.min(this.most,scale));
     this.set({scale:next,x:at.x-(at.x-x)*next/old,y:at.y-(at.y-y)*next/old,touched:true});
   }
 }

@@ -24,7 +24,7 @@ dialog::backdrop{background:#07091080}
 .ls-name span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:20cqw}
 .ls-name svg{color:var(--lk-muted)}
 .ls-modes{gap:3px;padding-left:5px;margin-left:3px;border-left:1px solid #41454f}
-.ls-modes .lk-button{min-height:36px;padding-inline:13px}
+.ls-modes .lk-button{min-height:36px;padding-inline:9px}
 .ls-shell .ls-modes .lk-button[aria-pressed=true]{color:white;background:#4d65e8}
 .ls-shell button[aria-pressed=true],.ls-commands [aria-selected=true]{background:#323c66;color:#cadaff}
 .lk-search:focus-within + .lk-options [data-active=true]:not([aria-disabled=true]),
@@ -78,7 +78,9 @@ dialog::backdrop{background:#07091080}
   .ls-tools [aria-label=Create]{width:36px;padding:0;font-size:0;gap:0}
 }
 @container main (max-width:560px){.la-step{bottom:80px}}
-@container main (max-width:510px){.ls-modes svg{display:none}.ls-modes .lk-button{padding-inline:10px}}
+/* Where a panel would leave no room for the icons, they are gone before it opens. */
+@media(min-width:771px) and (max-width:1330px){.ls-modes svg{display:none}.ls-modes .lk-button{padding-inline:10px}}
+@container main (max-width:640px){.ls-modes svg{display:none}.ls-modes .lk-button{padding-inline:10px}}
 /* A phone keeps the project at the top and the views under the thumb. */
 @container main (max-width:460px){
   .ls-tools:has(>[aria-label=Create]:only-child){min-height:0;padding:0;border:0;background:none;box-shadow:none}
@@ -91,7 +93,7 @@ dialog::backdrop{background:#07091080}
   .ls-modes,.ls-tools [aria-label=Create]{position:absolute;z-index:4;bottom:max(10px,env(safe-area-inset-bottom))}
   .la-step{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 118px)}
   .ls-modes{left:8px;min-height:52px;margin:0;border:1px solid #383c46;border-radius:14px;padding:5px;background:#242730;box-shadow:0 3px 12px #0003}
-  .ls-modes .lk-button{min-height:42px;padding-inline:13px;border-radius:10px}
+  .ls-modes .lk-button{flex-direction:column;gap:2px;min-width:62px;min-height:44px;padding:4px 8px;border-radius:10px;font-size:11px}
   .ls-modes svg{display:block}
   .ls-tools [aria-label=Create]{right:8px;width:52px;height:52px;padding:0;border-radius:14px;font-size:0;gap:0;box-shadow:0 4px 16px #0006}
   .ls-tools [aria-label=Create] svg{width:22px;height:22px}
@@ -109,7 +111,7 @@ dialog::backdrop{background:#07091080}
 }
 /* Between two open panels only the icons fit beside the round button. */
 @container main (max-width:345px){
-  .ls-modes .lk-button{gap:0;font-size:0;padding-inline:13px}
+  .ls-modes .lk-button{min-width:0;gap:0;font-size:0;padding-inline:13px}
 }
 @container main (max-width:365px){
   .ls-tools .lk-button,.ls-tools .lk-icon{min-width:32px;padding:0 4px}

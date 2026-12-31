@@ -3,6 +3,7 @@
 const { randomUUID } = require('node:crypto');
 const { z } = require('zod');
 const { isId } = require('../v2/value.cjs');
+const { isDrawing } = require('../v2/drawing.cjs');
 const { readScope, continuation, fail } = require('../query/access.cjs');
 const { projectFolders, standsIn } = require('../query/places.cjs');
 const { canReadDefinitions } = require('../query/definitions.cjs');
@@ -20,6 +21,7 @@ const sheetFields = {
   },
   sheetFollow: { sheet: ref, link: id },
   sheetDestination: { to: ref, focus: ref.optional() },
+  drawings: { ref: ref.optional() },
   sheetDuplicate: { ref, name: z.string().min(1).max(256).optional() }
 };
 
@@ -49,6 +51,7 @@ function sheet(index, scope, { ref: target }) {
     if (unrestricted(grant)) {
       for (const key of ['view', 'cohort']) if (header[key] !== undefined) result[key] = header[key];
     }
+    if (isDrawing(header) && grant.field('drawing')) result.drawing = seen(context, header.drawing);
     const placements = grant.field('placements')
       ? (header.placements ?? []).filter(item => visible(context, item.ref)) : [];
     const shown = new Set(placements.map(item => item.id));
@@ -60,6 +63,73 @@ function sheet(index, scope, { ref: target }) {
         ...(focus && visible(context, focus) && { focus }) }];
     });
     return { revision, state: 'ready', sheet: result };
+  });
+}
+
+// A shape of a record that a reader may not know is left out as a whole.
+function seen(context, { of, shapes = [], ...drawing }) {
+  const known = value => !value || visible(context, value);
+  return { ...drawing, ...(of && known(of) && { of }), shapes: shapes.flatMap(({ link, field, ...shape }) => known(shape.ref)
+    ? [{ ...shape, ...(link && known(link.from) && known(link.to) && { link }), ...(field && known(field.ref) && { field }) }] : []) };
+}
+const same = (ref, target) => ref?.project === target.project && ref.id === target.id;
+const standing = (header, target) => [...header.placements ?? [], ...header.drawing?.shapes ?? []].filter(item => same(item.ref, target)).map(item => item.id);
+// Roads and sizes speak of a record too, and a drawing can be all about it.
+const naming = (header, target) => (header.drawing?.shapes ?? [])
+  .filter(({ ref, link, field }) => !same(ref, target) && [link?.from, link?.to, field?.ref].some(item => same(item, target))).map(shape => shape.id);
+
+// Which drawing shows a record and how it lies in the world. A record without
+// a drawing of its own is looked up on the one it is marked on, then on that
+// of the record it is part of.
+function drawings(index, scope, { ref: target }) {
+  return readScope(index, scope, context => {
+    const { db, grant, project, revision } = context;
+    const result = { revision, items: [], path: [] };
+    if (!grant.field('drawing')) return result;
+    const rows = db.prepare(`SELECT id, header->>'$.name' AS name, header->>'$.drawing.of.id' AS record, header->>'$.drawing.of.project' AS home
+      FROM documents WHERE project=? AND kind='sheet' AND header->'$.drawing' IS NOT NULL
+      ORDER BY coalesce(header->>'order', 1e300), id LIMIT ${scanLimit}`).all(project);
+    const own = new Map(), order = new Map(), { items, path } = result;
+    for (const row of rows) {
+      const of = row.record !== null && { project: row.home, id: row.record };
+      if (!context.document(row.id) || of && !visible(context, of)) continue;
+      order.set(row.id, items.length);
+      items.push({ ref: { project, id: row.id }, ...(grant.field('name') && row.name !== null && { name: row.name }), ...(of && { of }) });
+      if (of && row.home === project && !own.has(row.record)) own.set(row.record, row.id);
+    }
+    // A drawing also refers to the record it belongs to. That is no mark on it.
+    const uses = db.prepare('SELECT DISTINCT source FROM usages WHERE project=? AND target=?');
+    const marked = (id, not) => uses.all(project, id).map(row => row.source).filter(key => key !== not && order.has(key))
+      .sort((a, b) => order.get(a) - order.get(b)).find(key => standing(index.header(key), { project, id }).length);
+    function shown(id, not) {
+      const met = new Set();
+      for (let row = context.entity(id); row && !met.has(row.id); row = row.parent === null ? undefined : context.entity(row.parent)) {
+        met.add(row.id);
+        const above = row.id !== id && own.get(row.id);
+        if (above && above !== not) return { drawing: above };
+        const on = marked(row.id, not);
+        if (on) return { drawing: on, focus: row.id };
+      }
+    }
+    const world = items.find(item => !item.of)?.ref.id;
+    let current;
+    if (!target) current = world;
+    else if (target.project === project && order.has(target.id)) current = target.id;
+    else if (target.project === project && context.entity(target.id)) {
+      const mine = own.get(target.id), found = mine ? { drawing: mine } : shown(target.id);
+      current = found?.drawing;
+      if (mine) result.own = { project, id: mine };
+      if (found?.focus) result.focus = { project, id: found.focus };
+    }
+    if (current) result.drawing = { project, id: current };
+    for (const met = new Set(); current && !met.has(current);) {
+      met.add(current);
+      const item = items[order.get(current)];
+      path.unshift(item);
+      if (item.of?.project !== project) break;
+      current = shown(item.of.id, current)?.drawing ?? world;
+    }
+    return result;
   });
 }
 
@@ -161,9 +231,9 @@ function sheetPage(index, scope, { cursor: handle, mode, ref: target, limit = 50
       }
       if (mode === 'containing') {
         if (!grant.field('placements')) return;
-        const placements = (header.placements ?? [])
-          .filter(p => p.ref.project === target.project && p.ref.id === target.id).map(p => p.id);
-        return placements.length ? { ...named(header, row.id), placements } : undefined;
+        const placements = standing(grant.field('drawing') ? header : { placements: header.placements }, target);
+        const shapes = unrestricted(grant) ? naming(header, target) : [], of = unrestricted(grant) && same(header.drawing?.of, target);
+        return placements.length || shapes.length || of ? { ...named(header, row.id), placements, ...(shapes.length && { shapes }), ...(of && { of }) } : undefined;
       }
       const { focus, ...link } = header.links[row.position];
       if (mode === 'incoming') {
@@ -189,6 +259,7 @@ function duplicate(sheet, project, name) {
     item.id = placements.get(item.id);
     if (item.parentPlacement) item.parentPlacement = placements.get(item.parentPlacement);
   }
+  for (const shape of copy.drawing?.shapes ?? []) shape.id = fresh('shape');
   for (const link of copy.links ?? []) {
     if (link.id) link.id = fresh('link');
     if (link.fromPlacement) link.fromPlacement = placements.get(link.fromPlacement);
@@ -208,7 +279,7 @@ function sheetDuplicate(index, scope, { ref: source, name }) {
   });
 }
 
-const sheetReads = { sheet, sheetLink, sheetDestination, sheetPage, sheetDuplicate };
+const sheetReads = { sheet, drawings, sheetLink, sheetDestination, sheetPage, sheetDuplicate };
 
 // Host side. Each query goes to the project that owns its target and the
 // answer keeps the revision of the view that asked.

@@ -151,6 +151,11 @@ request is refused with `STALE_BASE` when the project moved on,
 quote is not in its source, and `FORBIDDEN` when it claims an author or state,
 names another project or touches a proposal.
 
+Maps, plans and side views are `sheet` documents with a `drawing`. Its shapes
+arrive and are proposed as the list `doc.drawing.shapes`, one object per shape,
+described under Drawings in [the format guide](format-v2.md#drawings). Put the
+whole document back, with the shapes that did not change.
+
 The only file written is `proposals/<id>.md`. It holds the state, the profile
 name, the base revision, a digest, and a JSON block with the operations, the
 evidence and the values they were based on. It is not searchable knowledge and

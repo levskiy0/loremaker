@@ -224,7 +224,9 @@ function* references(doc, catalog, projectId) {
     if (isId(value.category)) yield { project: projectId, id: value.category, field: value.field };
     for (const [key, child] of Object.entries(value)) yield* visit(child, [...path, key]);
   }
-  if (doc.kind === 'sheet' && isId(doc.cohort)) yield { project: projectId, id: doc.cohort };
+  if (doc.kind === 'sheet') {
+    for (const id of [doc.cohort, doc.drawing?.relation]) if (isId(id)) yield { project: projectId, id };
+  }
   yield* visit(doc, []);
 }
 

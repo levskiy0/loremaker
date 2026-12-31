@@ -45,7 +45,11 @@ const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
       await record('Ash','Graph')(page);
       // The live graph comes to rest a little differently every time and has a picture of its own.
       await still(page);
-    },'game-plan':onPage('Demo in spring')},
+    },'game-plan':onPage('Demo in spring'),
+    'draw-world':onPage('The world'),'draw-plan':onPage('The Last Lamp'),'draw-section':async page=>{
+      await onPage('The Last Lamp')(page);
+      await page.locator('.dw-sheets').getByText('Section A',{exact:true}).click();
+    },'draw-blade':onPage('Keeper’s blade')},
   market:{
     'data-schema':onPage('Schema'),'data-table':record('orders','Wiki'),'data-changes':onPage('Migrations')},
   northlight:{
