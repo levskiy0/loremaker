@@ -60,7 +60,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
   const lists=useChoices();
   const {notice,undone,onSelect,openWorkspace}=useWorkspace(),{project}=useSchema();
   const [opened,open]=useState<string>();
-  const [ahead,setAhead]=useState<Record<string,{value:unknown,over:string}>>({});
+  const [ahead,setAhead]=useState<Record<string,{value:unknown,over:string[]}>>({});
   const flat=(value?:Value)=>JSON.stringify([value?.explicit,value?.value])??'';
   const rows=items.map(item=>{
     const field={...item.field,...resolveType(item.field,types)} as Attribute;
@@ -68,14 +68,14 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
   });
   const signature=items.map(item=>flat(item.values[refId] as Value|undefined)).join();
   useEffect(()=>{setAhead(old=>{
-    const kept=Object.entries(old).filter(([key,{over}])=>items.some(item=>item.field.key===key&&flat(item.values[refId] as Value|undefined)===over));
+    const kept=Object.entries(old).filter(([key,{over}])=>items.some(item=>item.field.key===key&&over.includes(flat(item.values[refId] as Value|undefined))));
     return kept.length===Object.keys(old).length?old:Object.fromEntries(kept);
   })},[signature]);
   useEffect(()=>setAhead({}),[undone]);
   // A saved value stays on screen while the project prepares its new revision.
   function current(item:Item):Value|undefined{
     const value=item.values[refId] as Value|undefined,next=ahead[item.field.key];
-    if(!next||next.over!==flat(value))return value;
+    if(!next||!next.over.includes(flat(value)))return value;
     return next.value===undefined||next.value===''?{state:item.field.default!==undefined?'valid':'unset',explicit:false,value:item.field.default} as Value:
       {state:'valid',explicit:true,value:next.value} as Value;
   }
@@ -103,7 +103,10 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     row.value?.state!=='needs_review'&&!/\n/.test(plain(row))&&!/\bjson\b/i.test(row.field.name);
   async function save(key:string,value:unknown,text=false){
     const item=items.find(item=>item.field.key===key)!;
-    setAhead(old=>({...old,[key]:{value,over:flat(item.values[refId] as Value|undefined)}}));
+    // After two quick edits the project first tells about the earlier one. That
+    // is old news as well, and must not take the place of the later value.
+    const over=[flat(item.values[refId] as Value|undefined),flat(current(item))];
+    setAhead(old=>({...old,[key]:{value,over:[...old[key]?.over??[],...over]}}));
     try{await attributes.set(key,value)}
     catch(e){
       setAhead(old=>{const {[key]:_,...rest}=old;return rest});
@@ -122,10 +125,10 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     const replace=(at:number)=>(next?:Link)=>{if(next)put(refs.map((old,i)=>i===at?next:old).filter((item,i,all)=>all.findIndex(other=>same(item,other))===i))};
     const append=(next?:Link)=>{if(next&&!refs.some(ref=>same(ref,next)))put([...refs,next])};
     const elsewhere=()=>open(field.key),visit=(ref:Ref)=>ref.project===project?ref.id!==project&&onSelect(ref.id):openWorkspace(ref);
-    return <div className="lk-tags lp-links-cell">{refs.map((ref,at)=><Reference key={keyOfLink(ref)} label={many?field.name+' '+(at+1):field.name} value={typeof ref==='string'?undefined:ref} words={typeof ref==='string'?ref:undefined} target={target}
+    return <div className="lk-tags lp-links-cell">{refs.map((ref,at)=><Reference key={many?keyOfLink(ref):'only'} label={many?field.name+' '+(at+1):field.name} value={typeof ref==='string'?undefined:ref} words={typeof ref==='string'?ref:undefined} target={target}
         own={own(replace(at))} onChange={replace(at)}
         chip={{elsewhere,muted:!value?.explicit,open:()=>{if(typeof ref!=='string')visit(ref)},...value?.explicit&&(many||!field.required)&&{clear:()=>put(refs.filter((_,i)=>i!==at))}}}/>)}
-      {(many||!refs.length)&&<Reference label={many?'Add to '+field.name:field.name} placeholder={many?'+ Add':'+ Choose'} target={target} chip={{elsewhere}}
+      {(many||!refs.length)&&<Reference key="add" label={many?'Add to '+field.name:field.name} placeholder={many?'+ Add':'+ Choose'} target={target} chip={{elsewhere}}
         own={own(append)} onChange={append}/>}</div>;
   }
   function finish(field:Attribute,before:string,next?:string){

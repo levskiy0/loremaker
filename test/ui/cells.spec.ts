@@ -190,8 +190,12 @@ test('typing in a cell moves nothing: the same letters stand in the same place',
   expect(seen).toEqual(['Almost Never late']);
   await cell.click();
   const panel=page.locator('.li-inspector');
-  for(const [name,empty] of [['Height'],['Motto'],['Price',true]] as [string,boolean?][]){
-    const row=panel.getByRole('row').filter({has:page.getByRole('rowheader',{name})}),value=row.getByRole('cell').first();
-    await still(value,()=>row.getByRole('button',{name:'Edit '+name}).click(),empty);
+  // The letters of another system have other heights, and still nothing moves.
+  for(const font of ['','Times New Roman','Courier New','Georgia','Verdana']){
+    if(font)await page.addStyleTag({content:'body,body *{font-family:"'+font+'"!important}'});
+    for(const [name,empty] of [['Height'],['Motto'],['Price',true]] as [string,boolean?][]){
+      const row=panel.getByRole('row').filter({has:page.getByRole('rowheader',{name})}),value=row.getByRole('cell').first();
+      await still(value,()=>row.getByRole('button',{name:'Edit '+name}).click(),empty);
+    }
   }
 });

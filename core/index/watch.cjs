@@ -3,6 +3,7 @@ const path = require('node:path');
 const { onCommit, ownsReview } = require('../v2/commit.cjs');
 const { fingerprint } = require('../v2/recovery.cjs');
 const { rootEntry } = require('./paths.cjs');
+const { watchTree } = require('../watch-tree.cjs');
 const { updateIndex } = require('./worker.cjs');
 const { isCorrupt } = require('./store.cjs');
 
@@ -253,9 +254,8 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   content.unref?.();
   if (watch) {
     try {
-      events = fs.watch(root, { recursive: true, persistent: false }, (_, key) => {
+      events = watchTree(root, relative => {
         if (closed) return;
-        const relative = key?.split(path.sep).join('/');
         // Only an unchanged file is unambiguous. A child edit can leave
         // its directory's identity and timestamp untouched.
         try {
@@ -266,7 +266,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         }
         enqueue(relative || { overflow: true });
       });
-      events.on('error', () => enqueue({ overflow: true }));
+      events.onError(() => enqueue({ overflow: true }));
     } catch { pending.bytes = true; }
   }
   enqueue({ metadata: true });

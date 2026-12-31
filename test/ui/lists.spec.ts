@@ -103,3 +103,35 @@ test('every setting of a property looks like a field and the unit is typed in pl
   expect(modes.x+modes.width).toBeLessThanOrEqual(create.x);
   await expect(page.locator('.lk-unit').filter({hasText:'kg'}).first()).toBeAttached();
 });
+
+test('an answer about an earlier choice neither closes an open list nor brings the old value back',async({fixture:{page,root}},info)=>{
+  test.skip(info.project.name!=='browser','the desktop app has no requests to hold');
+  test.setTimeout(60000);
+  const items=make('category','swords',{name:'Swords',attributes:[{key:'metal',name:'Metal',type:'reference',target:['materials'],open:true}]});
+  await put(root,[items,make('entity','sabre',{name:'Sabre',category:'swords',attributes:{metal:'Steel'}}),...world.slice(2)]);
+  await page.getByRole('treeitem',{name:'Sabre'}).click();
+  const box=page.locator('.li-inspector').getByRole('combobox',{name:'Metal',exact:true}),search=page.getByRole('searchbox',{name:'Search Metal'});
+  await expect(box).toHaveText('Steel');
+  // On a slow machine the answer about the first choice comes after the second
+  // one was made, and before the second one is stored.
+  let holding=false;
+  await page.route('**/api/v2/*',async route=>{
+    const wait=/commit/.test(route.request().url())?holding?4000:0:700;
+    try{const response=wait>=4000?undefined:await route.fetch();await new Promise(done=>setTimeout(done,wait));await (response?route.fulfill({response}):route.continue())}catch{/* The page has moved on. */}
+  });
+  await pick(page,'Metal','bone','Use “bone”');
+  await expect.poll(async()=>(await stored(root,world[1])).attributes.metal,{timeout:20000}).toBe('bone');
+  holding=true;
+  await pick(page,'Metal','horn','Use “horn”');
+  await expect(box).toHaveText('horn');
+  await page.evaluate(()=>{
+    const cell=document.querySelector('.li-inspector tr[data-row="metal"]')!,seen=(window as any).shown=new Set<string>();
+    const look=()=>{seen.add(cell.querySelector('[role=combobox] .lk-current')?.textContent??'nothing');requestAnimationFrame(look)};look();
+  });
+  await box.click();
+  await search.fill('Adam');
+  await expect.poll(async()=>(await stored(root,world[1])).attributes.metal,{timeout:20000}).toBe('horn');
+  await page.waitForTimeout(4000);
+  await expect(search).toHaveValue('Adam');
+  expect(await page.evaluate(()=>[...(window as any).shown])).toEqual(['horn']);
+});

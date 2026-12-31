@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
 const { z } = require('zod');
 const { projectRoot } = require('./project.cjs');
+const { watchTree } = require('./watch-tree.cjs');
 const { read, sha, fingerprint, recover } = require('./v2/recovery.cjs');
 const { parseDoc } = require('./v2/document.cjs');
 const { isId } = require('./v2/value.cjs');
@@ -256,11 +257,11 @@ async function connect(info, profile, options = {}, local = false) {
       idleTimer.unref();
     }
     try {
-      idleWatch = fs.watch(root, { recursive: true, persistent: false }, (_, name) => {
-        if (name?.split(path.sep).some(part => part.startsWith('.'))) return;
+      idleWatch = watchTree(root, name => {
+        if (name?.split('/').some(part => part.startsWith('.'))) return;
         schedule(150);
       });
-      idleWatch.on('error', () => schedule(150));
+      idleWatch.onError(() => schedule(150));
     } catch { schedule(60000); }
   }
   function expire() {

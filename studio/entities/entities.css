@@ -102,7 +102,7 @@
 .lp-props tbody th>svg{margin-right:9px;vertical-align:-2px;color:var(--lk-muted)}
 .lp-props td:nth-child(2){padding:2px 0}
 .lp-props td:nth-child(2)>:not(.lp-cell,.lk-input,.lk-combo,.lk-field,.lk-tags){margin-left:8px}
-.lk-kit .lp-props :is(.lp-cell,.lk-input,.lk-combo){width:100%;min-height:30px;padding:4px 8px;text-align:left;font-size:13px}
+.lk-kit .lp-props :is(.lp-cell,.lk-input,.lk-combo){width:100%;min-height:30px;padding:4px 8px;text-align:left;font-size:13px;vertical-align:top}
 .lk-kit .lp-props .lk-combo:not(:hover,:focus,[aria-expanded=true]){box-shadow:none;background:none}
 .lk-kit .lp-props :is(.lk-input,.lk-combo):is(:focus,:hover,[aria-expanded=true]){box-shadow:none;outline:none;background:none}
 .lk-kit .lp-props .lk-input{font-variant-numeric:tabular-nums;height:30px;min-height:30px;border:0;border-radius:0;box-shadow:none;background:none;line-height:1.5}

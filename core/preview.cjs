@@ -1,8 +1,9 @@
 const { createServer } = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { watch, existsSync, readFileSync } = require('node:fs');
+const { existsSync, readFileSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
 const path = require('node:path');
+const { watchTree } = require('./watch-tree.cjs');
 const { readProject, writeProject, snapshot } = require('./project.cjs');
 
 const assets = new Map(['index.html','style.css','editor.css','vendor/force.min.js','folder.js',
@@ -32,10 +33,10 @@ function watchProject(root, notify) {
     pending = setTimeout(notify, 200);
   };
   try {
-    watcher = watch(root, { recursive:true, persistent:false }, (_, name) => {
+    watcher = watchTree(root, name => {
       if (!name || (name.endsWith('.md') && /^(?:project\.md|categories[\\/]|quests[\\/]|images[\\/])/.test(name))) mark();
     });
-    watcher.on('error', mark);
+    watcher.onError(mark);
   } catch { /* Some network volumes only support the periodic check. */ }
   const periodic = setInterval(mark, 15000);
   periodic.unref();
