@@ -18,6 +18,12 @@ describe('the way to a skill',()=>{
     expect(wayTo(nodes({goal:{rank:1}}),'b',true)).toEqual({path:['b'],cost:1});
     expect(wayTo(nodes({start:{rank:1},a:{rank:1}}),'goal',true)).toEqual({path:['b','goal'],cost:2});
   });
+  it('takes the shorter of two equally dear ways, and says so when the skill itself is shut',()=>{
+    const list=[node('start'),node('a',['start']),node('b',['a']),node('dear',['start'],{cost:2}),node('goal',['b','dear'])];
+    for(const nodes of [list,[...list].reverse()])expect(wayTo(nodes,'goal',true)).toEqual({path:['start','dear','goal'],cost:4});
+    const shut=node('goal',['a'],{reasons:[{code:'CONDITION'}] as RankNode['reasons']});
+    expect(wayTo([node('start'),node('a',['start']),shut],'goal',true)).toEqual({blocked:'goal'});
+  });
   it('adds the ranks a line asks for',()=>{
     const list=[node('a',[],{maxRank:3,cost:2}),node('b',[{node:'a',rank:3}])];
     expect(wayTo(list,'b',true)).toEqual({path:['a','a','a','b'],cost:7});
@@ -72,6 +78,17 @@ describe('places of a constellation',()=>{
     expect(crossed).toEqual([]);
     expect(closest(spots)).toBeGreaterThan(90);
     for(const [a,b] of lines)expect(Math.hypot(spots.get(a)!.x-spots.get(b)!.x,spots.get(a)!.y-spots.get(b)!.y)).toBeLessThan(260);
+  });
+  it('leaves the stars of existing trees exactly where they were',()=>{
+    // Most trees have no saved places. Any change here moves every one of them.
+    const places=(list:RankNode[],kept?:Record<string,[number,number]>)=>Object.fromEntries([...settle(list,kept)].map(([id,{x,y}])=>[id,[x,y]]));
+    expect(places([node('s'),node('a',['s']),node('b',['s']),node('c',['a']),node('d',['a','b']),node('e',['c']),node('f',['c','d'])]))
+      .toEqual({s:[0,0],a:[178,65],b:[-74,136],c:[375,130],d:[93,206],e:[564,106],f:[266,264]});
+    expect(places([node('s'),node('t'),node('a',['s']),node('b',['t']),node('c',['a','b']),node('d',['c'])]))
+      .toEqual({s:[0,0],t:[-586,0],a:[-118,0],b:[-411,0],c:[-236,0],d:[118,0]});
+    expect(places([node('s'),node('a',['s'])])).toEqual({s:[0,0],a:[0,132]});
+    expect(places([node('s'),node('a',['s']),node('b',['s']),node('c',['b']),node('x',['s']),node('lone')],{s:[0,0],a:[132,0]}))
+      .toEqual({s:[0,0],a:[132,0],b:[51,122],c:[183,122],x:[-93,93],lone:[102,244]});
   });
   it('lays out a very large tree in no time',()=>{
     const big=[node('s'),...Array.from({length:239},(_,i)=>node('n'+i,[i<6?'s':'n'+Math.floor(i/3)]))];

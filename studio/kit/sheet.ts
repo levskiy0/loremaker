@@ -27,6 +27,8 @@ export function useSheet(inside:RefObject<HTMLElement|null>,enabled:boolean){
     const narrow=matchMedia(phone);
     if(narrow.matches&&!still()&&performance.now()-left>100)sheet.animate([{translate:'0 100%'},{translate:'0 0'}],{duration:280,easing:ease});
     let rest=0,drag:{y:number,x:number,from:number,shown:number,last:number,time:number,speed:number,moving:boolean,head:boolean}|undefined;
+    // A slide under way, and what is left to do once it has landed.
+    let slide:Animation|undefined,landing:(()=>void)|undefined,leaving=false;
     const full=()=>shell.clientHeight*tall;
     function forget(){
       shell!.style.removeProperty('--sheet-row');
@@ -44,16 +46,23 @@ export function useSheet(inside:RefObject<HTMLElement|null>,enabled:boolean){
       const base=Math.max(rest,from,to);
       sheet!.style.height=base+'px';
       const motion=sheet!.animate([{translate:'0 '+(base-from)+'px'},{translate:'0 '+(base-to)+'px'}],{duration:220,easing:ease,fill:'forwards'});
-      motion.onfinish=()=>{show(to);done();motion.cancel()};
+      slide=motion;landing=done;
+      // The end of a slide can still be reported after it was cancelled.
+      motion.onfinish=()=>{if(slide!==motion)return;slide=landing=undefined;show(to);done();motion.cancel()};
     }
     function close(from:number){
+      leaving=true;
       glide(from,0,()=>{
         sheet!.querySelector<HTMLElement>('[data-close],[aria-label="Close inspector"]')?.click();
         // Unsaved text asks first, and then the sheet is still needed.
-        setTimeout(()=>{if(sheet!.isConnected)forget()},60);
+        setTimeout(()=>{leaving=false;if(sheet!.isConnected)forget()},60);
       });
     }
     function start(x:number,y:number,head:boolean,time:number){
+      if(leaving)return;
+      // A caught sheet stops where it was going, or the end of the old slide
+      // would reset its size under the finger.
+      slide?.cancel();slide=undefined;
       const shown=sheet!.getBoundingClientRect().height;
       drag={x,y,from:shown,shown,last:y,time,speed:0,moving:false,head};
     }
@@ -73,8 +82,9 @@ export function useSheet(inside:RefObject<HTMLElement|null>,enabled:boolean){
       return true;
     }
     function finish(time:number){
-      const state=drag;drag=undefined;
-      if(!state?.moving)return;
+      const state=drag,land=slide?undefined:landing;drag=undefined;
+      if(!slide)landing=undefined;
+      if(!state?.moving)return land?.();
       const to=settle(state.shown,time-state.time>80?0:state.speed,rest,full());
       if(to==='closed')return close(state.shown);
       sheet!.toggleAttribute('data-tall',to==='tall');

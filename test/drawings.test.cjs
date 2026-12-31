@@ -80,6 +80,19 @@ test('a broken drawing is refused with the shape that is wrong', () => {
     { sheets: [{ id: 'a', kind: 'plan', height: 0 }] }, { sheets: [{ id: 'a', kind: 'section', line: [[0, 0]] }] }, { sheets: [{ id: 'a', kind: 'plan', base: { asset: 'x', at: [0, 0], width: 1 } }] }]) {
     assert.throws(() => formatDoc(drawing('d', bad)), { code: 'INVALID_DRAWING' }, JSON.stringify(bad));
   }
+  // Half a relation, no shape at all, and lists longer than anyone draws.
+  const line = link => ({ id: 'x', type: 'line', points: [[0, 0], [1, 1]], link });
+  for (const link of ['road', { from: ref('a'), to: 'b', edge: 'e' }, { from: 'a', to: ref('b'), edge: 'e' }, { from: ref('a'), to: ref('b') }]) {
+    assert.throws(() => formatDoc(drawing('d', plan, [good, line(link)])), /Shape 2.*relation/, JSON.stringify(link));
+  }
+  for (const shape of [null, 'port', [1]]) assert.throws(() => formatDoc(drawing('d', plan, [good, shape])), /Shape 2.*expected a shape/);
+  const floors = length => ({ sheets: Array.from({ length }, (_, i) => ({ id: 'f' + i, kind: 'plan' })) });
+  assert.throws(() => formatDoc(drawing('d', floors(61))), /60 sheets/);
+  assert.throws(() => formatDoc(drawing('d', { sheets: 'f1' })), /60 sheets/);
+  // The last allowed value of each limit is still allowed.
+  const edge = [{ ...good, at: [1e7, -1e7], count: 1 }, { ...good, id: 'many', count: 1000 }, { ...line({ from: ref('a'), to: ref('b'), edge: 'e' }), id: 'road' }];
+  assert.deepEqual(parseDoc('sheets/d.md', formatDoc(drawing('d', plan, edge))).drawing.shapes, edge);
+  assert.equal(parseDoc('sheets/d.md', formatDoc(drawing('d', floors(60)))).drawing.sheets.length, 60);
   const text = formatDoc(drawing('d', plan, [good])).toString();
   assert.throws(() => parseDoc('sheets/d.md', Buffer.from(text.replace('"at":[0,0]', '"at":[0,0'))), /Shape 1/);
   assert.throws(() => parseDoc('sheets/d.md', Buffer.from(text.slice(0, text.lastIndexOf('```')))), { code: 'INVALID_DRAWING' });

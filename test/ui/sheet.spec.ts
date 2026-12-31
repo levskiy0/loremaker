@@ -40,3 +40,22 @@ test('a panel on a phone is a sheet: it fits its text, grows, and is put away wi
   await finger(page,[150,first.y+30],[150,830]);
   await expect(sheet).toHaveCount(0);
 });
+
+test('a sheet caught while it still slides back obeys the finger',async({example})=>{
+  const {page}=await example('emberfall');
+  await page.getByRole('treeitem',{name:'The dark lighthouse',exact:true}).click();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole('button',{name:'Try it'}).click();
+  const sheet=page.getByRole('complementary',{name:'Try the process'}),box=async()=>(await sheet.boundingBox())!;
+  await expect.poll(async()=>{const {y,height}=await box();return Math.round(y+height)}).toBe(844);
+  const first=await box();
+  // A slide lasts 220 ms and a pull 250, so it always ends under the finger.
+  // It is pulled 20 pixels and touched 30 below its edge, so the finger never misses it.
+  const pull=(by:number)=>finger(page,[150,first.y+30],[150,first.y+30+by]);
+  // Caught and only touched: it still comes to rest as it was.
+  await pull(20);await pull(2);
+  await expect.poll(async()=>{const {y,height}=await box();return [Math.round(y),Math.round(height)]}).toEqual([Math.round(first.y),Math.round(first.height)]);
+  await expect.poll(()=>sheet.evaluate(node=>[node,node.parentElement!].map(item=>item.style.height).join(''))).toBe('');
+  await pull(20);await pull(844-first.y-40);
+  await expect(sheet).toHaveCount(0);
+});

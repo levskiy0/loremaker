@@ -618,8 +618,7 @@ for(const collection of ['list','map']){
     const original={lore:2,kind:'entity',id:'a',name:'Apple',category:'items',body:'',
       attributes:{sizes:list?[0,1,0]:{small:0,large:1}}};
     await write(root,original);
-    const file=pathFor(original);
-    const saved=async()=>parseDoc(file,await readFile(join(root,file)));
+    const saved=()=>stored(root,original);
     const first=input(list?'Item 1':'small'),second=input(list?'Item 2':'large');
     await click('Apple');
     await click('Edit Sizes');
