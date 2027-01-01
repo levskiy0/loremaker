@@ -150,9 +150,9 @@ export function Definition({node,nodes,edges,names,pick,around,field:asked,compl
     if(choice==='enum')unfold(field.key);
     adjust(field.key,old=>retype(old,choice));
   }
-  function add(name:string){
+  async function add(name:string){
     const text=name.trim();
-    if(text)void apply(doc=>({...doc,attributes:[...doc.attributes??[],{key:freeKey(text,[...doc.attributes??[],...node.fields??[]].map(field=>field.key)),name:text,type:'text'}]}));
+    return !text||apply(doc=>({...doc,attributes:[...doc.attributes??[],{key:freeKey(text,[...doc.attributes??[],...node.fields??[]].map(field=>field.key)),name:text,type:'text'}]}));
   }
   const settings={...context,editable,staged,stage:(item:Doc)=>stage(fresh.current=[...fresh.current,item])};
   return <SchemaContext.Provider value={settings}><InPlace.Provider value={true}><FieldScope.Provider value={node.kind==='relation'?'relation':'category'}><SidePanel events={events} label={kind+' '+node.name} kind={kind} icon={<Icon size={18}/>} color={color} name={node.name} close={()=>pick(undefined)}
@@ -197,7 +197,7 @@ export function Definition({node,nodes,edges,names,pick,around,field:asked,compl
                 <Button variant="icon" disabled={at===doc!.attributes!.length-1} aria-label={'Move '+field.name+' down'} title="Move down" onClick={()=>move(field.key,1)}><ArrowDown size={15}/></Button></div>}
             </fieldset></td></tr>}</Fragment>;
         })}
-          {editable&&<tr className="la-new"><th scope="row" colSpan={3}><Plus size={14}/><Typed label="New field" placeholder="Add field" value="" save={async name=>add(name)} again/></th></tr>}</tbody></table></Group>}
+          {editable&&<tr className="la-new"><th scope="row" colSpan={3}><Plus size={14}/><Typed label="New field" placeholder="Add field" value="" save={add} again/></th></tr>}</tbody></table></Group>}
     {doc&&node.kind==='category'&&<>
       <Group id="definition/reads" title="How it reads"><fieldset className="la-form ls-schema" disabled={!editable}><ReadingLayout bare doc={doc} patch={patch}/></fieldset></Group>
       <Group closed id="definition/picture" title="Picture"><fieldset className="la-form ls-schema" aria-label="Picture" disabled={!editable}>

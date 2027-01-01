@@ -315,7 +315,9 @@ test('a related view inserts a real outgoing link, lists direct links once and e
   await page.getByRole('button',{name:'Undo row change'}).click();
   await expect(grid).not.toContainText('Alice');
   await expect(grid).toContainText('Other');
-  expect((await read(root,'categories/records/objects/top.md')).relations).toHaveLength(2);
+  // The screen lets go of the record first, the files follow.
+  await expect.poll(async()=>(await read(root,'categories/records/objects/top.md')).relations).toHaveLength(2);
+  await expect.poll(()=>read(root,'categories/records/objects/'+target.id+'.md').then(()=>true,()=>false)).toBe(false);
 });
 
 test('a relation column retargets exactly one edge, keeps metadata, and links to the original wiki after undo',async({fixture:{page,root}})=>{

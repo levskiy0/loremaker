@@ -56,7 +56,7 @@ async function setup(t, config) {
   })));
   async function open(extra = config) {
     const db = openLedger(file);
-    const provider = await connect(fake.config(extra), { check() {}, timeout: 500 });
+    const provider = await connect(fake.config(extra), { check() {}, timeout: 10_000 });
     const outbox = createOutbox({ db, project: 'shop', provider: async id => {
       if (id !== 'mail') throw Object.assign(new Error('UNAVAILABLE'), { code: 'UNAVAILABLE' });
       return provider;

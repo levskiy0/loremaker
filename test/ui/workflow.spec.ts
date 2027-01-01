@@ -267,9 +267,12 @@ test('a step gets a speaker and a line, and loses the speaker again',async({exam
   await page.keyboard.press('Enter');
   await expect.poll(async()=>(await saved())?.description).toBe('I told you about the third step.');
   await page.getByRole('button',{name:'Try it'}).click();
-  await trial(page).getByRole('button',{name:'Start',exact:true}).click();
-  await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click();
-  await expect(trial(page).getByRole('list',{name:'Steps so far'}).getByRole('listitem').nth(2)).toContainText('Mira HoltI told you about the third step.');
+  // The file is written first. A trial begun before the page has read it asks to start over.
+  await expect(async()=>{
+    await trial(page).getByRole('button',{name:/^Start/}).first().click({timeout:3000});
+    await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click({timeout:3000});
+    await expect(trial(page).getByRole('list',{name:'Steps so far'}).getByRole('listitem').nth(2)).toContainText('Mira HoltI told you about the third step.',{timeout:3000});
+  }).toPass();
   await page.getByRole('button',{name:'Try it'}).click();
   await step(page,'The stairs give way').click();
   await side(page).getByRole('button',{name:'Nobody speaks'}).click();

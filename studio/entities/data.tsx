@@ -73,8 +73,14 @@ const pools=new WeakMap<SessionClient,Reads>();
 export const passing=(error:unknown)=>/INDEX_PENDING|BUSY|STALE_BASE/.test(String(error));
 // Work a person asked for waits out a save in progress instead of failing.
 export async function settled<T>(job:()=>Promise<T>):Promise<T>{
-  for(let left=40;;left--)try{return await job()}
-  catch(e){if(!left||!passing(e)&&!/CONFLICT/.test(String(e)))throw e;await new Promise(done=>setTimeout(done,100))}
+  // A large project takes its time. A conflict that stays is a real one, so it is told soon.
+  for(let tries=0,waited=0;;tries++)try{return await job()}
+  catch(e){
+    if(!passing(e)&&!/CONFLICT/.test(String(e))||waited>=(passing(e)?30_000:4000))throw e;
+    const pause=tries<20?100:500;
+    waited+=pause;
+    await new Promise(done=>setTimeout(done,pause));
+  }
 }
 export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?:SessionClient) {
   const {client:context,base,editable}=useSchema();
@@ -95,7 +101,7 @@ export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?
       },e=>{
         if(!current)return;
         setResult({key,error:String(e)});
-        if(passing(e)&&tries++<6){job.release();release=()=>{};timer=setTimeout(read,120*tries)}
+        if(passing(e)){job.release();release=()=>{};timer=setTimeout(read,Math.min(1000,120*++tries))}
       });
     };
     read();
@@ -106,12 +112,13 @@ export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?
 // A commit refreshes the project, and for that moment nothing is editable.
 // Keep inline controls open through it. A lasting loss of access closes them.
 export function useSteady(value:boolean,delay=2500){
-  const [steady,set]=useState(value);
+  const [steady,set]=useState(value),{refreshing}=useSchema();
   useEffect(()=>{
     if(value){set(true);return}
+    if(refreshing)return;
     const timer=setTimeout(()=>set(false),delay);
     return ()=>clearTimeout(timer);
-  },[value,delay]);
+  },[value,refreshing,delay]);
   return value||steady;
 }
 // A saved edit replaces the whole revision. Keep the open page mounted until

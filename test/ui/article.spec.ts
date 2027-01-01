@@ -220,6 +220,27 @@ test('any number of articles are added to a record, named, written, moved and de
   await expect.poll(titles).toEqual(['tides 2','Origins','Tides']);
   await expect(wiki.getByRole('textbox',{name:'Origins',exact:true})).toHaveText('Story');
 });
+test('an edit that meets a project being read is saved once, without asking again',async({fixture},info)=>{
+  test.skip(info.project.name!=='browser','The answers of the host are replaced in the browser only.');
+  const {page}=fixture,{saved}=await setup(fixture,'Story\n\n<!-- document: Tides -->\n\nHigh\n');
+  await page.getByRole('button',{name:'Open in Wiki'}).click();
+  const wiki=page.getByRole('article'),titles=()=>wiki.locator('section.la-prose h3').allTextContents();
+  await expect.poll(titles).toEqual(['Article','Tides']);
+  let refused=0,commits=0;
+  await page.route('**/api/v2/preview',route=>refused++<3?route.fulfill({status:409,json:{error:'INDEX_PENDING'}}):route.continue());
+  await page.route('**/api/v2/commit',route=>{commits++;return route.continue()});
+  const act=async(name:string,item:string)=>{await wiki.getByRole('button',{name:'Actions for '+name}).click();await page.getByRole('menuitem',{name:item}).click()};
+  await act('Tides','Move up');
+  await expect.poll(titles).toEqual(['Tides','Article']);
+  expect(await saved()).toContain('High');
+  expect(commits).toBe(1);
+  // Once it is sent nobody knows whether it was written, so it is never sent twice.
+  await page.unroute('**/api/v2/commit');
+  await page.route('**/api/v2/commit',route=>{commits++;return route.fulfill({status:409,json:{error:'INDEX_PENDING'}})});
+  await act('Tides','Move down');
+  await expect(page.getByText(/^Not saved\./)).toBeVisible();
+  expect(commits).toBe(2);
+});
 test('a very long article keeps its documents within reach',async({fixture})=>{
   const long='Word and word again.\n\n'.repeat(5000).trim(),{page}=fixture,{saved}=await setup(fixture,long+'\n\n<!-- document: Notes -->\n\nShort\n');
   const panel=page.getByRole('complementary',{name:'Inspector'});

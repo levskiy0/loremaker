@@ -3,7 +3,7 @@ import {ArrowUpRight,ChartNoAxesColumnIncreasing,Spline,X} from 'lucide-react';
 import {Button,Weight} from '../kit/Controls';
 import {DefinitionPicker,useSchema} from '../schema/controls';
 import type {EditField,Ref,Value} from '../host';
-import {More,useFields,useWorkspace} from './data';
+import {More,passing,useFields,useWorkspace} from './data';
 import type {Edge} from './Drafts';
 import {DetailRow} from './Direct';
 import {Reference} from './Fields';
@@ -52,7 +52,7 @@ export function RelationEdit({edge,source,save,close,fresh}:{edge:Edge,source:st
           chip={{elsewhere:()=>reach(true),open:()=>{if(target)target.project===project?onSelect(target.id):openWorkspace(target)}}}/></div>}</DetailRow>
       <DetailRow name="Weight" icon={ChartNoAxesColumnIncreasing}><Weight value={String(shown.weight)} onChange={weight=>void change({weight:+weight})}/></DetailRow></>}/>
     <More {...schema} label="edge fields"/>
-    {schema.error&&<div role="alert" className="lk-error">The properties of this relation are not available. <Button onClick={schema.retry}>Try again</Button></div>}
+    {schema.error&&!passing(schema.error)&&<div role="alert" className="lk-error">The properties of this relation are not available. <Button onClick={schema.retry}>Try again</Button></div>}
     {error&&<p role="alert" className="lk-error">{error}</p>}
   </div>;
 }

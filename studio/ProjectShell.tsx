@@ -232,14 +232,22 @@ export function ProjectShell({client}:{client:SessionClient}){
     later.current=!editable&&passing&&allowed.current?{kind,open,folder}:undefined;
     if(editable&&manifest.revision)setEditor({kind,open,folder,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
   }
+  const wanted=useRef(false),again=useRef(createEntity);
+  again.current=createEntity;
+  useEffect(()=>{if(editable&&wanted.current)void again.current()},[editable,manifest?.revision]);
   async function createEntity(){
+    // Asked for while a save is being read: it opens as soon as that is through.
+    wanted.current=!editable&&passing&&allowed.current;
     if(!editable||!manifest?.revision)return;
     if(records?.items.length){board.create();return}
     try{
       const categories=await client.query({type:'definitions',kind:'category',limit:1},undefined,'create');
       if(categories.revision!==manifest.revision)throw Error('STALE_BASE');
       if(categories.items.length)board.create();else edit('category');
-    }catch{setNotice('Unable to load categories. Check the latest revision.')}
+    }catch(error){
+      if(/INDEX_PENDING|STALE_BASE/.test(String(error)))wanted.current=true;
+      else setNotice('Unable to load categories. Check the latest revision.');
+    }
   }
   async function launch(action:()=>Promise<unknown>) {
     try{await action()}
@@ -331,7 +339,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   return <>
     <RightClick items={common}/>
     {catalog&&<Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>}
-    <SchemaContext.Provider value={{client,editable,base:manifest?.revision??'',project:manifest?.project??'',
+    <SchemaContext.Provider value={{client,editable,refreshing:passing&&!error&&allowed.current,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>
     <WorkspaceContext.Provider value={workspace}>
       <GraphProvider client={board.guarded} active={!catalog&&(view==='Graph'||view==='Page'&&board.page?.kind==='board')} disconnected={disconnected}

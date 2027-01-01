@@ -9,6 +9,8 @@ import './schema.css';
 
 type Context={
   client?:SessionClient,base:string,project:string,editable:boolean,
+  // The project is taking in a save. Nobody lost access, however long it takes.
+  refreshing?:boolean,
   staged:Definition[],stage:(doc:Definition)=>void,dirty:(id:string,value:boolean)=>void
 };
 export const SchemaContext=createContext<Context>({base:'',project:'',editable:true,staged:[],stage:()=>{},dirty:()=>{}});
@@ -109,7 +111,7 @@ export function useNames(kind:DefinitionKind,ids:string[]){
     const abort=new AbortController();
     client.query({type:'definitions',kind,ids},abort.signal).then(result=>{
       if(!abort.signal.aborted&&result.revision===base)setNames(new Map(result.items.map(item=>[item.ref.id,item.name??'Untitled'])));
-    },()=>{ /* Stable IDs remain visible when names are unavailable. */ });
+    },()=>{ /* Whoever asked shows its own words while there is no name. */ });
     return ()=>abort.abort();
   },[client,base,editable,kind,query]);
   return names;
@@ -141,7 +143,8 @@ export function Typed({label,value,placeholder,save,again}:{label:string,value:s
     if(cancel.current||!next||next===value){cancel.current=false;setText(undefined);return}
     if(again)setText(undefined);
     // The new words stay until the project has them, so the old ones never flash.
-    void save(next).finally(()=>setText(now=>now===text?undefined:now));
+    // A name that was refused comes back into its empty field.
+    void save(next).then(saved=>saved!==false,()=>false).then(saved=>setText(now=>again?(saved?now:now??next):now===text?undefined:now));
   }
   return <input className="la-typed" aria-label={label} placeholder={placeholder} value={text??value} onChange={event=>setText(event.target.value)} onBlur={commit} onKeyDown={event=>{
     if(event.nativeEvent.isComposing)return;

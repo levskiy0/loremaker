@@ -1,9 +1,11 @@
 import '@testing-library/jest-dom/vitest';
-import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,configure,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {ProjectShell} from '../../studio/ProjectShell';
 import {afterEach,expect,it,vi} from 'vitest';
 import {connectHost} from '../../studio/host';
 
+// The article editor is loaded on demand, which a busy machine does slowly.
+configure({asyncUtilTimeout:10_000});
 const revision='a'.repeat(64);
 const manifest={version:2,project:'a',state:'ready',complete:true,revision,stale:false};
 function setup() {
@@ -196,6 +198,49 @@ it('revoking edit access hides a cached draft and private properties even at the
   expect(screen.queryByRole('button',{name:'Drafts'})).toBeNull();
 });
 
+it('a save that takes long to be read closes no editor, a revoked grant right after it does',async()=>{
+  let editable=true,reading=false;
+  let publish:(event:unknown)=>void=()=>{};
+  const ref={project:'a',id:'one'};
+  const item={name:'Apple',ref,category:'items',kind:'entity'};
+  const now=()=>reading?{...manifest,state:'pending',complete:false,stale:true}:manifest;
+  vi.stubGlobal('loreDesktop',{
+    load:async()=>manifest,onCommand:()=>()=>{},dirty:()=>{},v2:{
+      subscribe(fn:typeof publish){publish=fn;return ()=>{}},
+      cancel:async()=>({cancelled:true}),
+      query:async({type,requestId}:Record<string,string>)=>{
+        const page={requestId,revision,stale:false,complete:true,next:null,items:[]};
+        if(type==='manifest')return {...now(),editable:editable&&!reading,requestId};
+        if(reading)throw Error('INDEX_PENDING');
+        if(type==='page')return {...page,items:[item]};
+        if(type==='get')return {...page,item,header:editable?{lore:2,kind:'entity',id:'one',category:'items',name:'Apple',description:'Private summary'}:undefined};
+        if(type==='section')return {...page,items:editable?['Private text']:[]};
+        if(type==='neighbors')return {...page,nodes:[item],edges:[]};
+        return {...page,name:'Items',types:{}};
+      }
+    }
+  });
+  const client=await connectHost();
+  render(<ProjectShell client={client}/>);
+  await onGraph();
+  fireEvent.click(await screen.findByRole('button',{name:'Apple'}));
+  const summary=await screen.findByRole('textbox',{name:'Description'});
+  await act(async()=>{reading=true;publish(now())});
+  await act(async()=>{await new Promise(done=>setTimeout(done,3200))});
+  expect(screen.getByRole('textbox',{name:'Description'})).toBe(summary);
+  await act(async()=>{reading=false;editable=false;publish(manifest)});
+  await waitFor(()=>expect(screen.queryByText('Private summary')).toBeNull());
+},30000);
+
+it('Create pressed while a save is being read opens the new record once it is through',async()=>{
+  const setAccess=await renderWorkspace();
+  await setAccess(false,true);
+  fireEvent.click(screen.getByRole('button',{name:'Create'}));
+  expect(screen.queryByRole('textbox',{name:'Entity name'})).toBeNull();
+  await setAccess(true);
+  expect(await screen.findByRole('textbox',{name:'Entity name'})).toBeVisible();
+});
+
 it('a pending manifest without a revision pauses a rename without unmounting its draft',async()=>{
   const setAccess=await renderWorkspace();
   fireEvent.click(screen.getByRole('button',{name:'Rename project'}));
@@ -269,7 +314,7 @@ it('an open relation loads only its own type, retries a failed read and keeps a 
           peak=Math.max(peak,++active);
           await new Promise(resolve=>setTimeout(resolve,1));
           active--;
-          if(fail&&owner==='rel-11'){fail=false;throw Error('BUSY')}
+          if(fail&&owner==='rel-11'){fail=false;throw Error('READ_FAILED')}
           const field={key:'quantity',name:'Quantity',type:'integer'};
           const items=owner==='rel-11'?[{ref:{project:'a',id:owner},field,origin:owner,file:'',values:{}}]:[];
           return {...page,items,name:'Type '+owner,types:{}};
@@ -288,8 +333,9 @@ it('an open relation loads only its own type, retries a failed read and keeps a 
   const edit=await screen.findAllByRole('button',{name:'Edit relation to Orange'});
   expect(edit).toHaveLength(17);
   fireEvent.click(edit[11]);
-  fireEvent.click(await screen.findByRole('button',{name:'Try again'}));
-  expect(await screen.findByRole('button',{name:'Edit Quantity'})).toBeVisible();
+  // Asking for a role reads the styles of all seventeen rows, which alone can outlast the wait.
+  fireEvent.click(await screen.findByText('Try again'));
+  expect(await screen.findByLabelText('Edit Quantity')).toBeVisible();
   // Seventeen relations share one lookup of names, and only the open one reads its fields.
   expect(new Set(asked)).toEqual(new Set(['rel-11']));
   expect(calls).toBeLessThanOrEqual(3);

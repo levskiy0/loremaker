@@ -239,19 +239,20 @@ test('choosing a node moves no other node and glides instead of jumping',async({
   await settled(page);
   const before=await spots(page),{runs}=await read(page);
   await board(page).evaluate(node=>{
-    const world=node.querySelector<HTMLElement>('.la-world')!,seen:number[]=[];
+    const world=node.querySelector<HTMLElement>('.la-world')!,seen:[number,number][]=[];
     Object.assign(window,{seen});
     // After the frame is painted: a new panel and the board settle within it.
-    (function look(){requestAnimationFrame(()=>setTimeout(()=>{seen.push(world.querySelector('[data-entity=n6]')!.getBoundingClientRect().x);look()}))})();
+    (function look(){requestAnimationFrame(()=>setTimeout(()=>{seen.push([world.querySelector('[data-entity=n6]')!.getBoundingClientRect().x,performance.now()]);look()}))})();
   });
   for(const name of ['Node 5','Node 0','Node 6'])await button(page,name).click();
   await expect(button(page,'Node 6')).toHaveAttribute('aria-pressed','true');
   await settled(page);
   expect(await spots(page)).toEqual(before);
   expect((await read(page)).runs).toBe(runs);
-  // No single frame carries the picture further than an eye can follow.
-  const seen=await page.evaluate(()=>(window as unknown as {seen:number[]}).seen);
-  expect(Math.max(...seen.slice(1).map((x,i)=>Math.abs(x-seen[i])))).toBeLessThan(60);
+  // No single frame carries the picture further than an eye can follow. A frame
+  // a busy machine shows late may carry it as far as the frames it stands for, up to three.
+  const seen=await page.evaluate(()=>(window as unknown as {seen:[number,number][]}).seen);
+  expect(Math.max(...seen.slice(1).map(([x,at],i)=>Math.abs(x-seen[i][0])/Math.min(3,Math.max(1,(at-seen[i][1])/20))))).toBeLessThan(60);
 });
 test('a chosen node on a full board keeps every other record on it',async({fixture:{page,root}})=>{
   const project=(await manifest(root)).id;

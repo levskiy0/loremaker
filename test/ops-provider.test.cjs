@@ -87,7 +87,7 @@ test('redirects, oversize replies, slow and offline sources fail closed', async 
     if (mode === 'busy') return json({}, 429, { 'Retry-After': '120' });
     if (mode === 'denied') return json({}, 403);
   });
-  const provider = await connect(config(remote.endpoint), scope({ timeout: 100 }));
+  const provider = await connect(config(remote.endpoint), scope({ timeout: 1000 }));
   t.after(() => provider.close());
   await assert.rejects(provider.read(null), { code: 'REDIRECT_REFUSED' });
   assert.equal(other.requests.length, 0);

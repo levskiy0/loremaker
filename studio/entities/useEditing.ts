@@ -5,7 +5,7 @@ import {derivedPlacement,placementKey} from '../views/Projection';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Placement} from '../views/registry';
 import {Camera,Layout,type View as CameraView} from '../views/layout';
-import type {Point,View} from './data';
+import {passing,type Point,type View} from './data';
 import type {Page} from '../pages/types';
 import {withoutRecord} from '../pages/detach';
 
@@ -35,6 +35,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const [layout]=useState(()=>new Layout());
   const [error,setError]=useState('');
   const running=useRef(false);
+  // Whether the save under way was already sent to the project.
+  const sent=useRef(false);
   // Saving a field never stops people from moving on. Only a deletion does.
   const locked=useRef(false);
   const [held,setHeld]=useState<ReadonlySet<object>>(new Set());
@@ -227,7 +229,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(running.current)throw Error('Wait for the current save to finish.');
     if([...rowDrafts].some(([other,draft])=>other!==key&&(draft.cell||draft.paste||draft.config)))
       throw Error('Save or cancel pending table edits first.');
-    running.current=true;setBusy(true);
+    running.current=true;sent.current=false;setBusy(true);
     const removedKeys:string[]=[];
     let removing=false;
     try{
@@ -246,6 +248,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       if(!writable.current||!single&&drafts.all.some(modified))throw Error('STALE_BASE');
       const deleted=ops.find(op=>op.op==='remove'&&op.id===selection);
       if(deleted&&selection){removing=locked.current=true;setRemoval({id:selection,base:revision});move({view,folder:position.folder,page:position.page})}
+      sent.current=true;
       const receipt=await client.commit(review.reviewId);
       if(single)drafts.carry(ref(''),review.base,receipt.revision);
       if(removedKeys.length)setPositions(old=>{
@@ -277,11 +280,16 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   }
   // Every direct edit waits for its turn and starts from the latest text of
   // the record, so quick edits of several fields never replace each other.
-  const live=useRef({base,ready:false,writeRows});
-  useLayoutEffect(()=>{live.current={base,ready:editable&&!busy,writeRows}});
+  const reading=!!manifest&&(manifest.stale||!manifest.complete);
+  const live=useRef({base,ready:false,reading,writeRows});
+  useLayoutEffect(()=>{live.current={base,ready:editable&&!busy,reading,writeRows}});
   const queue=useRef<Promise<unknown>>(Promise.resolve());
   async function turn(after?:string){
-    for(let i=0;i<150&&(!live.current.ready||running.current||live.current.base===after);i++)await new Promise(done=>setTimeout(done,30));
+    // A save is read for as long as the project needs. Only a lost connection or access ends the wait early.
+    for(let i=0,idle=0;i<2000&&idle<150&&(!live.current.ready||running.current||live.current.base===after);i++){
+      if(!live.current.reading&&!running.current&&live.current.base!==after)idle++;
+      await new Promise(done=>setTimeout(done,30));
+    }
     if(!live.current.ready||!live.current.base)throw Error('Editing is paused. Try again in a moment.');
     return {...live.current,base:live.current.base};
   }
@@ -293,25 +301,33 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     queue.current=next;
     return next;
   }
+  // The project may start to read something else while an edit is prepared. It is
+  // prepared again from the latest text. What was sent is never sent twice.
+  async function attempt(save:(now:{base:string,writeRows:typeof writeRows})=>Promise<string>){
+    for(let tries=0;;tries++){
+      const now=await turn();
+      sent.current=false;
+      try{return {base:now.base,revision:await save(now)}}
+      catch(e){if(sent.current||!passing(e)||tries>=40)throw e;await new Promise(done=>setTimeout(done,Math.min(500,100*(tries+1))))}
+    }
+  }
   // Several records change together only when one edit needs both of them.
   const update=(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>enqueue(async()=>{
-    const {base,writeRows}=await turn();
-    const revision=await writeRows(key,base,async()=>{
+    const {base,revision}=await attempt(({base,writeRows})=>writeRows(key,base,async()=>{
       const originals=await Promise.all(edits.map(({id})=>readDocument(client,ref(id),base) as Promise<Entity>));
       return {ops:edits.map(({change},i)=>({op:'put' as const,doc:JSON.parse(JSON.stringify(change(originals[i])))})),undo:originals.map(doc=>({op:'put' as const,doc}))};
-    },true);
-    await turn(base).catch(()=>{});
+    },true));
+    if(revision!==base)await turn(base).catch(()=>{});
     return revision;
   });
   // Any other change of project files: several documents, one undo step.
   const write=(key:string,build:(base:string)=>Promise<Change>|Change,done?:string)=>enqueue(async()=>{
-    const {base,writeRows}=await turn();
-    const revision=await writeRows(key,base,async()=>{
+    const {base,revision}=await attempt(({base,writeRows})=>writeRows(key,base,async()=>{
       const change=await build(base);
       return {ops:JSON.parse(JSON.stringify(change.ops)),undo:change.undo};
-    },true);
+    },true));
     if(done)notice(done);
-    await turn(base).catch(()=>{});
+    if(revision!==base)await turn(base).catch(()=>{});
     return revision;
   });
   // An uploaded file joins the project between two edits. The edits before it
@@ -327,17 +343,17 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     queue.current=job;
     return job;
   };
-  const erase=(id:string)=>enqueue(async()=>{
-    const {base,writeRows}=await turn();
+  const erase=(id:string)=>enqueue(async()=>(await attempt(({base,writeRows})=>writeRows('attributes/'+id,base,async()=>{
     const doc=await readDocument(client,ref(id),base);
-    return writeRows('attributes/'+id,base,async()=>({ops:[{op:'remove',id}],undo:[{op:'put',doc}]}),true);
-  }).then(()=>notice('Entity deleted'),(e:Error)=>notice('Not deleted. '+e.message));
+    return {ops:[{op:'remove',id}],undo:[{op:'put',doc}]};
+  },true))).revision).then(()=>notice('Entity deleted'),(e:Error)=>notice('Not deleted. '+e.message));
   const [undone,count]=useState(0);
   const undo=()=>enqueue(async()=>{
-    const {base,writeRows}=await turn();
-    const last=changes.current.at(-1);
-    if(!last||last.base!==base)throw Error('There is nothing to undo.');
-    const revision=await writeRows(last.key,base);
+    const {revision}=await attempt(async({base,writeRows})=>{
+      const last=changes.current.at(-1);
+      if(!last||last.base!==base)throw Error('There is nothing to undo.');
+      return writeRows(last.key,base);
+    });
     count(n=>n+1);
     return revision;
   }).catch((e:Error)=>notice(e.message));

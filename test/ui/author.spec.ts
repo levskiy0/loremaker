@@ -210,6 +210,8 @@ test('a new record survives search and an unrelated rename, external writes stil
   const entities=['Alex','Morgan'].map(name=>({kind:'entity',name,id:name.toLowerCase(),category:'cast',lore:2,body:''}));
   await write(root,{lore:2,kind:'category',id:'cast',name:'Cast',body:''});
   for(const item of entities)await write(root,item);
+  // Without a category the same button starts one, so the files are read first.
+  await expect(page.getByRole('treeitem',{name:'Cast'})).toBeVisible();
   await click('Create');
   await page.getByRole('combobox',{name:'Category',exact:true}).click();
   await page.getByRole('option',{name:'Cast',exact:true}).click();
@@ -274,7 +276,8 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   await page.getByRole('dialog').getByRole('button',{name:'Format JSON'}).click();
   await page.keyboard.press('Escape');
   await click('Done');
-  await expect.poll(async()=>(await attributes()).blob).toContain('12345678901234567890123');
+  // The pasted text may be saved on its own before the formatted one.
+  await expect.poll(async()=>(await attributes()).blob).toBe('{\n  "a": 12345678901234567890123\n}');
   const file=pathFor(original);
   const doc=parseDoc(file,await readFile(join(root,file)));
   const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;

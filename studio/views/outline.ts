@@ -135,8 +135,8 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
           catch(e){
             if(abort.signal.aborted)return;
             if(anchor&&!passing(e)){put(name,{stamp:'',pages:[]});break}
-            if(!passing(e)||tries>5){put(name,{stamp,pages:old?.pages??[],failed:true});break}
-            await new Promise(resolve=>setTimeout(resolve,120*(tries+1)));
+            if(!passing(e)||tries>30){put(name,{stamp,pages:old?.pages??[],failed:true});break}
+            await new Promise(resolve=>setTimeout(resolve,Math.min(1000,120*(tries+1))));
           }
         }
       }
