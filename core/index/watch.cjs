@@ -94,7 +94,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       throw Object.assign(new Error('STALE_BASE'), { code: 'STALE_BASE' });
     }
     const observed = observation;
-    const expected = saving = { files: new Set(paths), parents: new Set(), directoryGeneration: 0, rootGeneration: 0 };
+    const expected = saving = { files: new Set(paths), parents: new Set(), directoryGeneration: 0, rootGeneration: 0, due: {} };
     for (const key of paths) {
       for (let dir = path.posix.dirname(key); dir !== '.'; dir = path.posix.dirname(dir)) expected.parents.add(dir);
     }
@@ -107,6 +107,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         // that arrived after the last sibling check.
         if (expected.rootGeneration > verified) pending.metadata = true;
         saving = undefined;
+        for (const kind in expected.due) enqueue({ [kind]: true });
         if (!closed && dirty()) schedule();
       }
     };
@@ -199,11 +200,17 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     return { ...empty(base, 'ready'), complete: true, metrics: { reads: metrics.reads, reparsed: 0, entityWrites: 0,
       revalidated: 0, reviewCount: index.generation.reviewCounts?.review ?? 0 } };
   }
+  // A routine look around has seen no change yet. During a save it would only
+  // refuse that save, so it waits for the end of it.
+  function sweep(kind) {
+    if (saving) saving.due[kind] = true;
+    else enqueue({ [kind]: true });
+  }
   function lookAround(bytes) {
-    const hint = bytes ? { overflow: true } : { metadata: true };
+    const kind = bytes ? 'overflow' : 'metadata';
     thorough ||= bytes;
     if (closed || surveying) return;
-    if (running || saving || dirty() || !last.complete) { thorough = false; return enqueue(hint); }
+    if (running || saving || dirty() || !last.complete) { thorough = false; return sweep(kind); }
     const observed = observation;
     surveying = (async () => {
       let found, whole;
@@ -214,7 +221,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       surveying = undefined;
       // What was saved meanwhile looks like a change from outside. Look again.
       if (!found && !closed && observed !== observation) clock.setTimeout(() => lookAround(bytes), 5000)?.unref?.();
-      else if (!found) enqueue(hint);
+      else if (!found) sweep(kind);
       return found;
     });
   }

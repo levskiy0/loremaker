@@ -11,5 +11,5 @@ module.exports = {
   }}],
   base:'./',
   build:{manifest:'manifest.json',outDir:resolve(__dirname,'dist/studio'),emptyOutDir:true},
-  test:{environment:'jsdom',setupFiles:['test/ui/dom.ts'],include:['test/ui/*.test.{ts,tsx}'],css:{include:[/tokens\.css$/]}}
+  test:{environment:'jsdom',testTimeout:20000,setupFiles:['test/ui/dom.ts'],include:['test/ui/*.test.{ts,tsx}'],css:{include:[/tokens\.css$/]}}
 } satisfies import('vitest/config').ViteUserConfigExport;

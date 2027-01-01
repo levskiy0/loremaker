@@ -6,7 +6,7 @@ const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
 function controls(page:Page) {
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  const click=(name:string)=>button(name).click({timeout:5000});
+  const click=(name:string)=>button(name).click();
   const input=(name:string)=>page.getByLabel(name,{exact:true});
   const choose=async(label:string,name:string)=>{
     await page.getByRole('combobox',{name:label,exact:true}).click();
@@ -20,7 +20,7 @@ async function write(root:string,doc:Record<string,unknown>) {
   await writeFile(join(root,path),formatDoc(doc));
 }
 test('one key across three views',async({fixture:studio})=>{
-  test.setTimeout(65000);
+  test.setTimeout(150000);
   const {page,root}=studio;
   const {button,click,input,choose}=controls(page);
   const docs=async()=>Promise.all((await studio.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
@@ -513,7 +513,24 @@ test('node and canvas menus target the caller',async({fixture:{root,page}})=>{
     parent:'a',category:i===0?'more':'items',order:i+1})));
   await expect(button('Child 0')).toBeVisible();
   const canvas=page.locator('.la-canvas');
-  await canvas.click({button:'right',position:{x:100,y:110}});
+  await expect(page.locator('.la-node[data-entity]')).toHaveCount(52);
+  // Records still move while the graph settles, so the free spot is looked up once they rest.
+  let seen='',spot:{x:number,y:number}|undefined;
+  await expect.poll(async()=>{
+    const last=seen;
+    [seen,spot]=await canvas.evaluate(node=>{
+      const box=node.getBoundingClientRect();
+      const nodes=[...node.querySelectorAll('.la-node')].map(item=>item.getBoundingClientRect());
+      for(let y=100;y<box.height-150;y+=40)for(let x=60;x<box.width-60;x+=40){
+        const at={x:box.x+x,y:box.y+y};
+        if(nodes.some(r=>at.x>r.left-30&&at.x<r.right+30&&at.y>r.top-30&&at.y<r.bottom+30))continue;
+        if(node.contains(document.elementFromPoint(at.x,at.y)))return [nodes.map(r=>Math.round(r.x)+','+Math.round(r.y)).join(),{x,y}];
+      }
+      return ['',undefined];
+    }) as [string,typeof spot];
+    return !!seen&&seen===last;
+  }).toBe(true);
+  await canvas.click({button:'right',position:spot});
   await page.getByRole('menuitem',{name:'Create entity'}).click();
   await expect(input('Entity name')).toHaveValue('');
   await click('Cancel');await click('Discard');

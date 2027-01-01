@@ -181,6 +181,40 @@ test('a root-only hint keeps reads pending between writer unlock and the editor 
   assert.equal(watcher.complete, true);
 });
 
+test('a routine sweep waits for the save in progress and then sees what was missed', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const one = entity('one');
+  const { watcher, index, put } = await fixture(t, [items, one]);
+  const base = index.revision;
+  const approval = watcher.beginReview(base, ['categories/items/objects/two.md']);
+  // Both sweeps fall due while a slow disk is still writing.
+  t.mock.timers.tick(900000);
+  assert.equal(approval.current(), true);
+  assert.equal(index.revision, base);
+  put({ ...one, name: 'missed' });
+  approval.release();
+  assert.equal(watcher.complete, false);
+  await watcher.flush();
+  assert.equal(index.header('one').name, 'missed');
+  assert.equal(watcher.complete, true);
+});
+
+test('a look around that began before a save does not refuse it', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  const one = entity('one');
+  const { watcher, index, put } = await fixture(t, [items, one]);
+  t.mock.timers.tick(60000);
+  put({ ...one, name: 'foreign' });
+  const approval = watcher.beginReview(index.revision, ['categories/items/objects/two.md']);
+  for (let i = 0; i < 40; i++) await new Promise(done => setImmediate(() => require('node:fs').stat(__filename, done)));
+  const until = performance.now() + 1500;
+  while (performance.now() < until) await new Promise(done => setImmediate(done));
+  assert.equal(approval.current(), true);
+  approval.release();
+  await watcher.flush();
+  assert.equal(index.header('one').name, 'foreign');
+});
+
 test('concurrent flushes, a delayed OS hint and explicit verification keep the full delta', async t => {
   const one = entity('one');
   const two = entity('two');
