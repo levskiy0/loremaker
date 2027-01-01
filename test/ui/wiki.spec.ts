@@ -119,6 +119,8 @@ test('a project can be read and walked through without a single tool or field',a
   const left=(part:string)=>wiki(page).locator(part).first().evaluate(node=>Math.round(node.getBoundingClientRect().left));
   await expect.poll(async()=>await left('.wiki-list .li-glyph')-await left('.wiki-page h2, .wiki-page header')).toBeLessThanOrEqual(1);
   await page.getByRole('treeitem',{name:/^Knowledge base/}).click();
+  // A section below the fold is filled once it comes into view.
+  await wiki(page).getByRole('region',{name:'Places'}).scrollIntoViewIfNeeded();
   await wiki(page).getByRole('region',{name:'Places'}).getByRole('button',{name:/^Port Ember/}).click();
   await expect(wiki(page).getByRole('heading',{name:'Port Ember',level:2})).toBeVisible();
   await expect(page.locator('[contenteditable]:not([contenteditable=false])')).toHaveCount(0);
