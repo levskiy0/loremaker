@@ -41,6 +41,8 @@ test('processes and skill trees have one shared page each, single ones stand und
     await expect(pages(page).getByRole('treeitem',{name:name,exact:true})).toHaveAttribute('aria-selected','true');
     await expect(page.getByRole('heading',{name,level:1})).toBeVisible();
     await expect(page.getByRole('list',{name}).getByRole('listitem')).toHaveCount(items.length);
+    // The name opens the section, only the arrow unfolds it.
+    await unfold(page,name);
     for(const item of items){
       await expect(page.getByRole('list',{name}).getByRole('button',{name:new RegExp('^'+item)})).toBeVisible();
       await expect(pages(page).getByRole('treeitem',{name:item,exact:true})).toHaveCount(1);

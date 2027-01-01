@@ -1,6 +1,6 @@
 import {useEffect,useLayoutEffect,useRef,useState,useSyncExternalStore,type ReactNode,type PointerEvent} from 'react';
 import {contains,Scene,type Model,type SceneNode} from './Scene';
-import {below,wheelCamera,type Camera,type Layout,type View} from './layout';
+import {below,nudge,wheelCamera,type Camera,type Layout,type View} from './layout';
 import type {Point} from '../entities/data';
 
 export type Menu={node?:SceneNode,point?:Point,trigger:HTMLElement,x:number,y:number};
@@ -44,9 +44,8 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
 
   // Ease to another place. Anything else that moves the camera takes over.
   const glide=useRef(0);
-  function show(point:Point){
+  function show(to:Point){
     cancelAnimationFrame(glide.current);
-    const {scale}=camera.view,to={x:-point.x*scale,y:-point.y*scale};
     if(still){camera.set({...to,touched:true});return}
     let mine=camera.view;
     const step=()=>{
@@ -144,7 +143,10 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
       if(!p||!el)return;
       const {x,y,scale}=camera.view,px=p.x*scale+x,py=p.y*scale+y;
       const w=el.clientWidth/2-50,h=el.clientHeight/2-70;
-      if(Math.abs(px)>w||Math.abs(py)>h)show(p);
+      const {clientWidth:width,clientHeight:height}=el,by=nudge(px,w),down=nudge(py,h);
+      if(!by&&!down)return;
+      // A node the panel has just covered comes back by the shortest way. One found far away is put in the middle.
+      show(Math.abs(by)<width/2&&Math.abs(down)<height/2?{x:x+by,y:y+down}:{x:-p.x*scale,y:-p.y*scale});
     };
     const timer=setTimeout(reach,60);
     return ()=>clearTimeout(timer);
@@ -316,7 +318,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
     const p=layout.points.get(active),{x,y,scale}=camera.view;
     if(!p)return;
     const px=p.x*scale+x,py=p.y*scale+y,box=surface.current!;
-    if(Math.abs(px)>box.clientWidth/2-40||Math.abs(py)>box.clientHeight/2-60)show(p);
+    if(Math.abs(px)>box.clientWidth/2-40||Math.abs(py)>box.clientHeight/2-60)show({x:-p.x*scale,y:-p.y*scale});
   },[active,camera,layout]);
 
   return <div ref={surface} className="la-canvas" role="group" tabIndex={0} aria-label="Graph canvas" data-ready={ready||undefined}

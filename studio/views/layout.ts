@@ -17,6 +17,11 @@ export function below(surface:HTMLElement,least:number){
   const bar=surface.closest('.la-main')?.querySelector('.lp-head[data-floating]');
   return bar?Math.max(least,bar.getBoundingClientRect().bottom-surface.getBoundingClientRect().top+18):least;
 }
+// How far to move so that a spot outside of ±half stands inside again, with room for a whole card.
+export function nudge(at:number,half:number,room=80){
+  const inside=Math.max(0,half-room);
+  return at>half?inside-at:at<-half?-inside-at:0;
+}
 export class Camera extends Signal{
   view:View={x:0,y:0,scale:1,touched:false};
   private size?:{width:number,height:number};
