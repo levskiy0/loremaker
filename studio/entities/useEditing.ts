@@ -365,6 +365,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       for(const item of items)settle(item,undefined,revision);
       return revision;
     }catch(error){
+      // It can fail before it began. Whatever comes next needs a save of its own.
+      if(gathering.current===items)gathering.current=undefined;
       // One of them may be the reason. Each is tried alone, so a good edit never pays for a bad one.
       if(items.length<2||sent.current)throw error;
       let last='';

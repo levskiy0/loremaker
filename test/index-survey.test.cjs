@@ -103,3 +103,48 @@ test('a folder that arrives or leaves as a whole is read as a whole', async t =>
   watcher.enqueue('categories/items');
   assert.deepEqual((await watcher.flush()).changedIds, ['one', 'two']);
 });
+
+test('files written in place are found when only a folder above them is named', async t => {
+  const { start, put, index } = await fixture(t), watcher = start();
+  await watcher.flush();
+  put({ ...docs[2], name: 'in place' });
+  watcher.enqueue('categories/items');
+  assert.deepEqual((await watcher.flush()).changedIds, ['one']);
+  assert.equal(index.header('one').name, 'in place');
+});
+
+test('an index is called complete only after everything in it is on the disk', async t => {
+  const { DatabaseSync } = require('node:sqlite');
+  const { startGeneration } = require('../core/index/store.cjs');
+  const parent = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'lore-first-')), root = path.join(parent, 'root'), cache = path.join(parent, 'cache');
+  fs.mkdirSync(root);
+  t.after(() => fs.rmSync(parent, { recursive: true, force: true }));
+  const stage = startGeneration(cache, root, 'shop', {}), { fsyncSync } = fs, seen = [];
+  t.mock.method(fs, 'fsyncSync', fd => {
+    fsyncSync(fd);
+    const file = fs.readdirSync(cache, { recursive: true }).find(name => String(name).endsWith('index.sqlite'));
+    const other = new DatabaseSync(path.join(cache, file), { readOnly: true });
+    seen.push(!!other.prepare('SELECT 1 FROM generation').get());
+    other.close();
+  });
+  stage.settle();
+  stage.publish({ complete: true, revision: 'r', projectId: 'shop' });
+  stage.close();
+  assert.deepEqual(seen, [false]);
+  const index = openIndex(cache, root);
+  assert.equal(index.generation.revision, 'r');
+  index.close();
+});
+
+test('a save during the look around stops it instead of waiting for it', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const { start, put, index } = await fixture(t), watcher = start();
+  await watcher.flush();
+  t.mock.timers.tick(900000);
+  put({ ...docs[2], name: 'meanwhile' });
+  watcher.enqueue('categories/items/objects/one.md');
+  const delta = await watcher.flush();
+  assert.deepEqual(delta.changedIds, ['one']);
+  assert.equal(index.header('one').name, 'meanwhile');
+  assert.equal(watcher.state, 'ready');
+});

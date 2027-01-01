@@ -3,6 +3,7 @@ import {cleanup,renderHook,waitFor} from '@testing-library/react';
 import {useState} from 'react';
 import {afterEach,beforeEach,expect,test,vi} from 'vitest';
 import {useEditing} from '../../studio/entities/useEditing';
+import {Unsaved} from '../../studio/entities/unsaved';
 import type {Manifest,Operation,SessionClient} from '../../studio/host';
 import type {Entity} from '../../studio/entities/Drafts';
 
@@ -133,4 +134,25 @@ test('a file that has changed since is never replaced without an answer',async()
   await waitFor(()=>expect(localStorage.length).toBe(0));
   await act(async()=>{await next.result.current.undo()});
   expect(host.docs.get('a')!.name).toBe('theirs');
+});
+
+test('an edit after one that could not even begin is saved',async()=>{
+  const {docs,open}=project(),{result}=open();
+  await act(()=>{result.current.stageRows('other',{config:{} as never})});
+  await waitFor(()=>expect(result.current.rowDrafts.size).toBe(1));
+  await act(async()=>{await expect(result.current.update('k',[{id:'a',change:more}])).rejects.toThrow(/pending table edits/)});
+  await act(()=>{result.current.stageRows('other',{config:undefined})});
+  await waitFor(()=>expect(result.current.rowDrafts.size).toBe(0));
+  await act(async()=>{await result.current.update('k',[{id:'a',change:more}])});
+  expect(docs.get('a')!.order).toBe(1);
+});
+
+test('edits found after a crash stay stored when there is no room for a second copy',async()=>{
+  const key='lore.unsaved/old',text=JSON.stringify({project:'p',items:[{id:'a',before:[],after:{id:'a'}}]});
+  localStorage.setItem(key,text);
+  const full=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError')});
+  try{
+    expect(await new Unsaved('p').orphans()).toHaveLength(1);
+    expect(localStorage.getItem(key)).toBe(text);
+  }finally{full.mockRestore()}
 });

@@ -206,7 +206,7 @@ function observations(root, stage, request, check) {
     note(key, info, 1, null);
   }
   // macOS names the folder of a save, not its file. Only the entries of that
-  // folder can have changed, so the rest of the project is left alone. A folder
+  // folder and below can have changed, so the rest is left alone. A folder
   // that came or went brings a whole subtree with it and needs the full sweep.
   const direct = db.prepare("SELECT path,directory FROM files WHERE path>? AND path<? AND instr(substr(path,?),'/')=0");
   const keys = new Set(), listed = new Set(), gone = [];
@@ -227,9 +227,10 @@ function observations(root, stage, request, check) {
         if (entry.isDirectory() ? !old?.directory : old?.directory) { sweep = true; return; }
         present.add(key);
         looked++;
-        if (same(old, fingerprint(path.join(root, key)))) continue;
-        if (!entry.isDirectory()) keys.add(key);
-        else if (!request.parents.has(key)) siblings(key);
+        // A file written in place leaves the date of its folder as it was, and
+        // a burst of changes is told by a folder far above them.
+        if (entry.isDirectory()) siblings(key);
+        else if (!same(old, fingerprint(path.join(root, key)))) keys.add(key);
         if (sweep) return;
       }
     } finally { stream.closeSync(); }

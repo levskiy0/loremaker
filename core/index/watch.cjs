@@ -249,6 +249,8 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     if (saving) return Promise.resolve(empty(last.revision));
     if (running) return running;
     if (surveying) {
+      // A save does not wait for the whole project to be looked through.
+      if (dirty()) surveyor?.abort();
       // Whoever asks for the latest state hears what the look around finds.
       running = surveying.then(found => {
         running = undefined;

@@ -243,7 +243,8 @@ async function withState(input, fn) {
   const db = writerSql(() => new DatabaseSync(file));
   const exec = sql => writerSql(() => db.exec(sql));
   try {
-    exec(`PRAGMA synchronous=FULL;
+    // Another window may be looking at the last save just now. That takes a moment.
+    exec(`PRAGMA busy_timeout=1000; PRAGMA synchronous=FULL;
       CREATE TABLE IF NOT EXISTS state (name TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS staged (hash TEXT PRIMARY KEY, data BLOB NOT NULL);`);
     const get = key => JSON.parse(writerSql(() => db.prepare('SELECT data FROM state WHERE name=?').get(key))?.data ?? 'null');

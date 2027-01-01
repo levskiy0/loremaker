@@ -135,7 +135,7 @@ function connect(file, readOnly, cacheKiB, first = false) {
     // The first index of a project has no reader and no earlier generation to
     // protect. A log would write all of it twice. A crash leaves a file that is
     // incomplete or fails its check, and either one is built again.
-    if (first) db.exec('PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;');
+    if (first) db.exec('PRAGMA busy_timeout=10000; PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;');
     else if (!readOnly) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
     return db;
   } catch (e) { db.close(); throw e; }
@@ -405,17 +405,28 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
       index, db, fts5, pairs, lexical,
       settle() { for (const sql of later.splice(0)) { check(); db.exec(sql); } },
       publish(generation) {
+        const sync = () => {
+          const fd = fs.openSync(file, 'r+');
+          try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+        };
+        if (db.first) {
+          // The row that calls the index complete is written once all it speaks
+          // of is on the disk. A crash before that leaves an index to be built.
+          checkRepair(file, claim);
+          db.exec('COMMIT');
+          sync();
+          db.exec('PRAGMA synchronous=FULL; PRAGMA journal_mode=DELETE; BEGIN IMMEDIATE');
+          // Another window can have finished the same work in between.
+          if (db.prepare('SELECT 1 FROM generation').get()) { db.exec('ROLLBACK'); conflict('Index was built elsewhere'); }
+        }
         db.prepare('INSERT OR REPLACE INTO generation VALUES (1,?,?,?,?)')
           .run(root, project, generation.revision, JSON.stringify({
             ...generation, categoryPairRevision: pairs ? generation.revision : undefined
           }));
         checkRepair(file, claim);
         db.exec('COMMIT');
-        if (db.first) {
-          const fd = fs.openSync(file, 'r+');
-          try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
-          db.exec('PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;');
-        }
+        // A reader may hold the file just now. The next writer turns the log on then.
+        if (db.first) try { db.exec('PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;'); } catch (e) { if ((e.errcode & 255) !== 5) throw e; }
         if (claim) fs.unlinkSync(file + '.repairing');
       },
       close: () => db.close()

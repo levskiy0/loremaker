@@ -31,11 +31,12 @@ export class Unsaved{
   close(){if(!this.items.size&&!this.found.length)this.release?.()}
   // One at a time, in the order of the edits.
   private next(job:()=>Promise<void>|void){if(this.active)this.line=this.line.then(job).catch(()=>{})}
-  private keep(){
+  private keep():boolean{
     try{
       const items=[...this.found,...this.items.values()];
       if(items.length)localStorage.setItem(this.own,JSON.stringify({project:this.project,items}));else localStorage.removeItem(this.own);
-    }catch{/* A full storage keeps the last text that fitted. */}
+      return true;
+    }catch{/* A full storage keeps the last text that fitted. */return false}
   }
   // An edit that waits for its turn. `started` tells that a save has taken it over.
   wait(id:string,change:(doc:Entity)=>Entity,read:()=>Promise<Entity>,started:()=>boolean){
@@ -74,8 +75,8 @@ export class Unsaved{
           if(project!==this.project)return;
           this.found.push(...items);
         }catch{/* Unreadable text belongs to nobody. */}
-        this.keep();
-        localStorage.removeItem(key);
+        // Two copies may not fit. The old one goes only when the new one is there.
+        if(this.keep())localStorage.removeItem(key);
       });
     }
     return [...this.found];
