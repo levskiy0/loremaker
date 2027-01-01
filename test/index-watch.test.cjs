@@ -226,8 +226,13 @@ test('the folder of the last save, named late, does not refuse the next save', {
   const diff = await previewPatch(index, index.revision, [{ op: 'put', doc: { ...one, name: 'saved' } }]);
   await commitPatch(root, diff);
   await watcher.flush();
-  const approval = watcher.beginReview(index.revision, ['project.md']);
+  const approval = watcher.beginReview(index.revision, ['relations/new.md']);
   named(folder);
+  await settle();
+  assert.equal(approval.current(), true);
+  // The project folder is named by its own name.
+  named('root');
+  assert.equal(watcher.state, 'ready');
   await settle();
   assert.equal(approval.current(), true);
   // A real difference in the same folder still refuses it.
@@ -238,6 +243,29 @@ test('the folder of the last save, named late, does not refuse the next save', {
   approval.release();
   await watcher.flush();
   assert.deepEqual(ids(index), ['foreign', 'items', 'one', 'shop']);
+});
+
+test('the project folder, named late, holds up nobody unless something in it is new', { skip: process.platform === 'linux' }, async t => {
+  let named;
+  t.mock.method(fs, 'watch', (root, options, listener) => {
+    named = key => listener('change', key);
+    return { close() {}, on() {} };
+  });
+  const settle = () => new Promise(done => setTimeout(done, 400));
+  const { root, index, watcher, put } = await fixture(t, [items], { watch: true });
+  const diff = await previewPatch(index, index.revision, [{ op: 'put', doc: doc('relation', 'near') }]);
+  await commitPatch(root, diff);
+  await watcher.flush();
+  const { revision } = index;
+  named('root');
+  assert.equal(watcher.state, 'ready');
+  await settle();
+  assert.deepEqual([watcher.state, index.revision], ['ready', revision]);
+  put(doc('relation', 'far'));
+  named('root');
+  await settle();
+  await watcher.flush();
+  assert.deepEqual(ids(index), ['far', 'items', 'near', 'shop'], JSON.stringify(watcher.latest));
 });
 
 test('concurrent flushes, a delayed OS hint and explicit verification keep the full delta', async t => {

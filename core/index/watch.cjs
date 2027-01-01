@@ -149,18 +149,21 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   // A late receipt hint may duplicate a save or describe an in-place
   // sibling edit. Compare direct entries in streamed batches before
   // suppressing it. Only journal-derived directories reach this check.
+  // The project folder itself has no row. An empty name stands for it, and only
+  // what can be a part of a project is compared there.
   async function coveredParent(dir) {
-    if (!index.observed(dir, true)) return false;
+    const own = () => !dir || index.observed(dir, true);
+    if (!own()) return false;
     try {
       let remaining = index.entryCount(dir);
       for await (const item of await fs.promises.opendir(path.join(root, dir))) {
         if (item.name.startsWith('.')) continue;
         if (closed || item.isSymbolicLink() || item.name.includes('\\')) return false;
-        if (!item.isDirectory() && !item.name.endsWith('.md')) continue;
-        if (!index.observed(dir + '/' + item.name, true)) return false;
+        if (!item.isDirectory() && !item.name.endsWith('.md') || !dir && !rootEntry(item.name)) continue;
+        if (!index.observed(dir ? dir + '/' + item.name : item.name, true)) return false;
         remaining--;
       }
-      return remaining === 0 && index.observed(dir, true);
+      return remaining === 0 && own();
     } catch (error) {
       if (isCorrupt(error)) throw error;
       return false;
@@ -169,7 +172,10 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   // The system can name the folder of a save after the save is indexed. It is
   // compared beside the readers, and only a difference makes them wait.
   const saved = new Map(), comparing = new Map();
-  function late(dir) {
+  function late(name) {
+    // macOS names the project folder by its own name.
+    const root = name === rootName && !rootEntry(name), dir = root ? '' : name;
+    if (root && saving?.files.has('project.md')) return false;
     // While the next save runs, its own folders keep their check. A folder of the
     // save before it refuses this one only if something in it really differs.
     if (saving ? saving.parents.has(dir) : running || dirty()) return false;
@@ -182,7 +188,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         same = await coveredParent(dir).catch(() => false);
       } while (same && comparing.get(dir));
       comparing.delete(dir);
-      if (!same) enqueue(dir);
+      if (!same) enqueue(root ? { metadata: true } : name);
     })();
     return true;
   }
@@ -260,6 +266,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         // Ignore duplicate notifications only after comparing the committed
         // observation with the live file. A later write still gets a pass.
         for (const [key, at] of saved) if (Date.now() - at >= 5000) saved.delete(key);
+        if (batch.receipt) saved.set('', Date.now());
         for (const key of batch.parents.keys()) {
           saved.set(key, Date.now());
           // Delete first so a second hint during the check is retained.
