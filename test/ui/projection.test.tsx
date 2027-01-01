@@ -77,11 +77,11 @@ test('scope by sheet and full authorized ref, keep collapsed child endpoints and
 });
 
 test('caps the derived window, keeping placement keys stable regardless of order',()=>{
-  const nodes=Array.from({length:230},(_,i)=>({ref:{...ref,id:'a'+i}}));
-  const edges=Array.from({length:510},(_,i)=>({id:'e'+i,family:'relation',source:nodes[0].ref,target:nodes[1].ref}));
+  const nodes=Array.from({length:830},(_,i)=>({ref:{...ref,id:'a'+i}}));
+  const edges=Array.from({length:3010},(_,i)=>({id:'e'+i,family:'relation',source:nodes[0].ref,target:nodes[1].ref}));
   const window={nodes,edges,derive:true};
   const result=project(window,sheet);
-  expect(result.totals).toEqual({nodes:200,edges:400});
+  expect(result.totals).toEqual({nodes:800,edges:3000});
   expect(project({...window,nodes:[nodes[1],nodes[0]]},sheet).placements[1].key).toBe(result.placements[0].key);
 });
 

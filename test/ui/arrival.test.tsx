@@ -134,6 +134,7 @@ it('places the new nodes of a chosen record before it shows them',()=>{
   const sync=(signature:string,keys:string[])=>layout.sync({signature,topology:signature,arrangement:'auto',items:keys.map(item),links:[],focus:0,still:false,aspect:1});
   for(const key of ['a','b','c'])layout.points.set(key,{x:0,y:0});
   sync('one',['a','b','c']);
+  layout.settled=true;
   sync('two',['a','b','c','d']);
   const last=sent.at(-1)!;
   expect(last).toMatchObject({type:'start',still:true});
