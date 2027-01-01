@@ -85,5 +85,22 @@ test('a star is on every picture before the disk answers, and leaves them all wh
   await expect(spots.node.and(page.getByRole('img',{name:'Mark: Skull'}))).toBeVisible();
   release();
   await expect.poll(async()=>(await stored(root,doc)).mark).toBe('skull');
+  await page.unroute('**/api/v2/commit');
+  // An edit is taken back before it is in the files, and never returns to the screen.
+  await hold();
+  await choose('Star');
+  const back=page.getByRole('button',{name:'Undo last change',exact:true});
+  await back.click();
+  const sign=(name:string)=>spots.node.and(page.getByRole('img',{name:'Mark: '+name}));
+  await expect(sign('Skull')).toBeVisible();
+  await page.evaluate(()=>{
+    const state=window as unknown as {stars:number};state.stars=0;
+    const look=()=>{state.stars+=document.querySelectorAll('.la-node [aria-label="Mark: Star"]').length;requestAnimationFrame(look)};look();
+  });
+  release();
+  await expect(back).toBeEnabled();
+  await expect.poll(async()=>(await stored(root,doc)).mark).toBe('skull');
+  await expect(sign('Skull')).toBeVisible();
+  expect(await page.evaluate(()=>(window as unknown as {stars:number}).stars)).toBe(0);
   expect({...await stored(root,doc),mark:undefined}).toEqual({...before,mark:undefined});
 });

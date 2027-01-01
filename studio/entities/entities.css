@@ -132,7 +132,7 @@
 /* Direct editing. Text looks like text until the pointer is over it. */
 .lk-kit .ld-text{display:block;width:calc(100% + 16px);margin-inline:-8px;padding:3px 8px;border-radius:var(--lk-radius);text-align:left;font:inherit;letter-spacing:inherit;color:inherit;cursor:text;white-space:normal;overflow-wrap:anywhere}
 .lk-kit .ld-text:hover{background:var(--lk-hover)}
-.li-identity>:is(h2,.ld-name){flex:1;min-width:0}
+.li-identity>:is(h2,.li-known,.ld-name){flex:1;min-width:0}
 .lk-kit .ld-name .ld-text{white-space:pre-wrap;min-height:1.2em}
 .lk-kit .ld-name .ld-text:focus{outline:none;background:var(--lk-hover)}
 .lk-kit .ld-body{margin-top:9px;line-height:1.6;color:var(--lk-secondary)}

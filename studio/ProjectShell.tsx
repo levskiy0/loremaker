@@ -338,7 +338,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
       onClick={()=>showWorkspace({})}><FolderSymlink size={16}/><span>Workspace</span></Button></>;
   const common=()=>[...editable?[{label:'Create entity',run:createEntity},{label:'Create category',run:()=>edit('category')}]:[],
     {label:'Search and commands',run:()=>setCommands(true)},...board.canBack?[{label:'Back',run:board.back}]:[],
-    ...editable&&board.canUndo&&!board.busy?[{label:'Undo last change',run:()=>void board.undo()}]:[],
+    ...editable&&board.canUndo?[{label:'Undo last change',run:()=>void board.undo()}]:[],
     {label:panel?'Hide structure':'Show structure',run:()=>showSide(!panel)}];
   const failed=error||manifest?.state==='degraded'||manifest?.state==='cancelled';
   // Where an empty project begins, on its overview as well as on the graph.
@@ -367,7 +367,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
               {!panel&&<Button variant="icon" aria-label="Show structure" title="Show structure (⌘ \\ / Ctrl \\)" onClick={()=>showSide(true)}><PanelLeft size={17}/></Button>}
               {!panel&&home}
               <Button variant="icon" title="Back (Alt + Left)" aria-label="Back" disabled={!board.canBack} onClick={board.back}><ChevronLeft size={17}/></Button>
-              {editable&&<Button variant="icon" title="Undo last change (⌘ Z / Ctrl Z)" aria-label="Undo last change" disabled={!board.canUndo||board.busy} onClick={()=>void board.undo()}><Undo2 size={16}/></Button>}
+              {editable&&<Button variant="icon" title="Undo last change (⌘ Z / Ctrl Z)" aria-label="Undo last change" disabled={!board.canUndo} onClick={()=>void board.undo()}><Undo2 size={16}/></Button>}
               {!panel&&<><img src={logo} alt="LORE"/>{rename}</>}
               <div className="ls-modes" role="group" aria-label="Project view">
                 <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>

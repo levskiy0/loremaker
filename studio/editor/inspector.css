@@ -2,7 +2,7 @@
 .li-inspector{overflow-wrap:anywhere}
 .li-inspector header{border-bottom:1px solid var(--lk-divider)}
 .li-inspector header strong{font-weight:550;letter-spacing:-.15px;margin-right:auto;max-height:4.4em;overflow:auto}
-.li-inspector h2{font-size:26px;line-height:1.22;letter-spacing:-.75px;font-weight:640;margin:0;min-width:0}
+.li-inspector h2,.li-inspector .li-known{font-size:26px;line-height:1.22;letter-spacing:-.75px;font-weight:640;margin:0;min-width:0}
 .li-inspector p{margin:12px 0 0;color:var(--lk-secondary);line-height:1.6}
 .li-identity,.li-actions,.li-weight,.li-path,.li-tags{display:flex;align-items:center}
 .li-identity{gap:13px}
@@ -48,7 +48,7 @@
 .li-weight .lucide{color:var(--lk-muted)}
 @media(max-width:480px){
   .li-actions .lk-button{padding-inline:12px;min-height:40px}
-  .li-inspector h2{font-size:23px}
+  .li-inspector h2,.li-inspector .li-known{font-size:23px}
   .li-section .li-row{gap:8px}
 }
 .li-inspector .li-columns{margin:18px -10px}

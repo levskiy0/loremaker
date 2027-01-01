@@ -82,7 +82,7 @@ test('a node says its name before any answer, and resting the pointer on it has 
   // A click without a pointer, as a key makes it, has nothing read ahead.
   const started=await page.evaluate(()=>performance.now());
   await node(near.id).evaluate((target:HTMLElement)=>target.click());
-  await expect(page.locator('.la-inspector .la-head h2')).toHaveText(near.name);
+  await expect(page.locator('.la-inspector .la-head .li-known')).toHaveText(near.name);
   expect(await page.evaluate(()=>performance.now())-started).toBeLessThan(wait);
   await arrived(page);
   // What it is made of, then the names it speaks of: never one question after another.

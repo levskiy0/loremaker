@@ -992,10 +992,11 @@ test('concurrent session connections share the SQLite budget while a cold builde
   const monitor = path.join(f.base, 'sqlite-caches.cjs'), log = path.join(f.base, 'cache-log');
   fs.writeFileSync(monitor, `
     const { DatabaseSync } = require('node:sqlite');
-    const { workerData, isMainThread } = require('node:worker_threads');
+    const { workerData, isMainThread, parentPort } = require('node:worker_threads');
     const fs = require('node:fs');
-    const role = isMainThread ? 'host' : workerData.request ? 'refresh'
-      : workerData.control ? 'cold' : workerData.editor ? 'editor' : 'reader';
+    let role = isMainThread ? 'host' : workerData.editor ? 'editor' : 'reader';
+    // An index worker is told its job after it has started.
+    if (workerData?.marker) parentPort.on('message', ({ type }) => { role = type === 'build' ? 'cold' : 'refresh'; });
     const exec = DatabaseSync.prototype.exec;
     DatabaseSync.prototype.exec = function (sql) {
       const result = exec.call(this, sql);
@@ -1024,7 +1025,8 @@ test('concurrent session connections share the SQLite budget while a cold builde
     const [role, main, temp] = JSON.parse(line);
     caches[role] = { main, temp };
   }
-  assert.equal(caches.cold.main, 32768);
+  // A full build is rare and alone: it may use more, and gives it all back.
+  assert.equal(caches.cold.main, 262144);
   let total = 0;
   for (const role of ['host', 'refresh', 'editor', 'reader']) {
     const { main, temp } = caches[role];

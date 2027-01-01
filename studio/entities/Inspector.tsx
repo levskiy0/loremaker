@@ -124,5 +124,5 @@ export function Inspector({refId,full=false}:{refId:string,client:SessionClient,
     <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId} ref={frame} style={size.style}>
       <Resizer target={frame} {...size}/><Arrival of={key} kind="form" head={known&&<>
         <Cap category={face?.categoryName??''} face={face}><Button variant="icon" tabIndex={-1}><X size={18}/></Button></Cap>
-        <div className="lk-body"><div className="le-intro"><div className="li-identity"><span className="li-picture"><Glyph face={face}/></span><h2>{known.name}</h2></div></div></div></>}>{content}</Arrival></aside>;
+        <div className="lk-body"><div className="le-intro"><div className="li-identity"><span className="li-picture"><Glyph face={face}/></span><div className="li-known">{known.name}</div></div></div></div></>}>{content}</Arrival></aside>;
 }

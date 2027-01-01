@@ -224,7 +224,6 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     const last=changes.current.at(-1);
     return last?.key===key&&last.base===base;
   }
-  const canUndo=changes.current.at(-1)?.base===base&&!!base;
   async function writeRows(key:string,revision:string,build?:()=>Promise<Change>,quiet=false){
     if(!writable.current||revision!==base||!build&&!canUndoRows(key))throw Error('STALE_BASE');
     if(running.current)throw Error('Wait for the current save to finish.');
@@ -300,8 +299,9 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     return {...live.current,base:live.current.base};
   }
   type Edit={id:string,change:(doc:Entity)=>Entity};
-  type Gathered={key:string,edits:Edit[],laid?:(revision?:string)=>void,started?:boolean,over?:boolean,done:(revision:string)=>void,fail:(error:unknown)=>void};
+  type Gathered={key:string,edits:Edit[],laid?:(revision?:string)=>void,started?:boolean,over?:boolean,failed?:boolean,undone?:boolean,undo?:Operation[],done:(revision:string)=>void,fail:(error:unknown)=>void};
   const gathering=useRef<Gathered[]>(undefined),underway=useRef(new Set<Gathered>());
+  const [,redraw]=useState(0),draw=()=>redraw(n=>n+1);
   const [unsaved,setUnsaved]=useState<Unsaved>();
   const keeper=useRef(unsaved);keeper.current=unsaved;
   const explain=(e:unknown)=>Error(/STALE_BASE|CONFLICT|INDEX_PENDING/.test(String(e))?'The project changed. Try the edit again.':(e as Error).message);
@@ -328,7 +328,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   // Edits made while a save is under way gather, and leave together in the next one.
   const update=(key:string,edits:Edit[])=>new Promise<string>((done,fail)=>{
     const item:Gathered={key,edits,done,fail,laid:client.coming?.add(edits)};
-    underway.current.add(item);
+    underway.current.add(item);draw();
     for(const {id,change} of edits)keeper.current?.wait(id,change,
       ()=>settled(()=>readDocument(client,ref(id),live.current.base??'') as Promise<Entity>),()=>!!item.started||!!item.over);
     if(gathering.current){gathering.current.push(item);return}
@@ -339,9 +339,9 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   function settle(item:Gathered,error?:unknown,revision=''){
     if(item.over)return;
     item.over=true;
-    underway.current.delete(item);
+    underway.current.delete(item);item.failed=!!error;draw();
     keeper.current?.end(item.edits.map(edit=>edit.id),id=>[...underway.current].some(other=>other.edits.some(edit=>edit.id===id)));
-    item.laid?.(error?undefined:revision);
+    if(!item.undone)item.laid?.(error?undefined:revision);
     if(error)item.fail(error);else item.done(revision);
   }
   async function together(items:Gathered[]):Promise<string>{
@@ -360,7 +360,9 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
             docs.set(id,next);
           }
           const undo=[...before].filter(([id,doc])=>JSON.stringify(doc)!==JSON.stringify(docs.get(id))).map(([,doc])=>({op:'put' as const,doc}));
+          item.undo=undo;
           if(undo.length)steps.push({key:item.key,undo});
+          if(item.undone)unlay(item);
         }
         const changed=ids.filter(id=>JSON.stringify(first.get(id))!==JSON.stringify(docs.get(id)));
         keeper.current?.begin(changed.map(id=>({id,before:first.get(id)!,after:docs.get(id)!})));
@@ -451,8 +453,28 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     const doc=await readDocument(client,ref(id),base);
     return {ops:[{op:'remove',id}],undo:[{op:'put',doc}]};
   },true))).revision).then(()=>notice('Entity deleted'),(e:Error)=>notice('Not deleted. '+e.message));
-  const [undone,count]=useState(0);
-  const undo=()=>enqueue(async()=>{
+  const [undone,count]=useState(0),undoing=useRef(0);
+  // An edit is on screen before it is in the files, and can be taken back as soon.
+  const canUndo=!!base&&(underway.current.size>0||undoing.current>0||changes.current.at(-1)?.base===base&&!busy)&&
+    changes.current.length+[...underway.current].filter(item=>!item.undone).length>undoing.current;
+  const undo=()=>{
+    const waited=[...underway.current].reverse().find(item=>!item.undone);
+    if(waited){
+      waited.undone=true;unlay(waited);
+      // What is changed from here on must not slip into a save before this step back.
+      gathering.current=undefined;
+    }
+    undoing.current++;draw();
+    return enqueue(()=>stepBack(waited)).then(revision=>waited?.laid?.(revision||undefined),(e:Error)=>{waited?.laid?.();notice(e.message)}).finally(()=>{undoing.current--;draw()});
+  };
+  // It leaves the screen at once, and stays off it while its save ends and is taken back.
+  function unlay(item:Gathered){
+    item.laid?.();
+    item.laid=item.undo?.length?client.coming?.write(item.undo):undefined;
+  }
+  async function stepBack(waited?:Gathered){
+    // An edit that was refused, or changed nothing, left no step. The one before it stays.
+    if(waited&&(waited.failed||!waited.undo?.length))return '';
     const {base,revision}=await attempt(async({base,writeRows})=>{
       const last=changes.current.at(-1);
       if(!last||last.base!==base)throw Error('There is nothing to undo.');
@@ -462,7 +484,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     // The next step back starts from the project as this one left it.
     if(revision!==base)await turn(base).catch(()=>{});
     return revision;
-  }).catch((e:Error)=>notice(e.message));
+  }
   async function publish(remove=false){
     if(!selection||!editable||!base||running.current||!remove&&!current)return;
     const change=drafts.read(ref(selection));
