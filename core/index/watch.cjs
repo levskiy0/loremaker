@@ -134,6 +134,13 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     if (dirty()) schedule();
   }
   const unsubscribe = onCommit(root, committed);
+  // A picture or another plain file is never read into the index. Its late
+  // notification must not hold up whoever asks right after it was stored.
+  function foreign(key) {
+    if (key.endsWith('.md')) return false;
+    return !!fs.lstatSync(path.join(root, key), { throwIfNoEntry: false })?.isFile() &&
+      !index.db.prepare('SELECT 1 FROM files WHERE path=?').get(key);
+  }
   // A late receipt hint may duplicate a save or describe an in-place
   // sibling edit. Compare direct entries in streamed batches before
   // suppressing it. Only journal-derived directories reach this check.
@@ -153,6 +160,23 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       if (isCorrupt(error)) throw error;
       return false;
     }
+  }
+  // The system can name the folder of a save after the save is indexed. It is
+  // compared beside the readers, and only a difference makes them wait.
+  const saved = new Map(), comparing = new Map();
+  function late(dir) {
+    if (saving || running || dirty() || !(Date.now() - saved.get(dir) < 5000)) return false;
+    if (comparing.has(dir)) { comparing.set(dir, true); return true; }
+    (async () => {
+      let same;
+      do {
+        comparing.set(dir, false);
+        same = await coveredParent(dir).catch(() => false);
+      } while (same && comparing.get(dir));
+      comparing.delete(dir);
+      if (!same) enqueue(dir);
+    })();
+    return true;
   }
   function degraded(error) {
     const code = isCorrupt(error) ? 'INDEX_CORRUPT' : error.code ?? 'INDEX_FAILED';
@@ -221,7 +245,9 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       } else {
         // Ignore duplicate notifications only after comparing the committed
         // observation with the live file. A later write still gets a pass.
+        saved.clear();
         for (const key of batch.parents.keys()) {
+          saved.set(key, Date.now());
           // Delete first so a second hint during the check is retained.
           if (pending.paths.delete(key) && !await coveredParent(key)) pending.paths.add(key);
         }
@@ -303,6 +329,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         // its directory's identity and timestamp untouched.
         try {
           if (relative && index.observed(relative)) return;
+          if (relative && (foreign(relative) || late(relative))) return;
         } catch (error) {
           if (isCorrupt(error)) return publish(last = degraded(error));
           // A failed observation cannot suppress a reconciliation.

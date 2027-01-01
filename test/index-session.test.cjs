@@ -1450,7 +1450,7 @@ test('editor fields bind one category or edge, keep raw overrides out of restric
   assert.equal(picture.art,7);
   assert.equal(picture.symbol,'box');
   for (const q of [query, faces]) {
-    await assert.rejects(session.query({...q,ids:Array(101).fill('apple')}),{code:'INVALID_QUERY'});
+    await assert.rejects(session.query({...q,ids:Array(801).fill('apple')}),{code:'INVALID_QUERY'});
     for (const change of [{allowedFields:['name','body']}, {allowedFields:['attributes.name']},
       {allowedCategories:['items']},{allowedDocuments:{shop:['apple']}},{operations:['read']},{audiences:['local']}]) {
       const restricted = await f.open({...f.profile,...change});
@@ -1666,4 +1666,23 @@ test('reads beside a save of this program answer from the revision before it, an
   fs.writeFileSync(lock, '{}');
   await assert.rejects(session.query({ type: 'page' }), { code: 'INDEX_PENDING' });
   fs.rmSync(lock);
+});
+
+test('a late notification about the folder of a save refuses nobody, and a foreign edit still counts', async t => {
+  const f = fixture(t, [doc('category', 'items', { name: 'Items' }), entity('one', { name: 'One' })]);
+  const session = await f.open(), base = await session.ready();
+  const review = await session.preview([{ op: 'put', doc: entity('one', { name: 'New' }) }], base);
+  const { revision } = await session.commit(review.reviewId);
+  const until = Date.now() + 600;
+  while (Date.now() < until) {
+    assert.equal((await session.query({ type: 'page', fresh: true })).revision, revision);
+    await new Promise(done => setTimeout(done, 5));
+  }
+  f.write(entity('one', { name: 'Foreign' }));
+  let name;
+  for (let i = 0; i < 100 && name !== 'Foreign'; i++) {
+    await new Promise(done => setTimeout(done, 50));
+    name = await session.query({ type: 'page', fresh: true }).then(page => page.items[0].name, () => undefined);
+  }
+  assert.equal(name, 'Foreign');
 });
