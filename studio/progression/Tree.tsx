@@ -27,12 +27,14 @@ import {arranger,diameter,gainText,wayTo} from './web';
 import '../flow/flow.css';
 import './tree.css';
 
-export function Tree({id,play}:{id:string,play?:boolean}){
+export function Tree({id,play,focus}:{id:string,play?:boolean,focus?:string}){
   const {client,update,write,notice,onSelect}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const ref={project,id};
   const [who,setWho]=useState<string>(),[real,setReal]=useState(false),[trial,setTrial]=useState<Progression>();
   const [arrange]=useState(arranger);
   const [picked,pick]=useState<string>(),[panel,setPanel]=useState<'skill'|'settings'|'summary'>(),[choosing,choose]=useState(false),[busy,setBusy]=useState(false);
+  // Chosen in the structure: it is picked right here.
+  useEffect(()=>{if(focus){pick(focus);setPanel('skill')}},[focus]);
   // A build starts from nothing. It belongs to nobody, or tries a person on.
   const [building,build]=useState(!!play),[hover,point]=useState<string>();
   const subject=who?{project,id:who}:undefined;

@@ -152,10 +152,10 @@ test('the table names the unit next to the number and drops it while the cell is
 
 // Where the letters stand and how they look, read the same way before and while typing.
 const letters=(node:Element)=>{
-  const input=node.querySelector('input'),style=getComputedStyle(input??node.querySelector('.lr-value,.li-value')!);
+  const input=node.querySelector('input'),words=node.querySelector('[contenteditable] p')??node.querySelector('.lr-value,.li-value'),style=getComputedStyle(input??words!);
   let x:number,y:number;
   if(input){const box=input.getBoundingClientRect();x=box.x+parseFloat(style.paddingLeft)+parseFloat(style.borderLeftWidth);y=box.y+box.height/2}
-  else{const range=document.createRange();range.selectNodeContents(node.querySelector('.lr-value,.li-value')!);const box=range.getBoundingClientRect();x=box.x;y=box.y+box.height/2}
+  else{const range=document.createRange();range.selectNodeContents(words!);const box=range.getBoundingClientRect();x=box.x;y=box.y+box.height/2}
   return {x,y,font:style.fontSize+' '+style.fontWeight+' '+style.fontFamily,digits:style.fontVariantNumeric,color:style.color,spacing:style.letterSpacing};
 };
 test('typing in a cell moves nothing: the same letters stand in the same place',async({fixture:{page,root}})=>{
@@ -173,7 +173,7 @@ test('typing in a cell moves nothing: the same letters stand in the same place',
     expect(Math.abs(after.x-before.x)).toBeLessThan(.6);expect(Math.abs(after.y-before.y)).toBeLessThanOrEqual(1);
     if(!empty)expect({...after,x:0,y:0}).toEqual({...before,x:0,y:0});
     // No frame, and no text painted over as selected.
-    expect(await cell.getByRole('textbox').evaluate((input:HTMLInputElement)=>[getComputedStyle(input).outlineStyle,getComputedStyle(input).boxShadow,input.selectionStart===input.selectionEnd])).toEqual(['none','none',true]);
+    expect(await cell.getByRole('textbox').evaluate((input:HTMLInputElement)=>[getComputedStyle(input).outlineStyle,getComputedStyle(input).boxShadow,input.matches('input')?input.selectionStart===input.selectionEnd:getSelection()!.isCollapsed])).toEqual(['none','none',true]);
     await page.keyboard.press('Escape');
   }
   for(const [name,empty] of [['Height'],['Motto'],['Price',true]] as [string,boolean?][]){

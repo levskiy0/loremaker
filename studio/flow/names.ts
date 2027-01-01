@@ -47,5 +47,5 @@ export function useExpressionNames(sources:unknown,variables:Variable[],subject?
     option:(source,value)=>{const options='input' in source?variables.find(item=>item.key===source.input)?.options:fieldOf(source)?.options;
       const found=options?.find(item=>optionKey(item as never)===value);return found&&optionName(found as never)}};
 }
-export const flowSources=(flow?:Flow)=>flow&&[flow.requires,Object.values(flow.steps).map(step=>[step.when,step.call,step.inputs,step.outputs,step.transitions.map(item=>item.when)])];
+export const flowSources=(flow?:Flow)=>flow&&[flow.requires,Object.values(flow.steps).map(step=>[step.when,step.call,step.inputs,step.outputs,step.changes,step.transitions.map(item=>[item.when,item.changes])])];
 export {isGroup};

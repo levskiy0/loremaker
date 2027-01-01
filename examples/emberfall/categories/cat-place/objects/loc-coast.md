@@ -17,4 +17,5 @@ relations:
     weight: 2
     attributes:
       way: Broken stairs
+folder: folder-shore
 ---

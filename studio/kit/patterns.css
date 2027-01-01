@@ -89,3 +89,7 @@ dialog.lk-modal{width:min(380px,calc(100vw - 26px));background:var(--lk-panel);b
 .lk-resizer:is(:hover,:focus-visible)::after,body[data-resizing] .lk-resizer:active::after{background:var(--lk-primary)}
 body[data-resizing]{cursor:col-resize;user-select:none}
 @media(max-width:900px){.lk-resizer{display:none}}
+
+/* A name while it is typed: the words stay where they were, only a quiet ground shows. */
+.lk-kit [data-typing]{outline:none;white-space:nowrap;overflow:hidden;text-overflow:clip;cursor:text;user-select:text;background:var(--lk-cell)}
+.lk-kit [data-typing]:empty::before{content:'\200b'}

@@ -6,6 +6,7 @@ import type {Appearance} from './registry';
 import type {Camera,Layout} from './layout';
 import type {Point} from '../entities/data';
 import {artwork,glyph} from './artwork';
+import {apart,arc,bundleWidth,gather} from './bundles';
 
 export type Slot={slot:string,offset:number};
 export type SceneNode={
@@ -121,14 +122,13 @@ function arrange(model:Model,layout:Layout,scale:number,lines:Map<string,Line>,h
   return {names,edges};
 }
 
-// A quiet area behind each category. The focused node belongs to nobody's area,
-// because everything on the board is arranged around it.
+// A quiet area behind each category.
 export type Zone={id:string,name:string,color:string,members:SceneNode[]};
-export function zonesOf({nodes,focus,zones}:Pick<Model,'nodes'|'focus'|'zones'>):Zone[]{
+export function zonesOf({nodes,zones}:Pick<Model,'nodes'|'zones'>):Zone[]{
   if(!zones||nodes.length<5)return [];
   const found=new Map<string,Zone>();
   for(const node of nodes){
-    if(!node.group||node.key===focus)continue;
+    if(!node.group)continue;
     const zone=found.get(node.group)??{id:node.group,name:zones.get(node.group)??'',color:node.color,members:[]};
     zone.members.push(node);found.set(node.group,zone);
   }
@@ -162,7 +162,7 @@ function shape(zone:Zone,points:Map<string,Point>,k:number){
   const hull=outline(spots);
   if(hull.length<3)return;
   const top=Math.min(...hull.map(p=>p.y)),edge=hull.filter(p=>p.y<top+12);
-  return {path:'M'+hull.map(p=>p.x.toFixed(1)+' '+p.y.toFixed(1)).join('L')+'Z',
+  return {hull,path:'M'+hull.map(p=>p.x.toFixed(1)+' '+p.y.toFixed(1)).join('L')+'Z',
     x:edge.reduce((sum,p)=>sum+p.x,0)/edge.length,y:top-13-9*k};
 }
 
@@ -182,12 +182,13 @@ const Node=memo(function Node({node,pressed,onSelect,onOpen,onHover,onActive,onM
     }}
     style={{'--tint':node.color,'--name':nameSize(node)+'px',
       width:round?node.r*2:node.width,height:round?node.r*2:node.height} as CSSProperties}>
+    {node.focus&&round&&!node.dot&&face?.shape&&face.shape!=='circle'&&<i className="la-halo"/>}
     <NodeContent appearance={appearance} name={node.name} face={face} count={node.count} scale={node.compact?.5:1}/>
   </button>;
 });
 
 function draw(canvas:HTMLCanvasElement,model:Model,layout:Layout,camera:Camera,lines:Map<string,Line>,labels:Labels,
-  mounted:Set<string>,hover:string|undefined,repaint:()=>void){
+  mounted:Set<string>,bundled:Set<string>,hover:string|undefined,repaint:()=>void){
   const context=canvas.getContext('2d');
   if(!context)return;
   const ratio=Math.min(2,window.devicePixelRatio||1);
@@ -202,13 +203,15 @@ function draw(canvas:HTMLCanvasElement,model:Model,layout:Layout,camera:Camera,l
   context.scale(scale,scale);
   const left=(-width/2-x)/scale-60,right=(width/2-x)/scale+60,top=(-height/2-y)/scale-60,bottom=(height/2-y)/scale+60;
   context.lineCap='round';
+  const close=apart(scale),thin=Math.min(1,.75/scale);
   for(const edge of model.edges){
-    if(edge.active||edge.source||edge.target)continue;
+    const shown=bundled.has(edge.key)?close:1;
+    if(edge.active||edge.source||edge.target||!shown)continue;
     const line=lines.get(edge.key);
     if(!line)continue;
-    context.globalAlpha=edge.muted?.14:.42;
+    context.globalAlpha=(edge.muted?.1:.3)*shown;
     context.strokeStyle=edge.color;
-    context.lineWidth=.7+edge.weight*.14;
+    context.lineWidth=(.5+edge.weight*.08)*thin;
     context.beginPath();context.moveTo(line.from.x,line.from.y);context.lineTo(line.to.x,line.to.y);context.stroke();
   }
   context.textAlign='center';context.textBaseline='middle';context.lineJoin='round';
@@ -265,6 +268,7 @@ export function Scene({model,hover,active,layout,camera,quiet,...actions}:Props)
   const canvas=useRef<HTMLCanvasElement>(null);
   const {nodes,edges,dense}=model;
   const zones=zonesOf(model);
+  const {bundled,bundles}=gather(nodes,edges,new Set(zones.map(zone=>zone.id)));
   // Tables keep live controls. Everything else in a dense scene is painted.
   const live=dense?nodes.filter(node=>node.mounted||node.key===hover||node.key===active||node.key===model.selected):nodes;
   const strokes=dense?edges.filter(edge=>edge.active||edge.source||edge.target):edges;
@@ -278,21 +282,28 @@ export function Scene({model,hover,active,layout,camera,quiet,...actions}:Props)
     const groups=new Map([...world.querySelectorAll<SVGGElement>('g[data-key]')].map(el=>[el.dataset.key!,el]));
     const mounted=new Set(live.map(node=>node.key));
     const areas=[...world.querySelectorAll<SVGGElement>('g[data-zone]')];
+    const arcs=[...world.querySelectorAll<SVGPathElement>('path[data-bundle]')];
     let count=0;
     function paint(arranged=true){
       const {x,y,scale}=camera.view;
       world.style.transform='translate('+x+'px,'+y+'px) scale('+scale+')';
       world.style.setProperty('--text',String(textScale(scale)));
-      const titles:number[][]=[],k=textScale(scale);
+      world.style.setProperty('--apart',String(apart(scale)));
+      const titles:number[][]=[],k=textScale(scale),hulls=new Map<string,Point[]>();
       zones.forEach((zone,i)=>{
         const area=shape(zone,layout.points,k),group=areas[i];
         if(!group)return;
         group.style.display=area?'':'none';
         if(!area)return;
+        hulls.set(zone.id,area.hull);
         group.querySelector('path')!.setAttribute('d',area.path);
         const text=group.querySelector('text')!;
         text.setAttribute('x',String(area.x));text.setAttribute('y',String(area.y));
         titles.push([area.x,area.y,measure(short(zone.name),12)*k/2+4,9*k]);
+      });
+      bundles.forEach((bundle,i)=>{
+        const a=hulls.get(bundle.from),b=hulls.get(bundle.to),path=a&&b&&arc(a,b);
+        arcs[i].setAttribute('d',path||'');
       });
       const lines=new Map<string,Line>();
       for(const edge of edges){
@@ -327,7 +338,7 @@ export function Scene({model,hover,active,layout,camera,quiet,...actions}:Props)
           if(label?.shown){text.setAttribute('x',String(label.x));text.setAttribute('y',String(label.y))}
         }
       }
-      if(canvas.current)draw(canvas.current,model,layout,camera,lines,labels.current,mounted,hover,()=>state.current?.paint());
+      if(canvas.current)draw(canvas.current,model,layout,camera,lines,labels.current,mounted,bundled,hover,()=>state.current?.paint());
     }
     state.current={paint};
     paint();
@@ -346,11 +357,12 @@ export function Scene({model,hover,active,layout,camera,quiet,...actions}:Props)
           <path d="M7 3.7 L0 0 L1 3.7 L0 7.4 Z" fill="context-stroke"/></marker></defs>
         {zones.map(zone=><g key={'zone/'+zone.id} data-zone={zone.name} style={{'--tint':zone.color} as CSSProperties}>
           <path/><text>{short(zone.name)}</text></g>)}
+        {bundles.map(bundle=><path key={'bundle/'+bundle.key} data-bundle={bundle.count} strokeWidth={bundleWidth(bundle.count)}/>)}
         {strokes.map(edge=><g key={edge.key} data-key={edge.key} data-edge-id={edge.id} data-family={edge.family}
-          data-active={edge.active||undefined} data-muted={edge.muted||undefined}
+          data-active={edge.active||undefined} data-muted={edge.muted||undefined} data-bundled={bundled.has(edge.key)||undefined}
           data-source-slot={edge.source?.slot} data-target-slot={edge.target?.slot}>
           <line markerEnd={edge.arrow?'url(#edge-tip)':undefined} stroke={edge.color}
-            strokeWidth={edge.active?1.3+edge.weight*.2:.7+edge.weight*.14}/>
+            strokeWidth={edge.active?1+edge.weight*.12:.5+edge.weight*.08}/>
           {edge.label&&<text style={{fill:edge.active?edge.color:undefined}}>{short(edge.label)}</text>}
         </g>)}
       </svg>

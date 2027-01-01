@@ -17,6 +17,7 @@ drawing:
     - id: map
       name: Map
       kind: plan
+folder: folder-world
 ---
 ```lore-drawing
 {"id":"sea","type":"area","sheet":"map","look":"water","points":[[0,0],[64,0],[64,42],[0,42]],"name":"Ember Sea"}

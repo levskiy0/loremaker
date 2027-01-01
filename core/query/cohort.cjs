@@ -2,6 +2,7 @@ const { z } = require('zod');
 const { isId, isMap, splitPath } = require('../v2/value.cjs');
 const { readScope, continuation, fail } = require('./access.cjs');
 const { summaries } = require('./page.cjs');
+const { projectFolders } = require('./places.cjs');
 
 const id = z.string().refine(isId);
 const ref = z.strictObject({ project: id, id });
@@ -16,6 +17,7 @@ const leaf = z.discriminatedUnion('op', [
     .refine(q => q.min === undefined || q.max === undefined || q.min <= q.max),
   z.strictObject({ op: z.literal('tag'), value: z.string().min(1) }),
   z.strictObject({ op: z.literal('descendant-of'), category: id }),
+  z.strictObject({ op: z.literal('in-folder'), folder: id }),
   z.strictObject({ op: z.literal('relation'), type: id, direction: z.enum(['in', 'out']).optional(), target: ref.optional() })
 ]);
 const group = z.strictObject({ op: z.enum(['all', 'any', 'none']), clauses: z.array(z.unknown()).min(1) });
@@ -73,7 +75,7 @@ function resolveCohort(index, context, input) {
 // Bind every user value. Only the fixed structural column names below
 // enter SQL. Scalar facets are populated by schema validation and include
 // inherited defaults, never unresolved, invalid or absent values.
-function projection(context) {
+function projection(index, context) {
   const { grant, project, db, graph } = context;
   addFold(db);
   const args = [];
@@ -120,6 +122,19 @@ function projection(context) {
       if (!grant.field('category') || !grant.category(q.category) || !context.document(q.category)) return 'NULL';
       return `EXISTS(SELECT 1 FROM ancestry WHERE project=${bind(project)} AND category=n.category
         AND ancestor=${bind(q.category)})`;
+    }
+    if (q.op === 'in-folder') {
+      const known = projectFolders(index, context), folder = known.get(q.folder);
+      if (folder?.kind !== 'records' || !grant.field('category') || !grant.field('parent')) return '0';
+      const held = [...known.values()].filter(({ id }) => {
+        for (let up = id; up !== undefined; up = known.get(up).parent) if (up === folder.id) return true;
+        return false;
+      }).map(item => item.id);
+      // The same rule as in the tree: only a record that starts a branch lies
+      // in a folder, and only when the folder belongs to its category.
+      return `(n.parent IS NULL AND n.id IN (SELECT id FROM placed WHERE project=${bind(project)}
+        AND folder IN (SELECT value FROM json_each(${bind(JSON.stringify(held))})))
+        AND EXISTS(SELECT 1 FROM ancestry WHERE project=${bind(project)} AND category=n.category AND ancestor=${bind(folder.of)}))`;
     }
     if (q.op === 'relation') {
       if (!grant.field('relations') || !context.document(q.type)) return 'NULL';
@@ -198,7 +213,7 @@ function members(index, scope, cohort, cursor, limit = 50) {
   return readScope(index, scope, context => {
     const doc = resolveCohort(index, context, cohort);
     const resume = continuation(context, ['members', cohort, limit], cursor);
-    const scan = projection(context);
+    const scan = projection(index, context);
     if (doc.filter) scan.seed(doc.filter);
     const summarize = summaries(context);
     const items = [];

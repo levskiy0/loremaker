@@ -42,6 +42,7 @@ drawing:
         - - 13.5
           - 10
       depth: 2
+folder: folder-towns
 ---
 ```lore-drawing
 {"id":"taproom","type":"room","sheet":"ground","points":[[0,0],[8,0],[8,9],[0,9]],"name":"Taproom","look":"hall"}

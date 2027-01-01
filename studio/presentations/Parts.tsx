@@ -1,7 +1,9 @@
-import {lazy,Suspense,useState,type ReactNode} from 'react';
+import {lazy,Suspense,useRef,useState,type ReactNode} from 'react';
 import {Check,Copy,Pencil} from 'lucide-react';
 import {Button,Combobox,type Option} from '../kit/Controls';
 import {useWorkspace} from '../entities/data';
+import {caretAt} from '../entities/inline';
+import {PlainText,usePlainText} from '../entities/PlainText';
 
 const JsonEditor=lazy(()=>import('../kit/JsonEditor').then(module=>({default:module.JsonEditor})));
 
@@ -65,7 +67,8 @@ export function Inline({label,value,onSave,placeholder,mono,options,children}:{
 }){
   const [draft,edit]=useState<string>();
   const [error,warn]=useState('');
-  const {notice}=useWorkspace();
+  const {notice}=useWorkspace(),caret=useRef<number>(undefined);
+  usePlainText(!!onSave&&!options);
   async function save(text:string){
     edit(undefined);
     if(text===value)return;
@@ -73,12 +76,12 @@ export function Inline({label,value,onSave,placeholder,mono,options,children}:{
   }
   const view=children??(value?mono?<code>{value}</code>:value:<span className="lp-blank">{placeholder??'Add '+label.toLowerCase()}</span>);
   if(!onSave)return value||children?<span className="lp-inline">{view}</span>:null;
-  if(draft===undefined)return <button type="button" className="lp-inline" aria-label={label+(value?' '+(options?.find(o=>o.id===value)?.name??value):'')} title={'Edit '+label.toLowerCase()} onClick={()=>{warn('');edit(value)}}>{view}</button>;
+  if(draft===undefined)return <button type="button" className="lp-inline" aria-label={label+(value?' '+(options?.find(o=>o.id===value)?.name??value):'')} title={'Edit '+label.toLowerCase()} onClick={e=>{warn('');caret.current=e.detail&&value?caretAt(e.currentTarget,e.clientX,e.clientY):undefined;edit(value)}}>{view}</button>;
   if(options)return <span className="lp-inline-picker"><Combobox label={label} open options={options} value={draft}
     onOpenChange={open=>{if(!open)edit(undefined)}} onChange={next=>void save(next)}/></span>;
-  return <span className="lp-inline-edit"><input className="lk-input" autoFocus aria-label={label} value={draft} data-mono={mono||undefined}
-    onChange={e=>edit(e.target.value)} onBlur={()=>void save(draft)} onKeyDown={e=>{
-      if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.blur()}
+  return <span className="lp-inline-edit"><PlainText label={label} value={draft} mono={mono} caret={caret.current} invalid={!!error} placeholder={placeholder??'Add '+label.toLowerCase()}
+    onChange={edit} onBlur={()=>void save(draft)} onKeyDown={e=>{
+      if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();(e.target as HTMLElement).blur()}
       if(e.key==='Escape'){e.preventDefault();e.stopPropagation();edit(undefined)}
     }}/>{error&&<span role="alert" className="lk-error">{error}</span>}</span>;
 }

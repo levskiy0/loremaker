@@ -29,11 +29,17 @@ export function entryOf(item:SheetSummary):Entry{
 }
 // Processes and skill trees are records, found by what their category means.
 export type Kind='flow'|'tree';
-export function useRole(role:'scenario'|'tree'){
+export function useRole(role:'scenario'|'tree'|'step'|'rank'){
   const {project}=useSchema();
   const kinds=useRequest({type:'definitions',kind:'category',role,limit:20});
   const found=useKept(kinds?.data,project+role,kinds?.error);
   return {ready:!!found||!!kinds?.error,items:found?.items.filter(item=>item.role===role).map(item=>({id:item.ref.id,name:item.name??'Untitled'}))??[]};
+}
+// Categories of steps and of skills, each beside the category that owns it.
+export function useParts(){
+  const flows=useRole('scenario'),steps=useRole('step'),trees=useRole('tree'),ranks=useRole('rank');
+  const pairs=(owners:typeof flows,parts:typeof flows)=>owners.items[0]?parts.items.map(({id})=>({of:owners.items[0].id,id})):[];
+  return {ready:[flows,steps,trees,ranks].every(role=>role.ready),parts:[...pairs(flows,steps),...pairs(trees,ranks)]};
 }
 // What a record in the tree opens: a process and a skill tree are drawn.
 export function useDrawn(folders:Folder[]){

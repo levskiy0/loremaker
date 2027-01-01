@@ -10,6 +10,7 @@
 .dw-fill{fill:var(--tone);fill-opacity:var(--soft);stroke:var(--tone);stroke-width:1.4;stroke-linejoin:round}
 [data-look=land]{--tone:#8f9a66;--soft:.2}[data-look=water]{--tone:#4b8fc7;--soft:.28}[data-look=forest]{--tone:#4f9a72;--soft:.26}
 [data-look=sand]{--tone:#c9ab6a;--soft:.2}[data-look=rock]{--tone:#8b90a0;--soft:.26}[data-look=building]{--tone:#a9b1cc;--soft:.34}
+[data-look=solid]{--tone:#9aa3b8}[data-look=lava]{--tone:#ff7a3c;--soft:.42}[data-look=acid]{--tone:#a6d94a;--soft:.34}[data-look=swamp]{--tone:#7c8a4a;--soft:.36}[data-look=oil]{--tone:#6b5f78;--soft:.5}
 [data-look=steel]{--tone:#b9c4d4;--soft:.38}[data-look=wood]{--tone:#b98a5a;--soft:.4}[data-look=leather]{--tone:#9a6248;--soft:.45}[data-look=gold]{--tone:#e0b74f;--soft:.42}
 .dw-shape[data-look=glass]{--tone:#7fd0e0;--soft:.16}
 [data-look=room]{--tone:#8d9bd8;--soft:.13}[data-look=hall]{--tone:#d8b779;--soft:.13}[data-look=service]{--tone:#8b90a0;--soft:.2}[data-look=open]{--tone:#6fb79a;--soft:.1}
@@ -29,10 +30,11 @@
 [data-type=wall][data-look=glass] .dw-wall{stroke:#7fd0e0;stroke-opacity:.75}[data-type=wall][data-look=fence] .dw-wall{stroke:#a58d6b}
 .dw-shape[data-own] .dw-wall{stroke:var(--own)}
 .dw-box{fill:#565f7a;fill-opacity:.75;stroke:#a8b3d2;stroke-width:1.2}
-[data-look=shelf] .dw-box{fill:#6d5b46;stroke:#c8ab82}[data-look=table] .dw-box{fill:#5a5140;stroke:#bda878}[data-look=plant] .dw-box{fill:#3a6a50;stroke:#7dbb98}
+[data-look=shelf] .dw-box{fill:#6d5b46;stroke:#c8ab82}[data-look=table] .dw-box{fill:#5a5140;stroke:#bda878}[data-look=column] .dw-box{fill:#8a93aa;fill-opacity:1;stroke:#d3d9e8;stroke-width:2}[data-look=plant] .dw-box{fill:#3a6a50;stroke:#7dbb98}
 [data-type=lift] .dw-box{fill:#343a55;stroke:#9aa9ec}.dw-shape[data-own] .dw-box{fill:var(--own);fill-opacity:.4;stroke:var(--own)}
 .dw-detail{fill:none;stroke:#c3cbe2;stroke-width:1;stroke-opacity:.75}
-.dw-gap{fill:var(--lk-workspace)}.dw-leaf{fill:none;stroke:#e8c98a;stroke-width:1.6}
+.dw-gap{fill:var(--lk-workspace)}.dw-pass{fill:#e8c98a;fill-opacity:.24}.dw-jamb{fill:none;stroke:#e8c98a;stroke-width:2.4}[data-look=window] :is(.dw-pass,.dw-jamb){fill:#7fd0e0;stroke:#7fd0e0}[data-look=window] .dw-jamb{fill:none}[data-look=window] .dw-pass{stroke:none}
+.dw-leaf{fill:none;stroke:#e8c98a;stroke-width:1.6}
 [data-type=door][data-look=window] .dw-detail{stroke:#7fd0e0;stroke-opacity:1}
 .dw-pin{fill:var(--own,#90a4ff);stroke:#11131a;stroke-width:2}.dw-dot{fill:#11131a}.dw-ring{fill:none;stroke:var(--own,#90a4ff);stroke-width:1.6}
 .dw-svg .dw-count{font-size:10.5px;font-weight:700;fill:#11131a;stroke:none}
@@ -45,13 +47,13 @@
 .dw-shape[data-trouble] :is(.dw-fill,.dw-box,.dw-size,.dw-tick){stroke:var(--lk-error);stroke-width:2}.dw-shape[data-trouble] .dw-wall{stroke:var(--lk-error)}
 
 /* Things made of something hide what is behind them. */
-:is([data-look=building],[data-look=steel],[data-look=wood],[data-look=leather],[data-look=gold]) .dw-fill{fill:color-mix(in srgb,var(--tone) 46%,#191c24);fill-opacity:1}
+:is([data-look=building],[data-look=rock],[data-look=solid],[data-look=steel],[data-look=wood],[data-look=leather],[data-look=gold]) .dw-fill{fill:color-mix(in srgb,var(--tone) 46%,#191c24);fill-opacity:1}
 .dw-tied{fill:none;stroke:#a9ecd0;stroke-width:1.4;stroke-linecap:round}
 
 /* What was built from the plan is paler than what a hand draws on top. */
 .dw-part{fill:#2a2f3d;stroke:#6e7891;stroke-width:1}
 .dw-part[data-kind=room]{fill:#262a36;stroke:#4c5468}.dw-part[data-kind=wall][data-cut]{fill:#aab3c9;stroke:#c9d0e0}.dw-part[data-kind=item]{fill:#3b4156;stroke:#7f8ab0}.dw-part[data-kind=item][data-cut]{fill:#56607e;stroke:#a8b3d2}
-.dw-part[data-kind=door]{fill:#4a4232;stroke:#e8c98a}.dw-part[data-kind=door][data-look=window]{fill:#294550;stroke:#7fd0e0}.dw-part[data-kind=lift]{fill:#30365266;stroke:#9aa9ec}.dw-part[data-look=glass]{fill:#7fd0e01f;stroke:#7fd0e0}
+.dw-part[data-kind=area]{fill:color-mix(in srgb,var(--tone,#7f8cc4) 40%,#191c24);stroke:var(--tone,#7f8cc4)}.dw-part[data-kind=door]{fill:#4a4232;stroke:#e8c98a}.dw-part[data-kind=door][data-look=window]{fill:#294550;stroke:#7fd0e0}.dw-part[data-kind=lift]{fill:#30365266;stroke:#9aa9ec}.dw-part[data-look=glass]{fill:#7fd0e01f;stroke:#7fd0e0}
 .dw-level path{fill:none;stroke:#8fd3b6;stroke-opacity:.35;stroke-dasharray:6 5}.dw-svg .dw-level text{text-anchor:end;fill:#a9ecd0;font-size:11px}
 .dw-view{cursor:pointer}.dw-view path{fill:none;stroke:#f0a35c;stroke-width:1.6;stroke-dasharray:10 4 2 4}.dw-view circle{fill:#f0a35c;stroke:var(--lk-workspace);stroke-width:2}.dw-svg .dw-view text{fill:#11131a;stroke:none;font-weight:700}
 

@@ -1,4 +1,4 @@
-import {test,expect,stored} from './session';
+import {test,expect,stored,openRow} from './session';
 import {dirname,join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
@@ -23,7 +23,7 @@ test('Money reaches two attributes',async({fixture})=>{
   await seed(root);
   await expect(page.getByRole('button',{name:'Dune',exact:true}).first()).toBeVisible();
   const before=await fixture.markdownFiles();
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   const diagram=page.getByRole('region',{name:'Data model',exact:true});
   const money=diagram.getByRole('button',{name:'Data type Money'});
   await expect(money).toHaveCount(1);
@@ -53,7 +53,7 @@ test('Money reaches two attributes',async({fixture})=>{
   // The same panel as a record: same place, same width.
   const place=await book.boundingBox();
   await page.keyboard.press('Escape');await expect(book).toHaveCount(0);
-  await page.getByRole('treeitem',{name:'Dune'}).click();
+  await openRow(page,'Dune');
   const record=page.getByRole('complementary',{name:'Inspector'});
   await expect(record).toBeVisible();
   expect(await record.boundingBox()).toEqual(place);
@@ -65,7 +65,7 @@ test('a definition opens for editing in place and the picture follows the change
   const {page,root}=fixture;
   await seed(root);
   await expect(page.getByRole('button',{name:'Dune',exact:true}).first()).toBeVisible();
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   const diagram=page.getByRole('region',{name:'Data model',exact:true});
   await diagram.getByRole('button',{name:/^Category Book/}).click();
   await page.locator('.la-side').getByRole('textbox',{name:'Name',exact:true}).fill('Printed book');
@@ -81,7 +81,7 @@ test('the panel of a definition is edited where it is read',async({fixture})=>{
   await seed(root);
   const source=(id:string,kind='category')=>stored(root,{kind,id} as {id:string});
   await put(root,[{lore:2,kind:'category',id:'maker',name:'Makers',attributes:[],body:''},{lore:2,kind:'entity',id:'dune',category:'book',name:'Dune',attributes:{pages:412},body:''}]);
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   const diagram=page.getByRole('region',{name:'Data model',exact:true});
   await diagram.getByRole('button',{name:/^Category Book/}).click();
   const book=page.locator('.la-side');
@@ -132,7 +132,7 @@ test('everything about a category is changed in its panel, without a form',async
   await seed(root);
   await put(root,[{lore:2,kind:'field',id:'stats',name:'Stats',attributes:[{key:'speed',name:'Speed',type:'integer'}],body:''}]);
   const book=()=>stored(root,{kind:'category',id:'book'});
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   await page.getByRole('region',{name:'Data model',exact:true}).getByRole('button',{name:/^Category Book/}).click();
   const panel=page.locator('.la-side');
   await expect(panel.getByRole('button',{name:'All settings'})).toHaveCount(0);
@@ -187,7 +187,7 @@ test('a relation, a list and a data type are edited in the same panel',async({fi
   const {page,root}=fixture;
   await seed(root);
   await put(root,[{lore:2,kind:'relation',id:'wrote',name:'Wrote',body:''},{lore:2,kind:'type',id:'size',name:'Size',type:'enum',options:['S'],body:''}]);
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   const diagram=page.getByRole('region',{name:'Data model',exact:true}),panel=page.locator('.la-side');
   const open=(name:RegExp)=>diagram.getByRole('button',{name}).focus().then(()=>page.keyboard.press('Enter'));
   await open(/^Relation Wrote/);
@@ -211,7 +211,7 @@ test('a relation, a list and a data type are edited in the same panel',async({fi
 test('the data model is handled like the graph',async({fixture})=>{
   const {page,root}=fixture;
   await seed(root);
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   const diagram=page.getByRole('region',{name:'Data model',exact:true}),book=diagram.getByRole('button',{name:/^Category Book/}),product=diagram.getByRole('button',{name:/^Category Product/});
   const at=async(item=book)=>(await item.boundingBox())!;
   await expect(book).toBeVisible();
@@ -243,7 +243,7 @@ test('the data model is handled like the graph',async({fixture})=>{
   // It stands there after a look at another page, until the sheet is arranged.
   const view=page.getByRole('group',{name:'Project view'});
   await view.getByRole('button',{name:'Wiki'}).click();
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   const gap=async()=>{const a=await at(),b=await at(product);return Math.round((a.y-b.y)/a.width*100)};
   await expect.poll(gap).toBe(Math.round((before.y+80-other.y)/before.width*100));
   await diagram.getByRole('button',{name:'Arrange automatically'}).click();
@@ -264,7 +264,7 @@ test('the tools of the data model stand where the tools of the graph stand',asyn
   await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph'}).click();
   await expect(rail).toBeVisible();
   const [left,corner]=[(await rail.boundingBox())!,(await zoom.boundingBox())!];
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   await expect(page.getByRole('region',{name:'Data model',exact:true})).toBeVisible();
   const now=(await rail.boundingBox())!;
   expect([now.x,now.width]).toEqual([left.x,left.width]);
@@ -281,7 +281,7 @@ test('a panel that opens on the right leaves the rest of the screen where it was
   await seed(root);
   for(const width of [1200,1280,1440,1700]){
     await page.setViewportSize({width,height:900});
-    await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+    await openRow(page,'Data model');
     await expect(page.locator('.lg-node').first()).toBeVisible();
     const places=()=>page.evaluate(()=>Object.fromEntries(['.ls-dock','.ls-modes button:last-child','.la-rail','.la-stats','.lg-node'].map(name=>{
       const box=document.querySelector(name)!.getBoundingClientRect();

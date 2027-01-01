@@ -90,6 +90,8 @@ export class Layout extends Signal{
   // The node the picture was built around. Choosing another one later leads
   // the eye, not the layout.
   private center?:string;
+  // Nodes still on their way. News in the middle of it does not freeze them.
+  private loose=new Set<string>();
 
   sync({signature,topology,arrangement,items,links,focus,manual,still,aspect,spacing=1}:Input){
     if(signature===this.signature)return;
@@ -141,14 +143,19 @@ export class Layout extends Signal{
     this.arrangement=arrangement;
     if(again)this.center=items[focus]?.key;
     // What a person already sees keeps its place. Only new nodes look for
-    // one, unless a table opened and its neighbors have to make room.
-    const grown=items.some(item=>item.pad-(pads.get(item.key)??item.pad)>60),hold=!again&&!grown;
-    const rest=hold&&!items.some(item=>fresh.has(item)&&!item.fixed);
+    // one, unless a table opened and its neighbors have to make room. A node
+    // that got a picture is larger now: its own group moves apart for it.
+    const more=(item:Item)=>item.pad-(pads.get(item.key)??item.pad),grown=items.some(item=>more(item)>60),hold=!again&&!grown;
+    const larger=new Set(items.filter(item=>more(item)>4)),crowded=new Set([...larger].map(item=>item.group).filter(group=>group>=0));
+    const onTheWay=this.settled?new Set<string>():this.loose;
+    const settles=(item:Item)=>fresh.has(item)||larger.has(item)||crowded.has(item.group)||onTheWay.has(item.key);
+    const rest=hold&&!items.some(item=>settles(item)&&!item.fixed);
     this.post({type:'start',epoch:this.epoch,links,focus:items.findIndex(item=>item.key===this.center),still,aspect,spacing,rest,
       alpha:cold?1:same?.2:.43,lead:cold?45:0,
       bodies:items.map(item=>({...this.points.get(item.key)!,r:item.r,pad:item.pad,drop:item.drop,group:item.group,
-        fixed:!!item.fixed,held:hold&&!fresh.has(item)}))});
+        fixed:!!item.fixed,held:hold&&!settles(item)}))});
     if(rest){this.finish();return}
+    this.loose=new Set(items.filter(item=>!hold||settles(item)).map(item=>item.key));
     this.runs++;
     this.settled=false;
     this.emit();

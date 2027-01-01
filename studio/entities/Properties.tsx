@@ -10,6 +10,7 @@ import {descriptor,optionKey,optionName,type Attribute,type Definition} from '..
 import {useSchema} from '../schema/controls';
 import type {Ref} from '../host';
 import {ValueEdit} from './Direct';
+import {PlainText,usePlainText} from './PlainText';
 import {useWorkspace} from './data';
 import {FileValue,isFile} from './FileValue';
 import type {Asset} from '../pages/types';
@@ -58,6 +59,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
   const [cell,edit]=useState<{key:string,raw:string,error?:string}>();
   const table=useRef<HTMLTableElement>(null);
   const lists=useChoices();
+  usePlainText(attributes.editable);
   const {notice,undone,onSelect,openWorkspace}=useWorkspace(),{project}=useSchema();
   const [opened,open]=useState<string>();
   const [ahead,setAhead]=useState<Record<string,{value:unknown,over:string[]}>>({});
@@ -98,9 +100,9 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     return typeof raw==='string'||typeof raw==='number'?String(raw):'';
   };
   const caret=useRef<number>(undefined);
-  // One line of plain text is typed right in the cell. The rest opens below.
+  // Plain text is typed right in the cell. The rest opens below.
   const direct=(row:Row)=>['text','url','date','integer','number','decimal'].includes(row.field.type)&&!row.field.options&&
-    row.value?.state!=='needs_review'&&!/\n/.test(plain(row))&&!/\bjson\b/i.test(row.field.name);
+    row.value?.state!=='needs_review'&&!/\bjson\b/i.test(row.field.name);
   async function save(key:string,value:unknown,text=false){
     const item=items.find(item=>item.field.key===key)!;
     // After two quick edits the project first tells about the earlier one. That
@@ -157,9 +159,12 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
     if(cell?.key===key){
       const move=(e:KeyboardEvent)=>{
         if(e.nativeEvent.isComposing)return;
-        if(e.key==='Enter'){e.preventDefault();finish(field,text,visible[index+1]?.field.key??key)}
+        if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();finish(field,text,visible[index+1]?.field.key??key)}
         if(e.key==='Escape'){e.preventDefault();e.stopPropagation();edit(undefined);requestAnimationFrame(()=>cellOf(key)?.focus())}
       };
+      if(kindOf(field.type)==='text')return <><PlainText label={name} value={cell.raw} lines={field.type==='text'} invalid={!!cell.error} caret={cell.raw===text?caret.current:undefined}
+          onChange={raw=>edit(now=>now?.key===key?{key,raw}:now)} onBlur={()=>finish(field,text)} onKeyDown={move}/>
+        {cell.error&&<div role="alert" className="lk-error">{cell.error}</div>}</>;
       return <><input autoFocus className="lk-input" aria-label={name} aria-invalid={!!cell.error} value={cell.raw} type={field.type==='date'?'date':'text'}
         inputMode={kindOf(field.type)==='number'?'decimal':undefined} placeholder="—" onFocus={e=>{
           if(e.target.type!=='text')return;

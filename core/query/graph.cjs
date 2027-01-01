@@ -18,6 +18,8 @@ const query = z.strictObject({
 const size = value => Buffer.byteLength(JSON.stringify(value));
 const visitLimit = Symbol('visit limit');
 const maxBytes = 256 * 1024;
+// A board is read whole. Past this many records a person chooses a part of it.
+const boardNodes = 600, boardLinks = 3000, boardBytes = 1024 * 1024, boardVisits = 20000;
 const maxState = 512 * 1024;
 const prepared = new WeakMap();
 
@@ -38,7 +40,7 @@ function adjacency(context, q, window) {
     const rows = statement.iterate(...args);
     try {
       while (true) {
-        if (window.visits >= 4000) throw visitLimit;
+        if (window.visits >= (window.most ?? 4000)) throw visitLimit;
         const { done, value } = rows.next();
         if (done) return;
         window.visits++;
@@ -319,12 +321,12 @@ function impact(index, scope, ref, cursor) {
 // Join records that a board already shows, without discovering more of them.
 // The caller's IDs are never evidence of access or of a record's existence.
 function links(index, scope, input) {
-  const parsed = z.array(id).max(200).safeParse(input);
+  const parsed = z.array(id).max(boardNodes + 200).safeParse(input);
   if (!parsed.success) fail('INVALID_QUERY');
   return readScope(index, scope, context => {
     const { project, revision, grant } = context;
     const ref = id => ({ project, id });
-    const window = { visits: 0 };
+    const window = { visits: 0, most: boardVisits };
     const w = { revision, nodes: [], edges: [], complete: true, next: null };
     const rows = new Map();
     for (const id of new Set(parsed.data)) {
@@ -332,7 +334,7 @@ function links(index, scope, input) {
       if (row) rows.set(id, row);
     }
     const add = edge => {
-      if (w.edges.length === 400) return w.complete = false;
+      if (w.edges.length === boardLinks) return w.complete = false;
       w.edges.push({ ...edge, source: ref(edge.source), target: ref(edge.target) });
       return true;
     };
@@ -399,7 +401,7 @@ function around(index, scope, input) {
       if (found.has(id)) return true;
       const node = summary(id);
       bytes += size(node);
-      if (found.size === 200 || bytes > maxBytes) return w.complete = false;
+      if (found.size === boardNodes || bytes > boardBytes) return w.complete = false;
       found.add(id);
       w.nodes.push(node);
       return true;
@@ -412,7 +414,7 @@ function around(index, scope, input) {
       }
     }
     if (rest !== 'linked' && !lists.linked.length) return w;
-    const { rows } = adjacency(context, { minWeight: 1, direction: 'both', includeContainment: true }, { visits: 0 });
+    const { rows } = adjacency(context, { minWeight: 1, direction: 'both', includeContainment: true }, { visits: 0, most: boardVisits });
     try {
       for (const node of [...found]) {
         for (const { family, source, target } of rows(node, null, false)) {

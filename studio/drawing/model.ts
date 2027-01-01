@@ -291,6 +291,35 @@ export function onWall(shapes:Shape[],at:At,near:number):{at:At,turn:number}|und
   return best;
 }
 
+// A hand pulled along a wall opens as much of it. The corner ends the way.
+export function spanWall(shapes:Shape[],from:At,to:At,near:number):{at:At,turn:number,width:number}|undefined{
+  const start=onWall(shapes,from,near);
+  if(!start)return;
+  for(const shape of shapes)if(shape.type==='wall'||shape.type==='room')for(const [a,b] of pairs(flatten(shape.points!,closed(shape)),closed(shape))){
+    if(distance(start.at,nearest(start.at,a,b))>tiny*10)continue;
+    if(Math.abs(tidy(((Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI)%180+180)%180)-start.turn)>tiny)continue;
+    const end=nearest(to,a,b),width=tidy(distance(start.at,end));
+    return width>tiny?{at:[tidy((start.at[0]+end[0])/2),tidy((start.at[1]+end[1])/2)],turn:start.turn,width}:undefined;
+  }
+}
+// One end of an opening follows the hand, the other stays where it is.
+export function widened(shape:Shape,end:0|1,to:At,unit:Unit='m'):Shape{
+  const [ux,uy]=turned([1,0],shape.turn),half=sizeOf(shape,unit)[0]/2,side=end?1:-1,least=metres(.05,unit);
+  const fixed:At=[shape.at![0]-ux*half*side,shape.at![1]-uy*half*side],width=Math.max(least,tidy(((to[0]-fixed[0])*ux+(to[1]-fixed[1])*uy)*side));
+  return {...shape,width,at:[tidy(fixed[0]+ux*width/2*side),tidy(fixed[1]+uy*width/2*side)]};
+}
+export function thickened(shape:Shape,to:At,unit:Unit='m'):Shape{
+  const step=metres(.01,unit);
+  return {...shape,width:Math.max(metres(.05,unit),tidy(Math.round(away(to,flatten(shape.points!))*2/step)*step))};
+}
+
+// What a body is made of. A solid one fills its ground up to the ceiling, a
+// liquid one hangs down from its surface. Anything else is flat.
+export const solids=new Set(['solid','rock','column']);
+export const liquids=new Set(['water','lava','acid','swamp','oil']);
+export const isSolid=(shape:{type:string,look?:string})=>shape.type==='area'&&solids.has(shape.look??'');
+export const isLiquid=(shape:{type:string,look?:string})=>shape.type==='area'&&liquids.has(shape.look??'');
+
 // A door is as deep as the wall it stands in. Only for the eye, never saved.
 export function fitted(shapes:Shape[],unit:Unit='m'):Shape[]{
   const walls=shapes.filter(shape=>shape.type==='wall');

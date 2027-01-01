@@ -7,11 +7,12 @@ To see one from the command line, copy its folder first: `cp -R examples/market 
 
 1. Open **World map**. Places, people and items are grouped by category. Drag a card and its neighbours follow.
 2. Open **Quests** and press **Play** on **The dark lighthouse**. It runs as a conversation: characters speak, you answer. A closed answer says what it needs, and **One answer back** tries another way.
-3. Open **Ash’s skills** and spend points. Locked skills say what they wait for.
-4. Open **Lantern constellation** and press **Builder**. Hover over a far star to see the way and its price, click to take the whole way, then save the build under a name.
-5. Open **The world** and double click **Port Ember**, then **The Last Lamp**. The names above lead back out.
-6. In the tavern open **Section A** and **Facade** below: both are built from the floor plans. Move the counter on the ground floor and look again.
-7. Open **Keeper’s blade** and change its **Blade length** in the panel, then press **Fit to** on the size. The sword follows.
+3. Play **The hound under the pier**. Your life, the hound’s life, the charge and the score stay in sight and change with every answer. **Values** holds where they start, and each answer holds what it costs.
+4. Open **Ash’s skills** and spend points. Locked skills say what they wait for.
+5. Open **Lantern constellation** and press **Builder**. Hover over a far star to see the way and its price, click to take the whole way, then save the build under a name.
+6. Open **The world** and double click **Port Ember**, then **The Last Lamp**. The names above lead back out.
+7. In the tavern open **Section A** and **Facade** below: both are built from the floor plans. Move the counter on the ground floor and look again.
+8. Unfold **Drawings** in the panel on the left. **World** keeps the map with the towns in a folder inside it, **Gear** keeps the sword. Open **Keeper’s blade** and change its **Blade length** in the panel, then press **Fit to** on the size. The sword follows.
 
 ## Market Database: tables and keys
 

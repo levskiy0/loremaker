@@ -8,4 +8,5 @@ description: Dark since the night the Warden took its lens. The first quest ends
 attributes:
   danger: risky
   mood: Silent, smells of oil
+folder: folder-shore
 ---

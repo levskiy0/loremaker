@@ -109,7 +109,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     move(next);
   }
   function select(id?:string,next=view,key=id&&id===selection?position.placementKey:undefined){
-    navigate({selection:id,view:next,folder:next==='Table'&&view==='Table'?position.folder:undefined,
+    // The section stays chosen from one view to the next. In the wiki a link may lead out of it.
+    navigate({selection:id,view:next,folder:next==='Page'||view==='Page'||id&&next==='Wiki'&&view==='Wiki'?undefined:position.folder,
       page:next==='Page'?position.page:undefined,placementKey:key});
     if(!id&&selection)requestAnimationFrame(()=>{
       const nodes=document.querySelectorAll<HTMLElement>('.la-main [data-entity="'+selection+'"]');
@@ -118,7 +119,11 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     });
   }
   // A folder opens as one table of its records.
-  function openFolder(folder?:string){navigate({view:'Table',folder})}
+  function openFolder(folder?:string,selection?:string){navigate({view:'Table',folder,selection})}
+  // The same folder as a page of the wiki. Without one it is the first page.
+  function openSection(folder?:string){navigate({view:'Wiki',folder})}
+  // And as the part of the graph that is shown.
+  function openGraph(folder?:string,selection?:string){navigate({view:'Graph',folder,selection,placementKey:selection&&selection===position.selection?position.placementKey:undefined})}
   function openPage(page:Page,selection?:string){navigate({view:'Page',page,selection})}
   function back(){
     const last=history.at(-1);
@@ -235,6 +240,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     try{
       const last=changes.current.at(-1);
       const {ops,undo}=build?await build():{ops:last!.undo,undo:[]};
+      // What changes nothing is not saved and leaves no step to undo.
+      if(build&&!ops.length)return revision;
       // One changed record cannot invalidate a new entity that is still being
       // filled in. Anything larger waits until that form is saved or closed.
       const single=ops.length===1&&ops[0].op==='put';
@@ -410,5 +417,5 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     void publish();
   }
   return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,'relation:new'+(target?':'+target:''),key),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,asset,hold,undo,undone,canUndo,erase,openFolder,openPage,write};
+    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,asset,hold,undo,undone,canUndo,erase,openFolder,openSection,openGraph,openPage,write};
 }

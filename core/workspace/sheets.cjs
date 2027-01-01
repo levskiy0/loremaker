@@ -86,7 +86,7 @@ function drawings(index, scope, { ref: target }) {
     const { db, grant, project, revision } = context;
     const result = { revision, items: [], path: [] };
     if (!grant.field('drawing')) return result;
-    const rows = db.prepare(`SELECT id, header->>'$.name' AS name, header->>'$.drawing.of.id' AS record, header->>'$.drawing.of.project' AS home
+    const rows = db.prepare(`SELECT id, header->>'$.name' AS name, header->>'$.drawing.of.id' AS record, header->>'$.drawing.of.project' AS home, header->>'$.drawing.component' AS component
       FROM documents WHERE project=? AND kind='sheet' AND header->'$.drawing' IS NOT NULL
       ORDER BY coalesce(header->>'order', 1e300), id LIMIT ${scanLimit}`).all(project);
     const own = new Map(), order = new Map(), { items, path } = result;
@@ -94,7 +94,7 @@ function drawings(index, scope, { ref: target }) {
       const of = row.record !== null && { project: row.home, id: row.record };
       if (!context.document(row.id) || of && !visible(context, of)) continue;
       order.set(row.id, items.length);
-      items.push({ ref: { project, id: row.id }, ...(grant.field('name') && row.name !== null && { name: row.name }), ...(of && { of }) });
+      items.push({ ref: { project, id: row.id }, ...(grant.field('name') && row.name !== null && { name: row.name }), ...(of && { of }), ...(row.component && { component: true }) });
       if (of && row.home === project && !own.has(row.record)) own.set(row.record, row.id);
     }
     // A drawing also refers to the record it belongs to. That is no mark on it.
@@ -111,7 +111,8 @@ function drawings(index, scope, { ref: target }) {
         if (on) return { drawing: on, focus: row.id };
       }
     }
-    const world = items.find(item => !item.of)?.ref.id;
+    // A component is a part of other drawings and never the world.
+    const world = items.find(item => !item.of && !item.component)?.ref.id;
     let current;
     if (!target) current = world;
     else if (target.project === project && order.has(target.id)) current = target.id;
@@ -224,9 +225,11 @@ function sheetPage(index, scope, { cursor: handle, mode, ref: target, limit = 50
       if (!header) return;
       if (mode === 'directory') {
         const item = named(header, row.id);
-        if (standsIn(known, header.folder, 'pages')) item.folder = header.folder;
+        // Earlier versions kept drawings among the boards, so both are right for one.
+        if (standsIn(known, header.folder, 'pages', ...header.view?.mode === 'drawing' ? ['drawings'] : [])) item.folder = header.folder;
         if (grant.field('order') && header.order !== undefined) item.order = header.order;
         if (grant.field('view') && typeof header.view?.mode === 'string') item.mode = header.view.mode;
+        if (grant.field('drawing') && header.drawing?.component) item.component = true;
         return item;
       }
       if (mode === 'containing') {

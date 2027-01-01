@@ -10,8 +10,12 @@
 .la-connect circle{fill:#92a4ff}
 .la-world{position:absolute;left:50%;top:50%;width:0;height:0}
 .la-edges{position:absolute;width:1px;height:1px;overflow:visible;pointer-events:none}
-.la-edges line{opacity:.45;stroke-linecap:round}
-.la-edges [data-active] line{opacity:.95}
+.la-edges line{opacity:.32;stroke-linecap:round}
+.la-edges [data-active] line{opacity:.85}
+.la-edges [data-bundled] line{opacity:calc(.32*var(--apart,1))}
+/* Links between two areas, gathered until a person comes closer. */
+.la-edges [data-bundle]{fill:none;stroke:#8e9ab3;stroke-linecap:round;vector-effect:non-scaling-stroke;opacity:calc(.34*(1 - var(--apart,1)))}
+.la-world[data-hover] [data-bundle]{opacity:calc(.14*(1 - var(--apart,1)))}
 .la-edges [data-muted] line{opacity:.13}
 .la-edges [data-family=containment] line{stroke-dasharray:2 5}
 .la-edges text{text-anchor:middle;dominant-baseline:central;fill:#aab6cb;stroke:var(--lk-workspace);stroke-width:7px;stroke-linejoin:round;paint-order:stroke;
@@ -41,7 +45,10 @@
 .la-world .la-node:hover .la-frame{transform:scale(1.06)}
 .la-world [data-focus]:not(:has(.lv-card))::after{content:"";position:absolute;inset:-6px;border:1.5px solid var(--tint);clip-path:none;border-radius:50%;
   box-shadow:0 0 22px color-mix(in srgb,var(--tint) 22%,transparent);pointer-events:none}
-.la-world [data-focus]:not([data-shape=circle])::after{border-radius:22%;border-color:transparent}
+/* Any other shape glows along its own edge: cut first, then blurred by the parent. */
+.la-world [data-focus]:not([data-shape=circle],[data-dot])::after{content:none}
+.la-world .la-halo{position:absolute;inset:0;z-index:-1;pointer-events:none;filter:drop-shadow(0 0 11px color-mix(in srgb,var(--tint) 45%,transparent))}
+.la-world .la-halo::before{content:"";position:absolute;inset:0;clip-path:var(--cut);background:var(--tint)}
 .la-world [data-dot] .la-frame{clip-path:circle(50%)}
 .la-world [data-dot] .la-frame>*{display:none}
 .la-world .la-caption{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) translateY(46px);overflow:hidden;text-overflow:ellipsis;

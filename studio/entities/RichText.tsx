@@ -10,7 +10,8 @@ import './richtext.css';
 
 const media=(query:string)=>typeof matchMedia!=='undefined'&&matchMedia(query).matches;
 
-type Props={text:string,label:string,placeholder:string,editable:boolean,full?:boolean,start?:boolean,
+// `line` is a sentence or two: words get a format, and Enter finishes it.
+type Props={text:string,label:string,placeholder:string,editable:boolean,full?:boolean,line?:boolean,start?:boolean,
   save:(before:string,next:string)=>Promise<unknown>,fallback:ReactNode,openSource:()=>void};
 // The text is edited where it is read. There is no second look for editing.
 export default function RichText(props:Props){
@@ -22,7 +23,7 @@ export default function RichText(props:Props){
   useEffect(()=>{if(lost&&props.start)props.openSource()},[lost]);
   return lost?<>{props.fallback}</>:<Surface {...props} typed={typed}/>;
 }
-function Surface({text,label,placeholder,editable,full,start,save,typed}:Props & {typed:{current?:string}}){
+function Surface({text,label,placeholder,editable,full,line,start,save,typed}:Props & {typed:{current?:string}}){
   const before=useRef(text),origin=useRef(text),last=useRef(text),wait=useRef<ReturnType<typeof setTimeout>>(undefined);
   const collect=useRef(()=>{});
   // Runs before the staged text is flushed when the record is left.
@@ -32,10 +33,12 @@ function Surface({text,label,placeholder,editable,full,start,save,typed}:Props &
   const staged=useStaged(text,ordering,undefined,1200);
   const [focused,focus]=useState(false);
   const [initial]=useState(()=>({extensions:[...extensions,Placeholder.configure({placeholder})],content:read(text).toJSON()}));
-  const editor=useEditor({...initial,editable,autofocus:start?'end':false,injectCSS:false,shouldRerenderOnTransaction:false,
+  const editor=useEditor({...initial,editable,autofocus:start?'end':false,injectCSS:false,enableInputRules:line?['bold','italic','code','link']:true,shouldRerenderOnTransaction:false,
     editorProps:{attributes:{role:'textbox','aria-multiline':'true','aria-label':label,'aria-readonly':String(!editable)},
       handleKeyDown:(_,event)=>{
-        if(event.key==='Escape'||event.key==='Enter'&&(event.metaKey||event.ctrlKey)){event.preventDefault();event.stopPropagation();(event.target as HTMLElement).blur();return true}
+        // A short text works like a field: Escape takes back what was typed.
+        if(line&&event.key==='Escape'&&!event.isComposing)back.current();
+        if(event.key==='Escape'||event.key==='Enter'&&(line?!event.isComposing:event.metaKey||event.ctrlKey)){event.preventDefault();event.stopPropagation();(event.target as HTMLElement).blur();return true}
         return false;
       }},
     onUpdate:({editor})=>{
@@ -50,7 +53,15 @@ function Surface({text,label,placeholder,editable,full,start,save,typed}:Props &
     },
     // The empty line after a table or code is there from the start.
     onCreate:({editor})=>editor.view.dispatch(editor.state.tr.setMeta('addToHistory',false)),
-    onFocus:()=>focus(true),onBlur:()=>{focus(false);collect.current();void flush.current()}});
+    onFocus:()=>{entered.current=last.current;focus(true)},onBlur:()=>{focus(false);collect.current();void flush.current()}});
+  const entered=useRef(text),back=useRef(()=>{});
+  back.current=()=>{
+    clearTimeout(wait.current);wait.current=undefined;collect.current=()=>{};
+    if(last.current===entered.current)return;
+    editor?.chain().setContent(read(entered.current).toJSON(),{emitUpdate:false}).run();
+    last.current=typed.current=entered.current;
+    staged.change(entered.current);
+  };
   const flush=useRef(staged.flush);
   flush.current=staged.flush;
   function show(next:string){
@@ -64,7 +75,7 @@ function Surface({text,label,placeholder,editable,full,start,save,typed}:Props &
   const box=useRef<HTMLDivElement>(null),[clipped,clip]=useState(false);
   useEffect(()=>{
     const node=box.current;
-    if(full||!node)return;
+    if(full||line||!node)return;
     const watch=new ResizeObserver(()=>clip(node.scrollHeight>node.clientHeight+4));
     watch.observe(node);if(node.firstElementChild)watch.observe(node.firstElementChild);
     return ()=>watch.disconnect();
@@ -80,10 +91,10 @@ function Surface({text,label,placeholder,editable,full,start,save,typed}:Props &
   const place={scrollTarget:scroller,shift:{padding:8},flip:true,hide:true} as const;
   return <>
     {full&&<Contents editor={editor}/>}
-    <div ref={box} className="lrt-text" data-full={full||undefined} data-editable={editable||undefined} data-clipped={!focused&&clipped||undefined}><EditorContent editor={editor}/></div>
+    <div ref={box} className="lrt-text" data-full={full||undefined} data-line={line||undefined} data-editable={editable||undefined} data-clipped={!focused&&clipped||undefined}><EditorContent editor={editor}/></div>
     {editable&&scroller&&<BubbleMenu editor={editor} appendTo={()=>document.body} className="lk-kit lrt-bubble" options={{...place,placement:'top'}}
       shouldShow={({editor,element,view,state})=>(view.hasFocus()||element.contains(document.activeElement))&&editor.isEditable&&
-        (!state.selection.empty&&!!state.doc.textBetween(state.selection.from,state.selection.to)||!!full&&editor.isActive('table'))}><Tools editor={editor} full={full}/></BubbleMenu>}
+        (!state.selection.empty&&!!state.doc.textBetween(state.selection.from,state.selection.to)||!!full&&editor.isActive('table'))}><Tools editor={editor} full={full} line={line}/></BubbleMenu>}
     {editable&&full&&scroller&&<FloatingMenu editor={editor} appendTo={()=>document.body} className="lk-kit lrt-insert" options={{...place,flip:false,...media('(max-width:700px)')?{placement:'right-start',offset:8}:{placement:'left-start',offset:6}}}
       shouldShow={({view,state})=>{const {$anchor,empty}=state.selection;return view.hasFocus()&&view.editable&&empty&&$anchor.depth===1&&$anchor.parent.type.name==='paragraph'&&!$anchor.parent.childCount}}><Insert editor={editor}/></FloatingMenu>}
     {staged.error&&<div role="alert" className="lk-error lrt-error">{staged.error}
@@ -120,7 +131,7 @@ function Insert({editor}:{editor:Editor}){
   </div>;
 }
 
-function Tools({editor,full}:{editor:Editor,full?:boolean}){
+function Tools({editor,full,line}:{editor:Editor,full?:boolean,line?:boolean}){
   const on=useEditorState({editor,selector:({editor})=>({bold:editor.isActive('bold'),italic:editor.isActive('italic'),strike:editor.isActive('strike'),code:editor.isActive('code'),
     h2:editor.isActive('heading',{level:2}),h3:editor.isActive('heading',{level:3}),bullet:editor.isActive('bulletList'),ordered:editor.isActive('orderedList'),tasks:editor.isActive('taskList'),
     quote:editor.isActive('blockquote'),block:editor.isActive('codeBlock'),table:editor.isActive('table'),words:!editor.state.selection.empty,link:editor.isActive('link')})});
@@ -143,17 +154,17 @@ function Tools({editor,full}:{editor:Editor,full?:boolean}){
     {tool('Delete table',Trash2,false,chain=>chain.deleteTable())}</>;
   if(full&&on.table&&!on.words)return <div className="lrt-tools" role="toolbar" aria-label="Table" onMouseDown={event=>event.preventDefault()}>{cells}</div>;
   return <div className="lrt-tools" role="toolbar" aria-label="Formatting" onMouseDown={event=>event.preventDefault()}>
-    {tool('Heading',Heading2,on.h2,chain=>chain.toggleHeading({level:2}))}
+    {!line&&tool('Heading',Heading2,on.h2,chain=>chain.toggleHeading({level:2}))}
     {full&&tool('Subheading',Heading3,on.h3,chain=>chain.toggleHeading({level:3}))}
     {tool('Bold',Bold,on.bold,chain=>chain.toggleBold())}
     {tool('Italic',Italic,on.italic,chain=>chain.toggleItalic())}
     {full&&tool('Strikethrough',Strikethrough,on.strike,chain=>chain.toggleStrike())}
     {tool('Code',Code,on.code,chain=>chain.toggleCode())}
     <Button variant="icon" aria-label="Link" title="Link" aria-pressed={on.link} onClick={()=>setAddress(String(editor.getAttributes('link').href??''))}><Link2 size={15}/></Button>
-    <i/>
-    {tool('Bulleted list',List,on.bullet,chain=>chain.toggleBulletList())}
-    {tool('Numbered list',ListOrdered,on.ordered,chain=>chain.toggleOrderedList())}
-    {tool('Checklist',ListChecks,on.tasks,chain=>chain.toggleTaskList())}
+    {!line&&<><i/>
+      {tool('Bulleted list',List,on.bullet,chain=>chain.toggleBulletList())}
+      {tool('Numbered list',ListOrdered,on.ordered,chain=>chain.toggleOrderedList())}
+      {tool('Checklist',ListChecks,on.tasks,chain=>chain.toggleTaskList())}</>}
     {full&&<>{tool('Quote',Quote,on.quote,chain=>chain.toggleBlockquote())}{tool('Code block',SquareCode,on.block,chain=>chain.toggleCodeBlock())}
       {cells&&<><i/>{cells}</>}</>}
   </div>;

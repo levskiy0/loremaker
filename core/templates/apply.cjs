@@ -179,7 +179,8 @@ function exportTemplate({ id, name, ids }, catalog) {
     const doc = catalog.get(next);
     if (!doc) fail('NOT_FOUND');
     if (!Object.hasOwn(prefixes, doc.kind)) fail('INVALID_TEMPLATE');
-    const { lore, legacy, body, ...header } = scrub(doc, next, omitted);
+    // A folder is a place in this project and means nothing in another one.
+    const { lore, legacy, body, folder, ...header } = scrub(doc, next, omitted);
     selected.set(next, body ? { ...header, body } : header);
     if (selected.size > maxDocuments) fail('TEMPLATE_LIMIT');
     const need = value => {

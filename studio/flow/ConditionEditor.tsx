@@ -1,7 +1,8 @@
 import {useState} from 'react';
-import {Plus,X} from 'lucide-react';
+import {Ellipsis,Plus,X} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
-import {RadioGroup} from '../kit/Inputs';
+import {RadioGroup,NumberInput} from '../kit/Inputs';
+import {Menu} from '../kit/Patterns';
 import {DefinitionPicker,useSchema} from '../schema/controls';
 import {optionKey,optionName} from '../schema/model';
 import type {Ref} from '../host';
@@ -27,21 +28,20 @@ export function ValueInput({label,shape,value,onChange}:{label:string,shape:Shap
   const [text,setText]=useState<string>();
   if(shape.type==='boolean')return <Combobox label={label} value={value===undefined?'':String(value)} options={[{id:'true',name:'Yes'},{id:'false',name:'No'}]} onChange={next=>onChange(next==='true')}/>;
   if(shape.options)return <Combobox label={label} value={String(value??'')} options={shape.options} onChange={onChange}/>;
-  const number=numeric(shape.type);
+  if(numeric(shape.type))return <div className="lw-amount"><NumberInput label={label} mode={shape.type==='integer'?'integer':'decimal'} step="1" placeholder="Value" value={String(value??'')}
+    onChange={next=>onChange(next===''?undefined:shape.type==='decimal'?next:Number(next))}/>{shape.unit&&<span>{shape.unit}</span>}</div>;
   function save(){
     if(text===undefined)return;
-    const next=text.trim().replace(number?',':/$^/,'.');
+    const next=text.trim();
     setText(undefined);
-    if(next===''){onChange(undefined);return}
-    if(!number){onChange(next);return}
-    if(Number.isFinite(Number(next)))onChange(shape.type==='decimal'?next:shape.type==='integer'?Math.round(Number(next)):Number(next));
+    onChange(next===''?undefined:next);
   }
-  return <div className="lk-affixed"><input className="lk-input" aria-label={label} type={shape.type==='date'?'date':'text'} inputMode={number?'decimal':undefined} placeholder="Value"
+  return <div className="lk-affixed"><input className="lk-input" aria-label={label} type={shape.type==='date'?'date':'text'} placeholder="Value"
     value={text??String(value??'')} onChange={event=>setText(event.target.value)} onBlur={save} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>{shape.unit&&<span>{shape.unit}</span>}</div>;
 }
 // One side of a comparison: a value of the process, a field of a record, or a constant.
-export function OperandPicker({label,value,onChange,variables,names,subject,fixed,other}:{
-  label:string,value?:Operand,onChange:(value?:Operand)=>void,variables:Variable[],names:Lookup,subject?:string,fixed?:boolean,other?:Shape
+export function OperandPicker({label,value,onChange,variables,names,subject,fixed,compact,other}:{
+  label:string,value?:Operand,onChange:(value?:Operand)=>void,variables:Variable[],names:Lookup,subject?:string,fixed?:boolean,compact?:boolean,other?:Shape
 }){
   const {project}=useSchema();
   const [asking,ask]=useState<'field'|'completed'|'rank'>();
@@ -55,11 +55,14 @@ export function OperandPicker({label,value,onChange,variables,names,subject,fixe
     else ask(next as 'field');
   }
   const target:Ref|'subject'|undefined=value&&'field' in value?value.field.ref:undefined;
-  return <div className="lw-operand">
-    <Combobox label={label} value={mode} placeholder="Choose what to compare" options={mode==='field'||mode==='completed'||mode==='rank'?options.map(item=>item.id===mode?{...item,name:mode==='field'?names.record((target as Ref).id)??'A record':tell(value,names)+(mode==='completed'?' is completed':', rank')}:item):options} onChange={choose}/>
+  // A plain amount is the usual case, so it needs no line of its own that says so.
+  const plain=compact&&fixed&&(mode==='fixed'||mode==='');
+  return <div className="lw-operand" data-plain={plain||undefined}>
+    {!plain&&<Combobox label={label} value={mode} placeholder="Choose what to compare" options={mode==='field'||mode==='completed'||mode==='rank'?options.map(item=>item.id===mode?{...item,name:mode==='field'?names.record((target as Ref).id)??'A record':tell(value,names)+(mode==='completed'?' is completed':', rank')}:item):options} onChange={choose}/>}
     {target&&<Combobox label={label+' property'} value={(value as {field:{path:string}}).field.path} options={names.fieldsFor(target).map(({field})=>({id:field.key,name:field.name}))} onChange={path=>onChange({field:{ref:target,path}})}/>}
     {fixed&&(mode==='fixed'||mode==='')&&<ValueInput label={label+' value'} shape={other??{}} value={(value as {value?:unknown}|undefined)?.value}
       onChange={next=>onChange(next===undefined?undefined:{value:next,...other?.type&&other.type!=='enum'?{type:other.type}:{},...other?.unit?{unit:other.unit}:{}})}/>}
+    {plain&&<Menu label={label+', take it from'} icon={<Ellipsis size={15}/>} commands={options.slice(1).map(item=>({name:item.name,run:()=>choose(item.id)}))}/>}
     {asking&&<Asking kind={asking} project={project} names={names} close={()=>ask(undefined)} pick={onChange}/>}
   </div>;
 }
@@ -102,7 +105,7 @@ export function ConditionEditor({label,value,onChange,variables,names,subject,em
         <Button variant="icon" aria-label={'Remove '+name.toLowerCase()} title="Remove" onClick={()=>commit(rows.filter((_,i)=>i!==at))}><X size={14}/></Button>
         {row.left&&'completed' in row.left?<Combobox label={name+' value'} value={String((row.right as {value?:unknown}|undefined)?.value??true)} options={[{id:'true',name:'Yes'},{id:'false',name:'Not yet'}]} onChange={next=>put(at,{...row,right:{value:next==='true'}})}/>:
           row.left&&<div className="lw-compare"><Combobox label={name+' comparison'} value={row.op} options={comparisons.filter(item=>item.id==='eq'||ordered(left.type)).map(({id,name})=>({id,name}))} onChange={next=>put(at,{...row,op:next})}/>
-          <OperandPicker fixed label={name+' other side'} value={row.right} other={left} {...{variables,names,subject}} onChange={right=>put(at,{...row,right})}/></div>}
+          <OperandPicker fixed compact label={name+' other side'} value={row.right} other={left} {...{variables,names,subject}} onChange={right=>put(at,{...row,right})}/></div>}
       </div>;
     })}
     <Button onClick={()=>commit([...rows,{op:'eq'} as Compare])}><Plus size={14}/>{rows.length?'Add another':empty}</Button>

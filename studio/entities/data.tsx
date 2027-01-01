@@ -1,6 +1,6 @@
 import {createContext,useContext,useEffect,useRef,useState} from 'react';
 import type {DefinitionKind,Face,Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
-import {useSchema,useNames} from '../schema/controls';
+import {useReadable,useSchema,useNames} from '../schema/controls';
 import {Button} from '../kit/Controls';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Drafts,Entity} from './Drafts';
@@ -17,7 +17,7 @@ export type Workspace={
   layout:Layout,camera:Camera,trail:string[],
   positions:Map<string,Point>,place:(id?:string,point?:Point)=>void,
   back:()=>void,save:()=>void,discard:()=>void,remove:()=>void,search:(query:string)=>void,notice:(text:string)=>void,
-  focus?:string,ask?:number,hold:(token:object,typing:boolean)=>void,undo:()=>void,undone:number,canUndo:boolean,erase:(id:string)=>Promise<void>,folder?:string,openFolder:(id?:string)=>void,page?:Page,openPage:(page:Page,selection?:string)=>void,
+  focus?:string,ask?:number,hold:(token:object,typing:boolean)=>void,undo:()=>void,undone:number,canUndo:boolean,erase:(id:string)=>Promise<void>,folder?:string,openFolder:(id?:string,selection?:string)=>void,openSection:(id?:string)=>void,enter:(id?:string,area?:'lore'|'flow'|'tree')=>void,read:(id:string)=>void,title:string,drawn?:{id:string,of?:string},onDrawn:(drawing?:{id:string,of?:string})=>void,page?:Page,openPage:(page:Page,selection?:string)=>void,
   write:(key:string,build:(base:string)=>Promise<Change>|Change,done?:string)=>Promise<string>,
   update:(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>Promise<unknown>,
   asset:SessionClient['asset'],
@@ -112,14 +112,17 @@ export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?
 // A commit refreshes the project, and for that moment nothing is editable.
 // Keep inline controls open through it. A lasting loss of access closes them.
 export function useSteady(value:boolean,delay=2500){
-  const [steady,set]=useState(value),{refreshing}=useSchema();
+  const [steady,set]=useState(value),{refreshing,readable,editable}=useSchema();
+  // Who chose to only read sees the tools go at once.
+  const reading=!!readable&&!editable;
   useEffect(()=>{
     if(value){set(true);return}
+    if(reading){set(false);return}
     if(refreshing)return;
     const timer=setTimeout(()=>set(false),delay);
     return ()=>clearTimeout(timer);
-  },[value,refreshing,delay]);
-  return value||steady;
+  },[value,refreshing,reading,delay]);
+  return value||steady&&!reading;
 }
 // A saved edit replaces the whole revision. Keep the open page mounted until
 // the same question has a new answer. A refusal or another subject drops it.
@@ -172,29 +175,29 @@ export function More({previous,next,label}:{previous?:()=>void,next?:()=>void,la
   </div>:null;
 }
 export function useFields(owner?:string,ids?:string[],compact=false,seek?:string,source?:string) {
-  const {editable}=useSchema();
+  const readable=useReadable();
   const [ignored,setIgnored]=useState<string>();
   const anchor=seek===ignored?undefined:seek;
-  const page=useWindow(editable&&owner?{type:'editFields',owner,ids,compact,seek:anchor,source} as const:undefined);
+  const page=useWindow(readable&&owner?{type:'editFields',owner,ids,compact,seek:anchor,source} as const:undefined);
   return {...page,previous:page.previous??(page.data?.start&&anchor?()=>setIgnored(anchor):undefined)};
 }
 export function useFaces(ids:string[]){
-  const {editable}=useSchema();
-  const first=useRequest(editable&&ids.length?{type:'faces',ids:ids.slice(0,100)}:undefined);
-  const second=useRequest(editable&&ids.length>100?{type:'faces',ids:ids.slice(100,200)}:undefined);
+  // During a save the answer is only late.
+  const {refreshing}=useSchema(),readable=useReadable()||!!refreshing;
+  const read=useRequest(readable&&ids.length?{type:'faces',ids}:undefined);
   const kept=useRef<{ids:string,items:Face[]}>(undefined);
-  const key=JSON.stringify(ids),items=[...(first?.data?.items??[]),...(second?.data?.items??[])];
+  const key=JSON.stringify(ids),items=read?.data?.items??[];
   // Graph colors and names would blink while a save settles.
   if(items.length)kept.current={ids:key,items};
-  else if(!editable||kept.current?.ids!==key||first&&!passing(first.error))kept.current=undefined;
+  else if(!readable||kept.current?.ids!==key||read&&!passing(read.error))kept.current=undefined;
   return {faces:new Map((kept.current?.items??items).map(item=>[item.ref.id,item])),
-    loading:editable&&(ids.length>0&&(!first||passing(first.error))||ids.length>100&&!second)};
+    loading:readable&&ids.length>0&&(!read||passing(read.error))};
 }
 
 export const recordId=/^(?:cat|ent)-[0-9a-f]{8}-[0-9a-f-]{27}$/;
 // Values can point at records by reference or by a bare ID. People read names.
 export function useLabels(values:unknown[]) {
-  const {project,editable}=useSchema();
+  const {project}=useSchema(),readable=useReadable();
   const target=(value:unknown)=>typeof value==='string'?value:
     value&&typeof value==='object'&&'id' in value&&'project' in value&&value.project===project&&typeof value.id==='string'?value.id:undefined;
   const ids=[...new Set(values.flatMap(value=>{
@@ -202,7 +205,7 @@ export function useLabels(values:unknown[]) {
     return id&&(typeof value!=='string'||recordId.test(id))?[id]:[];
   }))].slice(0,50);
   const categories=useNames('category',ids.filter(id=>id.startsWith('cat-')));
-  const pages=useRequest(editable&&ids.length?{type:'page',ids}:undefined);
+  const pages=useRequest(readable&&ids.length?{type:'page',ids}:undefined);
   const names=new Map(pages?.data?.items.flatMap(item=>item.name?[[item.ref.id,item.name] as const]:[]));
   const qualified=useQualified(pages?.data?.items??[]);
   const items=new Map(pages?.data?.items.map(item=>[item.ref.id,item]));

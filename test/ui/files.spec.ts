@@ -1,4 +1,4 @@
-import {test,expect,savedFile,stored,openRecords} from './session';
+import {test,expect,savedFile,stored,openRecords,openRow} from './session';
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import type {Page} from 'playwright/test';
@@ -15,7 +15,7 @@ const panel=(page:Page)=>page.locator('.li-inspector');
 test('art and a script are added, seen, saved to disk and taken off right in the panel',async({fixture},info)=>{
   const {page,root}=fixture;
   await put(root,[people,mara]);
-  await page.getByRole('treeitem',{name:'Mara'}).click();
+  await openRow(page,'Mara');
   const art=panel(page).getByRole('group',{name:'Art'}),script=panel(page).getByRole('group',{name:'Script'});
   // The button leads straight to the file, without a dialog in between.
   const chooser=page.waitForEvent('filechooser');
@@ -51,7 +51,7 @@ test('art and a script are added, seen, saved to disk and taken off right in the
 });
 test('a wrong picture is explained, and a dropped one lands in its field',async({fixture:{page,root}})=>{
   await put(root,[people,mara]);
-  await page.getByRole('treeitem',{name:'Mara'}).click();
+  await openRow(page,'Mara');
   const art=panel(page).getByRole('group',{name:'Art'});
   await art.getByLabel('File for Art').setInputFiles({name:'notes.png',mimeType:'image/png',buffer:Buffer.from('not a picture')});
   await expect(page.getByRole('status').filter({hasText:'not a PNG'})).toBeVisible();
@@ -66,7 +66,7 @@ test('a wrong picture is explained, and a dropped one lands in its field',async(
 test('a field for art is made in the category without leaving its panel',async({fixture:{page,root}})=>{
   const category=make('category','people',{name:'People',attributes:[]}) as Doc & {id:string};
   await put(root,[category,mara]);
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model',exact:true}).click();
+  await openRow(page,'Data model');
   await page.getByRole('region',{name:'Data model',exact:true}).getByRole('button',{name:/^Category People/}).click();
   const side=page.locator('.la-side');
   await side.getByRole('textbox',{name:'New field'}).fill('Portrait');
@@ -74,7 +74,7 @@ test('a field for art is made in the category without leaving its panel',async({
   await side.getByRole('combobox',{name:'Type of Portrait'}).click();
   await page.getByRole('option',{name:'Image',exact:true}).click();
   await expect.poll(async()=>(await stored(root,category)).attributes).toEqual([{key:'portrait',name:'Portrait',type:'image'}]);
-  await page.getByRole('treeitem',{name:'Mara'}).click();
+  await openRow(page,'Mara');
   await expect(panel(page).getByRole('button',{name:'Add image to Portrait'})).toBeVisible();
 });
 test('a file goes into a table cell at once, and undo still knows the edit before it',async({fixture:{page,root}})=>{

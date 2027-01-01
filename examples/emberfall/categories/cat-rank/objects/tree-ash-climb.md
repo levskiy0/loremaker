@@ -10,7 +10,7 @@ progression:
   maxRank: 1
   cost: 2
 relations:
-  - id: edge-17
+  - id: edge-18
     type: rel-needs
     target:
       project: project-emberfall

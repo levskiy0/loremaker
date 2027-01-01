@@ -1,5 +1,5 @@
 import {describe,expect,test} from 'vitest';
-import {legs,labelsOf,dimensionLine,inside,apply,followed,fitted,onWall,bent,top,away,along,area,bendOf,bounds,boundsOf,convert,copies,cut,flatten,footprints,hit,length,mark,measure,mirrored,moved,path,snap,square,stretch,withPoint,withoutPoint,inserted,type Shape} from '../../studio/drawing/model';
+import {legs,labelsOf,dimensionLine,inside,apply,followed,fitted,onWall,bent,top,away,along,area,bendOf,bounds,boundsOf,convert,copies,cut,flatten,footprints,hit,length,mark,measure,mirrored,moved,path,snap,square,stretch,withPoint,withoutPoint,inserted,spanWall,widened,thickened,type Shape,type Sheet} from '../../studio/drawing/model';
 import {sideView} from '../../studio/drawing/section';
 import {findIssues} from '../../studio/drawing/checks';
 import {inUnit,readExchange,writeExchange} from '../../studio/drawing/exchange';
@@ -615,4 +615,55 @@ test('another unit writes other numbers for the same drawing',()=>{
   expect(next).toEqual({set:{unit:'cm',grid:{step:50,snap:false}},sheets:[{id:'f1',kind:'plan',level:300,base:{asset:{collection:'c',id:'a'},at:[100,200],width:2000,opacity:.5}}],put:[room('hall',0,0,600,400,{sheet:'f1',ref}),item('t',[100,100],[120,60],{count:3,step:150,turn:30})]});
   const back=apply(apply(drawing,next),inUnit(apply(drawing,next),'m'));
   expect(back).toEqual(drawing);
+});
+
+describe('openings of any length',()=>{
+  const walls=[wall('a',[0,0],[6,0]),wall('b',[6,0],[6,8])];
+  test('a pull along a wall makes an opening there, and never leaves that wall',()=>{
+    expect(spanWall(walls,[1,.1],[4,.3],.5)).toEqual({at:[2.5,0],turn:0,width:3});
+    expect(spanWall(walls,[4,.1],[1,2],.5)).toEqual({at:[2.5,0],turn:0,width:3});
+    // Pulled around the corner it ends at the corner.
+    expect(spanWall(walls,[5,0],[6,5],.5)).toEqual({at:[5.5,0],turn:0,width:1});
+    expect(spanWall(walls,[6.1,2],[6.1,7],.5)).toEqual({at:[6,4.5],turn:90,width:5});
+    expect(spanWall(walls,[3,2],[5,2],.5)).toBeUndefined();
+    expect(spanWall(walls,[3,0],[3,0],.5)).toBeUndefined();
+  });
+  test('one end is pulled, the other stays',()=>{
+    const door={id:'d',type:'door',at:[3,0],width:1} as Shape;
+    expect(widened(door,1,[5,1])).toMatchObject({at:[3.75,0],width:2.5});
+    expect(widened(door,0,[1.5,0])).toMatchObject({at:[2.5,0],width:2});
+    const upright={...door,at:[6,4],turn:90} as Shape;
+    expect(widened(upright,1,[9,6])).toMatchObject({at:[6,4.75],width:2.5});
+    // It never turns inside out.
+    expect(widened(door,1,[0,0]).width).toBeCloseTo(.05);
+  });
+  test('the thickness of a wall follows the hand on either side',()=>{
+    expect(thickened(walls[0],[3,.3]).width).toBe(.6);
+    expect(thickened(walls[0],[3,-.1]).width).toBe(.2);
+    expect(thickened(walls[0],[3,0]).width).toBe(.05);
+  });
+});
+
+describe('solid bodies and liquids from the side',()=>{
+  const plan={id:'f',name:'Floor',kind:'plan',level:0,height:4} as Sheet,view={id:'s',name:'Section',kind:'section',line:[[0,0],[20,0]]} as Sheet;
+  const body=(look:string,rest={})=>sideView([{id:'x',type:'area',look,points:[[2,-1],[5,-1],[5,1],[2,1]],...rest} as Shape],view,[plan,view]).map(part=>[part.x,part.y,part.width,part.height,part.cut]);
+  test('a rock reaches the ceiling until it has a height of its own',()=>{
+    expect(body('rock')).toEqual([[2,-4,3,4,true]]);
+    expect(body('solid',{high:1.5,up:1})).toEqual([[2,-2.5,3,1.5,true]]);
+    expect(body('zone')).toEqual([]);
+  });
+  test('a liquid hangs down from its surface',()=>{
+    expect(body('lava',{high:2})).toEqual([[2,0,3,2,true]]);
+    expect(body('water',{high:1,up:1})).toEqual([[2,-1,3,1,true]]);
+    expect(body('water')).toEqual([[2,0,3,.5,true]]);
+    // Nobody sees a pool behind the line.
+    expect(body('water',{points:[[2,-4],[5,-4],[5,-2],[2,-2]]})).toEqual([]);
+  });
+  test('a thing inside a rock is a mistake, beside it or above it is not',()=>{
+    const rock={id:'r',type:'area',look:'rock',name:'Rock',points:[[0,0],[4,0],[4,4],[0,4]],high:2} as Shape,box=(at:number[],rest={})=>({id:'i',type:'item',at,size:[1,1],name:'Box',...rest}) as Shape;
+    const found=(thing:Shape)=>findIssues({unit:'m',sheets:[plan],shapes:[rock,thing]}).map(issue=>issue.text);
+    expect(found(box([2,2]))).toEqual(['Box stands in Rock']);
+    expect(found(box([8,2]))).toEqual([]);
+    expect(found(box([2,2],{up:2}))).toEqual([]);
+  });
 });

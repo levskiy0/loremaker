@@ -1,4 +1,4 @@
-import {test,expect,stored} from './session';
+import {test,expect,stored,openRow} from './session';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
@@ -17,7 +17,7 @@ test('a skill tree is rehearsed without a trace, then learned for real and taken
     skill('sail','Sailing',0,{maxRank:2,cost:1}),skill('storm','Storm watch',1,{maxRank:1,cost:1},[needs('sail',2)]),mara]){
     const path=join(root,pathFor(doc));await mkdir(dirname(path),{recursive:true});await writeFile(path,formatDoc(doc));
   }
-  await page.getByRole('treeitem',{name:'Seamanship'}).click();
+  await openRow(page,'Seamanship');
   const tree=page.getByRole('group',{name:'Whose progress'}),box=(name:RegExp)=>page.getByRole('button',{name}),learn=page.getByRole('group',{name:'Progress',exact:true});
   await tree.getByRole('button',{name:'Show for…'}).click();
   await page.getByRole('dialog').getByText('Mara',{exact:true}).click();
@@ -63,7 +63,7 @@ async function constellation(root:string,places=true){
 
 test('the builder shows the way, takes it whole, keeps builds and writes nothing else',async({fixture:{page,root}})=>{
   const {tree,crown}=await constellation(root);
-  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  await openRow(page,'Night sky');
   await page.getByRole('button',{name:'Builder',exact:true}).click();
   const bar=page.getByRole('group',{name:'Builder'}),star=(name:RegExp)=>page.getByRole('button',{name}),card=page.locator('.lx-card');
   await expect(bar.getByLabel('Points left')).toContainText('4 left');
@@ -109,7 +109,7 @@ test('the builder shows the way, takes it whole, keeps builds and writes nothing
 
 test('a skill gets a picture and a size, and stands where it was put',async({fixture:{page,root}})=>{
   const {tree,crown}=await constellation(root);
-  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  await openRow(page,'Night sky');
   const star=page.getByRole('button',{name:/^Crown,/});
   await star.click();
   const panel=page.getByRole('complementary',{name:'Skill Crown'});
@@ -140,7 +140,7 @@ test('on a phone the builder works by touch and stays inside the screen',async({
   await constellation(root,false);
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Show structure'}).click();
-  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  await openRow(page,'Night sky');
   await page.getByRole('button',{name:'Builder',exact:true}).click();
   await page.getByRole('button',{name:/^Crown,/}).click();
   await expect(page.getByRole('button',{name:/^Crown, complete/})).toBeVisible();

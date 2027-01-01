@@ -107,7 +107,7 @@ function checkHeader(header) {
       fail('INVALID_MODULES', 'Expected a list of stable module keys');
     }
   }
-  if (header.kind === 'project') checkFolders(header.folders);
+  if (header.kind === 'project') { checkFolders(header.folders); checkSections(header.sections); }
   if (header.kind === 'proposal') checkProposal(header);
   if (header.kind === 'sheet') { checkSheet(header); drawing.check(header.drawing); }
   if (header.kind === 'collection') checkCollection(header);
@@ -125,9 +125,18 @@ function checkFolders(folders) {
   if (folders === undefined) return;
   const seen = new Set();
   const valid = item => isObject(item) && isKey(item.id) && !seen.has(item.id) && !!seen.add(item.id) &&
-    typeof item.name === 'string' && ['pages', 'categories', 'records'].includes(item.kind) &&
+    typeof item.name === 'string' && ['pages', 'drawings', 'categories', 'records'].includes(item.kind) &&
     (item.kind === 'records' ? isKey(item.of) : item.of === undefined) && optional(item.parent, isKey);
   if (!Array.isArray(folders) || !folders.every(valid)) fail('INVALID_FOLDERS', 'Expected folders with an ID, a name and a kind');
+}
+
+// The order of the sections in the panel, as a person has arranged them.
+function checkSections(sections) {
+  if (sections === undefined) return;
+  if (!Array.isArray(sections) || sections.length > 200 || new Set(sections).size !== sections.length ||
+      sections.some(key => typeof key !== 'string' || !/^(section|category)\/[a-z0-9][a-z0-9_-]*$/.test(key))) {
+    fail('INVALID_SECTIONS', 'Expected a list of different sections');
+  }
 }
 
 // A plain draft note is allowed. A review envelope must be complete, so a

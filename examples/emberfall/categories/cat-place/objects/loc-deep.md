@@ -8,4 +8,5 @@ description: Ships drift here with their lamps still burning. Reachable once the
 attributes:
   danger: deadly
   mood: No wind, no echo
+folder: folder-sea
 ---

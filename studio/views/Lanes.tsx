@@ -3,6 +3,7 @@ import {ArrowRightLeft,Plus} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {Menu} from '../kit/Patterns';
 import type {Lane} from './scheduleModel';
+import {useSheetDrag} from './TableTools';
 import './schedule.css';
 
 export type Card={id:string,lane:string,name:string,icon?:ReactNode,facts?:string[],note?:ReactNode,tone?:string};
@@ -14,6 +15,7 @@ export function Lanes({lanes,cards,editable,selected,noun='record',onOpen,onMove
   const drag=useRef<{id:string,pointer:number,x:number,y:number,dx:number,dy:number,moved:boolean,frame?:number,at:{x:number,y:number}}>(undefined);
   const [held,hold]=useState<{id:string,over?:string,width:number}>();
   const [adding,setAdding]=useState<string>();
+  useSheetDrag(board);
   const refocus=useRef<string>(undefined),dropped=useRef(false);
   // A card that changed its column is a new element. The focus goes with it.
   useLayoutEffect(()=>{

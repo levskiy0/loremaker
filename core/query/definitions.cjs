@@ -30,7 +30,7 @@ function definitions(index, scope, { cursor, ...query }) {
         WHERE project=? AND kind=? AND id>? ${ids ? 'AND id IN (SELECT value FROM json_each(?))' : ''}
         ORDER BY id LIMIT 1001`)
       .iterate(project, kind, resume.state?.after ?? '', ...ids ? [JSON.stringify(ids)] : []);
-    const known = kind === 'category' ? projectFolders(index, context) : new Map();
+    const known = projectFolders(index, context);
     const items = [];
     let visited = 0, bytes = 0, after, next = null;
     for (const { id, name, parent, role: own, folder } of rows) {
@@ -41,7 +41,7 @@ function definitions(index, scope, { cursor, ...query }) {
         const item = { ref: { project, id }, name };
         if (kind === 'category' && typeof parent === 'string') item.parent = parent;
         if (typeof found === 'string') item.role = found;
-        if (kind === 'category' && standsIn(known, folder, 'categories')) item.folder = folder;
+        if (standsIn(known, folder, 'categories')) item.folder = folder;
         bytes += Buffer.byteLength(JSON.stringify(item));
         if (items.length === limit || (items.length && bytes > 1024 * 1024)) {
           next = resume.next({ after });

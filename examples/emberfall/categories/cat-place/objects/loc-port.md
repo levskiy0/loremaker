@@ -25,4 +25,5 @@ relations:
     weight: 2
     attributes:
       way: By ship only
+folder: folder-shore
 ---

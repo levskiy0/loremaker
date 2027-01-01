@@ -85,9 +85,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
       };
       const {nodes:all}=nodes.current;
       if(!layout.ready||!all.some(node=>layout.points.has(node.key)))return;
-      let view=box(all);
-      const near=all.filter(node=>node.focus||node.near);
-      if(view.scale<.5&&near.length>1)view={...box(near),scale:Math.max(.5,Math.min(.8,box(near).scale))};
+      const view=box(all);
       const scale=Math.max(.3,view.scale);
       return {x:(left-right)/2-view.x*scale,y:(top-bottom)/2-view.y*scale,scale};
     }
@@ -137,7 +135,10 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
 
   // A search or a relation can select a node outside the current frame.
   useEffect(()=>{
-    if(camera.takeKept()||!model.selected||!camera.view.touched)return;
+    if(camera.takeKept()||!model.selected)return;
+    // A choice is no reason to frame the scene anew: the panel takes its column,
+    // the graph keeps its scale and only moves if the chosen node went out of sight.
+    if(!camera.view.touched){if(!layout.ready||!layout.settled)return;camera.set({touched:true})}
     const reach=()=>{
       const p=layout.points.get(model.selected!),el=surface.current;
       if(!p||!el)return;
@@ -205,7 +206,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
     onMenu({node,trigger,x:event.clientX,y:event.clientY,point:node?undefined:toWorld(middle(event))});
   }
   function down(event:PointerEvent<HTMLDivElement>){
-    if((event.target as HTMLElement).closest('.lr-mounted'))return;
+    if((event.target as HTMLElement).closest('.lr-mounted')||!event.currentTarget.contains(event.target as Node))return;
     const at={x:event.clientX,y:event.clientY},touch=event.pointerType==='touch';
     pointers.current.set(event.pointerId,at);
     moved.current=false;

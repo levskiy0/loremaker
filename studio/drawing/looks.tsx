@@ -6,11 +6,11 @@ export type Tool='select'|ShapeType|'view';
 export const looks:Partial<Record<ShapeType,[string,string][]>>={
   place:[['pin','Pin'],['number','Number']],
   line:[['road','Road'],['path','Path'],['rail','Rail'],['river','River'],['edge','Edge'],['thin','Thin line'],['border','Border']],
-  area:[['zone','Zone'],['land','Land'],['water','Water'],['forest','Forest'],['sand','Sand'],['rock','Rock'],['building','Building'],['steel','Steel'],['wood','Wood'],['leather','Leather'],['gold','Gold'],['glass','Glass']],
+  area:[['zone','Zone'],['land','Land'],['water','Water'],['forest','Forest'],['sand','Sand'],['rock','Rock'],['solid','Solid body'],['lava','Lava'],['acid','Acid'],['swamp','Swamp'],['oil','Oil'],['building','Building'],['steel','Steel'],['wood','Wood'],['leather','Leather'],['gold','Gold'],['glass','Glass']],
   room:[['room','Room'],['hall','Hall'],['service','Service'],['open','Open space']],
   wall:[['wall','Wall'],['glass','Glass'],['fence','Fence']],
   door:[['door','Door'],['double','Double door'],['gate','Gate'],['window','Window'],['opening','Opening']],
-  item:[['item','Thing'],['shelf','Shelf'],['table','Table'],['round','Round'],['plant','Plant']],
+  item:[['item','Thing'],['shelf','Shelf'],['table','Table'],['round','Round'],['column','Column'],['plant','Plant']],
   lift:[['stairs','Stairs'],['lift','Lift'],['ramp','Ramp']]
 };
 export const lookOf=(type:ShapeType,look?:string)=>look??looks[type]?.[0][0]??type;
@@ -23,7 +23,7 @@ export const tools:Record<Tool,{name:string,icon:LucideIcon,key?:string,hint?:st
   area:{name:'Area',icon:Hexagon,key:'a',hint:'Drag a rectangle, or click its corners'},
   room:{name:'Room',icon:SquareDashed,key:'r',hint:'Drag a rectangle, or click its corners'},
   wall:{name:'Wall',icon:BrickWall,key:'w',hint:'Click from corner to corner. Enter finishes'},
-  door:{name:'Door or window',icon:DoorOpen,key:'d',hint:'Click on a wall'},
+  door:{name:'Door or window',icon:DoorOpen,key:'d',hint:'Click on a wall, or pull along it as far as it should open'},
   item:{name:'Thing',icon:Boxes,key:'i',hint:'Drag its size, or click to stamp the last one'},
   dimension:{name:'Size',icon:Ruler,key:'m',hint:'Click both ends'},
   text:{name:'Text',icon:Type,key:'t',hint:'Click where it begins'},

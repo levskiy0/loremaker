@@ -1,4 +1,4 @@
-import {cut,distance,flatten,footprints,metres,type At,type Shape,type Sheet,type Unit} from './model';
+import {isLiquid,isSolid,cut,distance,flatten,footprints,metres,type At,type Shape,type Sheet,type Unit} from './model';
 
 // One rectangle of a view from the side. y is the height, upwards is minus.
 export type Part={shape:string,sheet:string,kind:'room'|'wall'|'door'|'item'|'lift'|'area',cut:boolean,x:number,y:number,width:number,height:number,far:number,look?:string,color?:string,name?:string,ref?:Shape['ref']};
@@ -35,16 +35,17 @@ export function sideView(shapes:Shape[],view:Sheet,sheets:Sheet[],unit:Unit='m')
     for(const plan of plans)for(const shape of shapes){
       if(shape.sheet!==undefined&&shape.sheet!==plan.id)continue;
       const kind=shape.type;
-      if(kind!=='room'&&kind!=='wall'&&kind!=='door'&&kind!=='item'&&kind!=='lift'&&!(kind==='area'&&shape.high))continue;
-      const floor=(plan.level??0)+(shape.up??(kind==='door'&&shape.look==='window'?metres(.9,unit):0));
-      const high=shape.high??(kind==='door'?metres(shape.look==='window'?1.2:2.1,unit):kind==='item'?metres(1,unit):plan.height??metres(3,unit));
+      if(kind!=='room'&&kind!=='wall'&&kind!=='door'&&kind!=='item'&&kind!=='lift'&&!(kind==='area'&&(shape.high||isSolid(shape)||isLiquid(shape))))continue;
+      const liquid=isLiquid(shape);
+      const high=shape.high??(liquid?metres(.5,unit):kind==='door'?metres(shape.look==='window'?1.2:2.1,unit):kind==='item'?metres(1,unit):plan.height??metres(3,unit));
+      const floor=(plan.level??0)+(shape.up??(kind==='door'&&shape.look==='window'?metres(.9,unit):0))-(liquid?high:0);
       const part=(x:number,to:number,isCut:boolean,far:number)=>found.push({shape:shape.id,sheet:plan.id,kind,cut:isCut,x:start+x,y:-floor-high,width:to-x,height:high,far,
         ...shape.look&&{look:shape.look},...shape.color&&{color:shape.color},...shape.name&&{name:shape.name},...shape.ref&&{ref:shape.ref}});
       for(const outline of footprints(shape,unit)){
         const met=view.kind==='section'?cut(outline,a,b):[];
         for(const [x,to] of met)part(x,to,true,0);
         // A room is the space between its walls, seen only where it is cut.
-        if(met.length||kind==='room'&&!bare.has(plan.id))continue;
+        if(met.length||liquid||kind==='room'&&!bare.has(plan.id))continue;
         const local=outline.map(([x,y]):At=>[(x-a[0])*ux+(y-a[1])*uy,(x-a[0])*uy-(y-a[1])*ux]);
         const seen=clip(clip(local,1,-edge,depth),0,0,size);
         if(seen.length<3)continue;

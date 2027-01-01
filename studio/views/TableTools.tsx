@@ -99,19 +99,33 @@ export function Grip({table,index,label,width,focusable=true,keep}:{table:RefObj
 export const actionsWidth=84;
 
 const typing=(target:EventTarget|null)=>target instanceof Element&&!!target.closest('input,textarea,[contenteditable]:not([contenteditable=false])');
+// A list inside the sheet that scrolls down by itself, such as a column of cards.
+function column(target:Element,sheet:HTMLElement){
+  for(let node:Element|null=target;node&&node!==sheet;node=node.parentElement)
+    if(node.scrollHeight>node.clientHeight+1&&/auto|scroll/.test(getComputedStyle(node).overflowY))return node;
+  return sheet;
+}
 // The right or the middle button moves the sheet, like on the board. Without
-// movement the right button opens the menu of the row under it.
-export function useSheetDrag(area:RefObject<HTMLElement|null>,menu:(target:Element,at:{x:number,y:number})=>void){
+// movement the right button opens the menu of the row under it, or the common
+// one where the sheet has no menu of its own.
+export function useSheetDrag(area:RefObject<HTMLElement|null>,menu?:(target:Element,at:{x:number,y:number})=>void){
   const open=useRef(menu);open.current=menu;
   useEffect(()=>{
     const node=area.current;
     if(!node)return;
-    let state:{id:number,button:number,x:number,y:number,left:number,top:number,moved:boolean,target:Element}|undefined;
-    let ended=0;
+    let state:{id:number,button:number,x:number,y:number,left:number,top:number,moved:boolean,target:Element,down:Element}|undefined;
+    let ended=0,asking=false;
+    function ask(target:Element,at:{x:number,y:number}){
+      if(open.current)return open.current(target,at);
+      asking=true;
+      target.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:at.x,clientY:at.y}));
+      asking=false;
+    }
     function down(event:PointerEvent){
       if(event.pointerType==='touch'||event.button!==2&&event.button!==1||typing(event.target))return;
       if(event.button===1)event.preventDefault();
-      state={id:event.pointerId,button:event.button,x:event.clientX,y:event.clientY,left:node!.scrollLeft,top:node!.scrollTop,moved:false,target:event.target as Element};
+      const target=event.target as Element,down=column(target,node!);
+      state={id:event.pointerId,button:event.button,x:event.clientX,y:event.clientY,left:node!.scrollLeft,top:down.scrollTop,moved:false,target,down};
       window.addEventListener('pointermove',move);window.addEventListener('pointerup',up);window.addEventListener('pointercancel',stop);
     }
     function move(event:PointerEvent){
@@ -119,7 +133,7 @@ export function useSheetDrag(area:RefObject<HTMLElement|null>,menu:(target:Eleme
       const x=event.clientX-state.x,y=event.clientY-state.y;
       if(!state.moved&&Math.hypot(x,y)<5)return;
       state.moved=true;node!.dataset.dragging='';
-      node!.scrollLeft=state.left-x;node!.scrollTop=state.top-y;
+      node!.scrollLeft=state.left-x;state.down.scrollTop=state.top-y;
     }
     function stop(){
       state=undefined;ended=performance.now();delete node!.dataset.dragging;
@@ -129,15 +143,15 @@ export function useSheetDrag(area:RefObject<HTMLElement|null>,menu:(target:Eleme
       if(!state||event.pointerId!==state.id)return;
       const {moved,button,target}=state;
       stop();
-      if(!moved&&button===2)open.current(target,{x:event.clientX,y:event.clientY});
+      if(!moved&&button===2)ask(target,{x:event.clientX,y:event.clientY});
     }
     // Systems send this event before, after or without the pointer events.
     function context(event:MouseEvent){
-      if(typing(event.target))return;
+      if(asking||typing(event.target))return;
       event.preventDefault();
       if(state||performance.now()-ended<400)return;
       const target=event.target as Element,box=target.getBoundingClientRect();
-      open.current(target,event.clientX||event.clientY?{x:event.clientX,y:event.clientY}:{x:box.left+20,y:box.bottom});
+      ask(target,event.clientX||event.clientY?{x:event.clientX,y:event.clientY}:{x:box.left+20,y:box.bottom});
     }
     node.addEventListener('pointerdown',down);node.addEventListener('contextmenu',context);
     return ()=>{stop();node.removeEventListener('pointerdown',down);node.removeEventListener('contextmenu',context)};

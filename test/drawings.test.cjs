@@ -5,6 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { formatDoc, pathFor, parseDoc } = require('../core/v2/document.cjs');
 const { openSession } = require('../core/session.cjs');
+const { bases } = require('../core/v2/drawing.cjs');
 
 const ref = id => ({ project: 'world', id });
 const doc = (kind, id, data) => ({ lore: 2, kind, id, name: id, body: '', ...data });
@@ -157,4 +158,33 @@ test('a copy has shapes of its own', async t => {
   assert.equal(new Set(['p', 'q', ...copy.drawing.shapes.map(shape => shape.id)]).size, 4);
   assert.deepEqual(copy.drawing.shapes.map(shape => shape.at), [[0, 0], [4, 0]]);
   formatDoc(copy);
+});
+
+test('a component keeps its sides, its copies and pictures, and is never the world', async t => {
+  const sofa = drawing('aaa-sofa', { component: true, unit: 'cm', sheets: [{ id: 'top', kind: 'view', side: 'top' }, { id: 'front', kind: 'view', side: 'front' }] },
+    [{ id: 'seat', type: 'area', sheet: 'top', points: [[0, 0], [200, 0], [200, 90]] }]);
+  const plan = drawing('room', {}, [{ id: 'i', type: 'item', at: [1, 1], size: [2, .9], part: 'aaa-sofa', flip: true, stretch: true },
+    { id: 'p', type: 'picture', at: [0, 0], size: [3, 2], asset: { collection: 'photos', id: 'map' }, opacity: .5 }]);
+  const again = parseDoc('sheets/room.md', Buffer.from(formatDoc(plan)));
+  assert.deepEqual(again.drawing.shapes, plan.drawing.shapes);
+  assert.deepEqual(bases(plan.drawing), [{ collection: 'photos', id: 'map' }]);
+  const { session } = await fixture(t, [sofa, drawing('room', {}, [plan.drawing.shapes[0]])]);
+  const found = await session.query({ type: 'drawings' });
+  assert.equal(found.drawing.id, 'room');
+  assert.deepEqual(found.items.map(item => [item.ref.id, item.component]), [['aaa-sofa', true], ['room', undefined]]);
+  const listed = await session.query({ type: 'sheetPage', mode: 'directory' });
+  assert.deepEqual(listed.items.map(item => [item.ref.id, item.component]), [['aaa-sofa', true], ['room', undefined]]);
+});
+
+test('a broken component or picture is refused with the line it stands on', () => {
+  const bad = (shape, data = {}) => assert.throws(() => formatDoc(drawing('x', data, [shape])), /INVALID_DRAWING|expected/i);
+  const item = { id: 'i', type: 'item', at: [0, 0], size: [1, 1] };
+  bad({ ...item, part: 'Not a key' });
+  bad({ ...item, flip: 'yes' });
+  bad({ id: 'a', type: 'area', points: [[0, 0], [1, 0], [1, 1]], part: 'sofa' });
+  bad({ id: 'p', type: 'picture', at: [0, 0], size: [1, 1] });
+  bad({ id: 'p', type: 'picture', at: [0, 0], size: [1, 0], asset: { collection: 'a', id: 'b' } });
+  bad({ id: 'p', type: 'picture', at: [0, 0], size: [1, 1], asset: { collection: 'a', id: 'b' }, opacity: 2 });
+  bad(item, { component: 'yes' });
+  bad(item, { sheets: [{ id: 'top', kind: 'view', side: 'inside' }] });
 });

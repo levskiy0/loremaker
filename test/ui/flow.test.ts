@@ -1,6 +1,6 @@
 import {expect,test} from 'vitest';
-import {connect,describe as say,disconnect,explainIssue,freeOutcome,keyFrom,summary,type Names,type StepDoc} from '../../studio/flow/model';
-import type {Flow} from '../../studio/pages/types';
+import {connect,describe as say,disconnect,explainIssue,fill,freeOutcome,keyFrom,shownValue,summary,tellChanges,type Names,type StepDoc} from '../../studio/flow/model';
+import type {Flow,FlowStep,ValueChange} from '../../studio/pages/types';
 
 const ref=(id:string)=>({project:'p',id});
 const names:Names={record:id=>({eu:'EU returns',first:'First quest',fence:'Fencing'})[id],field:path=>path==='windowDays'?'Return window':undefined,
@@ -58,4 +58,25 @@ test('explains problems and steps in words',()=>{
   expect(issue('SOMETHING_NEW')).not.toMatch(/[A-Z]_/);
   expect([summary(flow.steps.q,flow,names),summary(flow.steps.i,flow,names),summary(flow.steps.c,flow,names)])
     .toEqual(['Days since delivery ≤ Return window of EU returns','Days since delivery','0 answers']);
+});
+
+test('a line and the diagram read values by their names',()=>{
+  const mood={key:'mood',name:'Mood',type:'enum',options:[{key:'bad',name:'Angry'},'calm']},life={key:'life',name:'Your life',type:'integer'},charge={key:'charge',name:'Charge',type:'decimal',unit:'kJ'},armed={key:'armed',type:'boolean'};
+  const list=[mood,life,charge,armed],now={mood:'bad',life:7,charge:'1.5',armed:false};
+  expect(fill('{Your life}, { your LIFE }, {life}; {Charge}; {mood}; {armed}',list,now)).toBe('7, 7, 7; 1.5 kJ; Angry; No');
+  // What is no value, or is not known yet, stays as it was written.
+  expect(fill('{nobody} {} {life}',list,{})).toBe('{nobody} {} {life}');
+  expect([shownValue(mood,'calm'),shownValue(charge,{value:'2',unit:'MJ'}),shownValue(life,undefined),shownValue(armed,true)]).toEqual(['calm','2 MJ','…','Yes']);
+  const known:Names={...names,variable:key=>list.find(item=>item.key===key),option:(_,value)=>value==='bad'?'Angry':undefined};
+  const changes:ValueChange[]=[{key:'life',op:'subtract',by:{value:3}},{key:'charge',op:'multiply',by:{input:'life'}},{key:'mood',op:'set',by:{value:'bad'}},{key:'life',op:'add',by:{value:1}}];
+  expect(tellChanges(changes,known)).toBe('Your life − 3, Charge × Your life, Mood = Angry, Your life + 1');
+  const flow={inputs:[],variables:list,outputs:[],steps:{}} as unknown as Flow;
+  const step=(rest:object)=>({id:'s',kind:'step',transitions:[],changes,...rest}) as unknown as FlowStep;
+  expect(summary(step({changes:changes.slice(0,1)}),flow,known)).toBe('Your life − 3');
+  expect(summary(step({kind:'end',result:'won',changes:changes.slice(3)}),flow,known)).toBe('Won · Your life + 1');
+  expect(summary(step({changes:undefined}),flow,known)).toBe('');
+  const why=(code:string,detail?:string)=>explainIssue({code,flow:'f',detail},flow);
+  expect(why('INVALID_CHANGE','life')).toContain('“Your life”');
+  expect(why('INVALID_CHANGE')).toBe('Finish how the values change.');
+  expect(why('WRONG_START','charge')).toContain('“Charge”');
 });

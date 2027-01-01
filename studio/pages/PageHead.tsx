@@ -1,36 +1,32 @@
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useState,type ReactNode} from 'react';
 import {Pencil} from 'lucide-react';
 import {Button} from '../kit/Controls';
+import {NameText} from '../kit/NameText';
 import {useSteady} from '../entities/data';
 import {useSchema} from '../schema/controls';
 import {PageIcon,usePageActions} from './data';
 import type {PageKind} from './types';
 
 // The name of a page, edited where it is read, and what can be done here.
-export function PageHead({id,name,mode,kind,floating,before,children}:{before?:ReactNode,id?:string,name:string,mode?:string,kind?:PageKind,floating?:boolean,children?:ReactNode}){
+// `onName` leads to a panel where the name stands with the other settings.
+export function PageHead({id,name,mode,kind,icon,floating,before,onName,children}:{onName?:()=>void,icon?:ReactNode,before?:ReactNode,id?:string,name:string,mode?:string,kind?:PageKind,floating?:boolean,children?:ReactNode}){
   const editable=useSteady(useSchema().editable)&&!!id;
   const {rename}=usePageActions();
-  const [text,setText]=useState<string>();
+  const [typing,type]=useState(false);
   const [early,setEarly]=useState<string>();
-  const input=useRef<HTMLInputElement>(null);
   useEffect(()=>{setEarly(undefined)},[name]);
-  useEffect(()=>{if(text!==undefined)input.current?.select()},[text===undefined]);
-  function save(){
-    const next=text?.trim();
-    setText(undefined);
-    if(!next||next===name||!id)return;
+  function save(next?:string){
+    type(false);
+    if(!next||!id)return;
     setEarly(next);
     void rename(id,next);
   }
   return <header className="lp-head" data-floating={floating||undefined}>
-    <span className="lp-icon"><PageIcon mode={mode} kind={kind} size={16}/></span>{before}
-    {text!==undefined?<input ref={input} className="lp-name" aria-label="Page name" value={text} onChange={event=>setText(event.target.value)} onBlur={save}
-      onKeyDown={event=>{
-        if(event.nativeEvent.isComposing)return;
-        if(event.key==='Enter')event.currentTarget.blur();
-        if(event.key==='Escape'){event.stopPropagation();setText(undefined)}
-      }}/>:<h1>{editable?<button type="button" className="lp-name" title="Rename page" onClick={()=>setText(early??name)}>{early??name}</button>:<span className="lp-name">{name}</span>}</h1>}
-    {editable&&text===undefined&&<Button variant="icon" aria-label="Rename page" title="Rename page" onClick={()=>setText(early??name)}><Pencil size={13}/></Button>}
+    <span className="lp-icon">{icon??<PageIcon mode={mode} kind={kind} size={16}/>}</span>{before}
+    <h1>{typing?<NameText label="Page name" className="lp-name" value={early??name} done={save}/>:
+      editable?<button type="button" className="lp-name" title={onName?'Name and settings':'Rename page'} onClick={onName??(()=>type(true))}>{early??name}</button>:<span className="lp-name">{name}</span>}</h1>
+    {/* A bar over a canvas is too tight for a pencil: there the name itself is the button. */}
+    {editable&&!floating&&<Button variant="icon" aria-label="Rename page" title="Rename page" disabled={typing} onClick={()=>type(true)}><Pencil size={13}/></Button>}
     {children&&<div className="lp-tools">{children}</div>}
   </header>;
 }

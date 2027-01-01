@@ -10,6 +10,8 @@ import {Reading} from './Reading';
 import {Cap,Presentation} from './Presentation';
 import {Fields,Reference,Relations} from './Fields';
 import {Glyph,PicturePicker} from './Picture';
+import {usePanel} from './panels';
+import {PanelBack} from './SidePanel';
 import {entity,modified,hasPendingNumber,type Draft,type Entity} from './Drafts';
 import {More,useFaces,useFields,useWorkspace} from './data';
 
@@ -99,7 +101,7 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
 }
 
 export function Inspector({refId,full=false}:{refId:string,client:SessionClient,full?:boolean}){
-  const {drafts}=useWorkspace();
+  const {drafts,onSelect}=useWorkspace();
   const {project,editable}=useSchema();
   const draft=editable?drafts.read({project,id:refId}):undefined;
   // The returned article loads asynchronously. Only restore the same entity
@@ -117,8 +119,9 @@ export function Inspector({refId,full=false}:{refId:string,client:SessionClient,
     if(document.activeElement===document.body)button.focus({preventScroll:true});
   },[key]);
   const content=draft?<Editor draft={draft} full={full}/>:<Presentation refId={refId} full={full} editRef={restore}/>;
-  const frame=useRef<HTMLElement>(null),size=useWidth('inspector');
+  const frame=useRef<HTMLElement>(null),size=useWidth('inspector'),{hidden,back,closeAll}=usePanel(frame,()=>onSelect(),!full);
   return full?<article className="li-inspector la-wiki" key={refId}>{content}</article>:
-    <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId} ref={frame} style={size.style}>
-      <Resizer target={frame} {...size}/>{content}</aside>;
+    <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId} ref={frame} style={size.style} hidden={hidden}
+      onClick={back&&(event=>{if((event.target as Element).closest('[aria-label="Close inspector"]'))closeAll()})}>
+      <Resizer target={frame} {...size}/><PanelBack back={back}/>{content}</aside>;
 }

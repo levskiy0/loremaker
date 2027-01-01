@@ -66,9 +66,11 @@ export function Board({id}:{id:string}){
   const placements=sheet.placements.map(item=>({...item,...early.get(item.id)}));
   const center=():Point=>{const {x,y,scale}=camera.view;return {x:-x/scale,y:-y/scale}};
   const local=placements.filter(item=>item.ref.project===project).map(item=>item.ref.id);
-  function add(ids:string[],at=center()){
+  function add(wanted:string[],at=center()){
     void edit(doc=>{
-      const old=doc.placements as Placement[]??[];
+      // A record stands on a board once. The saved board decides, the one on screen may be older.
+      const old=doc.placements as Placement[]??[],ids=wanted.filter(id=>!old.some(item=>item.ref.project===project&&item.ref.id===id));
+      if(!ids.length){notice('It is on this board already.');return doc}
       const spots=freeSpots(old.map((item,i)=>({x:item.x??i*190,y:item.y??0})),ids.length,at);
       return {...doc,placements:[...old,...ids.map((entity,i)=>({id:newId('at'),ref:{project,id:entity},...spots[i]}))]};
     });

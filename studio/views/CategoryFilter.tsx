@@ -1,7 +1,7 @@
 import {useState} from 'react';
 import {ChevronDown,ChevronRight,Link2,Search} from 'lucide-react';
 import {Button} from '../kit/Controls';
-import {Checkbox,Switch} from '../kit/Inputs';
+import {Checkbox} from '../kit/Inputs';
 import {useSchema} from '../schema/controls';
 import {folderTree,inside,totalOf,type Folder} from '../schema/tree';
 import {useKept,useRequest} from '../entities/data';
@@ -75,6 +75,5 @@ export function CategoryFilter({items,names,filter,colorOf,change,onSelect}:{
     <header><strong>Categories</strong>{filtered(filter)&&<Button onClick={()=>change(everything)}>Show all</Button>}</header>
     <label className="lf-find"><Search size={15}/><input type="search" aria-label="Search categories and records" placeholder="Search" value={text} onChange={event=>setText(event.target.value)}/></label>
     {rows.length?<ul className="lf-tree" aria-label="Categories on the board">{rows}</ul>:<p role="status">Nothing on the board matches “{text.trim()}”.</p>}
-    {filter.rest!=='all'&&<Switch label="With linked records of other categories" checked={filter.rest==='linked'} onChange={on=>change({...filter,rest:on?'linked':'off'})}/>}
   </div>;
 }

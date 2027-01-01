@@ -8,17 +8,22 @@ async function open(page:Page,category?:string){
   await expect(region(page).getByRole('heading',{name:'Knowledge base',level:1})).toBeVisible();
   if(category)await region(page).getByRole('navigation',{name:'Categories'}).getByRole('button',{name:new RegExp('^'+category)}).click();
 }
-const width=async(page:Page,label:string)=>(await region(page).getByRole('columnheader',{name:label}).first().boundingBox())!.width;
+const width=async(page:Page,label:string)=>{
+  const head=region(page).getByRole('columnheader',{name:label}).first();
+  await expect(head).toBeVisible();
+  return (await head.boundingBox())!.width;
+};
 
-test('the table is a view of its own, without the structure panel',async({example})=>{
+test('the table keeps the structure beside it, and the panel stays away once it is hidden',async({example})=>{
   const {page}=await example('ferry');
   const side=page.getByRole('navigation',{name:'Project structure'});
   await expect(side).toBeVisible();
   await open(page);
+  await expect(side).toBeVisible();
+  await side.getByRole('button',{name:'Hide structure'}).click();
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph',exact:true}).click();
   await expect(side).toHaveCount(0);
   await page.getByRole('button',{name:'Show structure'}).click();
-  await expect(side).toBeVisible();
-  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph',exact:true}).click();
   await expect(side).toBeVisible();
 });
 

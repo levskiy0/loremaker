@@ -6,6 +6,7 @@ import {
 import { projectsPage, type HomeAdapter, type Project, type Section, type Starter, type View } from './library';
 import { Preview } from './Previews';
 import { CoverDialog, useCovers } from './CoverDialog';
+import { useBackdrop } from '../kit/Overlays';
 
 const sections = { Home:House, Starred:Star, Browse:Folders, Search };
 const viewKey = 'lore.home.view';
@@ -32,7 +33,8 @@ function NameDialog({starter, busy, error, onSubmit, close,localFolders}:{
     input.current?.focus();
     return ()=>node.close();
   },[]);
-  return <dialog className="lh-name" ref={dialog} aria-labelledby="lh-new-title"
+  const backdrop=useBackdrop(()=>{if(!busy)close()});
+  return <dialog className="lh-name" ref={dialog} {...backdrop.props} aria-labelledby="lh-new-title"
     onCancel={event=>{event.preventDefault(); if (!busy) close();}}>
     <form onSubmit={event=>{event.preventDefault(); if (name.trim()&&!busy) onSubmit(name.trim(),chooseFolder,samples);}}>
       <header>
@@ -59,6 +61,7 @@ function NameDialog({starter, busy, error, onSubmit, close,localFolders}:{
         <button className="lh-action lh-primary" disabled={!name.trim()||busy}>{busy?'Creating…':'Create project'}</button>
       </footer>
     </form>
+    {backdrop.question}
   </dialog>;
 }
 

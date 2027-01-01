@@ -21,6 +21,7 @@
 .ls-schema .lk-button.ls-expand{width:100%;justify-content:space-between;text-align:left;padding:9px 5px;color:var(--lk-text)}
 .ls-schema .ls-definition .ls-expand{flex:1}
 .ls-schema .ls-expand svg{color:var(--lk-muted)}
+.ls-schema .ls-expand>span:has(>svg){display:flex;align-items:center;gap:9px}
 .ls-schema .ls-warnings h3{color:#f3c48a}
 .ls-schema .lk-error li{color:var(--lk-error)}
 .ls-schema .lk-pages{margin:8px 0}

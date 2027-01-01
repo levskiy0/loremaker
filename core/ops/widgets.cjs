@@ -119,7 +119,7 @@ function widgetData(index, scope, input, { cursor, limit = 50 } = {}) {
     if (def.predicate) clauses.push(def.predicate);
     if (def.kind === 'approvals') clauses.push({ op: 'in', field: def.field, values: def.pending });
     const filter = { op: 'all', clauses };
-    const scan = projection(context);
+    const scan = projection(index, context);
     const expressions = [scan.predicate(filter)];
     if (def.binding.cohort) expressions.push(scan.selection(resolveCohort(index, context, def.binding.cohort)));
     const stored = keys.filter(key => fields.get(key).builtin || type(key) !== 'reference');

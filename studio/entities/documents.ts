@@ -54,3 +54,7 @@ export function free(names:string[],name:string):string{
   for(let n=2;taken.has(next.toLowerCase());n++)next=name+' '+n;
   return next;
 }
+
+// A description as plain words, for a card that is a button itself.
+export const wordsOf=(text:string)=>text.replace(/!?\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/(\*\*|__)(?=\S)(.+?)(?<=\S)\1/g,'$2')
+  .replace(/(?<![\w*])([*_])(?=\S)([^*_]+?)(?<=\S)\1(?![\w*])/g,'$2').replace(/`([^`]+)`/g,'$1').replace(/\\([\\`*_[\]])/g,'$1');

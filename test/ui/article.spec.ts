@@ -109,7 +109,7 @@ test('a text keeps its place when the editor takes over from the plain one',asyn
       const seen:Record<string,string[]>={};
       (window as any).places=()=>seen;
       const look=()=>{
-        for(const node of document.querySelectorAll('.ld-reading,.lrt-text')){
+        for(const node of document.querySelectorAll('.ld-reading,.lrt-text:not([data-line])')){
           const first=node.querySelector('p')?.getBoundingClientRect(),all=node.getBoundingClientRect();
           const next=(node.closest('.li-section')??node).nextElementSibling?.getBoundingClientRect();
           if(!first||!all.height)continue;
@@ -123,7 +123,7 @@ test('a text keeps its place when the editor takes over from the plain one',asyn
       look();
     });
     await visit(page,'Ключ отлива',view);
-    await expect(page.locator('.lrt-text').first()).toBeVisible();
+    await expect(page.locator('.lrt-text:not([data-line])').first()).toBeVisible();
     await page.waitForTimeout(500);
     const places=await page.evaluate(()=>(window as any).places() as Record<string,string[]>);
     for(const [name,list] of Object.entries(places))expect(new Set(list.map(row=>row.split(' ')[1])).size,name+' '+list.join(' | ')).toBe(1);
@@ -135,11 +135,14 @@ test('a record opens with a short description, and longer texts are there only w
   const read=async()=>await stored(root,{kind:'entity',id:'port',category:'places'} as {id:string}) as Doc;
   await expect(description(page)).toBeVisible();
   await expect(page.getByRole('region',{name:'Article'})).toHaveCount(0);
-  const box=(await description(page).boundingBox())!;
+  // The plain field carries its own padding, the editor stands inside of one. Words are compared, not frames.
+  const words=()=>description(page).evaluate(node=>{const box=node.getBoundingClientRect(),style=getComputedStyle(node),side=(name:string)=>parseFloat(style.getPropertyValue('padding-'+name));
+    return {x:box.x+side('left'),y:box.y+side('top'),width:box.width-side('left')-side('right'),height:box.height-side('top')-side('bottom'),font:style.fontSize+' '+style.lineHeight}});
+  const box=await words();
   await description(page).click();
   await page.keyboard.type('A quiet harbour');
   // The caret, the first letters and saving move nothing.
-  expect((await description(page).boundingBox())!).toEqual(box);
+  expect(await words()).toEqual(box);
   await page.keyboard.press('Enter');
   await expect.poll(async()=>(await read()).description).toBe('A quiet harbour');
   expect(await saved()).toBe('');
@@ -189,11 +192,11 @@ test('any number of articles are added to a record, named, written, moved and de
   await expect(wiki.getByRole('textbox',{name:'Article 2',exact:true})).toBeFocused();
   await page.keyboard.press('Escape');
   expect(await titles()).toEqual(['Article','Tides','Article 2']);
-  const act=async(name:string,item:string)=>{await wiki.getByRole('button',{name:'Actions for '+name}).click();await page.getByRole('menuitem',{name:item}).click()};
+  const act=async(name:string,item:string)=>{await wiki.getByRole('button',{name:'Actions for '+name}).click();await page.getByRole('menuitem',{name:item}).click();await expect(page.getByRole('menu')).toHaveCount(0)};
   await act('Article 2','Move up');
   await expect.poll(titles).toEqual(['Article','Article 2','Tides']);
   // A taken name gets a number, so two articles are never mixed up.
-  await act('Article 2','Rename');await page.keyboard.type('tides');await page.keyboard.press('Enter');
+  await act('Article 2','Rename');await expect(page.getByRole('textbox',{name:'Article name'})).toBeFocused();await page.keyboard.type('tides');await page.keyboard.press('Enter');
   await expect.poll(titles).toEqual(['Article','tides 2','Tides']);
   await act('tides 2','Delete');
   await expect.poll(titles).toEqual(['Article','Tides']);
@@ -263,4 +266,24 @@ test('an article keeps its height when it becomes editable and is clicked',async
   await page.keyboard.press('ArrowLeft');
   expect(await height()).toBe(before);
   await expect(tiptap.locator('>:last-child')).toHaveJSProperty('tagName','UL');
+});
+
+test('words of a description take a format where they stand, and cards show them plain',async({fixture})=>{
+  const {page,root}=fixture;await setup(fixture,'Quiet port');
+  const kept=async()=>(await stored(root,{id:'port',kind:'entity',category:'places'} as never)).description as string;
+  await description(page).click();
+  await page.keyboard.type('A quiet harbour');
+  await page.keyboard.press('Enter');
+  await expect.poll(kept).toBe('A quiet harbour');
+  await description(page).getByText('A quiet harbour').dblclick({position:{x:24,y:10}});
+  const bar=page.getByRole('toolbar',{name:'Formatting'});
+  await expect(bar.getByRole('button')).toHaveCount(4);
+  await bar.getByRole('button',{name:'Bold'}).click();
+  await page.keyboard.press('Enter');
+  await expect.poll(kept).toBe('A **quiet** harbour');
+  await expect(description(page).locator('strong')).toHaveText('quiet');
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Wiki'}).click();
+  await expect(description(page).locator('strong')).toHaveText('quiet');
+  await page.getByRole('navigation',{name:'Breadcrumb'}).getByRole('button',{name:'Places'}).click();
+  await expect(page.getByRole('button',{name:/^Port/}).last()).toContainText('A quiet harbour');
 });

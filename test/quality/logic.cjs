@@ -15,7 +15,8 @@ const vitest = (...files) => ['node', ['node_modules/vitest/vitest.mjs', 'run', 
 // the suite reaches now, less a small margin. Raise it, never lower it.
 const targets = [
   { file: 'core/scenarios/conditions.cjs', run: node('domain-conditions'), floor: 85 },
-  { file: 'core/scenarios/run.cjs', run: node('domain-execution', 'domain-progression'), floor: 80 },
+  { file: 'core/scenarios/changes.cjs', run: node('domain-values'), floor: 85 },
+  { file: 'core/scenarios/run.cjs', run: node('domain-execution', 'domain-values', 'domain-progression'), floor: 80 },
   { file: 'core/progression/tree.cjs', run: node('domain-progression'), floor: 70 },
   { file: 'core/templates/apply.cjs', run: node('domain-template'), floor: 75 },
   { file: 'core/ops/widgets.cjs', run: node('ops-widgets'), floor: 70 },

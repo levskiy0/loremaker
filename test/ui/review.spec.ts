@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {test,expect,openRow} from './session';
 import type {Page} from 'playwright/test';
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
@@ -14,13 +14,13 @@ async function read(root:string,kind:string){
   const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md'));
   return (await Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))))).filter((doc:Doc)=>doc.kind===kind) as Doc[];
 }
-const sidebar=(page:Page)=>page.getByRole('region',{name:'Pages'});
+const sidebar=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
 const tasks=(page:Page)=>page.getByRole('list',{name:'Tasks'});
 const task=(page:Page,name:string)=>tasks(page).getByRole('listitem').filter({has:page.getByRole('button',{name:new RegExp('^'+name)})});
 
 test('a plan is made from a list of tasks and says what can start and why the rest waits',async({fixture:{page,root}})=>{
   await write(root,make('category','rooms',{name:'Rooms'}),make('entity','hall',{name:'Hall',category:'rooms'}));
-  await sidebar(page).getByRole('button',{name:'New page'}).click();
+  await sidebar(page).getByRole('button',{name:'Add to project'}).click();
   await page.getByRole('menuitem',{name:'Plan',exact:true}).click();
   await expect(page.getByRole('heading',{name:'New plan',level:1})).toBeVisible();
   await page.getByRole('button',{name:'Add task'}).click();
@@ -64,7 +64,7 @@ test('a plan is made from a list of tasks and says what can start and why the re
 test('a circle of tasks is found, and deleting a task frees the ones that waited for it',async({fixture:{page,root}})=>{
   const item=(id:string,title:string,requires:unknown[]=[])=>({id,title,owner:'Dana',status:'todo',requires});
   await write(root,make('plan','move',{name:'Move',tasks:[item('a','Pack',['b']),item('b','Order van',['a']),item('c','Unpack',['a','gone'])]}));
-  await sidebar(page).getByRole('button',{name:'Move',exact:true}).click();
+  await openRow(page,'Move');
   await expect(task(page,'Pack')).toContainText('Waits for itself');
   await expect(task(page,'Unpack')).toContainText('A task it needs was deleted');
   await page.getByRole('button',{name:'Order of work'}).click();
@@ -91,7 +91,7 @@ test('a suggestion changes nothing until it is approved, and an edit made meanwh
   await write(root,make('category','rules',{name:'Rules',attributes:[{key:'limit',name:'Limit',type:'integer'}]}),rule(50000));
   await expect(page.getByRole('treeitem',{name:/Rules/})).toBeVisible();
   await suggest(root,cacheDir,70000);
-  await sidebar(page).getByRole('button',{name:/Suggestions/}).click();
+  await sidebar(page).getByRole('treeitem',{name:/Suggestions/}).click();
   await page.getByRole('button',{name:/Raise the approval limit/}).click();
   const review=page.getByRole('article',{name:'Raise the approval limit.'});
   const change=review.getByRole('region',{name:'Changed Approval rule'});
@@ -120,7 +120,7 @@ test('plans and suggestions fit a phone',async({fixture:{page,root,cacheDir}})=>
     make('plan','move',{name:'Move',tasks:[{id:'a',title:'A rather long title of a task that has to wrap',owner:'Dana',status:'todo',due:'2030-01-01'}]}));
   await expect(page.getByRole('treeitem',{name:/Rules/})).toBeVisible();
   await suggest(root,cacheDir,70000);
-  await sidebar(page).getByRole('button',{name:'Move',exact:true}).click();
+  await openRow(page,'Move');
   await page.setViewportSize({width:390,height:844});
   const wide=()=>page.evaluate(()=>[...document.querySelectorAll('.lp-page *')].filter(node=>node.getBoundingClientRect().right>391&&!node.closest('.lk-segmented,[role=radiogroup]')).map(node=>node.className).slice(0,3));
   await expect(task(page,'A rather')).toBeVisible();
@@ -131,9 +131,13 @@ test('plans and suggestions fit a phone',async({fixture:{page,root,cacheDir}})=>
 test('the board of a long plan holds every task, not the first hundred',async({fixture:{page,root}})=>{
   const tasks=Array.from({length:130},(_,i)=>({id:'t'+i,title:'Task '+i,status:i%2?'todo':'done'}));
   await write(root,make('plan','long',{name:'Long plan',tasks}));
-  await sidebar(page).getByRole('button',{name:'Long plan',exact:true}).click();
+  await openRow(page,'Long plan');
   await expect(page.getByRole('img',{name:'65 of 130 done'})).toBeVisible();
-  await page.getByRole('button',{name:'Board',exact:true}).click();
+  await page.getByRole('button',{name:'Kanban',exact:true}).click();
   await expect(page.getByRole('button',{name:/^Task 129\b/})).toHaveCount(1);
   await expect(page.getByRole('button',{name:/^Task \d+/})).toHaveCount(130);
+  // The plan opens the way it was left.
+  await openRow(page,'Overview');
+  await openRow(page,'Long plan');
+  await expect(page.getByRole('button',{name:'Kanban',exact:true})).toHaveAttribute('aria-pressed','true');
 });

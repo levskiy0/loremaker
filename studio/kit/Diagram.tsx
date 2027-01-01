@@ -148,6 +148,8 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
   const pointers=useRef(new Map<number,Spot>()),grab=useRef<Grab>(undefined),dragged=useRef(false);
   function down(event:PointerEvent<HTMLDivElement>){
     const at=middle(event),target=event.target as Element;
+    // A menu opened from a node stands elsewhere in the page, yet its presses arrive here too.
+    if(!surface.current!.contains(target))return;
     dragged.current=pointers.current.size>0;
     pointers.current.set(event.pointerId,at);
     if(pointers.current.size>1){

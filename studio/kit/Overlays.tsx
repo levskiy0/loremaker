@@ -1,4 +1,4 @@
-import { createContext, useContext, useLayoutEffect, useRef, type ReactNode, type SubmitEventHandler } from 'react';
+import { createContext, useContext, useLayoutEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode, type SubmitEventHandler } from 'react';
 import { createRoot } from 'react-dom/client';
 import { flushSync } from 'react-dom';
 import { ArrowLeft, X, type LucideIcon } from 'lucide-react';
@@ -6,6 +6,8 @@ import { Button } from './Controls';
 export { Menu, TooltipButton, Toast, type Command } from './Patterns';
 
 export type DrawerProps = {
+  // Asks by itself before typed words are dropped.
+  asks?:boolean,
   dirty?:boolean,
   title:string, icon:LucideIcon, onClose:()=>void, onBack?:()=>void, onSubmit?:SubmitEventHandler<HTMLFormElement>,
   action?:string, error?:ReactNode, disabled?:boolean, children:ReactNode
@@ -17,7 +19,7 @@ export function Drawer(props:DrawerProps | (Omit<DrawerProps,'onClose'> & OpenPr
   if (!('open' in props)) return <DrawerForm {...props}/>;
   if (!props.open) return null;
   const close = ()=>props.onOpenChange(false);
-  return <Modal label={props.title} sheet onClose={props.onBack ?? close}>
+  return <Modal label={props.title} sheet asks={props.asks} onClose={props.onBack ?? close} onLeave={close}>
     <DrawerForm {...props} onClose={close}/>
   </Modal>;
 }
@@ -88,11 +90,36 @@ export function ModalStack({paused,children}:{paused:boolean,children:ReactNode}
   return <Stack.Provider value={stack}>{children}</Stack.Provider>;
 }
 
+// A click on the darkened page closes the window over it. Words that were typed
+// there are not dropped by it: the person is asked first. A search is no loss.
+const typed='input:not([type=search],[type=checkbox],[type=radio],[role=combobox]),textarea,[contenteditable=true]';
+const wordsOf=(node:Element)=>'value' in node?String(node.value):node.textContent??'';
+export function useBackdrop(onLeave:()=>void,asks=false){
+  const began=useRef(false),first=useRef(new Map<Element,string>()),[question,ask]=useState(false);
+  const beside=(event:MouseEvent<HTMLDialogElement>)=>{
+    const {left,right,top,bottom}=event.currentTarget.getBoundingClientRect(),{clientX:x,clientY:y}=event;
+    return event.target===event.currentTarget&&(x<left||x>=right||y<top||y>=bottom);
+  };
+  return {
+    props:{
+      onFocus:(event:FocusEvent<HTMLDialogElement>)=>{const node=event.target as Element;if(node.matches(typed)&&!first.current.has(node))first.current.set(node,wordsOf(node))},
+      // A menu that is open in the window is closed by the first click, the window by the next.
+      onPointerDown:(event:PointerEvent<HTMLDialogElement>)=>{began.current=!event.button&&beside(event)&&!document.querySelector('[data-radix-popper-content-wrapper]')},
+      onClick:(event:MouseEvent<HTMLDialogElement>)=>{
+        if(!began.current||!beside(event))return;
+        began.current=false;event.stopPropagation();
+        if(!asks&&[...first.current].some(([node,words])=>node.isConnected&&wordsOf(node)!==words))ask(true);else onLeave();
+      }
+    },
+    question:question&&<Confirmation title="Discard changes?" action="Discard" onCancel={()=>ask(false)} onConfirm={onLeave}><p>What you typed here will be lost.</p></Confirmation>
+  };
+}
+
 // Mount inside the caller's React tree when no editor host owns the dialog.
-export function Modal({label,sheet,onClose,children}:{
-  label:string, sheet?:boolean, onClose:()=>void, children:ReactNode
+export function Modal({label,sheet,asks,onClose,onLeave=onClose,children}:{
+  label:string, sheet?:boolean, asks?:boolean, onClose:()=>void, onLeave?:()=>void, children:ReactNode
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
+  const ref = useRef<HTMLDialogElement>(null),backdrop=useBackdrop(onLeave,asks);
   const stack=useContext(Stack);
   useLayoutEffect(()=>{
     const dialog = ref.current!;
@@ -111,7 +138,7 @@ export function Modal({label,sheet,onClose,children}:{
       }
     };
   },[stack]);
-  return <dialog aria-label={label} ref={ref} className={sheet?'lk-sheet':'lk-kit lk-modal'}
+  return <dialog aria-label={label} ref={ref} className={sheet?'lk-sheet':'lk-kit lk-modal'} {...backdrop.props}
     onKeyDown={event=>{
       // Nested Radix popovers consume Escape before it reaches their owner.
       if (event.key!=='Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
@@ -124,7 +151,7 @@ export function Modal({label,sheet,onClose,children}:{
       event.preventDefault();
       event.stopPropagation();
       onClose();
-    }}>{children}</dialog>;
+    }}>{children}{backdrop.question}</dialog>;
 }
 
 type OpenProps = {open:boolean, onOpenChange:(open:boolean)=>void};

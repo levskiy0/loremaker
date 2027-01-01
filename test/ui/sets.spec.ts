@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {test,expect,openRow,shown} from './session';
 import type {Page} from 'playwright/test';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -11,7 +11,7 @@ async function open(page:Page){
   await page.getByRole('option',{name:'Add a ready set'}).click();
   return page.getByRole('dialog',{name:'Ready sets'});
 }
-const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
+const pages=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
 
 test('a company joins a game, works at once and leaves with one undo',async({example})=>{
   const {page,root,markdownFiles}=await example('emberfall');
@@ -26,10 +26,11 @@ test('a company joins a game, works at once and leaves with one undo',async({exa
   dialog=await open(page);
   await dialog.getByRole('radio',{name:'Small company'}).click();
   await dialog.getByRole('button',{name:'Add to the project'}).click();
-  await expect(dialog).toBeHidden();
-  await pages(page).getByRole('button',{name:'Money',exact:true}).click();
+  // About eighty documents are written in one step.
+  await expect(dialog).toBeHidden({timeout:20000});
+  await openRow(page,'Money');
   await expect(page.getByRole('row',{name:/Invoice 105/})).toBeVisible();
-  await expect(pages(page).getByRole('button',{name:'World map',exact:true})).toBeVisible();
+  await shown(page,'World map');
   await expect(page.locator('body')).not.toContainText('[object');
 
   dialog=await open(page);
@@ -40,7 +41,7 @@ test('a company joins a game, works at once and leaves with one undo',async({exa
   await page.keyboard.press('Escape');
 
   await page.getByRole('button',{name:'Undo last change'}).click();
-  await expect(pages(page).getByRole('button',{name:'Money',exact:true})).toHaveCount(0);
+  await expect(pages(page).getByRole('treeitem',{name:'Money',exact:true})).toHaveCount(0);
   expect(await markdownFiles()).toEqual(before);
   expect(await readFile(join(root,'project.md'),'utf8')).toBe(manifest);
 });

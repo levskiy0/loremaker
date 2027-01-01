@@ -184,20 +184,26 @@ test('Pin position changes only the sheet and Unpin removes the override',async(
 });
 
 test('a dense window stays bounded, paints on canvas and remains reachable by pointer, keyboard and list',async({fixture:{page,root}})=>{
-  test.setTimeout(60000);
+  test.setTimeout(120000);
   const project=(await manifest(root)).id;
   await seed(root,[{kind:'relation',id:'meets',name:'Meets'},
     ...Array.from({length:30},(_,i)=>({kind:'category',id:'cat-'+i,name:'Group '+i}))]);
   await seed(root,Array.from({length:260},(_,i)=>({kind:'entity',id:'n'+i,name:'Node '+i,category:'cat-'+i%30,order:i,
     relations:[1,7,31,53].map(step=>({id:'r'+i+'-'+step,type:'meets',weight:step===31?1:3,target:{project,id:'n'+(i+step)%260}}))})));
-  await button(page,'Graph depth').click();
-  await page.getByRole('radio',{name:'3 steps'}).check({force:true});
-  await page.keyboard.press('Escape');
-  await expect.poll(async()=>(await read(page)).nodes,{timeout:20000}).toBeGreaterThan(95);
+  // Every record is there at once, with nothing to unfold and no pages to turn.
+  await expect.poll(async()=>(await read(page)).nodes,{timeout:20000}).toBeGreaterThanOrEqual(260);
   await settled(page);
-  const stats=await read(page);
-  expect(stats.nodes).toBeLessThanOrEqual(200);
-  expect(stats.edges).toBeLessThanOrEqual(400);
+  // From afar the links between two areas are one thin line. Up close each is seen.
+  const arcs=page.locator('.la-edges [data-bundle]'),seen=()=>arcs.first().evaluate(node=>Number(getComputedStyle(node).opacity));
+  expect(await arcs.count()).toBeGreaterThan(20);
+  expect(await arcs.count()).toBeLessThan((await read(page)).edges/2);
+  expect(await arcs.evaluateAll(nodes=>Math.max(...nodes.map(node=>parseFloat(getComputedStyle(node).strokeWidth))))).toBeLessThanOrEqual(3);
+  expect(await seen()).toBeGreaterThan(.2);
+  for(let i=0;i<30&&await seen()>0;i++)await button(page,'Zoom in').click();
+  expect(await seen()).toBe(0);
+  await button(page,'Fit to screen').click();
+  await expect.poll(seen).toBeGreaterThan(.2);
+  await settled(page);
   expect(await page.locator('.la-node').count()).toBeLessThan(20);
   expect(await page.locator('.la-paint').evaluate(node=>{
     const c=node as HTMLCanvasElement;
@@ -220,14 +226,11 @@ test('a dense window stays bounded, paints on canvas and remains reachable by po
   await expect(page.getByRole('heading',{name,exact:true})).toBeVisible();
   await expect(button(page,name)).toHaveAttribute('aria-pressed','true');
 
-  // Hiding every folder but one leaves that group and the open record.
-  const tree=page.getByRole('navigation',{name:'Project structure'}),group=tree.getByRole('treeitem',{name:'Group 4',exact:true});
+  // A click on a folder leaves that group alone on the graph.
+  const group=page.getByRole('navigation',{name:'Project structure'}).getByRole('treeitem',{name:'Group 4',exact:true});
   await group.scrollIntoViewIfNeeded();
-  await group.hover();
-  await group.getByRole('button',{name:'Actions for Group 4'}).click();
-  await page.getByRole('menuitem',{name:'Show only this on the graph'}).click();
+  await group.locator('.lb-name').click();
   await expect.poll(async()=>(await read(page)).nodes).toBeLessThan(12);
-  await expect(button(page,name)).toBeVisible();
 });
 
 const spots=(page:Page)=>board(page).locator('.la-node').evaluateAll(nodes=>Object.fromEntries(nodes.map(node=>

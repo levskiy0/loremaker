@@ -9,6 +9,7 @@ import {words} from '../planning/changes';
 import {describe,explainReason,stops,tell} from './model';
 import {Feed,Line,useSpeakers} from './Feed';
 import {ValueInput} from './ConditionEditor';
+import {Meters} from './Changes';
 import type {Lookup} from './names';
 
 // A rehearsal. Values live in this run only, no record and no service is touched.
@@ -64,9 +65,9 @@ export function Runner({within,id,flows,names,ready,auto,onRun,onStep}:{within?:
   const length=run?.trace.length??0;
   useEffect(()=>{if(length)end.current?.scrollIntoView?.({block:'nearest',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},[run]);
   const flow=flows[run?.current?.flow??id],step=run&&flow?.steps[run.step];
-  const named=(key:string)=>[...flow?.inputs??[],...flow?.variables??[],...flow?.outputs??[]].find(item=>item.key===key);
+  const variables=[...flow?.inputs??[],...flow?.variables??[]];
   const shown=(value:unknown,unit?:string):string=>typeof value==='boolean'?value?'Yes':'No':value&&typeof value==='object'?tell({value:(value as {value?:unknown}).value,unit:(value as {unit?:string}).unit},names):String(value)+(unit?' '+unit:'');
-  const speaker=useSpeakers([step])(step),line=step&&<Line title key={step.id} step={step} speaker={speaker}/>;
+  const speaker=useSpeakers([step])(step),line=step&&<Line title key={step.id} step={step} variables={variables} values={run?.current?.values} speaker={speaker}/>;
   const closed=run?.status==='waiting_choice'?step?.transitions.filter(way=>way.when&&!run.choices?.some(choice=>choice.key===way.outcome))??[]:[];
   const inputs=run?.status==='waiting_input'?run.waiting?.inputs??[]:[];
   const finished=run&&!['waiting_input','waiting_choice'].includes(run.status);
@@ -75,6 +76,7 @@ export function Runner({within,id,flows,names,ready,auto,onRun,onStep}:{within?:
       <Button onClick={()=>choose(true)}>{subject?'Change':'Choose'}</Button>{subject&&<Button variant="icon" aria-label="Run for nobody" title="Clear" onClick={()=>{setSubject(undefined);reset()}}><X size={14}/></Button>}</div>
     {!run&&<><p>Walk through the process with made-up values. Nothing is saved or sent.</p>
       <Button variant="primary" disabled={!ready||busy} onClick={()=>void start()}><Play size={15}/>Start</Button>{!ready&&<p className="lw-hint">Fix the marked steps first.</p>}</>}
+    {run&&<Meters variables={variables} values={run.variables}/>}
     {!!run?.trace.length&&<Feed run={run} flows={flows} id={id} said={said} onStep={onStep}/>}
     {run&&<div className="lw-now" aria-live="polite" data-status={run.status} data-result={run.status==='completed'?step?.result:undefined}>
       {run.status==='waiting_input'&&<form onSubmit={event=>{event.preventDefault();reply({type:'input',payload:values,text:inputs.map(input=>(input.name??words(input.key))+': '+shown(values[input.key],input.unit)).join(', ')||'Continue'})}}>
@@ -99,7 +101,6 @@ export function Runner({within,id,flows,names,ready,auto,onRun,onStep}:{within?:
     {run&&<div className="lw-again"><Button variant={finished&&run.status!=='blocked'?'primary':'secondary'} disabled={busy||!ready} onClick={()=>void start()}><RotateCcw size={14}/>Start again</Button>
       {!!log.current.length&&<Button disabled={busy||!ready} onClick={()=>void start(log.current.slice(0,-1))}><Undo2 size={14}/>One answer back</Button>}<Button onClick={reset}>Stop</Button></div>}
     <div ref={end}/>
-    {!!Object.keys(run?.variables??{}).length&&<><h3>Values now</h3><dl aria-label="Values now">{Object.entries(run!.variables).map(([key,value])=><div key={key}><dt>{named(key)?.name??words(key)}</dt><dd>{shown(value,named(key)?.unit)}</dd></div>)}</dl></>}
     {choosing&&<RecordPicker single within={within} title="Run it for" close={()=>choose(false)} onPick={([next])=>{setSubject(next);if(auto&&run)void start([],next);else reset()}}/>}
   </section>;
 }

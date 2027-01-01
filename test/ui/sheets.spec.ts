@@ -1,4 +1,4 @@
-import {test,expect,find} from './session';
+import {test,expect,find,openRow,shown} from './session';
 import type {Page} from 'playwright/test';
 import {readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -17,9 +17,9 @@ async function documents(root:string,kind:string){
     last=next;
   }
 }
-const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
+const pages=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
 async function addPage(page:Page,kind:string){
-  await pages(page).getByRole('button',{name:'New page'}).click();
+  await pages(page).getByRole('button',{name:'Add to project'}).click();
   await page.getByRole('menuitem',{name:kind,exact:true}).click();
 }
 async function add(page:Page,...names:string[]){
@@ -33,7 +33,7 @@ async function add(page:Page,...names:string[]){
   await dialog.getByRole('button',{name:'Add '+names.length}).click();
 }
 async function actions(page:Page,name:string){
-  await pages(page).getByRole('button',{name,exact:true}).hover();
+  await (await shown(page,name)).hover();
   await pages(page).getByRole('button',{name:'Actions for '+name,exact:true}).click();
 }
 const node=(page:Page,name:string)=>page.locator('.la-board').getByRole('button',{name:new RegExp('^'+name)}).first();
@@ -58,7 +58,7 @@ test('a board keeps its own records and positions, and never changes the records
   const saved=await stored();
   expect(saved.flat().every(Number.isFinite)).toBe(true);
   await page.reload();
-  await pages(page).getByRole('button',{name:'New board',exact:true}).click();
+  await openRow(page,'New board');
   await expect(page.locator('.la-board')).toHaveAttribute('data-nodes','2');
   expect(await stored()).toEqual(saved);
   await node(page,'Маяк').click({button:'right'});
@@ -73,7 +73,7 @@ test('linked pages follow one hop, come back to the same view and report a delet
   await page.getByRole('heading',{name:'New board',level:1}).getByRole('button').click();
   await page.getByLabel('Page name').fill('Harbour');
   await page.keyboard.press('Enter');
-  await expect(pages(page).getByRole('button',{name:'Harbour',exact:true})).toBeVisible();
+  await shown(page,'Harbour');
   await add(page,'Остров Лир');
   await expect(page.locator('.la-board')).toHaveAttribute('data-nodes','1');
   await actions(page,'Harbour');
@@ -82,7 +82,7 @@ test('linked pages follow one hop, come back to the same view and report a delet
   const [first,second]=(await documents(root,'sheet')).sort((a:any,b:any)=>a.name.length-b.name.length);
   expect(second.placements[0].id).not.toBe(first.placements[0].id);
   expect(second.placements[0].ref).toEqual(first.placements[0].ref);
-  await pages(page).getByRole('button',{name:'Harbour',exact:true}).click();
+  await openRow(page,'Harbour');
   await node(page,'Остров Лир').click({button:'right'});
   await page.getByRole('menuitem',{name:'Link to a page'}).click();
   await page.getByRole('dialog',{name:'Link to a page'}).getByRole('option',{name:'Harbour copy'}).click();

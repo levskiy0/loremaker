@@ -65,10 +65,10 @@ const querySchema = z.discriminatedUnion('type', [
     role: z.enum(['scenario', 'step', 'tree', 'rank', 'start', 'transition', 'prerequisite', 'requires-completion']).optional()
   }),
   variant('editFields', { owner: id, link: id.optional(), keys: z.array(z.string()).max(50).optional(), source: id.optional(), ids: z.array(id).max(50).optional(), compact: z.boolean().optional(), seek: z.string().max(128 * 1024).optional(), cursor }),
-  variant('faces', { ids: z.array(id).max(100), targets: z.array(id).max(100).optional() }),
+  variant('faces', { ids: z.array(id).max(800), targets: z.array(id).max(100).optional() }),
   variant('definitionFields', { parent: id.optional(), bundles: z.array(id).max(100).optional(), cursor }),
   variant('context', contextFields),
-  variant('rowLinks', { parents: z.array(id).max(50) }), variant('links', { ids: z.array(id).max(200) }),
+  variant('rowLinks', { parents: z.array(id).max(50) }), variant('links', { ids: z.array(id).max(800) }),
   variant('around', { rest: z.enum(['all', 'linked', 'off']).optional(), all: z.array(id).max(200).optional(),
     linked: z.array(id).max(200).optional(), off: z.array(id).max(200).optional() }),
   variant('locateChild', { ref, category: id.optional(), descending: z.boolean().optional(), ordered: z.boolean().optional() }),

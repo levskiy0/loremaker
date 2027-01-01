@@ -19,13 +19,13 @@ export function derivedPlacement(ref:Ref,reserved?:Set<string>):Placement{
 // The caller supplies only its current, grant-filtered window. A placement,
 // including one with a known ID from a previous window, never grants access.
 export function project(window:Window,sheet:Sheet):SceneModel{
-  const allowed=new Map(window.nodes.slice(0,200).map(item=>[address(item.ref),item]));
+  const allowed=new Map(window.nodes.slice(0,800).map(item=>[address(item.ref),item]));
   const staged=new Map<string,ScenePlacement>();
   const used=new Set<string>();
   function add(placement:Placement){
     const source=address(placement.ref);
     const item=allowed.get(source);
-    if(staged.size===200||!item||staged.has(placement.id))return;
+    if(staged.size===800||!item||staged.has(placement.id))return;
     const hint=item.category?{...item.hint,id:item.category}:undefined;
     const key=placementKey(sheet.id,placement.id);
     staged.set(placement.id,{...placement,key,ref:item.ref,item,appearance:resolveAppearance(placement,sheet.view,hint)});
@@ -92,7 +92,7 @@ export function project(window:Window,sheet:Sheet):SceneModel{
   const edges:Graph['edges']=[];
   const distinct=new Set<string>();
   for(const edge of window.edges){
-    if(edges.length===400)break;
+    if(edges.length===3000)break;
     if(edge.family==='navigation'||!used.has(address(edge.source))||!used.has(address(edge.target)))continue;
     const key=JSON.stringify([edge.family,edge.source.project,edge.source.id,edge.id]);
     if(!distinct.has(key)){distinct.add(key);edges.push(edge)}

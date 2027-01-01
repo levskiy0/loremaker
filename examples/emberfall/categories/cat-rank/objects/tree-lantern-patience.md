@@ -15,7 +15,7 @@ progression:
   cost: 2
   size: notable
 relations:
-  - id: edge-29
+  - id: edge-30
     type: rel-needs
     target:
       project: project-emberfall
@@ -23,7 +23,7 @@ relations:
     weight: 2
     attributes:
       rank: 1
-  - id: edge-30
+  - id: edge-31
     type: rel-needs
     target:
       project: project-emberfall

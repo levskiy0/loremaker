@@ -197,4 +197,4 @@ function recordContext(catalog, { subject, variables = {}, declarations = [], pr
   };
 }
 
-module.exports = { evaluate, validateExpr, recordContext, typed, accepts, operand };
+module.exports = { evaluate, validateExpr, recordContext, typed, accepts, operand, validOperand, staticType };

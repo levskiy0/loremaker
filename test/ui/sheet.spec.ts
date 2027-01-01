@@ -1,4 +1,4 @@
-import {expect,test} from './session';
+import {expect,test,openRow} from './session';
 import type {Page} from '@playwright/test';
 
 // On a phone every panel is a sheet from below that moves with the finger.
@@ -12,7 +12,7 @@ async function finger(page:Page,from:[number,number],to:[number,number]){
 }
 test('a panel on a phone is a sheet: it fits its text, grows, and is put away with a finger',async({example})=>{
   const {page}=await example('emberfall');
-  await page.getByRole('treeitem',{name:'The dark lighthouse',exact:true}).click();
+  await openRow(page,'The dark lighthouse');
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Try it'}).click();
   const sheet=page.getByRole('complementary',{name:'Try the process'}),box=async()=>(await sheet.boundingBox())!;
@@ -43,7 +43,7 @@ test('a panel on a phone is a sheet: it fits its text, grows, and is put away wi
 
 test('a sheet caught while it still slides back obeys the finger',async({example})=>{
   const {page}=await example('emberfall');
-  await page.getByRole('treeitem',{name:'The dark lighthouse',exact:true}).click();
+  await openRow(page,'The dark lighthouse');
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Try it'}).click();
   const sheet=page.getByRole('complementary',{name:'Try the process'}),box=async()=>(await sheet.boundingBox())!;

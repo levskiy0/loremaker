@@ -8,6 +8,8 @@ const { openIndex } = require('../core/index/store.cjs');
 const { buildIndex } = require('../core/index/worker.cjs');
 const { page, folders } = require('../core/query/page.cjs');
 const { definitions } = require('../core/query/definitions.cjs');
+const { members } = require('../core/query/cohort.cjs');
+const { sheetReads } = require('../core/workspace/sheets.cjs');
 const { directory } = require('../core/query/places.cjs');
 
 const ids = result => result.items.map(item => item.ref.id);
@@ -157,4 +159,37 @@ test('a project file with a broken folder list is refused before it is written',
     [{ id: 'a', name: 'A', kind: 'pages' }, { id: 'a', name: 'B', kind: 'pages' }]]) {
     assert.throws(() => doc(folders), { code: 'INVALID_FOLDERS' }, JSON.stringify(folders));
   }
+});
+
+test('drawings, boards and definitions each stand in folders of their own kind', async t => {
+  const sheet = (id, mode, folder) => ({ kind: 'sheet', id, folder, order: 1, placements: [], links: [], view: { mode, layout: 'manual' },
+    ...mode === 'drawing' && { drawing: { unit: 'm', sheets: [{ id: 'map', name: 'Map', kind: 'plan' }], shapes: [] } } });
+  const { index, scope: reader } = await fixture(t, [
+    project([{ id: 'towns', name: 'Towns', kind: 'drawings' }, { id: 'inns', name: 'Inns', kind: 'drawings', parent: 'towns' },
+      { id: 'act', name: 'Act', kind: 'pages' }, { id: 'links', name: 'Links', kind: 'categories' }]),
+    { kind: 'category', id: 'places' }, { kind: 'relation', id: 'road', folder: 'links' }, { kind: 'type', id: 'size', type: 'composite', folder: 'act' },
+    sheet('lamp', 'drawing', 'inns'), sheet('old', 'drawing', 'act'), sheet('map', 'graph', 'towns'), sheet('plan', 'graph', 'act')
+  ]);
+  const scope = { ...reader, operations: ['read', 'preview', 'commit'] };
+  const stands = Object.fromEntries(sheetReads.sheetPage(index, scope, { mode: 'directory' }).items.map(item => [item.ref.id, item.folder]));
+  // A drawing put among boards by an earlier version stays where it was left.
+  assert.deepEqual(stands, { lamp: 'inns', old: 'act', map: undefined, plan: 'act' });
+  assert.equal(definitions(index, scope, { kind: 'relation' }).items[0].folder, 'links');
+  assert.equal(definitions(index, scope, { kind: 'type' }).items[0].folder, undefined);
+  assert.deepEqual(folders(index, scope).folders.find(item => item.id === 'inns'), { id: 'inns', name: 'Inns', kind: 'drawings', parent: 'towns', total: 0 });
+});
+
+test('a filter takes a whole folder with the folders inside it', async t => {
+  const { index, scope } = await fixture(t);
+  const found = (folder, who = scope) => ids(members(index, who, { filter: { op: 'in-folder', folder } }));
+  assert.deepEqual(found('lir'), ['gate', 'pier', 'tower']);
+  assert.deepEqual(found('port'), ['gate', 'pier']);
+  assert.deepEqual(found('empty'), []);
+  // A folder of categories or pages holds no records, an unknown one holds nothing.
+  for (const other of ['world', 'act', 'nowhere']) assert.deepEqual(found(other), []);
+  // What is not in the folder stays selectable, also beside other clauses.
+  assert.deepEqual(ids(members(index, scope, { filter: { op: 'all', clauses: [{ op: 'in-folder', folder: 'lir' },
+    { op: 'eq', field: 'category', value: 'harbours' }] } })), ['pier']);
+  // Whoever may not read folders learns nothing from the filter.
+  assert.deepEqual(found('lir', { ...scope, allowedFields: ['name', 'category', 'parent'] }), []);
 });

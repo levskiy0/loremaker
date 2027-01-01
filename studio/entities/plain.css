@@ -1,0 +1,9 @@
+.lk-plain{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
+.lk-plain .tiptap{outline:none;white-space:pre-wrap;word-break:normal;font-variant-ligatures:none;caret-color:var(--lk-accent)}
+.lk-kit .lk-plain .tiptap p{margin:0;color:inherit;min-height:1lh}
+.lk-plain .tiptap p.is-editor-empty:only-child::before{content:attr(data-placeholder);float:left;height:0;color:var(--lk-muted);pointer-events:none}
+.lk-plain[data-mono]{color:var(--lk-text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+/* The same box as the value it replaces. */
+.lp-inline-edit>.lk-plain{display:block;padding:3px 6px;margin:-3px -6px;border-radius:6px;background:var(--lk-hover)}
+.lk-kit .lp-props .lk-plain{width:100%;color:var(--lk-text);font-variant-numeric:tabular-nums;min-height:30px;margin:0;padding:4px 8px;font-size:13px;line-height:1.5;display:grid;align-content:center}
+.lp-props td:has(>.lk-plain:focus-within){background:var(--lk-cell)}

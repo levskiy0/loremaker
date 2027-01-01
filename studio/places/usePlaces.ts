@@ -1,13 +1,18 @@
-import {readDocument,type Header,type Operation} from '../host';
+import {readDocument,type DefinitionKind,type Header,type Operation} from '../host';
 import {useKept,useRequest,useWorkspace} from '../entities/data';
 import type {Entity} from '../entities/Drafts';
 import {useSchema} from '../schema/controls';
-import {dropPlace,movePlaces,moveRecord,type Place,type PlaceKind,type StoredPlace,type Subject,type Target} from './model';
+import {dropPlace,kindOf,movePlaces,moveRecord,type Place,type PlaceKind,type StoredPlace,type Subject,type Target} from './model';
 
 type Doc=Header & {body:string};
 export function usePlaces():Place[]{
   const {project}=useSchema(),read=useRequest({type:'folders'});
   return useKept(read?.data,project,read?.error)?.folders??[];
+}
+const noOrder:string[]=[];
+export function useSectionOrder():string[]{
+  const {project}=useSchema(),read=useRequest({type:'folders'});
+  return useKept(read?.data,project,read?.error)?.sections??noOrder;
 }
 const stored=(doc:Doc)=>(doc.folders as StoredPlace[]|undefined)??[];
 const withPlaces=(doc:Doc,folders:StoredPlace[])=>{const {folders:_,...rest}=doc;return (folders.length?{...rest,folders}:rest) as Doc};
@@ -43,6 +48,10 @@ export function usePlaceActions(){
     const folder=fresh('New folder',kind,of,parent);
     return change(list=>[...list,folder]).then(()=>folder.id,failed('The folder was not created.'));
   }
+  const arrange=(sections:string[])=>write('folders/'+project,async base=>{
+    const doc=await read(project,base);
+    return {ops:[put({...doc,sections})],undo:[put(doc)]};
+  });
   const rename=(id:string,name:string)=>change(list=>list.map(item=>item.id===id?{...item,name}:item)).catch(failed('Not renamed.'));
   const renameCategory=(id:string,name:string)=>write('category/'+id,async base=>{
     const doc=await read(id,base);
@@ -61,7 +70,7 @@ export function usePlaceActions(){
         let list=stored(root),to=target;
         const first=subjects[0],own=first&&list.find(item=>item.id===first.id);
         if(name){
-          const kind:PlaceKind=own?.kind??(first?.type==='page'?'pages':first?.type==='category'?'categories':'records');
+          const kind:PlaceKind=own?.kind??(first&&first.type!=='folder'?kindOf[first.type]:'records');
           const made=fresh(name,kind,kind==='records'?own?.of??target.category??list.find(item=>item.id===target.folder)?.of:undefined,target.folder);
           list=[...list,made];folder=made.id;
           to={folder,name};
@@ -112,7 +121,7 @@ export function usePlaceActions(){
   }
   async function inside(folder:Place){
     const found:string[]=[];
-    const collect=async(query:{type:'definitions',kind:'category'}|{type:'plans'}|{type:'sheetPage',mode:'directory'})=>{
+    const collect=async(query:{type:'definitions',kind:DefinitionKind}|{type:'plans'}|{type:'sheetPage',mode:'directory'})=>{
       let cursor:string|null=null;
       do{
         const page=await client.query({...query,limit:100,cursor}) as {items:{ref:{id:string},folder?:string}[],next:string|null};
@@ -120,9 +129,9 @@ export function usePlaceActions(){
         cursor=page.next;
       }while(cursor);
     };
-    if(folder.kind==='categories')await collect({type:'definitions',kind:'category'});
+    if(folder.kind==='categories')for(const kind of ['category','relation','type','field'] as const)await collect({type:'definitions',kind});
     else{await collect({type:'sheetPage',mode:'directory'});await collect({type:'plans'})}
     return found;
   }
-  return {create,rename,renameCategory,move,remove};
+  return {create,arrange,rename,renameCategory,move,remove};
 }

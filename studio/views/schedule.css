@@ -1,11 +1,11 @@
 /* Records in columns. */
 .lk-kit .ly-page{position:relative;display:flex;flex-direction:column;padding:26px 0 0;overflow:hidden}
-.ly-page>.lp-head,.ly-page>.ly-setup,.ly-page>.lk-pages,.ly-page>.ly-choice{margin-inline:max(24px,3cqw)}
+.ly-page>.lp-head,.ly-page>.ly-setup,.ly-page>.lk-pages,.ly-page>.ly-choice{margin-inline:24px}
 fieldset.ly-setup{display:grid;gap:12px;border:0;padding:0;margin:0}
 .ly-start>svg{color:var(--lk-accent);width:22px;height:22px}
-.ly-warn{margin-inline:max(24px,3cqw)}
+.ly-warn{margin-inline:24px}
 .ly-page>.lp-head{margin-bottom:16px}
-.ly-board{flex:1;min-height:0;display:flex;align-items:stretch;gap:12px;overflow:auto;padding:0 max(24px,3cqw) 74px;overscroll-behavior:contain}
+.ly-board{flex:1;min-height:0;display:flex;align-items:stretch;gap:12px;overflow:auto;padding:0 24px 74px;overscroll-behavior:contain}
 .ly-board>section{flex:1 0 236px;max-width:330px;min-width:0;display:flex;flex-direction:column;border-radius:12px;background:#ffffff08}
 .ly-board>section[data-over]{background:#5368d62e}
 .ly-board>section>header{display:flex;align-items:center;gap:8px;padding:12px 14px 6px}
@@ -77,8 +77,8 @@ li[aria-current]>.lz-bar{background:var(--lk-primary)}
 .lz-bar i::after{content:'';position:absolute;top:9px;bottom:9px;left:4px;width:2px;border-radius:2px;background:#fff0}
 .lz-bar:hover i::after{background:#ffffff66}
 .lz-bar output{position:absolute;z-index:4;left:50%;bottom:calc(100% + 4px);transform:translateX(-50%);padding:3px 9px;border-radius:7px;background:#10121a;box-shadow:0 4px 14px #0006;font-size:12.5px;white-space:nowrap}
-.lz-none{position:sticky;left:0;width:max-content;max-width:90cqw;padding:40px max(24px,3cqw);margin:0;color:var(--lk-muted)}
-.lz-undated{flex:none;max-height:34%;overflow:auto;padding:10px max(24px,3cqw) 66px;border-top:1px solid var(--lk-divider)}
+.lz-none{position:sticky;left:0;width:max-content;max-width:90cqw;padding:40px 24px;margin:0;color:var(--lk-muted)}
+.lz-undated{flex:none;max-height:34%;overflow:auto;padding:10px 24px 66px;border-top:1px solid var(--lk-divider)}
 .lz-undated h3{margin:0 0 8px;font-size:13px;font-weight:600}
 .lz-undated small{margin-left:5px;color:var(--lk-muted);font-weight:400}
 .lz-undated ul{display:flex;flex-wrap:wrap;gap:7px;list-style:none;margin:0;padding:0}

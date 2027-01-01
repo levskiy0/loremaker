@@ -2,7 +2,7 @@ import {useEffect,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState,ty
 import {Maximize,Minus,Plus} from 'lucide-react';
 import {TooltipButton} from '../kit/Overlays';
 import {below,Camera,wheelCamera,type View} from '../views/layout';
-import {along,bendOf,bent,bounds,boundsOf,closed,corners,copies,dimensionLine,distance,fitted,hit,inserted,isAt,labelsOf,measure,metres,moved,onWall,path,sizeOf,snap,square,tidy,top,touching,withPoint,
+import {along,bendOf,bent,bounds,boundsOf,closed,corners,spanWall,thickened,widened,copies,dimensionLine,distance,fitted,hit,inserted,isAt,labelsOf,measure,metres,moved,onWall,path,sizeOf,snap,square,tidy,top,touching,withPoint,
   type At,type Box,type Corner,type Shape,type Sheet,type Unit} from './model';
 import {outline,polyline,type Tool} from './looks';
 import type {Part} from './section';
@@ -27,7 +27,7 @@ const letter=(name='A')=>(/(?:^|\s)(\S)$/.exec(name.trim())?.[1]??name.trim()[0]
 const nice=(least:number)=>{const power=10**Math.floor(Math.log10(least));return tidy(([1,2,5,10].find(step=>step*power>=least*.999)??10)*power)};
 const mid=(event:{clientX:number,clientY:number},box:DOMRect):At=>[event.clientX-box.left-box.width/2,event.clientY-box.top-box.height/2];
 const typing='input,textarea,select,[contenteditable]:not([contenteditable=false]),dialog,.lk-menu,[role=dialog]';
-type Grab={pointer:number,at:At,x:number,y:number,mode:'pan'|'move'|'point'|'mid'|'size'|'turn'|'offset'|'draw'|'box',shape?:Shape,index:number,menu:boolean,add:boolean,start:At,from?:string};
+type Grab={pointer:number,at:At,x:number,y:number,mode:'pan'|'move'|'point'|'mid'|'size'|'turn'|'offset'|'end'|'thick'|'draw'|'box',shape?:Shape,index:number,menu:boolean,add:boolean,start:At,from?:string};
 
 export function Canvas(props:Props){
   const {name,scene,sheet,shapes,parts,levels,views,unit,grid,hidden,picture,tool,bending,editable,all,selected,trouble,nameOf,colorOf,opens,numbers,bar,barAt}=props;
@@ -157,7 +157,8 @@ export function Canvas(props:Props){
   const dragged=useRef(false),pointers=useRef(new Map<number,At>()),grab=useRef<Grab>(undefined);
   function down(event:PointerEvent<HTMLDivElement>){
     const target=event.target as Element;
-    if(target.closest('.dw-float'))return;
+    // A menu of the bar stands elsewhere in the page, yet its presses arrive here too.
+    if(target.closest('.dw-float')||!surface.current!.contains(target))return;
     const at=middle(event),raw=toWorld(at);
     dragged.current=pointers.current.size>0;
     pointers.current.set(event.pointerId,at);
@@ -192,6 +193,8 @@ export function Canvas(props:Props){
       const list=shape.points!,a=list[start.index],b=list[(start.index+1)%list.length];
       return [bending?bent(shape,start.index,bendOf(a,b,raw,near(5))):inserted(shape,start.index,hold(raw,skip,free).at)];
     }
+    if(start.mode==='end')return [widened(shape,start.index as 0|1,hold(raw,skip,free).at,unit)];
+    if(start.mode==='thick')return [thickened(shape,raw,unit)];
     if(start.mode==='offset'){
       const [ax,ay]=shape.from!,[bx,by]=shape.to as At,d=distance([ax,ay],[bx,by])||1,off=((raw[0]-ax)*(by-ay)-(raw[1]-ay)*(bx-ax))/d;
       return [{...shape,offset:Math.abs(off)<near(6)?0:tidy(Number(off.toPrecision(3)))}];
@@ -225,7 +228,8 @@ export function Canvas(props:Props){
     }
     if(start.mode==='pan')camera.set({x:start.x+at[0]-start.at[0],y:start.y+at[1]-start.at[1],touched:true});
     else if(start.mode==='draw'){
-      if(outline(tool)||tool==='item'||polyline(tool)&&!draft.points.length){
+      if(tool==='door'){const open=spanWall(shapes,start.start,hold(raw,undefined,event.altKey).at,near(18)),ends=open&&[0,1].map(end=>{const turn=open.turn*Math.PI/180,by=(end-.5)*open.width;return [open.at[0]+Math.cos(turn)*by,open.at[1]+Math.sin(turn)*by] as At});setBox(ends&&{from:ends[0],to:ends[1]})}
+      else if(outline(tool)||tool==='item'||polyline(tool)&&!draft.points.length){
         if(polyline(tool)&&!draft.points.length&&event.shiftKey)setBox({from:start.start,to:square(start.start,raw)});
         else setBox({from:start.start,to:hold(raw,undefined,event.altKey).at});
       }
@@ -245,7 +249,8 @@ export function Canvas(props:Props){
       else if(start.mode==='box'&&area)props.onPick(shown.filter(shape=>visible(shape)&&touching(boundsOf(shape,unit),area)).map(shape=>shape.id),start.add);
       else if(start.mode==='draw'&&box&&area){
         const {x,y,width,height}=area,least=near(4);
-        if(polyline(tool)){const met=hold(box.to);finish({points:[box.from,box.to],held:[start.from,met.shape],on:[sheet.id,sheet.id]})}
+        if(tool==='door'){const open=spanWall(shapes,start.start,hold(raw,undefined,event.altKey).at,near(18));if(open&&open.width>=near(4))props.onDraw(tool,open,[])}
+        else if(polyline(tool)){const met=hold(box.to);finish({points:[box.from,box.to],held:[start.from,met.shape],on:[sheet.id,sheet.id]})}
         else if(width<least||height<least)return;
         else if(tool==='item')props.onDraw(tool,{at:[tidy(x+width/2),tidy(y+height/2)],size:[tidy(width),tidy(height)]},[]);
         else if(outline(tool)){drop();props.onDraw(tool as 'room',{points:[[x,y],[tidy(x+width),y],[tidy(x+width),tidy(y+height)],[x,tidy(y+height)]]},[])}
@@ -260,7 +265,7 @@ export function Canvas(props:Props){
       else props.onDraw(tool as 'place',{at:start.start},[start.from]);
       return;
     }
-    if(['point','mid','size','turn','offset'].includes(start.mode))return;
+    if(['point','mid','size','turn','offset','end','thick'].includes(start.mode))return;
     const view=(event.target as Element).closest<SVGElement>('[data-side]');
     if(view){props.onView(view.dataset.side!);return}
     if(start.shape){props.onPick([start.shape.id],start.add);return}
@@ -295,7 +300,7 @@ export function Canvas(props:Props){
   return <section className="lg-diagram dw-canvas" aria-label={name} data-shapes={inView.length}>
     <div className="lg-surface" ref={surface} data-tool={drawing?tool:undefined} data-hand={hand||undefined} data-plain={hidden.has('grid')||undefined} onContextMenu={event=>event.preventDefault()}
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={()=>setCursor(undefined)}
-      onDoubleClick={event=>{if((event.target as Element).closest('.dw-float')||drawing)return;const shape=hit(shown.filter(visible),toWorld(middle(event)),near(6),unit);if(shape)props.onOpen(shape)}}>
+      onDoubleClick={event=>{if((event.target as Element).closest('.dw-float')||!event.currentTarget.contains(event.target as Node)||drawing)return;const shape=hit(shown.filter(visible),toWorld(middle(event)),near(6),unit);if(shape)props.onOpen(shape)}}>
       <svg ref={svg} className="dw-svg" role="img" aria-label={name}><g ref={world}>
         {sheet.base&&picture&&!hidden.has('picture')&&<image href={picture} x={sheet.base.at[0]} y={sheet.base.at[1]} width={sheet.base.width} opacity={sheet.base.opacity??.6}/>}
         {levels.map(level=><g key={level.name} className="dw-level"><path d={'M0 '+level.y+'H'+long}/><Fixed at={[0,level.y]}><text x={-8} y={4}>{level.name}</text></Fixed></g>)}
@@ -307,7 +312,7 @@ export function Canvas(props:Props){
           {note&&<tspan x="0" dy="16" className="dw-area">{note}</tspan>}</text></Fixed>)}
         {one&&editable&&!drawing&&<Holds shape={one} unit={unit} bending={bending}/>}
         {drawing&&!!draft.points.length&&<Draft points={ghost?[...draft.points,ghost]:draft.points} round={outline(tool)} unit={unit} typed={typed}/>}
-        {box&&(drawing&&polyline(tool)?<Draft points={[box.from,box.to]} round={false} unit={unit}/>:<g className="dw-draft"><rect x={Math.min(box.from[0],box.to[0])} y={Math.min(box.from[1],box.to[1])} width={Math.abs(box.to[0]-box.from[0])} height={Math.abs(box.to[1]-box.from[1])}/>
+        {box&&(drawing&&(polyline(tool)||tool==='door')?<Draft points={[box.from,box.to]} round={false} unit={unit}/>:<g className="dw-draft"><rect x={Math.min(box.from[0],box.to[0])} y={Math.min(box.from[1],box.to[1])} width={Math.abs(box.to[0]-box.from[0])} height={Math.abs(box.to[1]-box.from[1])}/>
           {drawing&&<Fixed at={[(box.from[0]+box.to[0])/2,Math.min(box.from[1],box.to[1])]}><text className="dw-number" y={-8}>{measure(Math.abs(box.to[0]-box.from[0]),unit)} × {measure(Math.abs(box.to[1]-box.from[1]),unit)}</text></Fixed>}</g>)}
         {drawing&&cursor&&!box&&<Fixed at={cursor.at}><path className="dw-cross" data-on={cursor.on} d={cursor.on==='point'||cursor.on==='line'?'M-5 -5H5V5H-5Z':'M-6 0H6M0 -6V6'}/></Fixed>}
       </g></svg>
@@ -329,9 +334,15 @@ function Holds({shape,unit,bending}:{shape:Shape,unit:Unit,bending:boolean}){
   const dot=(at:At,hold:string,title:string)=><Fixed key={hold} at={at}><circle className="dw-hold" data-hold={hold} r={hold.startsWith('mid')?4.5:6}><title>{title}</title></circle><circle className="dw-reach" data-hold={hold} r="13"/></Fixed>;
   if(shape.points){
     const list=shape.points as Corner[],round=closed(shape);
-    return <g className="dw-holds" data-bending={bending||undefined}>{list.slice(0,round?undefined:-1).map((a,i)=>dot(top(a,list[(i+1)%list.length]),'mid:'+i,bending?'Drag to bend':'Drag to add a corner'))}{list.map(([x,y],i)=>dot([x,y],'point:'+i,'Drag the corner'))}</g>;
+    const [a,b]=list,size=distance(a,b)||1,half=(shape.width??metres(.2,unit))/2,thick=shape.type==='wall'&&!bending&&!a[2];
+    return <g className="dw-holds" data-bending={bending||undefined}>{thick&&<Fixed at={[a[0]+(b[0]-a[0])/4-(b[1]-a[1])/size*half,a[1]+(b[1]-a[1])/4+(b[0]-a[0])/size*half]} turn={Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI}>
+      <rect className="dw-hold" data-hold="thick:0" x="-9" y="4" width="18" height="6" rx="3"><title>Drag the thickness</title></rect><rect className="dw-reach" data-hold="thick:0" x="-14" y="0" width="28" height="18"/></Fixed>}{list.slice(0,round?undefined:-1).map((a,i)=>dot(top(a,list[(i+1)%list.length]),'mid:'+i,bending?'Drag to bend':'Drag to add a corner'))}{list.map(([x,y],i)=>dot([x,y],'point:'+i,'Drag the corner'))}</g>;
   }
   if(shape.type==='dimension'){const [a,b]=dimensionLine(shape);return <g className="dw-holds">{dot(shape.from!,'point:0','Drag the end')}{isAt(shape.to)&&dot(shape.to,'point:1','Drag the end')}{dot([a[0]+(b[0]-a[0])/4,a[1]+(b[1]-a[1])/4],'offset:0','Drag aside')}</g>}
+  if(shape.type==='door'){
+    const half=sizeOf(shape,unit)[0]/2,turn=(shape.turn??0)*Math.PI/180;
+    return <g className="dw-holds">{[-1,1].map((side,i)=>dot([shape.at![0]+Math.cos(turn)*half*side,shape.at![1]+Math.sin(turn)*half*side],'end:'+i,'Drag to open more or less of the wall'))}</g>;
+  }
   if(shape.type!=='item'&&shape.type!=='lift')return null;
   const [w,h]=sizeOf(shape,unit),[x,y]=copies(shape)[0],turn=(shape.turn??0)*Math.PI/180,to=(a:number,b:number):At=>[x+a*Math.cos(turn)-b*Math.sin(turn),y+a*Math.sin(turn)+b*Math.cos(turn)];
   return <g className="dw-holds">{shape.type==='item'&&dot(to(w/2,h/2),'size:0','Drag the size')}<g className="dw-turn"><Fixed at={to(0,-h/2)} turn={shape.turn}><path d="M0 0V-24"/><circle className="dw-hold" data-hold="turn:0" cy="-24" r="5"><title>Drag to turn</title></circle><circle className="dw-reach" data-hold="turn:0" cy="-24" r="13"/></Fixed></g></g>;
