@@ -3,6 +3,7 @@ import {BookOpen,Camera,Redo2,Shapes,Undo2,X} from 'lucide-react';
 import {Button,Field,TagInput} from '../kit/Controls';
 import {Resizer,useWidth} from '../kit/Resizer';
 import {Group} from '../kit/Group';
+import {Arrival} from '../kit/Arrival';
 import {Confirmation} from '../kit/Overlays';
 import {DefinitionPicker,TextField,useSchema} from '../schema/controls';
 import type {SessionClient} from '../host';
@@ -120,5 +121,5 @@ export function Inspector({refId,full=false}:{refId:string,client:SessionClient,
   const frame=useRef<HTMLElement>(null),size=useWidth('inspector');
   return full?<article className="li-inspector la-wiki" key={refId}>{content}</article>:
     <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId} ref={frame} style={size.style}>
-      <Resizer target={frame} {...size}/>{content}</aside>;
+      <Resizer target={frame} {...size}/><Arrival of={key} kind="form">{content}</Arrival></aside>;
 }

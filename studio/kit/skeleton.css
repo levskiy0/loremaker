@@ -1,0 +1,37 @@
+.la-arriving{position:relative;flex:none;height:0;z-index:1;pointer-events:none}
+.la-arriving:not([data-rows])~*,.la-arriving[data-rows]~* .lk-grid-scroll{opacity:0!important;pointer-events:none!important}
+.la-bones{position:absolute;inset:0 0 auto;height:min(76vh,900px);overflow:hidden;padding:26px 30px;-webkit-mask:linear-gradient(#000 45%,#0000);mask:linear-gradient(#000 45%,#0000)}
+.la-bones i{display:block;height:12px;border-radius:6px;background:#ffffff0e}
+.la-bones[data-kind=page]{max-width:820px;margin-inline:auto}
+.la-bones[data-kind=page] i{margin-top:14px}
+.la-bones[data-kind=page] i:first-child{width:42%;height:30px;margin:8px 0 26px}
+.la-bones[data-kind=page] i:nth-child(3n){width:78%}
+.la-bones[data-kind=page] i:nth-child(5){width:30%;height:18px;margin-top:38px}
+.la-bones[data-kind=table] i{height:30px;margin-top:10px;border-radius:5px}
+.la-bones[data-kind=table] i:first-child{width:46%;height:26px;margin-bottom:22px}
+.la-arriving[data-rows] .la-bones{top:110px}
+.la-arriving[data-rows] .la-bones i:first-child{display:none}
+.la-bones[data-kind=cards]{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-content:start}
+.la-bones[data-kind=cards] i{height:130px;border-radius:12px}
+.la-bones[data-kind=cards] i:first-child{grid-column:1/-1;width:34%;height:30px;margin-bottom:12px}
+.la-bones[data-kind=canvas]{height:80vh}
+.la-bones[data-kind=canvas] i{position:absolute;width:112px;height:46px;border-radius:12px}
+.la-bones[data-kind=canvas] i:nth-child(1){left:46%;top:16%}
+.la-bones[data-kind=canvas] i:nth-child(2){left:29%;top:32%}
+.la-bones[data-kind=canvas] i:nth-child(3){left:61%;top:31%}
+.la-bones[data-kind=canvas] i:nth-child(4){left:45%;top:45%}
+.la-bones[data-kind=canvas] i:nth-child(5){left:22%;top:56%}
+.la-bones[data-kind=canvas] i:nth-child(6){left:70%;top:54%}
+.la-bones[data-kind=canvas] i:nth-child(7){left:52%;top:64%}
+.la-bones[data-kind=side]{padding:14px 16px}
+.la-bones[data-kind=side] i{width:72%;margin-top:19px}
+.la-bones[data-kind=side] i:nth-child(3n){width:54%;margin-left:16px}
+.la-bones[data-kind=side] i:nth-child(4n){width:62%;margin-left:16px}
+.la-bones[data-kind=form]{padding:22px 24px}
+.la-bones[data-kind=form] i{height:30px;margin-top:14px}
+.la-bones[data-kind=form] i:first-child{width:64%;height:24px;margin-bottom:24px}
+@media(max-width:770px){.la-bones{padding:16px}.la-bones[data-kind=cards]{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){
+  .la-bones{animation:la-bones 1.3s ease-in-out infinite alternate}
+  @keyframes la-bones{from{opacity:.55}to{opacity:1}}
+}

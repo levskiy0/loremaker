@@ -136,10 +136,6 @@ export function usePageActions(){
 type Doc=Header & {body:string};
 // One change of a page document, always made on its latest text.
 export function usePageEdit(id:string){
-  const {write,client,notice}=useWorkspace(),{project}=useSchema();
-  return (change:(doc:Doc)=>Doc,done?:string)=>write('page/'+id,async base=>{
-    const doc=await readDocument(client,{project,id},base) as Doc;
-    const next=change(doc);
-    return next===doc?{ops:[],undo:[]}:{ops:[{op:'put',doc:next}],undo:[{op:'put',doc}]};
-  },done).then(()=>true,(error:Error)=>{notice('Not saved. '+error.message);return false});
+  const {update,notice}=useWorkspace();
+  return (change:(doc:Doc)=>Doc,done?:string)=>update('page/'+id,[{id,change:change as never}]).then(()=>{if(done)notice(done);return true},(error:Error)=>{notice('Not saved. '+error.message);return false});
 }

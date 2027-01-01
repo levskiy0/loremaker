@@ -2,6 +2,7 @@ import {createContext,useContext,useEffect,useRef,useState} from 'react';
 import type {DefinitionKind,Face,Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema,useNames} from '../schema/controls';
 import {Button} from '../kit/Controls';
+import {useArriving} from '../kit/Arrival';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Drafts,Entity} from './Drafts';
 import type {Camera,Layout} from '../views/layout';
@@ -83,13 +84,17 @@ export async function settled<T>(job:()=>Promise<T>):Promise<T>{
   }
 }
 export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?:SessionClient) {
-  const {client:context,base,editable}=useSchema();
+  const {client:context,base,editable,refreshing}=useSchema();
   const client=session??context;
   const [result,setResult]=useState<{key:string,data?:ResponseFor<Q>,error?:string}>();
   const {readerVersion}=useWorkspace();
-  const key=JSON.stringify([query,base,editable,readerVersion,attempt]);
+  // A save pauses editing for a moment and takes no access away. Nothing is asked twice for it.
+  const key=JSON.stringify([query,base,editable||!!refreshing,readerVersion,attempt]);
+  const recall=()=>query&&!attempt?client?.answers?.recall(query,base):undefined;
   useEffect(()=>{
     if(!query||!client)return;
+    const known=recall();
+    if(known){setResult({key,data:known});return}
     const pool=pools.get(client)??new Reads();
     pools.set(client,pool);
     let current=true,timer:ReturnType<typeof setTimeout>,tries=0,release=()=>{};
@@ -97,7 +102,10 @@ export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?
       const job=pool.read(key,signal=>client.query(query,signal));
       release=job.release;
       job.promise.then(data=>{
-        if(current&&data.revision===base)setResult({key,data});
+        if(!current)return;
+        if(data.revision===base){setResult({key,data});return}
+        // It speaks of the revision before or after this one. Nobody else would ask again.
+        if(tries<30){job.release();release=()=>{};timer=setTimeout(read,Math.min(1000,120*++tries))}
       },e=>{
         if(!current)return;
         setResult({key,error:String(e)});
@@ -107,7 +115,9 @@ export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?
     read();
     return ()=>{current=false;clearTimeout(timer);release()};
   },[key,client]);
-  return result?.key===key?result:undefined;
+  const own=result?.key===key?result:undefined,known=own?undefined:recall(),answer=own??(known&&{key,data:known});
+  useArriving(!!query&&!!client&&(!answer||!!answer.error&&passing(answer.error)));
+  return answer;
 }
 // A commit refreshes the project, and for that moment nothing is editable.
 // Keep inline controls open through it. A lasting loss of access closes them.
@@ -163,6 +173,7 @@ export function useAll<Q extends Query & {cursor?:string|null}>(query:Q){
     }).catch(error=>{if(!stop.signal.aborted)set({key,error:String(error)})});
     return ()=>stop.abort();
   },[client,key]);
+  useArriving(!!client&&!!base&&state?.key!==key);
   return state?.key===key?state:undefined;
 }
 export function More({previous,next,label}:{previous?:()=>void,next?:()=>void,label:string}){

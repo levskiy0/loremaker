@@ -36,6 +36,11 @@ dialog::backdrop{background:#07091080}
 .ls-search{position:relative;color:var(--lk-muted);padding-left:8px}
 .ls-search input{width:150px;padding:5px}
 .ls-empty{display:flex;flex:1;min-height:0;flex-direction:column;align-items:center;justify-content:center;padding:18px 16px 10vh;text-align:center;overflow:auto}
+/* Only a large project takes long enough to be told about. */
+.ls-opening{position:relative;justify-content:flex-end;animation:ls-late 0s .15s both}
+.ls-opening>.lk-loading{display:none}
+.ls-opening>:not(.la-bones){animation:ls-late 0s .9s both}
+@keyframes ls-late{from{visibility:hidden}to{visibility:visible}}
 .ls-empty h1{margin:18px 0 4px;font-size:24px;font-weight:620;letter-spacing:-.55px}
 .ls-empty p{margin:0 0 22px;color:var(--lk-secondary)}
 .ls-symbol{display:grid;place-items:center;width:76px;height:76px;border-radius:22px;color:#b7c8ff;background:#272e49;box-shadow:inset 0 0 0 1px #46507c}

@@ -5,6 +5,7 @@ import {Confirmation,Drawer,type DrawerProps} from '../kit/Overlays';
 import type {DefinitionKind,Page,SessionClient} from '../host';
 import {asList,compactId,type Definition} from './model';
 import {Stepper} from '../kit/Inputs';
+import {useArriving} from '../kit/Arrival';
 import './schema.css';
 
 type Context={
@@ -103,15 +104,16 @@ export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
 export function useNames(kind:DefinitionKind,ids:string[]){
   const {client,base,editable}=useSchema();
   const query=JSON.stringify([...new Set(ids)].slice(0,50));
-  const [names,setNames]=useState<Map<string,string>>(new Map());
+  const [names,setNames]=useState<Map<string,string>>(new Map()),[asking,ask]=useState(ids.length>0&&!!client&&editable);
+  useArriving(asking);
   useEffect(()=>{
     const ids:string[]=JSON.parse(query);
-    setNames(new Map());
+    setNames(new Map());ask(ids.length>0&&!!client&&editable);
     if(!ids.length||!client||!editable)return;
     const abort=new AbortController();
     client.query({type:'definitions',kind,ids},abort.signal).then(result=>{
       if(!abort.signal.aborted&&result.revision===base)setNames(new Map(result.items.map(item=>[item.ref.id,item.name??'Untitled'])));
-    },()=>{ /* Whoever asked shows its own words while there is no name. */ });
+    },()=>{ /* Whoever asked shows its own words while there is no name. */ }).finally(()=>{if(!abort.signal.aborted)ask(false)});
     return ()=>abort.abort();
   },[client,base,editable,kind,query]);
   return names;

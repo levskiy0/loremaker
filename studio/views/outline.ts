@@ -3,6 +3,7 @@ import type {Page,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
 import {firstOpen,folderTree,inside,shelved,totalOf,type Folder} from '../schema/tree';
 import {childrenOf,pathOf,type Place} from '../places/model';
+import {useArriving} from '../kit/Arrival';
 import {passing,useKept,useRequest,useWorkspace} from '../entities/data';
 
 export type Arrange='folders'|'tree'|'list';
@@ -80,6 +81,9 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
   const entries:Entry[]=[],wanted:string[]=[],shown=new Set<string>();
   function branch(name:string,depth:number){
     wanted.push(name);
+    // A branch that was read at this revision is there in the first frame.
+    const page=!branches.has(name)&&client.answers?.recall({type:'page',...source(name),ordered:true,children:true,limit:pageRows,seek:undefined,cursor:undefined},base);
+    if(page)branches.set(name,{stamp,pages:[page],earlier:false});
     const data=branches.get(name);
     if(data?.earlier)entries.push({kind:'earlier',key:name+'/earlier',branch:name,depth});
     for(const page of data?.pages??[])for(const item of page.items){
@@ -211,12 +215,14 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     }catch{/* The row stays reachable through its folder. */}
     finally{seek({id,busy:false})}
   }
+  const loading=enabled&&(!!sought?.busy||pending.length>0||byFolder&&!folders);
+  useArriving(loading);
   const lead=byFolder?current.lead&&found?.items.some(item=>item.category===current.lead)?current.lead:undefined:undefined;
   return {enabled,byFolder,entries,folders:folders??[],places,toggle,show,extend,reveal,sought:sought?.id,lead,
     restart:(name:string)=>put(name,{stamp:'',pages:[]}),
     collapse:()=>save(new Set(),undefined),anyOpen:open.size>0,
     failed:wanted.some(name=>branches.get(name)?.failed)||!!counts?.error&&!passing(counts.error),
-    loading:enabled&&(!!sought?.busy||pending.length>0||byFolder&&!folders)};
+    loading};
 }
 function restore(memory:string):{memory:string,open?:Set<string>,lead?:string}{
   const kept=remembered.get(memory);

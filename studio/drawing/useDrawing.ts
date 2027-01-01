@@ -14,7 +14,7 @@ export const sizeKey=({ref,path}:FieldLink)=>ref.id+'/'+path.join('/');
 
 // A drawing with the edits that are still on their way to its file.
 export function useDrawing(id:string){
-  const {client,write,notice}=useWorkspace(),{project}=useSchema();
+  const {client,update,write,notice}=useWorkspace(),{project}=useSchema();
   const read=useRequest({type:'sheet',ref:{project,id}}),sheet=useKept(read?.data,project+'/'+id,read?.error)?.sheet;
   const [waiting,wait]=useState<{patch:Patch,done:boolean}[]>([]);
   // The file has caught up with every edit that was written before it was read.
@@ -38,10 +38,12 @@ export function useDrawing(id:string){
     latest.current=apply(latest.current,patch);
     wait(old=>[...old,entry]);
     try{
-      await write('page/'+id,async base=>{
+      const redraw=(doc:Doc)=>({...doc,drawing:apply(doc.drawing as Drawing,patch)});
+      if(!create.length)await update('page/'+id,[{id,change:redraw as never},...[...edits].map(([id,change])=>({id,change:change as never}))]);
+      else await write('page/'+id,async base=>{
         const doc=await readDocument(client,{project,id},base) as Doc,ops:Operation[]=[],undo:Operation[]=[];
         const put=(next:Doc,old:Doc)=>{ops.push({op:'put',doc:next});undo.push({op:'put',doc:old})};
-        put({...doc,drawing:apply(doc.drawing as Drawing,patch)},doc);
+        put(redraw(doc),doc);
         for(const [id,change] of edits){const old=await readDocument(client,{project,id},base) as Doc;put(change(old),old)}
         for(const doc of create){ops.unshift({op:'put',doc});undo.push({op:'remove',id:doc.id})}
         return {ops,undo};

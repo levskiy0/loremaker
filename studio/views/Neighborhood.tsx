@@ -37,6 +37,7 @@ function location(index:number,count:number,width:number,height:number):Point{
   const angle=2*Math.PI*(index-1)/Math.min(count-1,ring*7)+.31*ring;
   return {x:Math.cos(angle)*192*ring,y:Math.sin(angle)*164*ring};
 }
+import {useArriving} from '../kit/Arrival';
 const media=typeof matchMedia==='undefined'?undefined:matchMedia('(prefers-reduced-motion: reduce)');
 const watchMotion=(notify:()=>void)=>{media?.addEventListener('change',notify);return ()=>media?.removeEventListener('change',notify)};
 
@@ -255,6 +256,8 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
     if((!pending||layout.ready))layout.sync(input);
   });
   useEffect(()=>()=>layout.close(),[layout]);
+  const arranged=useSyncExternalStore(layout.subscribe,()=>layout.ready);
+  useArriving(pending||!arranged);
 
   function openMenu(next:Menu){if(next.node||editable)setMenu(next)}
   function reset(){place();layout.reset();camera.set({touched:false})}

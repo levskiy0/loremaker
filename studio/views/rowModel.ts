@@ -6,7 +6,8 @@ import type {Column} from './registry';
 export type TableView={id:string,name:string,category:string,source:'children'|'related'|'category',relation?:string,columns:Column[]};
 // A shared column (any) reads the same key from every category that has it.
 export type Binding=Column & {definition?:Attribute,any?:boolean};
-export type Change={ops:Operation[],undo:Operation[]};
+// Several edits can leave in one save. Each of them is still a step back of its own.
+export type Change={ops:Operation[],undo:Operation[],steps?:{key:string,undo:Operation[]}[]};
 export type Cell={id:string,column:Binding,raw:string,base:string,error?:string,creating?:Entity,value?:Ref|string|{collection:string,id:string}};
 export type Paste={base:string,text:string,category:string,header?:boolean,mapping?:{layout:string,keys:string[]}};
 export type RowDraft={

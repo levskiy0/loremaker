@@ -1,9 +1,12 @@
-import {useEffect, useLayoutEffect, useRef, useState} from 'react';
+import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
 import {DraftingCompass,House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus,PackagePlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
-import {Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
+import {Confirmation, Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
 import {Feedback} from './kit/Collection';
+import {Arrival} from './kit/Arrival';
+import {Skeleton,type Bones} from './kit/Skeleton';
+import {remembering} from './entities/answers';
 import {SchemaContext} from './schema/controls';
 import {Inspector} from './entities/Inspector';
 import {WorkspaceContext} from './entities/data';
@@ -94,7 +97,12 @@ function ProjectEditor({client,editor,close,saved,editable}:{client:SessionClien
   </Drawer>;
 }
 
-export function ProjectShell({client}:{client:SessionClient}){
+// What each page looks like before it is there.
+const bones=(view:string,kind?:string):Bones=>view==='Graph'||canvases.has(kind as never)?'canvas':view==='Table'||kind==='plan'||kind==='proposals'||kind==='schedule'?'table':
+  kind==='dashboard'||kind==='home'||kind==='flows'||kind==='trees'?'cards':'page';
+
+export function ProjectShell({client:host}:{client:SessionClient}){
+  const client=useMemo(()=>remembering(host),[host]);
   const [manifest,setManifest]=useState<Manifest>();
   const [disconnected,setDisconnected]=useState(false);
   const [records,setRecords]=useState<Page>();
@@ -146,7 +154,7 @@ export function ProjectShell({client}:{client:SessionClient}){
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>invalidateReader(n=>n+1),client,readerVersion,createCategory:(folder?:string)=>edit('category',undefined,folder),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>id?inspect({id,field}):edit('schema',{kind}),records:visible,search:openSearch,notice:setNotice};
+  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>{client.answers?.clear();invalidateReader(n=>n+1)},client,readerVersion,createCategory:(folder?:string)=>edit('category',undefined,folder),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>id?inspect({id,field}):edit('schema',{kind}),records:visible,search:openSearch,notice:setNotice};
   // Going somewhere else closes the settings that were opened on the way.
   useEffect(()=>inspect(undefined),[selection,view,board.page?.kind,board.page?.id]);
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
@@ -154,6 +162,7 @@ export function ProjectShell({client}:{client:SessionClient}){
     let generation=0;
     const controller=new AbortController();
     function unavailable(revoked:boolean){
+      client.answers?.move();
       setDisconnected(!revoked);
       setManifest(undefined);
       setRecords(undefined);
@@ -178,7 +187,11 @@ export function ProjectShell({client}:{client:SessionClient}){
         }
         // Reader grants can narrow even at the same project revision. Each
         // confirmed read-only manifest invalidates the previous projection.
+        // The pages ask for the new revision as soon as it is named, before it is
+        // read in full. An answer of the one before must not reach them.
+        client.answers?.move(next.revision??undefined);
         if(next.complete&&!next.editable&&!next.stale){
+          client.answers?.clear();
           invalidateReader(n=>n+1);
           setRecords(undefined);
               setNotice('');
@@ -192,7 +205,7 @@ export function ProjectShell({client}:{client:SessionClient}){
       }
     }
     const off=client.subscribe(event=>{
-      if(event.workspaceChanged){invalidateReader(n=>n+1);return}
+      if(event.workspaceChanged){client.answers?.clear();invalidateReader(n=>n+1);return}
       if(event.state==='offline'||event.state==='forbidden') {
         generation++;
         unavailable(event.state==='forbidden');
@@ -374,8 +387,8 @@ export function ProjectShell({client}:{client:SessionClient}){
           {failed?<div className="ls-empty">
             <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
             <Button variant="secondary" onClick={()=>reload(n=>n+1)}>Retry</Button>
-          </div>:!records?<div className="ls-empty"><Feedback state="Loading">Opening project…</Feedback></div>:
-          empty&&view!=='Page'?start:<>
+          </div>:!records?<div className="ls-empty ls-opening"><Skeleton kind="cards"/><Feedback state="Loading">Opening project…{manifest?.docs?' '+manifest.docs.toLocaleString('en')+' files read':''}</Feedback></div>:
+          empty&&view!=='Page'?start:<Arrival kind={bones(view,board.page?.kind)} of={view==='Wiki'?'Wiki/'+selection:view==='Page'?'Page/'+board.page?.kind+'/'+(board.page?.id??''):view}>
             {view==='Graph'?<>
               <Neighborhood/>
               {!few&&(cursor||records.next)&&<div className="la-step ls-dock">
@@ -383,7 +396,7 @@ export function ProjectShell({client}:{client:SessionClient}){
                 {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
               </div>}
             </>:view==='Table'?<Table/>:view==='Page'&&board.page?<PageView page={board.page} project={name} start={empty?start:undefined}/>:<Wiki/>}
-          </>}
+          </Arrival>}
         </div>
         {view!=='Wiki'&&selection&&!failed&&manifest&&<Inspector refId={selection} client={client}/>}
         {definition&&!failed&&manifest&&<DefinitionPanel key={JSON.stringify(definition)} {...definition} close={()=>inspect(undefined)}/>}
@@ -401,6 +414,9 @@ export function ProjectShell({client}:{client:SessionClient}){
             diagram={()=>{setEditor(undefined);board.openPage({kind:'schema'})}}
             editable={editable} close={()=>setEditor(undefined)}
             saved={notice=>{setEditor(undefined);setNotice(notice)}}/>}</ModalStack>}
+        {board.lost&&editable&&<Confirmation title="Edits that were not saved" action="Use my edits" onCancel={()=>void board.recover(false)} onConfirm={()=>void board.recover(true)}>
+          <p>LORE closed before these records were saved, and their files have changed since: {board.lost.map(item=>item.after.name||'Untitled').slice(0,8).join(', ')}{board.lost.length>8?' and '+(board.lost.length-8)+' more':''}.</p>
+          <p>Use your edits to replace what is in the files now? You can undo it. Cancel keeps the files and drops the edits.</p></Confirmation>}
         {notice&&<Toast onDismiss={()=>setNotice('')}><Check size={15}/>{notice}</Toast>}
       </main>}
       </GraphProvider>

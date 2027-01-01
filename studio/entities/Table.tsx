@@ -1,5 +1,6 @@
 import {TabLine,type LineTab} from '../kit/TabLine';
 import {useMemo} from 'react';
+import {Arrival} from '../kit/Arrival';
 import {EditableRows} from '../views/EditableRows';
 import {useKept,useRequest,useWorkspace} from './data';
 import {useSchema} from '../schema/controls';
@@ -25,7 +26,7 @@ export function Table(){
   const line=[tab(undefined,'All',total),...folder&&!all.some(item=>item.id===folder)?[tab(folder,known?.items.find(item=>item.ref.id===folder)?.name??'…',0)]:[],
     ...shown.map(item=>tab(item.id,item.name,item.id===folder||!roots.includes(item)?item.total:totalOf(item),!roots.includes(item)))];
   return <section className="lr-main lr-page" aria-label="Table">
-    <EditableRows key={folder??''} folder={folder} title="Knowledge base" kinds={kinds}
-      tabs={roots.length?<TabLine label="Categories" tabs={line} active={folder??''} onOpen={id=>openFolder(id||undefined)}/>:undefined}/>
+    <Arrival of={folder??''} kind="table" rows><EditableRows key={folder??''} folder={folder} title="Knowledge base" kinds={kinds}
+      tabs={roots.length?<TabLine label="Categories" tabs={line} active={folder??''} onOpen={id=>openFolder(id||undefined)}/>:undefined}/></Arrival>
   </section>;
 }

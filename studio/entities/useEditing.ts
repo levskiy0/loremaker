@@ -5,9 +5,10 @@ import {derivedPlacement,placementKey} from '../views/Projection';
 import type {Cell,Change,Paste,RowDraft} from '../views/rowModel';
 import type {Placement} from '../views/registry';
 import {Camera,Layout,type View as CameraView} from '../views/layout';
-import {passing,type Point,type View} from './data';
+import {passing,settled,type Point,type View} from './data';
 import type {Page} from '../pages/types';
 import {withoutRecord} from '../pages/detach';
+import {printOf,Unsaved,type Kept} from './unsaved';
 
 // What stops a save, in words a person can act on.
 const reasons:Record<string,string>={
@@ -234,7 +235,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     let removing=false;
     try{
       const last=changes.current.at(-1);
-      const {ops,undo}=build?await build():{ops:last!.undo,undo:[]};
+      const {ops,undo,steps}:Change=build?await build():{ops:last!.undo,undo:[]};
+      if(!ops.length)return revision;
       // One changed record cannot invalidate a new entity that is still being
       // filled in. Anything larger waits until that form is saved or closed.
       const single=ops.length===1&&ops[0].op==='put';
@@ -258,7 +260,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       });
       if(last&&last.base!==revision)changes.current=[];
       if(build){
-        changes.current.push({key,base:receipt.revision,undo});
+        changes.current.push(...(steps??[{key,undo}]).map(step=>({...step,base:receipt.revision})));
         let bytes=0;
         for(let i=changes.current.length-1;i>=0;i--){
           bytes+=JSON.stringify(changes.current[i].undo).length;
@@ -293,11 +295,18 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     if(!live.current.ready||!live.current.base)throw Error('Editing is paused. Try again in a moment.');
     return {...live.current,base:live.current.base};
   }
+  type Edit={id:string,change:(doc:Entity)=>Entity};
+  type Gathered={key:string,edits:Edit[],started?:boolean,over?:boolean,done:(revision:string)=>void,fail:(error:unknown)=>void};
+  const gathering=useRef<Gathered[]>(undefined),underway=useRef(new Set<Gathered>());
+  const [unsaved,setUnsaved]=useState<Unsaved>();
+  const keeper=useRef(unsaved);keeper.current=unsaved;
+  const explain=(e:unknown)=>Error(/STALE_BASE|CONFLICT|INDEX_PENDING/.test(String(e))?'The project changed. Try the edit again.':(e as Error).message);
   function enqueue(job:()=>Promise<string>){
+    gathering.current=undefined;
     // Closing the window has to warn until the file is written.
     const token={};
     hold(token,true);
-    const next=queue.current.catch(()=>{}).then(job).finally(()=>hold(token,false)).catch(e=>{throw Error(/STALE_BASE|CONFLICT|INDEX_PENDING/.test(String(e))?'The project changed. Try the edit again.':(e as Error).message)});
+    const next=queue.current.catch(()=>{}).then(job).finally(()=>hold(token,false)).catch(e=>{throw explain(e)});
     queue.current=next;
     return next;
   }
@@ -312,14 +321,57 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     }
   }
   // Several records change together only when one edit needs both of them.
-  const update=(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>enqueue(async()=>{
-    const {base,revision}=await attempt(({base,writeRows})=>writeRows(key,base,async()=>{
-      const originals=await Promise.all(edits.map(({id})=>readDocument(client,ref(id),base) as Promise<Entity>));
-      return {ops:edits.map(({change},i)=>({op:'put' as const,doc:JSON.parse(JSON.stringify(change(originals[i])))})),undo:originals.map(doc=>({op:'put' as const,doc}))};
-    },true));
-    if(revision!==base)await turn(base).catch(()=>{});
-    return revision;
+  // Edits made while a save is under way gather, and leave together in the next one.
+  const update=(key:string,edits:Edit[])=>new Promise<string>((done,fail)=>{
+    const item:Gathered={key,edits,done,fail};
+    underway.current.add(item);
+    for(const {id,change} of edits)keeper.current?.wait(id,change,
+      ()=>settled(()=>readDocument(client,ref(id),live.current.base??'') as Promise<Entity>),()=>!!item.started||!!item.over);
+    if(gathering.current){gathering.current.push(item);return}
+    const items=[item];
+    enqueue(()=>together(items)).catch(error=>{for(const item of items)settle(item,error)});
+    gathering.current=items;
   });
+  function settle(item:Gathered,error?:unknown,revision=''){
+    if(item.over)return;
+    item.over=true;
+    underway.current.delete(item);
+    keeper.current?.end(item.edits.map(edit=>edit.id),id=>[...underway.current].some(other=>other.edits.some(edit=>edit.id===id)));
+    if(error)item.fail(error);else item.done(revision);
+  }
+  async function together(items:Gathered[]):Promise<string>{
+    try{
+      const {base,revision}=await attempt(({base,writeRows})=>writeRows(items[0].key,base,async()=>{
+        if(gathering.current===items)gathering.current=undefined;
+        for(const item of items)item.started=true;
+        const ids=[...new Set(items.flatMap(item=>item.edits.map(edit=>edit.id)))];
+        const docs=new Map(await Promise.all(ids.map(async id=>[id,await readDocument(client,ref(id),base) as Entity] as const))),first=new Map(docs);
+        const steps:NonNullable<Change['steps']>=[];
+        for(const item of items){
+          const before=new Map<string,Entity>();
+          for(const {id,change} of item.edits){
+            const doc=docs.get(id)!,next=JSON.parse(JSON.stringify(change(doc))) as Entity;
+            if(!before.has(id))before.set(id,doc);
+            docs.set(id,next);
+          }
+          const undo=[...before].filter(([id,doc])=>JSON.stringify(doc)!==JSON.stringify(docs.get(id))).map(([,doc])=>({op:'put' as const,doc}));
+          if(undo.length)steps.push({key:item.key,undo});
+        }
+        const changed=ids.filter(id=>JSON.stringify(first.get(id))!==JSON.stringify(docs.get(id)));
+        keeper.current?.begin(changed.map(id=>({id,before:first.get(id)!,after:docs.get(id)!})));
+        return {ops:changed.map(id=>({op:'put' as const,doc:docs.get(id)!})),undo:[],steps};
+      },true));
+      if(revision!==base)await turn(base).catch(()=>{});
+      for(const item of items)settle(item,undefined,revision);
+      return revision;
+    }catch(error){
+      // One of them may be the reason. Each is tried alone, so a good edit never pays for a bad one.
+      if(items.length<2||sent.current)throw error;
+      let last='';
+      for(const item of items)try{last=await together([item])}catch(error){settle(item,explain(error))}
+      return last;
+    }
+  }
   // Any other change of project files: several documents, one undo step.
   const write=(key:string,build:(base:string)=>Promise<Change>|Change,done?:string)=>enqueue(async()=>{
     const {base,revision}=await attempt(({base,writeRows})=>writeRows(key,base,async()=>{
@@ -346,18 +398,62 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   // What is on screen can be ahead of the project. Whatever the project works out
   // from it, such as a trial run, waits for the edits made before it.
   const written=()=>queue.current.then(()=>{},()=>{});
+  // Edits that a window left behind when it closed without warning.
+  const [lost,setLost]=useState<Kept[]>();
+  useEffect(()=>{
+    if(!project)return;
+    const mine=new Unsaved(project);
+    setUnsaved(mine);
+    return ()=>mine.close();
+  },[project]);
+  const looked=useRef<Unsaved>(undefined);
+  useEffect(()=>{
+    if(!unsaved||!editable||!base||looked.current===unsaved)return;
+    looked.current=unsaved;
+    void (async()=>{
+      const found=await unsaved.orphans(),ready:Kept[]=[],moved:Kept[]=[];
+      for(const item of found){
+        const doc=await settled(()=>readDocument(client,ref(item.id),live.current.base??'')).catch(()=>undefined);
+        const now=doc&&await printOf(doc);
+        if(now===await printOf(item.after))unsaved.settle([item]);
+        else if(now&&item.before.includes(now))ready.push(item);else moved.push(item);
+      }
+      if(ready.length)await bring(ready,true).then(()=>notice(ready.length===1?'An edit that had not been saved is back.':ready.length+' edits that had not been saved are back.'),()=>moved.push(...ready));
+      if(moved.length)setLost(moved);
+    })().catch(()=>{/* They stay kept for the next visit. */});
+  },[unsaved,editable,base]);
+  const bring=async(items:Kept[],same=false)=>{
+    await write('unsaved',async base=>{
+      const undo:Operation[]=[];
+      for(const {id,before} of items){
+        const doc=await readDocument(client,ref(id),base).catch(error=>{if(passing(error)||same)throw error;return undefined});
+        if(same&&!before.includes(await printOf(doc)))throw Error('CONFLICT');
+        undo.push(doc?{op:'put',doc}:{op:'remove',id});
+      }
+      return {ops:items.map(({after})=>({op:'put' as const,doc:after})),undo};
+    });
+    unsaved?.settle(items);
+  };
+  async function recover(use:boolean){
+    const items=lost??[];
+    setLost(undefined);
+    if(!use){unsaved?.settle(items);return}
+    await bring(items).then(()=>notice('Saved'),(e:Error)=>{setLost(items);notice('Not saved. '+e.message)});
+  }
   const erase=(id:string)=>enqueue(async()=>(await attempt(({base,writeRows})=>writeRows('attributes/'+id,base,async()=>{
     const doc=await readDocument(client,ref(id),base);
     return {ops:[{op:'remove',id}],undo:[{op:'put',doc}]};
   },true))).revision).then(()=>notice('Entity deleted'),(e:Error)=>notice('Not deleted. '+e.message));
   const [undone,count]=useState(0);
   const undo=()=>enqueue(async()=>{
-    const {revision}=await attempt(async({base,writeRows})=>{
+    const {base,revision}=await attempt(async({base,writeRows})=>{
       const last=changes.current.at(-1);
       if(!last||last.base!==base)throw Error('There is nothing to undo.');
       return writeRows(last.key,base);
     });
     count(n=>n+1);
+    // The next step back starts from the project as this one left it.
+    if(revision!==base)await turn(base).catch(()=>{});
     return revision;
   }).catch((e:Error)=>notice(e.message));
   async function publish(remove=false){
@@ -413,5 +509,5 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     void publish();
   }
   return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,'relation:new'+(target?':'+target:''),key),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,asset,hold,undo,undone,canUndo,erase,openFolder,openPage,write,written};
+    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,asset,hold,undo,undone,canUndo,erase,openFolder,openPage,write,written,lost,recover};
 }
