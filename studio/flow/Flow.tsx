@@ -17,7 +17,7 @@ import {RecordPicker} from '../pages/Pickers';
 import {newId} from '../pages/data';
 import type {Flow as Definition,FlowIssue,FlowStep,Run,Variable} from '../pages/types';
 import {words} from '../planning/changes';
-import {connect,disconnect,explainIssue,freeOutcome,keyFrom,kindNames,outcomeName,plural,summary,type FlowDoc,type Operand,type StepDoc,type StepEdge} from './model';
+import {connect,disconnect,explainIssue,freeOutcome,keyFrom,kindNames,outcomeName,plural,redrawFlow,redrawStep,summary,type Drawn,type FlowDoc,type Operand,type StepDoc,type StepEdge} from './model';
 import {ConditionEditor,OperandPicker,SubjectCategory,ValueInput,shapeOf} from './ConditionEditor';
 import {flowSources,useExpressionNames,type Lookup} from './names';
 import {definitionFor} from './roles';
@@ -25,6 +25,7 @@ import {Runner} from './Runner';
 import {useSpeakers} from './Feed';
 import {Glyph} from '../entities/Picture';
 import {Heading} from '../entities/Direct';
+import {useComing} from '../entities/inline';
 import './flow.css';
 
 const icons:Record<string,ReactNode>={start:<CirclePlay size={17}/>,step:<ArrowRight size={17}/>,input:<FormInput size={17}/>,condition:<GitFork size={17}/>,choice:<MessageCircleQuestion size={17}/>,
@@ -36,12 +37,14 @@ export function Flow({id,play}:{id:string,play?:boolean}){
   const {client,openPage,onSelect,update,write,notice}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const ref={project,id};
   const read=useRequest({type:'scenarioValidate',flow:ref}),data=useKept(read?.data,project+'/'+id,read?.error);
-  const header=useRequest({type:'get',ref}),doc=useKept(header?.data,project+'/'+id,header?.error)?.header as FlowDoc|undefined;
+  const header=useRequest({type:'get',ref}),got=useKept(header?.data,project+'/'+id,header?.error),doc=got?.header as FlowDoc|undefined;
   const [picked,pick]=useState<string>(),[panel,setPanel]=useState<'step'|'settings'|'run'|undefined>(play?'run':undefined);
   const [run,setRun]=useState<Run>();
-  const flow=data?.flows[id];
+  // The process and whom it runs for come from two answers. They are shown together.
+  const both=useMemo(():Drawn|undefined=>data?.flows[id]&&(!got||got.revision===data.revision)?{flow:data.flows[id],subject:(doc?.scenario as {subject?:string}|undefined)?.subject}:undefined,[data,got,id]);
+  const answer=useKept(both,project+'/'+id,read?.error),[over,come]=useComing<Drawn>(answer,both&&data?.revision),drawn=useMemo(()=>answer&&over(answer),[answer,over]);
+  const flow=drawn?.flow,subject=drawn?.subject;
   const variables=useMemo(()=>[...flow?.inputs??[],...flow?.variables??[]],[flow]);
-  const subject=(doc?.scenario as {subject?:string}|undefined)?.subject;
   const names=useExpressionNames(flowSources(flow),variables,subject),speakerOf=useSpeakers(Object.values(flow?.steps??{}));
   if(/FEATURE_DISABLED/.test(read?.error??''))return <FeatureOff feature="scenarios"/>;
   if(/NOT_FOUND/.test(read?.error??''))return <Missing kind="process"/>;
@@ -49,8 +52,10 @@ export function Flow({id,play}:{id:string,play?:boolean}){
   const steps=Object.values(flow.steps),step=picked?flow.steps[picked]:undefined;
   const issues=data.issues.filter(issue=>issue.flow===id),of=(step?:string)=>issues.filter(issue=>issue.step===step);
   const fail=(error:Error)=>notice('Not saved. '+error.message);
-  const change=(target:string,next:(doc:StepDoc)=>StepDoc)=>void update('flow/'+id,[{id:target,change:doc=>next(doc as StepDoc)}]).catch(fail);
-  const configure=(next:(scenario:NonNullable<FlowDoc['scenario']>)=>Record<string,unknown>)=>void update('flow/'+id,[{id,change:doc=>({...doc,scenario:next((doc as FlowDoc).scenario??{})}) as never}]).catch(fail);
+  const change=(target:string,next:(doc:StepDoc)=>StepDoc,type?:string)=>void come(now=>({...now,flow:{...now.flow,steps:{...now.flow.steps,[target]:redrawStep(now.flow.steps[target],next,type)}}}),
+    ()=>update('flow/'+id,[{id:target,change:doc=>next(doc as StepDoc)}])).catch(fail);
+  const configure=(next:(scenario:NonNullable<FlowDoc['scenario']>)=>Record<string,unknown>)=>void come(now=>redrawFlow(now,next),
+    ()=>update('flow/'+id,[{id,change:doc=>({...doc,scenario:next((doc as FlowDoc).scenario??{})}) as never}])).catch(fail);
   const select=(next?:string)=>{pick(next);setPanel(next?panel==='run'?'run':'step':panel==='step'?undefined:panel)};
   const outcomes=(step:FlowStep)=>step.transitions.map(item=>item.outcome);
   async function link(from:string,to:string,outcome?:string,label?:string){
@@ -58,7 +63,8 @@ export function Flow({id,play}:{id:string,play?:boolean}){
     if(way===undefined){notice('The process is over at an end step.');return}
     const type=await definitionFor(client,'relation','transition');
     if(!type){notice('The project has no relation for arrows between steps.');return}
-    change(from,doc=>connect(doc,type,{project,id:to},source.kind,way,newId('edge'),label??(source.kind==='choice'?'Answer '+(source.transitions.length+1):undefined)));
+    const edge=newId('edge');
+    change(from,doc=>connect(doc,type,{project,id:to},source.kind,way,edge,label??(source.kind==='choice'?'Answer '+(source.transitions.length+1):undefined)),type);
   }
   async function add(kind:string,after=picked){
     const created='ent-'+crypto.randomUUID();

@@ -1,5 +1,5 @@
 import type {Edge} from '../entities/Drafts';
-import type {RankNode} from '../pages/types';
+import type {Progression,RankNode} from '../pages/types';
 import type {Ref} from '../host';
 import type {StepDoc} from '../flow/model';
 
@@ -47,3 +47,21 @@ export const refusals:Record<string,string>={LOCKED:'Something has to be learned
 export const faults:Record<string,string>={REQUIREMENT_CYCLE:'Some skills wait for each other in a circle.',IMPOSSIBLE_REQUIREMENT:'A skill asks for a rank that another skill does not have.',
   UNKNOWN_REQUIREMENT:'A skill waits for something that is not in this tree.',INVALID_RANK:'A skill has a wrong number of ranks or a wrong cost.',INVALID_EXPRESSION:'A condition of a skill is not finished.',TREE_LIMIT:'The tree is too large to show.'};
 export const codeOf=(error:unknown,list:Record<string,string>)=>Object.keys(list).find(code=>String(error).includes(code));
+
+// An edit is made on the document of a skill. What is drawn comes from the project
+// a moment later, so the same edit is made on the picture of it as well.
+export function redrawSkill(node:RankNode,change:(doc:SkillDoc)=>SkillDoc,type='prerequisite'):RankNode{
+  const {name,description,face,maxRank,cost,size,field,requires,prerequisites}=node;
+  const doc=change({id:node.node,name,description,body:'',...face,progression:{maxRank,cost,size,field,requires},
+    relations:prerequisites.map(({node:id,rank,group})=>({id,type,weight:1,target:{project:'',id},attributes:{rank},...group!==undefined&&{group}}))} as unknown as SkillDoc);
+  const own=Object.fromEntries(['art','symbol','asset'].flatMap(key=>(doc as Record<string,unknown>)[key]===undefined?[]:[[key,(doc as Record<string,unknown>)[key]]]));
+  const next=doc.progression??{};
+  // Without a picture of its own a skill wears that of its category, and only the project knows it.
+  return {...node,name:doc.name,description:doc.description as string|undefined,face:Object.keys(own).length?own as RankNode['face']:face,
+    maxRank:next.maxRank??1,cost:next.cost??1,size:next.size as RankNode['size'],field:next.field,requires:next.requires,
+    prerequisites:((doc.relations??[]) as NeedEdge[]).flatMap(edge=>edge.target?.id?[{node:edge.target.id,rank:Number((edge.attributes as {rank?:number}|undefined)?.rank??1),...edge.group!==undefined&&{group:edge.group}}]:[])};
+}
+export function redrawTree(tree:Progression['tree'],change:(doc:SkillDoc)=>SkillDoc):Progression['tree']{
+  const {id,name,...progression}=tree,doc=change({id,name,body:'',progression} as unknown as SkillDoc);
+  return {...doc.progression,id,name:doc.name,points:Number(doc.progression?.points??0)} as Progression['tree'];
+}

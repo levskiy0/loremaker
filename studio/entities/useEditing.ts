@@ -343,6 +343,9 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     queue.current=job;
     return job;
   };
+  // What is on screen can be ahead of the project. Whatever the project works out
+  // from it, such as a trial run, waits for the edits made before it.
+  const written=()=>queue.current.then(()=>{},()=>{});
   const erase=(id:string)=>enqueue(async()=>(await attempt(({base,writeRows})=>writeRows('attributes/'+id,base,async()=>{
     const doc=await readDocument(client,ref(id),base);
     return {ops:[{op:'remove',id}],undo:[{op:'put',doc}]};
@@ -410,5 +413,5 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     void publish();
   }
   return {...position,positions,place,canBack:!!history.length,back,onSelect:select,create,edit,layout,camera,trail,addRelation:(id:string,key?:string,target?:string)=>edit(id,'relation:new'+(target?':'+target:''),key),discard,save,remove:()=>publish(true),
-    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,asset,hold,undo,undone,canUndo,erase,openFolder,openPage,write};
+    drafts,busy,error,guarded,current,removal,tableViews,chooseView,rowDrafts,stageRows,writeRows,canUndoRows,update,asset,hold,undo,undone,canUndo,erase,openFolder,openPage,write,written};
 }

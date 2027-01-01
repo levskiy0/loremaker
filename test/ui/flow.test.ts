@@ -1,6 +1,6 @@
 import {expect,test} from 'vitest';
-import {connect,describe as say,disconnect,explainIssue,freeOutcome,keyFrom,summary,type Names,type StepDoc} from '../../studio/flow/model';
-import type {Flow} from '../../studio/pages/types';
+import {connect,describe as say,disconnect,explainIssue,freeOutcome,keyFrom,redrawFlow,redrawStep,summary,type Names,type StepDoc} from '../../studio/flow/model';
+import type {Flow,FlowStep} from '../../studio/pages/types';
 
 const ref=(id:string)=>({project:'p',id});
 const names:Names={record:id=>({eu:'EU returns',first:'First quest',fence:'Fencing'})[id],field:path=>path==='windowDays'?'Return window':undefined,
@@ -58,4 +58,14 @@ test('explains problems and steps in words',()=>{
   expect(issue('SOMETHING_NEW')).not.toMatch(/[A-Z]_/);
   expect([summary(flow.steps.q,flow,names),summary(flow.steps.i,flow,names),summary(flow.steps.c,flow,names)])
     .toEqual(['Days since delivery ≤ Return window of EU returns','Days since delivery','0 answers']);
+});
+
+test('an edit of a step is drawn the way the project will answer it',()=>{
+  const step:FlowStep={id:'s',name:'Ask',kind:'condition',when:{op:'eq'},transitions:[{id:'1',to:'a',outcome:'true',order:0},{id:'2',to:'b',outcome:'false',order:1}]};
+  expect(redrawStep(step,doc=>doc)).toEqual(step);
+  expect(redrawStep(step,doc=>({...doc,name:'New',step:{...doc.step,type:'choice',speaker:ref('mara')}}))).toMatchObject({name:'New',kind:'choice',speaker:ref('mara'),when:{op:'eq'}});
+  expect(redrawStep(step,doc=>connect(doc,'then',ref('c'),'condition','true','3'),'then').transitions.map(({id,to})=>[id,to])).toEqual([['1','c'],['2','b']]);
+  expect(redrawStep(step,doc=>disconnect(doc,edge=>edge.id==='1')).transitions.map(({id})=>id)).toEqual(['2']);
+  const flow={id:'f',inputs:[],variables:[],outputs:[],steps:{}} as Flow;
+  expect(redrawFlow({flow},old=>({...old,inputs:[{key:'age',type:'integer'}],subject:'people'}))).toEqual({subject:'people',flow:{...flow,inputs:[{key:'age',type:'integer'}],requires:undefined}});
 });

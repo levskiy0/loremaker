@@ -1,4 +1,4 @@
-import {useEffect,useLayoutEffect,useRef,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {hasPendingNumber,type Entity} from './Drafts';
 import {useWorkspace} from './data';
 
@@ -52,6 +52,34 @@ export function useAhead<T>(value:T,name?:string){
 function forget(name:string|undefined,state:Early){
   if(name===undefined||state.watchers.size||state.pending)return;
   setTimeout(()=>{if(!state.watchers.size&&!state.pending&&shared.get(name)===state)shared.delete(name)},state.ahead?3000:0);
+}
+
+// The same for a page that draws many records from one answer. A change of what is
+// drawn is laid over the answer at once and taken away when an answer holds it.
+// `save` resolves with the revision it made.
+type Coming<T>={change:(now:T)=>T,saved?:string};
+export function useComing<T>(answer:T|undefined,revision?:string){
+  const [waiting,wait]=useState<Coming<T>[]>([]);
+  const latest=useRef(revision);
+  latest.current=revision;
+  const {undone}=useWorkspace();
+  // An answer read after a save holds that save, and every one before it.
+  useEffect(()=>wait(old=>old.some(item=>item.saved)?old.filter(item=>!item.saved):old),[answer,revision,undone]);
+  const over=useMemo(()=>(now:T)=>waiting.reduce((now,{change})=>{
+    // What the page does not show cannot be laid over it. It arrives with the answer.
+    try{return change(now)}catch{return now}
+  },now),[waiting]);
+  async function run(change:(now:T)=>T,save:()=>Promise<unknown>){
+    const item:Coming<T>={change};
+    wait(old=>[...old,item]);
+    let revision:unknown;
+    try{revision=await save()}
+    catch(error){wait(old=>old.filter(other=>other!==item));throw error}
+    // The answer can be here before the save says that it is over.
+    if(revision===latest.current)wait(old=>old.filter(other=>other!==item));
+    else item.saved=String(revision);
+  }
+  return [over,run] as const;
 }
 
 // Holds typing for a moment, then saves it. Leaving the field, the record or

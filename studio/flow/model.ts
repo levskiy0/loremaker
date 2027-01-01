@@ -109,3 +109,20 @@ export function summary(step:FlowStep,flow:Flow,names:Names):string{
     step.kind==='subscenario'?names.record((step.call as Ref|undefined)?.id??'')??'':step.kind==='choice'?plural(step.transitions.length,'answer'):step.kind==='end'?words(String(step.result??'')):
     step.kind==='output'?Object.keys((step.outputs??{}) as object).map(key=>flow.outputs.find(item=>item.key===key)?.name??words(key)).join(', '):'';
 }
+
+// An edit is made on the document of a step. What is drawn comes from the project
+// a moment later, so the same edit is made on the picture of it as well.
+export function redrawStep(step:FlowStep,change:(doc:StepDoc)=>StepDoc,type='transition'):FlowStep{
+  const {id,name,description,kind,transitions,...rest}=step;
+  const doc=change({id,name,description,body:'',step:{type:kind,...rest},
+    relations:transitions.map(({id,to,outcome,label,when,order})=>({id,type,weight:1,target:{project:'',id:to},outcome,label,when,order}))} as unknown as StepDoc);
+  const {type:next,...own}=doc.step??{};
+  return {...own,id,name:doc.name,description:doc.description as string|undefined,kind:String(next??kind),
+    transitions:((doc.relations??[]) as StepEdge[]).flatMap((edge,i)=>edge.target?.id?[{id:edge.id,to:edge.target.id,outcome:edge.outcome??'next',label:edge.label,when:edge.when,order:edge.order??i}]:[]).sort((a,b)=>a.order-b.order)} as FlowStep;
+}
+// Who a process runs for is kept beside its values.
+export type Drawn={flow:Flow,subject?:string};
+export function redrawFlow({flow,subject}:Drawn,change:(scenario:NonNullable<FlowDoc['scenario']>)=>Record<string,unknown>):Drawn{
+  const {inputs,variables,outputs,requires}=flow,next=change({inputs,variables,outputs,requires,subject} as NonNullable<FlowDoc['scenario']>) as Partial<Flow> & {subject?:string};
+  return {subject:next.subject,flow:{...flow,inputs:next.inputs??[],variables:next.variables??[],outputs:next.outputs??[],requires:next.requires}};
+}

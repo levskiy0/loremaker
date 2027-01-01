@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {BookOpen,Check,Coins,Hammer,ImagePlus,Lock,Plus,RotateCcw,Settings2,Sparkles,Trash2,Undo2,UserRound,Wand2,X} from 'lucide-react';
 import {Button,Combobox,Field} from '../kit/Controls';
 import {NumberInput,RadioGroup} from '../kit/Inputs';
@@ -6,6 +6,7 @@ import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
 import {useFaces,useKept,useRequest,useSteady,useWorkspace} from '../entities/data';
 import {Glyph,hasPicture,Picture,PicturePicker} from '../entities/Picture';
 import type {Entity} from '../entities/Drafts';
+import {useComing} from '../entities/inline';
 import {Article} from '../entities/Article';
 import {readDocument,type Operation} from '../host';
 import {TextField,useSchema} from '../schema/controls';
@@ -21,14 +22,14 @@ import {newId} from '../pages/data';
 import {PageHead} from '../pages/PageHead';
 import {RecordPicker} from '../pages/Pickers';
 import type {Build,Progress,Progression,RankNode} from '../pages/types';
-import {codeOf,connectNeed,countNeeds,explainLock,faults,points,refusals,waitsFor,type NeedEdge,type SkillDoc} from './model';
+import {codeOf,connectNeed,countNeeds,explainLock,faults,points,redrawSkill,redrawTree,refusals,waitsFor,type NeedEdge,type SkillDoc} from './model';
 import {BuilderBar,BuildSummary,faceOf,SkillCard} from './Builder';
 import {arranger,diameter,gainText,wayTo} from './web';
 import '../flow/flow.css';
 import './tree.css';
 
 export function Tree({id,play}:{id:string,play?:boolean}){
-  const {client,update,write,notice,onSelect}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
+  const {client,update,write,written,notice,onSelect}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const ref={project,id};
   const [who,setWho]=useState<string>(),[real,setReal]=useState(false),[trial,setTrial]=useState<Progression>();
   const [arrange]=useState(arranger);
@@ -37,11 +38,12 @@ export function Tree({id,play}:{id:string,play?:boolean}){
   const [building,build]=useState(!!play),[hover,point]=useState<string>();
   const subject=who?{project,id:who}:undefined;
   const drawn=useRequest({type:'progression',tree:ref,subject,...building&&{trial:{}}}),kept=useKept(drawn?.data,project+'/'+id+'/'+(who??'')+building,drawn?.error);
+  const [over,come]=useComing<Progression>(kept,kept?.revision);
   // A rehearsal lives here only. Changing the tree itself starts it over.
   const stamp=JSON.stringify([who,building,kept?.tree.points,kept?.tree.look,kept?.tree.subjectCategory,kept?.nodes.map(({node,maxRank,cost,prerequisites,requires})=>[node,maxRank,cost,prerequisites,requires])]);
   const known=useRef(stamp);
   useEffect(()=>{if(known.current!==stamp){known.current=stamp;setTrial(undefined)}},[stamp]);
-  const data=!real&&trial?trial:kept;
+  const answer=!real&&trial?trial:kept,data=useMemo(()=>answer&&over(answer),[answer,over]),own=useMemo(()=>kept&&over(kept).tree,[kept,over]);
   const face=useFaces(who?[who]:[]).faces.get(who??''),person=useRequest(who?{type:'page',ids:[who]}:undefined)?.data?.items[0]?.name;
   const names=useExpressionNames(data?.nodes.map(node=>node.requires),[],data?.tree.subjectCategory);
   if(/FEATURE_DISABLED/.test(drawn?.error??''))return <FeatureOff feature="progression"/>;
@@ -49,14 +51,16 @@ export function Tree({id,play}:{id:string,play?:boolean}){
   const fault=drawn?.error&&codeOf(drawn.error,faults);
   if(fault)return <div className="ls-empty"><h1>The skill tree cannot be drawn</h1><p>{faults[fault]} Undo the last change, or correct the skill in the table.</p><Button variant="secondary" onClick={()=>onSelect(id,'Wiki')}><BookOpen size={15}/>Open the article</Button></div>;
   if(!data)return <div className="ls-empty" aria-busy={!drawn?.error||undefined}>{drawn?.error&&<><h1>The skill tree cannot be shown</h1><p>{refusals[codeOf(drawn.error,refusals)??'']??'Choose another record.'}</p>{who&&<Button variant="secondary" onClick={()=>setWho(undefined)}>Show the tree only</Button>}</>}</div>;
-  const {nodes,progress}=data,tree=kept?.tree??data.tree,web=tree.look==='web',played=!!subject||building,skill=nodes.find(node=>node.node===picked);
+  const {nodes,progress}=data,tree=own??data.tree,web=tree.look==='web',played=!!subject||building,skill=nodes.find(node=>node.node===picked);
   const fail=(error:Error)=>notice('Not saved. '+error.message);
-  const change=(target:string,next:(doc:SkillDoc)=>SkillDoc)=>void update('tree/'+id,[{id:target,change:doc=>next(doc as SkillDoc) as never}]).catch(fail);
+  const change=(target:string,next:(doc:SkillDoc)=>SkillDoc,type?:string)=>void come(now=>target===id?{...now,tree:redrawTree(now.tree,next)}:{...now,nodes:now.nodes.map(node=>node.node===target?redrawSkill(node,next,type):node)},
+    ()=>update('tree/'+id,[{id:target,change:doc=>next(doc as SkillDoc) as never}])).catch(fail);
   const select=(next?:string)=>{pick(next);setPanel(next?'skill':panel==='skill'?undefined:panel)};
   async function move(type:'progression'|'progressionUpgrade'|'progressionUndo'|'progressionAward'|'progressionWalk',extra:Record<string,unknown>){
     if(!played)return;
     setBusy(true);
     try{
+      await written();
       const ask=(trial?:Progress)=>client.query({type,tree:ref,...subject&&{subject},...trial&&{trial},...extra} as never) as Promise<Progression>;
       if(real&&subject)await write('progress/'+who,async base=>{
         const before=await readDocument(client,subject,base),{ops}=await ask();
@@ -114,8 +118,8 @@ export function Tree({id,play}:{id:string,play?:boolean}){
   async function connect(from:string,to?:string){
     if(!to)return;
     if(waitsFor(nodes,from,to)){notice('That would make a circle: the first skill already waits for the second.');return}
-    const type=await definitionFor(client,'relation','prerequisite');
-    if(type)change(to,doc=>connectNeed(doc,type,{project,id:from},newId('edge')));
+    const type=await definitionFor(client,'relation','prerequisite'),edge=newId('edge');
+    if(type)change(to,doc=>connectNeed(doc,type,{project,id:from},edge),type);
     else notice('The project has no relation for what has to be learned first.');
   }
   async function remove(target:string){

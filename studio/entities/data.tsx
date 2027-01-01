@@ -20,7 +20,7 @@ export type Workspace={
   focus?:string,ask?:number,hold:(token:object,typing:boolean)=>void,undo:()=>void,undone:number,canUndo:boolean,erase:(id:string)=>Promise<void>,folder?:string,openFolder:(id?:string)=>void,page?:Page,openPage:(page:Page,selection?:string)=>void,
   write:(key:string,build:(base:string)=>Promise<Change>|Change,done?:string)=>Promise<string>,
   update:(key:string,edits:{id:string,change:(doc:Entity)=>Entity}[])=>Promise<unknown>,
-  asset:SessionClient['asset'],
+  written:()=>Promise<void>,asset:SessionClient['asset'],
   tableViews:Map<string,string>,chooseView:(owner:string,id:string)=>void,
   rowDrafts:Map<string,RowDraft>,stageRows:(key:string,patch:Partial<RowDraft>,expected?:Cell|Paste)=>void,
   writeRows:(key:string,base:string,build?:()=>Promise<Change>,quiet?:boolean)=>Promise<string>,canUndoRows:(key:string)=>boolean

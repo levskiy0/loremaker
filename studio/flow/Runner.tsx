@@ -14,7 +14,7 @@ import type {Lookup} from './names';
 // A rehearsal. Values live in this run only, no record and no service is touched.
 type Answer={type:'choice'|'input',step:string,payload:unknown,text:string};
 export function Runner({within,id,flows,names,ready,auto,onRun,onStep}:{within?:string,auto?:boolean,id:string,flows:Record<string,Flow>,names:Lookup,ready:boolean,onRun:(run?:Run)=>void,onStep:(id:string)=>void}){
-  const {client,notice}=useWorkspace(),{project}=useSchema();
+  const {client,notice,written}=useWorkspace(),{project}=useSchema();
   const [run,setRun]=useState<Run>(),[subject,setSubject]=useState<string>(),[choosing,choose]=useState(false);
   const [values,setValues]=useState<Record<string,unknown>>({}),[busy,setBusy]=useState(false);
   // The answers so far. They are repeated to go one of them back.
@@ -27,7 +27,7 @@ export function Runner({within,id,flows,names,ready,auto,onRun,onStep}:{within?:
   function keep(next?:Run){setRun(next);setValues({});onRun(next)}
   async function ask(load:()=>Promise<{run:Run}>){
     setBusy(true);
-    try{const {run}=await load();if(alive.current)keep(run)}
+    try{await written();const {run}=await load();if(alive.current)keep(run)}
     catch(error){if(alive.current)notice(/NOT_FOUND/.test(String(error))?'This run is over. Start again.':/INVALID_INPUT/.test(String(error))?'A value does not fit. Check what you entered.':'The run did not go on. Start again.')}
     finally{if(alive.current)setBusy(false)}
   }

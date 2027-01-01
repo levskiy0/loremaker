@@ -150,3 +150,32 @@ test('on a phone the builder works by touch and stays inside the screen',async({
   }
   await page.screenshot({path:'dist/phone-builder.png'});
 });
+
+// What a person sees of an edit comes before the project has written it.
+test('a choice in the panel is on the control and on the tree at once, and goes back when it is refused',async({fixture:{page,root}})=>{
+  const {crown}=await constellation(root);
+  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  await page.getByRole('button',{name:/^Crown,/}).click();
+  const panel=page.getByRole('complementary',{name:'Skill Crown'}),size=panel.getByRole('radiogroup',{name:'Size'});
+  await size.getByText('Notable',{exact:true}).waitFor();
+  // The save does not get through until the test lets it.
+  let open!:()=>void;const gate=new Promise<void>(done=>{open=done});
+  await page.route('**/api/v2/commit',async route=>{await gate;await route.fallback()});
+  const seen=()=>page.evaluate(()=>({size:[...document.querySelectorAll('[role=radiogroup][aria-label=Size] label')].find(item=>item.querySelector('input')!.checked)?.textContent,star:[...document.querySelectorAll<HTMLElement>('.lx-star')].map(star=>star.dataset.size).join()}));
+  const before=await seen();
+  const spent=await size.getByText('Notable',{exact:true}).evaluate(async label=>{
+    const from=performance.now();(label as HTMLElement).click();
+    for(;;){await new Promise(done=>requestAnimationFrame(done));if(document.querySelector('.lx-star[data-size=notable]')||performance.now()-from>3000)return performance.now()-from}
+  });
+  expect(spent,'the choice is on screen').toBeLessThan(250);
+  expect(await seen()).toMatchObject({size:'Notable'});
+  expect((await seen()).star).not.toBe(before.star);
+  expect((await stored(root,crown)).progression.size).toBe('keystone');
+  open();
+  await expect.poll(async()=>(await stored(root,crown)).progression.size).toBe('notable');
+  await page.unroute('**/api/v2/commit');
+  await page.route('**/api/v2/commit',route=>route.fulfill({status:403,contentType:'application/json',body:'{"error":"FORBIDDEN"}'}));
+  await size.getByText('Small',{exact:true}).click();
+  await expect(page.getByText(/Not saved/)).toBeVisible();
+  await expect(size.getByRole('radio',{name:'Notable'})).toBeChecked();
+});

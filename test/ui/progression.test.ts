@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest';
-import {codeOf,connectNeed,countNeeds,explainLock,faults,waitsFor,type SkillDoc} from '../../studio/progression/model';
+import {codeOf,connectNeed,countNeeds,explainLock,faults,redrawSkill,redrawTree,waitsFor,type SkillDoc} from '../../studio/progression/model';
 import type {RankNode} from '../../studio/pages/types';
 
 const node=(id:string,needs:string[]=[],extra:Partial<RankNode>={}):RankNode=>({node:id,name:id.toUpperCase(),rank:0,maxRank:1,cost:1,state:'locked',reasons:[],prerequisites:needs.map(node=>({node,rank:1})),...extra});
@@ -24,4 +24,19 @@ test('new lines count like the ones before and are never doubled',()=>{
 });
 test('finds the known fault in an error',()=>{
   expect([codeOf(Error('REQUIREMENT_CYCLE: a -> b'),faults),codeOf(Error('NOT_FOUND'),faults)]).toEqual(['REQUIREMENT_CYCLE',undefined]);
+});
+
+test('an edit of a skill is drawn the way the project will answer it',()=>{
+  const skill=node('c',['a'],{face:{symbol:'star'},size:'notable',maxRank:3,gives:[{key:'x',name:'X',value:1}]}),set=(patch:object)=>(doc:SkillDoc)=>({...doc,progression:{...doc.progression,...patch}});
+  expect(redrawSkill(skill,doc=>doc)).toEqual({...skill,description:undefined,field:undefined,requires:undefined});
+  expect(redrawSkill(skill,set({size:'keystone',maxRank:5}))).toMatchObject({size:'keystone',maxRank:5,gives:skill.gives,rank:0});
+  expect(redrawSkill(skill,set({size:undefined})).size).toBeUndefined();
+  const art=redrawSkill(skill,doc=>({...doc,symbol:'crown',name:'New'}) as SkillDoc);
+  expect([art.face,art.name]).toEqual([{symbol:'crown'},'New']);
+  // The picture of the category is not known here, so the old one stays until the answer.
+  expect(redrawSkill(skill,({symbol:_,...doc})=>doc as unknown as SkillDoc).face).toEqual({symbol:'star'});
+  const two=redrawSkill(skill,doc=>connectNeed(doc,'needs',{project:'p',id:'b'},'1'),'needs');
+  expect(two.prerequisites).toEqual([{node:'a',rank:1},{node:'b',rank:1}]);
+  expect(redrawSkill(two,doc=>countNeeds(doc,'needs',true),'needs').prerequisites).toEqual([{node:'a',rank:1,group:'any'},{node:'b',rank:1,group:'any'}]);
+  expect(redrawTree({id:'t',name:'T',points:3,look:'web'},set({points:4,look:undefined}))).toEqual({id:'t',name:'T',points:4,look:undefined});
 });

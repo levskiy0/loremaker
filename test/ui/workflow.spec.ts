@@ -60,8 +60,10 @@ test('a process is put together from nothing and tried out without writing anyth
   await expect(diagram(page).getByText('Unopened')).toBeVisible();
   await expect(page.getByRole('button',{name:/to fix$/})).toHaveCount(0);
   await expect.poll(async()=>(await docs(root)).filter(doc=>doc.step).length).toBe(4);
-  const saved=await docs(root),named=(text:string)=>saved.find(doc=>doc.name===text)!;
   const next=(doc:Doc)=>doc.relations.map((edge:Doc)=>[edge.label,edge.target.id]);
+  // The screen is ahead of the files. The label of the answer is the last edit.
+  await expect.poll(async()=>(await docs(root)).some(doc=>doc.relations?.some((edge:Doc)=>edge.label==='Unopened'))).toBe(true);
+  const saved=await docs(root),named=(text:string)=>saved.find(doc=>doc.name===text)!;
   expect(next(named('Start'))).toEqual([[undefined,named('Order details').id]]);
   expect(next(named('Order details'))).toEqual([[undefined,named('Condition of the parcel').id]]);
   expect(next(named('Condition of the parcel'))).toEqual([['Unopened',named('Done').id]]);
@@ -187,13 +189,12 @@ test('a condition is written without a single key or unit typed by hand',async({
   await side(page).getByLabel('Condition 2 other side value').fill('A-17');
   await side(page).getByLabel('Condition 2 other side value').press('Enter');
   await expect(step(page,'In time\\?')).toContainText('and Order ID is A-17');
-  const rule=async()=>(await docs(root)).find(doc=>doc.id==='r-late')!.step.when;
-  await expect.poll(async()=>(await rule()).op).toBe('all');
-  expect((await rule()).of[1]).toEqual({op:'eq',left:{input:'orderId'},right:{value:'A-17',type:'text'}});
+  const rule=async()=>(await docs(root)).find(doc=>doc.id==='r-late')?.step.when;
+  await expect.poll(async()=>(await rule())?.of?.[1]).toEqual({op:'eq',left:{input:'orderId'},right:{value:'A-17',type:'text'}});
   await side(page).getByText('Any of these').click();
   await expect(step(page,'In time\\?')).toContainText('or Order ID is A-17');
   await side(page).getByRole('button',{name:'Remove condition 2'}).click();
-  await expect.poll(async()=>(await rule()).op).toBe('lte');
+  await expect.poll(async()=>(await rule())?.op).toBe('lte');
   await expect(side(page).getByRole('button',{name:'Remove condition 2'})).toHaveCount(0);
   // An arrow drawn from the free side of a decision asks nothing.
   await side(page).getByRole('button',{name:'Remove No'}).click();
