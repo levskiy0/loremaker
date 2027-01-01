@@ -301,8 +301,8 @@ async function connect(info, profile, options = {}, local = false) {
     shared.members.delete(member);
     if (!shared.members.size) await shared.close();
   }
-  function status() {
-    const { docs, title, diagnostics, ...value } = shared.status();
+  function status(reading = false) {
+    const { docs, title, diagnostics, held: _, ...value } = shared.status(reading);
     if (broad && diagnostics?.length) value.diagnostics = diagnostics;
     if (broad && docs !== undefined) value.docs = docs;
     if (broad && title !== undefined) value.title = title;
@@ -358,8 +358,8 @@ async function connect(info, profile, options = {}, local = false) {
       grant(operation, token);
       if (signal?.aborted) fail('ABORTED');
       if (underLock) return; // The gate separately checks watcher observations and the locked base.
-      const current = shared.status();
-      if (!current.revision || (fresh && !current.complete)) fail('INDEX_PENDING');
+      const current = shared.status(!write && broad && fresh !== true);
+      if (!current.revision || (fresh && !current.complete && !current.held)) fail('INDEX_PENDING');
       if (current.revision !== revision) fail(write ? 'STALE_BASE' : 'INDEX_PENDING');
       return current;
     }
@@ -477,7 +477,8 @@ async function connect(info, profile, options = {}, local = false) {
         result = { ...found, ...docs[q.ref.id] };
       } else if (q.type === 'manifest') {
         if (q.retry) await retry();
-        const current = status();
+        // The window keeps the revision it shows until the save has made the next one.
+        const current = status(broad && !fresh);
         if (fresh && !current.complete) fail('INDEX_PENDING');
         // UI affordance only. Both writer operations recheck the live grant.
         const editable = current.complete && !current.stale && broad &&
@@ -490,16 +491,17 @@ async function connect(info, profile, options = {}, local = false) {
         // Outside answers name the revision they stand beside, like any other.
         result = { ...ops.query(q), revision: status().revision, stale: !!status().stale };
       } else if (Object.hasOwn(sheetFields, q.type)) {
-        const current = status();
-        const primary = query => work(query, controller.signal, true, current.revision, token);
+        const reading = broad && !fresh && (q.type === 'drawings' || q.type === 'sheetPage'), current = status(reading);
+        const primary = query => work(query, controller.signal, reading ? 'settled' : true, current.revision, token);
         result = await sheetQuery(q, { project, primary, registry, signal: controller.signal });
       } else if (Object.hasOwn(assetFields, q.type)) {
         const current = status();
         const primary = query => work(query, controller.signal, true, current.revision, token);
         result = await assetQuery(q, { project, primary, registry, signal: controller.signal });
       } else {
-        const current = status();
-        const requireFresh = definitions || q.type === 'context' || fresh || !broad || current.complete;
+        // During a save of this program everything comes from the revision before it.
+        const reading = broad && !fresh && q.type !== 'context', current = shared.status(reading);
+        const requireFresh = fresh || !broad || q.type === 'context' || (definitions || current.complete ? 'settled' : false);
         result = await work(q, controller.signal, requireFresh, current.revision, token);
         if (q.type === 'widget' && broad) ops.decorate(q.widget, result);
       }

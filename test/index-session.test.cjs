@@ -1628,3 +1628,42 @@ test('a manifest edited while the project opens is read again, and a replaced pr
   f.write(doc('project', 'other', { name: 'Чужой' }));
   await assert.rejects(replaced.ready(), /ACCESS_DENIED/);
 });
+
+test('reads beside a save of this program answer from the revision before it, and a write from outside keeps its barrier', async t => {
+  const f = fixture(t, [doc('category', 'items', { name: 'Items' }), entity('one', { name: 'One' }), entity('two', { name: 'Two' })]);
+  const session = await f.open(), base = await session.ready();
+  await session.query({ type: 'page' });
+  const lock = path.join(f.root, '.lore-write.lock');
+  const ask = [{ type: 'get', ref: { project: 'shop', id: 'two' } }, { type: 'page' }, { type: 'definitions', kind: 'category' },
+    { type: 'editFields', owner: 'items', ids: ['two'] }, { type: 'faces', ids: ['one', 'two'] }, { type: 'section', ref: { project: 'shop', id: 'two' } },
+    { type: 'drawings', ref: { project: 'shop', id: 'two' } }, { type: 'sheetPage', mode: 'directory' }, { type: 'manifest' }];
+  const review = await session.preview([{ op: 'put', doc: entity('one', { name: 'New' }) }], base);
+  const saving = session.commit(review.reviewId);
+  const seen = new Set();
+  let over = false, during = 0, locked = 0, refused = 0;
+  saving.finally(() => { over = true; }).catch(() => {});
+  while (!over) {
+    for (const query of ask) {
+      if (over) break;
+      const busy = fs.existsSync(lock);
+      try {
+        const answer = await session.query(query);
+        seen.add(answer.revision);
+        if (answer.stale) { during++; if (busy) locked++; }
+      } catch (error) {
+        // Only the moment in which the revision itself changes is refused.
+        if (error.code !== 'INDEX_PENDING') throw error;
+        refused++;
+      }
+    }
+  }
+  const receipt = await saving;
+  for (const revision of seen) assert.ok([base, receipt.revision].includes(revision));
+  assert.ok(locked > 0 && refused < during / 2, during + ' answers, ' + locked + ' under the lock, ' + refused + ' refused');
+  const after = await session.query({ type: 'page' });
+  assert.equal(after.revision, receipt.revision);
+  assert.deepEqual(after.items.map(item => item.name).sort(), ['New', 'Two']);
+  fs.writeFileSync(lock, '{}');
+  await assert.rejects(session.query({ type: 'page' }), { code: 'INDEX_PENDING' });
+  fs.rmSync(lock);
+});

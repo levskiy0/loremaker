@@ -208,6 +208,7 @@ parentPort.on('message', async message => {
   }
   try {
     request = message;
+    index.held = message.held;
     if (owner !== message.owner) {
       review = undefined;
       if (!editor) scope = issue(message.scope, message.owner);

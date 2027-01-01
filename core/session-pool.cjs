@@ -52,11 +52,11 @@ function channel(data, editor, onCorrupt) {
       const job = queue.shift();
       if (job.signal?.aborted) continue;
       try {
-        job.check();
+        const held = !!job.check()?.held && !editor;
         if (!worker) start();
         const { owner, scope, query, revision } = job;
         worker.ref();
-        worker.postMessage({ owner, query, revision, scope: lastOwner === owner ? undefined : scope });
+        worker.postMessage({ owner, query, revision, held, scope: lastOwner === owner ? undefined : scope });
         lastOwner = owner;
         active = job;
         return;
@@ -158,7 +158,7 @@ function pool({ identify, ...data }, firstMember) {
   let readers, editor, retiring, attachedDir, sameFile;
   const members = new Set();
   let index, watcher, build, controller, timer, warmTimer, state = 'pending', phase, failure, closing;
-  let foreground = 0, expiring = false, diagnostics, buildOwner;
+  let foreground = 0, saving = 0, expiring = false, diagnostics, buildOwner;
   function issues(value) {
     // Worker errors can include absolute paths, YAML text and filenames.
     return value?.slice(0, 50).map(({ code }) => ({
@@ -343,7 +343,21 @@ function pool({ identify, ...data }, firstMember) {
     }, idle);
     armed.unref();
   }
-  function status() {
+  // A save of this program moves files one by one, and the index still holds the
+  // whole project as it was. Whoever reads meanwhile gets that, named as such.
+  // A write from outside is no such promise and keeps its barrier.
+  function held() {
+    try {
+      if (!saving || !index || failure || fingerprint(root).id !== identity || !index.current()) return;
+      const { revision, title } = index.generation;
+      return { state: 'pending', complete: false, revision, title, stale: true, held: true };
+    } catch { return undefined; }
+  }
+  function status(reading = false) {
+    if (reading && saving) {
+      const before = held();
+      if (before) return before;
+    }
     const locked = barrier();
     let current, snapshot;
     try {
@@ -400,10 +414,13 @@ function pool({ identify, ...data }, firstMember) {
         if (!watch) fail('INDEX_PENDING');
         const approval = watch.beginReview(job.revision, job.paths);
         let result;
-        try { result = await editor.send({ ...job, approval }); }
-        finally { approval.release(result?.verified); }
-        watch.committed(result.paths, job.revision, result.receipt.revision);
-        await watch.flush();
+        saving++;
+        try {
+          try { result = await editor.send({ ...job, approval }); }
+          finally { approval.release(result?.verified); }
+          watch.committed(result.paths, job.revision, result.receipt.revision);
+          await watch.flush();
+        } finally { saving--; }
         return result.receipt;
       }
       const result = await (write ? editor : readers).send(job);

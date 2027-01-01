@@ -309,17 +309,21 @@ function catalog(db, stagingProject, cacheDir) {
     },
     // Pin multi-query paged reads to a WAL snapshot. A host that needs fresh
     // results must additionally require a verified watcher state.
+    // `held` is set for the reads beside a save of this program: what they see is
+    // the revision before it, whole, whatever the files are doing.
+    held: false,
     read(fn) {
+      const { held } = this;
       db.exec('BEGIN');
       try {
         const root = meta.get()?.root;
         if (!root) conflict('Index pending');
         const before = fingerprint(root);
         const lock = path.join(root, '.lore-write.lock');
-        if (stat(lock)) conflict('Pending project write');
+        if (!held && stat(lock)) conflict('Pending project write');
         const result = fn(this);
         const after = fingerprint(root);
-        if (stat(lock) || before.id !== after.id || before.changed !== after.changed) conflict('Pending project write');
+        if (before.id !== after.id || !held && (stat(lock) || before.changed !== after.changed)) conflict('Pending project write');
         return result;
       } finally { db.exec('ROLLBACK'); }
     }
