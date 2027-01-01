@@ -232,7 +232,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       throw Error('Save or cancel pending table edits first.');
     running.current=true;sent.current=false;setBusy(true);
     const removedKeys:string[]=[];
-    let removing=false;
+    let removing=false,laid:((revision?:string)=>void)|undefined;
     try{
       const last=changes.current.at(-1);
       const {ops,undo,steps}:Change=build?await build():{ops:last!.undo,undo:[]};
@@ -244,6 +244,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       // Undo of untouched new entities cannot have acquired overrides:
       // another save would have changed its revision.
       if(build)for(const op of [...ops])if(op.op==='remove')await detach(op.id,revision,ops,removedKeys,undo);
+      // Its result is known here. It is shown now, and the files follow.
+      laid=client.coming?.write(JSON.parse(JSON.stringify(ops)),!!steps);
       const review=await client.preview(JSON.parse(JSON.stringify(ops)),revision);
       if(review.counts.blocking)throw Error(review.blocking.map(issue=>
         explainIssue(issue)).filter((text,i,all)=>all.indexOf(text)===i).join(' '));
@@ -273,9 +275,11 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         const previous=changes.current.at(-1);
         if(previous)previous.base=receipt.revision;
       }
+      laid?.(receipt.revision);
       if(!quiet)notice(build?'Saved':'Change undone');
       return receipt.revision;
     }catch(error){
+      laid?.();
       if(removing){setRemoval(undefined);move(position)}
       throw error;
     }finally{running.current=locked.current=false;setBusy(false)}
@@ -296,7 +300,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     return {...live.current,base:live.current.base};
   }
   type Edit={id:string,change:(doc:Entity)=>Entity};
-  type Gathered={key:string,edits:Edit[],started?:boolean,over?:boolean,done:(revision:string)=>void,fail:(error:unknown)=>void};
+  type Gathered={key:string,edits:Edit[],laid?:(revision?:string)=>void,started?:boolean,over?:boolean,done:(revision:string)=>void,fail:(error:unknown)=>void};
   const gathering=useRef<Gathered[]>(undefined),underway=useRef(new Set<Gathered>());
   const [unsaved,setUnsaved]=useState<Unsaved>();
   const keeper=useRef(unsaved);keeper.current=unsaved;
@@ -323,7 +327,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   // Several records change together only when one edit needs both of them.
   // Edits made while a save is under way gather, and leave together in the next one.
   const update=(key:string,edits:Edit[])=>new Promise<string>((done,fail)=>{
-    const item:Gathered={key,edits,done,fail};
+    const item:Gathered={key,edits,done,fail,laid:client.coming?.add(edits)};
     underway.current.add(item);
     for(const {id,change} of edits)keeper.current?.wait(id,change,
       ()=>settled(()=>readDocument(client,ref(id),live.current.base??'') as Promise<Entity>),()=>!!item.started||!!item.over);
@@ -337,6 +341,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     item.over=true;
     underway.current.delete(item);
     keeper.current?.end(item.edits.map(edit=>edit.id),id=>[...underway.current].some(other=>other.edits.some(edit=>edit.id===id)));
+    item.laid?.(error?undefined:revision);
     if(error)item.fail(error);else item.done(revision);
   }
   async function together(items:Gathered[]):Promise<string>{

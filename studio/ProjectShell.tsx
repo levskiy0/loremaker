@@ -189,7 +189,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
         // confirmed read-only manifest invalidates the previous projection.
         // The pages ask for the new revision as soon as it is named, before it is
         // read in full. An answer of the one before must not reach them.
-        client.answers?.move(next.revision??undefined);
+        client.answers?.move(next.revision??undefined);client.coming?.move(next.revision??undefined);
         if(next.complete&&!next.editable&&!next.stale){
           client.answers?.clear();
           invalidateReader(n=>n+1);

@@ -136,6 +136,7 @@ type Launcher = {
 export interface SessionClient {
   // Answers of the open revision that can be drawn without asking again.
   answers?:import('./entities/answers').Answers;
+  coming?:import('./entities/coming').Coming;
   desktop?:Launcher;
   query<Q extends Query>(query:Q,signal?:AbortSignal,slot?:string):Promise<ResponseFor<Q>>;
   preview(ops:Operation[],base:string,page?:{offset?:number,limit?:number}):Promise<Review>;

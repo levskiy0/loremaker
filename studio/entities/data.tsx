@@ -1,4 +1,4 @@
-import {createContext,useContext,useEffect,useRef,useState} from 'react';
+import {createContext,useContext,useEffect,useRef,useState,useSyncExternalStore} from 'react';
 import type {DefinitionKind,Face,Query,Ref,ResponseFor,SessionClient,Summary} from '../host';
 import {useSchema,useNames} from '../schema/controls';
 import {Button} from '../kit/Controls';
@@ -131,7 +131,14 @@ export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?
   },[key,client]);
   const own=result?.key===key?result:undefined,known=own?undefined:recall(),answer=own??(known&&{key,data:known});
   useArriving(!!query&&!!client&&(!answer||!!answer.error&&passing(answer.error)));
-  return answer;
+  const data=useLaid(client,query,answer?.data);
+  return answer&&data!==answer.data?{...answer,data}:answer;
+}
+const silent=()=>()=>{};
+// What was answered, with the edits of this window over it.
+export function useLaid<T extends object>(client:SessionClient|undefined,query:Query|undefined,answer:T|undefined){
+  const coming=client?.coming,look=()=>coming&&query&&answer?coming.lay(query,answer):answer;
+  return useSyncExternalStore(coming?.subscribe??silent,look);
 }
 // A commit refreshes the project, and for that moment nothing is editable.
 // Keep inline controls open through it. A lasting loss of access closes them.

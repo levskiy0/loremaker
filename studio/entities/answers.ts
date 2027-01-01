@@ -1,3 +1,4 @@
+import {Coming} from './coming';
 import type {Face,Query,ResponseFor,SessionClient,Summary} from '../host';
 
 // What an answer says depends on the revision alone for these. Runs, proposals,
@@ -55,8 +56,8 @@ export class Answers{
   }
 }
 export function remembering(client:SessionClient):SessionClient{
-  const answers=new Answers();
-  return {...client,answers,async query<Q extends Query>(query:Q,signal?:AbortSignal,slot?:string){
+  const answers=new Answers(),coming=new Coming(id=>answers.known(id).item);
+  return {...client,answers,coming,async query<Q extends Query>(query:Q,signal?:AbortSignal,slot?:string){
     const known=!slot&&!signal?.aborted&&answers.recall(query);
     if(known)return known;
     const keep=answers.waiting(query);

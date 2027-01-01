@@ -32,3 +32,58 @@ test('a star singles a record out everywhere it is seen and changes nothing else
   await expect.poll(async()=>stored(root,id)).toEqual(before);
   await expect(page.locator('.li-mark')).toHaveCount(0);
 });
+
+test('a star is on every picture before the disk answers, and leaves them all when it cannot be saved',async({example},info)=>{
+  // The desktop app saves without the network, so there is nothing to hold.
+  test.skip(info.project.name==='electron');
+  const {page,root}=await example('sea-of-glass');
+  await find(page,'Мара Вей');
+  const panel=page.locator('.li-inspector'),id=(await page.locator('.la-node[data-focus]').getAttribute('data-entity'))!;
+  const file=(await readdir(root,{recursive:true})).find(name=>name.endsWith('/'+id+'.md'))!,doc={kind:'entity',id,category:file.split('/')[1]};
+  const before=await stored(root,doc);
+  const spots={node:page.locator('.la-node[data-entity="'+id+'"]').locator('.li-mark'),panel:panel.locator('.li-picture .li-mark'),tree:page.getByRole('navigation').locator('.li-mark')};
+  await expect(spots.node).toHaveCount(0);
+  const inTree=await page.getByRole('navigation').getByText('Мара Вей').count();
+  let release=()=>{},commits=0;
+  const hold=()=>{const gate=new Promise<void>(done=>{release=done});return page.route('**/api/v2/commit',async route=>{commits++;await gate;await route.continue()})};
+  await hold();
+  const choose=async(name:string)=>{
+    await panel.getByRole('button',{name:'Mark',exact:true}).click();
+    // Measured inside the page: from the press to the frame in which the graph shows it.
+    return page.getByRole('group',{name:'Marks'}).getByRole('button',{name}).evaluate((button,{id,name})=>new Promise<number>(done=>{
+      const start=performance.now();
+      (button as HTMLElement).click();
+      const look=()=>document.querySelector('.la-node[data-entity="'+id+'"] [aria-label="Mark: '+name+'"]')||performance.now()-start>5000?done(performance.now()-start):requestAnimationFrame(look);
+      requestAnimationFrame(look);
+    }),{id,name});
+  };
+  // Three frames on a quiet machine. The rest is room for a busy one: waiting for a file would take for ever here.
+  expect(await choose('Star')).toBeLessThan(250);
+  await expect(spots.panel).toHaveCount(1);
+  await expect(spots.tree).toHaveCount(inTree);
+  expect(await choose('Skull')).toBeLessThan(250);
+  expect(await choose('Crown')).toBeLessThan(250);
+  expect((await stored(root,doc)).mark).toBeUndefined();
+  release();
+  await expect.poll(async()=>(await stored(root,doc)).mark).toBe('crown');
+  // The first one left at once, the two made meanwhile went together.
+  expect(commits).toBeLessThanOrEqual(2);
+  await expect(page.locator('.la-main')).not.toContainText('Not saved');
+  await expect(spots.node.and(page.getByRole('img',{name:'Mark: Crown'}))).toBeVisible();
+  await page.unroute('**/api/v2/commit');
+  // A save that is refused takes the sign back and says so.
+  await page.route('**/api/v2/commit',route=>route.fulfill({status:403,contentType:'application/json',body:'{"error":"FORBIDDEN"}'}));
+  await panel.getByRole('button',{name:'Mark',exact:true}).click();
+  await page.getByRole('group',{name:'Marks'}).getByRole('button',{name:'Star'}).click();
+  await expect(page.getByText(/Not saved/).first()).toBeVisible();
+  await expect(spots.node.and(page.getByRole('img',{name:'Mark: Crown'}))).toBeVisible();
+  expect((await stored(root,doc)).mark).toBe('crown');
+  await page.unroute('**/api/v2/commit');
+  // Taking it back shows at once as well.
+  await hold();
+  await page.locator('.la-main').press('ControlOrMeta+z');
+  await expect(spots.node.and(page.getByRole('img',{name:'Mark: Skull'}))).toBeVisible();
+  release();
+  await expect.poll(async()=>(await stored(root,doc)).mark).toBe('skull');
+  expect({...await stored(root,doc),mark:undefined}).toEqual({...before,mark:undefined});
+});

@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState,useSyncExternalStore} from 'react';
 import type {Page,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
 import {firstOpen,folderTree,inside,shelved,totalOf,type Folder} from '../schema/tree';
@@ -25,7 +25,7 @@ type Branch={stamp:string,pages:Page[],anchor?:string,earlier?:boolean,failed?:b
 const pageRows=50,maxPages=4;
 const root='root',folderKey=(id:string)=>'category/'+id,recordKey=(id:string)=>'record/'+id;
 export const placeKey=(id:string)=>'folder/'+id;
-const noPlaces:Place[]=[];
+const noPlaces:Place[]=[],quiet=()=>()=>{},zero=()=>0;
 
 
 // What was open stays open when the person visits the graph and returns.
@@ -60,6 +60,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     return side?shelved(definitions?.items??[],totals,places):folderTree(definitions?.items??[],totals);
   },[found,definitions,nameless,side,places]);
   const open=current.open??new Set(folders?[...firstOpen(folders).map(folderKey),...places.filter(item=>item.kind==='categories').map(item=>placeKey(item.id))]:[]);
+  useSyncExternalStore(client.coming?.subscribe??quiet,client.coming?.now??zero);
   const [branches,setBranches]=useState<Map<string,Branch>>(new Map());
   const live=useRef(branches);live.current=branches;
   const [sought,seek]=useState<{id:string,busy:boolean}>();
@@ -86,7 +87,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     if(page)branches.set(name,{stamp,pages:[page],earlier:false});
     const data=branches.get(name);
     if(data?.earlier)entries.push({kind:'earlier',key:name+'/earlier',branch:name,depth});
-    for(const page of data?.pages??[])for(const item of page.items){
+    for(const page of data?.pages.map(page=>client.coming?.lay({type:'page',...source(name),ordered:true},page)??page)??[])for(const item of page.items){
       const id=recordKey(item.ref.id),expanded=!!item.children&&open.has(id);
       if(shown.has(id))continue;
       shown.add(id);
