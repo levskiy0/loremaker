@@ -12,6 +12,8 @@ type Context={
   client?:SessionClient,base:string,project:string,editable:boolean,
   // The project is taking in a save. Nobody lost access, however long it takes.
   refreshing?:boolean,
+  // Counts what the project told of itself, also when its revision stayed.
+  news?:number,
   // Icons, colors and names of fields may be read, also by someone who only looks.
   readable?:boolean,
   staged:Definition[],stage:(doc:Definition)=>void,dirty:(id:string,value:boolean)=>void

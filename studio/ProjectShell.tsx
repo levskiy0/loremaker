@@ -108,6 +108,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   const client=useMemo(()=>remembering(host),[host]);
   const [manifest,setManifest]=useState<Manifest>();
   const [disconnected,setDisconnected]=useState(false);
+  const [news,setNews]=useState(0);
   const [records,setRecords]=useState<Page>();
   const [search,setSearch]=useState('');
   const [error,setError]=useState('');
@@ -204,6 +205,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
               setNotice('');
         }
         setManifest(next);
+        if(next.complete&&!next.stale)setNews(n=>n+1);
         setError('');
       } catch(error) {
         if(current===generation&&!String(error).includes('ABORTED')){
@@ -397,7 +399,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   return <>
     <RightClick items={common}/>
     {catalog&&<Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>}
-    <SchemaContext.Provider value={{client,editable,readable,refreshing:passing&&!error&&allowed.current,base:manifest?.revision??'',project:manifest?.project??'',
+    <SchemaContext.Provider value={{client,editable,readable,refreshing:passing&&!error&&allowed.current,news,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>
     <WorkspaceContext.Provider value={workspace}>
       <GraphProvider client={board.guarded} active={!catalog&&(view==='Graph'||view==='Page'&&board.page?.kind==='board')} disconnected={disconnected}

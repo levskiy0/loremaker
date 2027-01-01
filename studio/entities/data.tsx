@@ -83,6 +83,8 @@ export async function settled<T>(job:()=>Promise<T>):Promise<T>{
     await new Promise(done=>setTimeout(done,pause));
   }
 }
+// A suggestion changes nothing in the project, so the revision does not tell of a new one.
+const apart=(query:Query)=>query.type==='proposals';
 const readKey=(query:Query|undefined,base:string,open:boolean,reader:number,attempt=0)=>JSON.stringify([query,base,open,reader,attempt]);
 function poolOf(client:SessionClient){
   const pool=pools.get(client)??new Reads();
@@ -99,12 +101,12 @@ export function readAhead(client:SessionClient,queries:Query[],base:string,reade
   return ()=>{for(const job of jobs)job.release()};
 }
 export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?:SessionClient) {
-  const {client:context,base,editable,refreshing}=useSchema();
+  const {client:context,base,editable,refreshing,news}=useSchema();
   const client=session??context;
   const [result,setResult]=useState<{key:string,data?:ResponseFor<Q>,error?:string}>();
   const {readerVersion}=useWorkspace();
   // A save pauses editing for a moment and takes no access away. Nothing is asked twice for it.
-  const key=readKey(query,base,editable||!!refreshing,readerVersion,attempt);
+  const key=readKey(query,base,editable||!!refreshing,readerVersion,attempt)+(query&&apart(query)?'#'+news:'');
   const recall=()=>query&&!attempt?client?.answers?.recall(query,base):undefined;
   useEffect(()=>{
     if(!query||!client)return;

@@ -154,7 +154,7 @@ test('on a phone the builder works by touch and stays inside the screen',async({
 // What a person sees of an edit comes before the project has written it.
 test('a choice in the panel is on the control and on the tree at once, and goes back when it is refused',async({fixture:{page,root}})=>{
   const {crown}=await constellation(root);
-  await page.getByRole('treeitem',{name:'Night sky'}).click();
+  await openRow(page,'Night sky');
   await page.getByRole('button',{name:/^Crown,/}).click();
   const panel=page.getByRole('complementary',{name:'Skill Crown'}),size=panel.getByRole('radiogroup',{name:'Size'});
   await size.getByText('Notable',{exact:true}).waitFor();
