@@ -252,7 +252,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       } else {
         // Ignore duplicate notifications only after comparing the committed
         // observation with the live file. A later write still gets a pass.
-        saved.clear();
+        for (const [key, at] of saved) if (Date.now() - at >= 5000) saved.delete(key);
         for (const key of batch.parents.keys()) {
           saved.set(key, Date.now());
           // Delete first so a second hint during the check is retained.

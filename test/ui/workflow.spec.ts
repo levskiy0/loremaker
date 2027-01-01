@@ -224,10 +224,11 @@ test('processes are reached from a record and can be switched off and on again',
   await expect(page.getByRole('dialog')).toContainText('Return an order and its steps');
   await page.getByRole('button',{name:'Delete entity'}).click();
   await expect(page.getByRole('treeitem',{name:'Return an order'})).toHaveCount(0);
-  expect((await docs(root)).filter(doc=>doc.parent==='refund')).toEqual([]);
+  // The picture is ahead of the files.
+  await expect.poll(async()=>(await docs(root)).filter(doc=>doc.parent==='refund').length).toBe(0);
   await page.getByRole('button',{name:'Undo last change'}).click();
   await expect(page.getByRole('treeitem',{name:'Return an order'})).toBeVisible();
-  expect((await docs(root)).filter(doc=>doc.parent==='refund')).toHaveLength(7);
+  await expect.poll(async()=>(await docs(root)).filter(doc=>doc.parent==='refund').length).toBe(7);
 });
 
 test('a quest plays as a conversation right from its card, and an answer can be taken back',async({example})=>{

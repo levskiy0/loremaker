@@ -68,7 +68,7 @@ test('workspace links keep stable identities across projects, relinking and deta
       await expect(remote).toContainText('Remote seat');
       await expect(remote).toContainText('Link · Destination · Weight 3');
       const entity='categories/items/objects/seat.md';
-      expect(parseDoc(entity,await readFile(join(root,entity))).relations[0].target).toEqual({project:'b',id:'seat'});
+      await expect.poll(async()=>parseDoc(entity,await readFile(join(root,entity))).relations?.[0]?.target).toEqual({project:'b',id:'seat'});
       const requests:string[]=[];
       page.on('request',request=>{
         if(request.url().endsWith('/api/v2/query'))requests.push(request.postDataJSON().type);
