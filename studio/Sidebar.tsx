@@ -5,7 +5,7 @@ import {Switch} from './kit/Inputs';
 import {Menu,type Command} from './kit/Patterns';
 import {Confirmation} from './kit/Overlays';
 import {Resizer,useWidth} from './kit/Resizer';
-import {Arrival} from './kit/Arrival';
+import {Arrival,Awaited} from './kit/Arrival';
 import {Glyph} from './entities/Picture';
 import {useFaces,useKept,useRequest,useSteady,useWorkspace} from './entities/data';
 import {useSchema} from './schema/controls';
@@ -269,7 +269,7 @@ export function Sidebar({title,tools,hide,onVisit,createIn}:{title:ReactNode,too
   return <nav className="lk-kit lb-side" aria-label="Project structure" ref={frame} style={size.style}>
     <Resizer target={frame} {...size}/>
     <header>{title}<Button variant="icon" aria-label="Hide structure" title="Hide structure (⌘ \ / Ctrl \)" onClick={hide}><PanelLeftClose size={17}/></Button></header>
-    <Arrival of="side" kind="side"><SidebarPages onVisit={onVisit}/>
+    <Arrival of="side" kind="side"><Awaited busy={outline.loading}/><SidebarPages onVisit={onVisit}/>
     <div className="lb-head" data-over={onTop||undefined}
       onDragOver={event=>{if(fits(drag,top)){event.preventDefault();if(!onTop)aim('top')}}} onDragLeave={()=>{if(onTop)aim(undefined)}}
       onDrop={event=>{event.preventDefault();if(drag&&fits(drag,top))void move(drag,top)}}><h2>Records</h2>

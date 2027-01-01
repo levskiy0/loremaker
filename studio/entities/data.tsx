@@ -83,20 +83,34 @@ export async function settled<T>(job:()=>Promise<T>):Promise<T>{
     await new Promise(done=>setTimeout(done,pause));
   }
 }
+const readKey=(query:Query|undefined,base:string,open:boolean,reader:number,attempt=0)=>JSON.stringify([query,base,open,reader,attempt]);
+function poolOf(client:SessionClient){
+  const pool=pools.get(client)??new Reads();
+  pools.set(client,pool);
+  return pool;
+}
+// Asks before anybody needs it. A page that wants the same meanwhile joins in.
+export function readAhead(client:SessionClient,queries:Query[],base:string,reader:number){
+  const jobs=queries.filter(query=>!client.answers?.recall(query,base)).map(query=>{
+    const job=poolOf(client).read(readKey(query,base,true,reader),signal=>client.query(query,signal));
+    job.promise.catch(()=>{});
+    return job;
+  });
+  return ()=>{for(const job of jobs)job.release()};
+}
 export function useRequest<Q extends Query>(query:Q|undefined,attempt=0,session?:SessionClient) {
   const {client:context,base,editable,refreshing}=useSchema();
   const client=session??context;
   const [result,setResult]=useState<{key:string,data?:ResponseFor<Q>,error?:string}>();
   const {readerVersion}=useWorkspace();
   // A save pauses editing for a moment and takes no access away. Nothing is asked twice for it.
-  const key=JSON.stringify([query,base,editable||!!refreshing,readerVersion,attempt]);
+  const key=readKey(query,base,editable||!!refreshing,readerVersion,attempt);
   const recall=()=>query&&!attempt?client?.answers?.recall(query,base):undefined;
   useEffect(()=>{
     if(!query||!client)return;
     const known=recall();
     if(known){setResult({key,data:known});return}
-    const pool=pools.get(client)??new Reads();
-    pools.set(client,pool);
+    const pool=poolOf(client);
     let current=true,timer:ReturnType<typeof setTimeout>,tries=0,release=()=>{};
     const read=()=>{
       const job=pool.read(key,signal=>client.query(query,signal));

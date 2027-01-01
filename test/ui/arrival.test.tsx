@@ -4,6 +4,7 @@ import {useEffect,useState,type ReactNode} from 'react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {Arrival,useArriving} from '../../studio/kit/Arrival';
 import {remembering} from '../../studio/entities/answers';
+import {Layout} from '../../studio/views/layout';
 import {useRequest,WorkspaceContext} from '../../studio/entities/data';
 import {SchemaContext} from '../../studio/schema/controls';
 import type {Query,SessionClient} from '../../studio/host';
@@ -103,4 +104,40 @@ it('asks again when an answer speaks of another revision',async()=>{
   at=next;client.answers!.move(next);
   await pass(600);
   expect(result.current?.data).toMatchObject({items:['b']});
+});
+
+it('tells how records look from any answer that showed them, until the revision or the access changes',async()=>{
+  const face=(id:string)=>({ref:{project:'p',id},category:'c',categoryName:'Things',shape:'circle'});
+  const query=vi.fn(async(asked:Query)=>asked.type==='faces'?{revision,items:asked.ids.map(face)}:{revision,items:[{ref:{project:'p',id:'a'},name:'Anna',category:'c'}]});
+  const client=remembering({query} as unknown as SessionClient);
+  client.answers!.move(revision);
+  await client.query({type:'faces',ids:['a','b','c']});
+  await client.query({type:'page'});
+  expect(client.answers!.known('a')).toMatchObject({item:{name:'Anna'},face:{categoryName:'Things'}});
+  expect((await client.query({type:'faces',ids:['c','a']})).items.map(item=>item.ref.id)).toEqual(['c','a']);
+  expect(query).toHaveBeenCalledTimes(2);
+  await client.query({type:'faces',ids:['a','unseen']});
+  await client.query({type:'faces',ids:['a'],targets:['c']});
+  expect(query).toHaveBeenCalledTimes(4);
+  client.answers!.move(next);
+  expect(client.answers!.known('a')).toEqual({item:undefined,face:undefined});
+  client.answers!.move(revision);
+  await client.query({type:'page'});
+  client.answers!.clear();
+  expect(client.answers!.known('a').item).toBeUndefined();
+});
+
+it('places the new nodes of a chosen record before it shows them',()=>{
+  const sent:{type:string,still?:boolean,bodies?:{held:boolean}[]}[]=[];
+  vi.stubGlobal('Worker',class{postMessage(data:typeof sent[number]){sent.push(data)}terminate(){}});
+  const layout=new Layout(),item=(key:string)=>({key,r:20,pad:30,drop:0,group:0});
+  const sync=(signature:string,keys:string[])=>layout.sync({signature,topology:signature,arrangement:'auto',items:keys.map(item),links:[],focus:0,still:false,aspect:1});
+  for(const key of ['a','b','c'])layout.points.set(key,{x:0,y:0});
+  sync('one',['a','b','c']);
+  sync('two',['a','b','c','d']);
+  const last=sent.at(-1)!;
+  expect(last).toMatchObject({type:'start',still:true});
+  expect(last.bodies!.map(body=>body.held)).toEqual([true,true,true,false]);
+  layout.close();
+  vi.unstubAllGlobals();
 });

@@ -18,6 +18,7 @@ import {ruleFor,type Placement,type View} from './registry';
 import {sameRef,type RowWindow} from './anchors';
 import {hasPicture,tint} from '../entities/Picture';
 import {passing,useFaces,useRequest,useWindow,useWorkspace,type Point} from '../entities/data';
+import {useAhead} from '../entities/ahead';
 import type {Camera,Input,Layout} from './layout';
 import {Network,type Menu} from './Network';
 import type {Model,SceneEdge,SceneNode} from './Scene';
@@ -132,6 +133,7 @@ export function Neighborhood({sheet:page}:{sheet?:SheetScene}={}){
   const scene=tables.length?projectScene({nodes:[...merged.values(),...outside],edges:[...rowLinks?.edges??[],...joints],
     derive,rows:frames},sheet):initial;
   const visible=scene.placements;
+  useAhead(peek===undefined?undefined:visible.find(node=>node.key===peek)?.item.ref.id);
   const children=new Map<string,number>();
   for(const node of items)if(node.parent)children.set(node.parent,(children.get(node.parent)??0)+1);
 

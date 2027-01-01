@@ -101,7 +101,7 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
 
 export function Inspector({refId,full=false}:{refId:string,client:SessionClient,full?:boolean}){
   const {drafts}=useWorkspace();
-  const {project,editable}=useSchema();
+  const {client,project,editable}=useSchema();
   const draft=editable?drafts.read({project,id:refId}):undefined;
   // The returned article loads asynchronously. Only restore the same entity
   // and never take focus from a control the user reached in the meantime.
@@ -118,8 +118,11 @@ export function Inspector({refId,full=false}:{refId:string,client:SessionClient,
     if(document.activeElement===document.body)button.focus({preventScroll:true});
   },[key]);
   const content=draft?<Editor draft={draft} full={full}/>:<Presentation refId={refId} full={full} editRef={restore}/>;
+  const {item:known,face}=!draft&&client?.answers?.known(refId)||{};
   const frame=useRef<HTMLElement>(null),size=useWidth('inspector');
   return full?<article className="li-inspector la-wiki" key={refId}>{content}</article>:
     <aside aria-label="Inspector" className="lk-kit lk-drawer li-inspector la-inspector" key={refId} ref={frame} style={size.style}>
-      <Resizer target={frame} {...size}/><Arrival of={key} kind="form">{content}</Arrival></aside>;
+      <Resizer target={frame} {...size}/><Arrival of={key} kind="form" head={known&&<>
+        <Cap category={face?.categoryName??''} face={face}><Button variant="icon" tabIndex={-1}><X size={18}/></Button></Cap>
+        <div className="lk-body"><div className="le-intro"><div className="li-identity"><span className="li-picture"><Glyph face={face}/></span><h2>{known.name}</h2></div></div></div></>}>{content}</Arrival></aside>;
 }

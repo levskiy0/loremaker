@@ -102,7 +102,7 @@ export function Network({model,layout,camera,connecting,still,manual,onPeek,onSe
         camera.set(next);
         return finish();
       }
-      camera.set({x:x+(next.x-x)*.13,y:y+(next.y-y)*.13,scale:scale+(next.scale-scale)*.13});
+      camera.set({x:x+(next.x-x)*.24,y:y+(next.y-y)*.24,scale:scale+(next.scale-scale)*.24});
       frame=requestAnimationFrame(follow);
     }
     function finish(){report(layout.settled)}

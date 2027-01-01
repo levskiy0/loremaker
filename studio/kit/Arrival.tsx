@@ -13,13 +13,17 @@ export function useArriving(busy:boolean){
   },[busy,mark,token]);
 }
 
+// For a part that is read by whoever draws the page around it.
+export function Awaited({busy}:{busy:boolean}){useArriving(busy);return null}
+
 // The next part may be asked for only once this one is drawn.
 const gap=16,patience=150,limit=4000;
 // A page appears whole. Until all its parts are there it is laid out unseen,
 // and a slow one shows its outline. Later changes of the same subject are never
 // hidden. The marker stands before the page, so no element is added around it.
 // `rows` keeps the bar and the tabs of a table in sight and holds back its rows.
-export function Arrival({of,kind,rows,children}:{of:string,kind:Bones,rows?:boolean,children:ReactNode}){
+// `head` is what is known about the subject already. It stands there from the first frame.
+export function Arrival({of,kind,rows,head,children}:{of:string,kind:Bones,rows?:boolean,head?:ReactNode,children:ReactNode}){
   const above=useContext(Arriving);
   const busy=useRef(new Set<object>()),timer=useRef<ReturnType<typeof setTimeout>>(undefined),now=useRef(of);
   now.current=of;
@@ -37,7 +41,7 @@ export function Arrival({of,kind,rows,children}:{of:string,kind:Bones,rows?:bool
   },[of]);
   useLayoutEffect(()=>()=>clearTimeout(timer.current),[]);
   return <Arriving.Provider value={mark}>
-    {shown!==of&&<div className="la-arriving" data-rows={rows} aria-hidden="true">{slow===of&&<Skeleton kind={kind}/>}</div>}
+    {shown!==of&&<div className="la-arriving" data-rows={rows} data-head={!!head||undefined} aria-hidden="true">{head&&<div className="la-head">{head}</div>}{slow===of&&<Skeleton kind={kind}/>}</div>}
     {children}
   </Arriving.Provider>;
 }

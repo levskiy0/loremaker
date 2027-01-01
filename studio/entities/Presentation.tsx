@@ -246,7 +246,7 @@ function Appearance({doc}:{doc:Entity}){
 export function Presentation({refId,full=false,editRef}:{
   refId:string,full?:boolean,editRef?:ReactRef<HTMLButtonElement>
 }){
-  const {project,editable}=useSchema();
+  const {client,project,editable}=useSchema();
   const {onSelect,create,erase,search,notice,busy,error,focus,ask}=useWorkspace();
   const [picture,showPicture]=useState(focus==='appearance');
   const [confirm,setConfirm]=useState(false);
@@ -255,7 +255,8 @@ export function Presentation({refId,full=false,editRef}:{
   const scope=JSON.stringify([project,refId,steady]);
   const result=useRequest({type:'get',ref});
   const kept=useKept(result?.data,scope,result?.error);
-  const item=kept?.item;
+  // The graph and the lists already told what it is. The rest is asked for at once, not after it.
+  const item=kept?.item??(result?.error?undefined:client?.answers?.known(refId).item);
   const doc=kept?.header as Entity|undefined;
   const face=useKept(useFaces([refId]).faces.get(refId),scope);
   const fields=useFields(item?.category,[refId],false,focus);

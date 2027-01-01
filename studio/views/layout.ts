@@ -144,8 +144,9 @@ export class Layout extends Signal{
     // one, unless a table opened and its neighbors have to make room.
     const grown=items.some(item=>item.pad-(pads.get(item.key)??item.pad)>60),hold=!again&&!grown;
     const rest=hold&&!items.some(item=>fresh.has(item)&&!item.fixed);
-    // A picture nobody has seen yet is arranged before it is shown.
-    this.post({type:'start',epoch:this.epoch,links,focus:items.findIndex(item=>item.key===this.center),still:still||cold,aspect,spacing,rest,
+    // A picture nobody has seen yet is arranged before it is shown. So are the
+    // new nodes of a chosen record: everything else stands still around them.
+    this.post({type:'start',epoch:this.epoch,links,focus:items.findIndex(item=>item.key===this.center),still:still||cold||hold,aspect,spacing,rest,
       alpha:cold?1:same?.2:.43,lead:cold?45:0,
       bodies:items.map(item=>({...this.points.get(item.key)!,r:item.r,pad:item.pad,drop:item.drop,group:item.group,
         fixed:!!item.fixed,held:hold&&!fresh.has(item)}))});

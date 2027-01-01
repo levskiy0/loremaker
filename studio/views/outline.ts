@@ -125,29 +125,35 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
 
   const pending=wanted.filter(name=>branches.get(name)?.stamp!==stamp);
   const work=JSON.stringify([stamp,pending]);
+  // A branch that arrives leaves the others to be read on.
+  const reading=useRef(new Map<string,AbortController>()),[read,ended]=useState(0);
+  useEffect(()=>()=>{for(const job of reading.current.values())job.abort();reading.current.clear()},[stamp,client,enabled]);
   useEffect(()=>{
-    if(!enabled||!base||!pending.length)return;
-    const abort=new AbortController();
-    const queue=[...pending];
-    async function run(){
-      for(let name=queue.shift();name&&!abort.signal.aborted;name=queue.shift()){
-        const old=live.current.get(name);
-        // Loaded rows keep their place while a new revision replaces them.
-        const anchor=old?.earlier?old.pages[0]?.items[0]?.ref.id??old.anchor:undefined;
-        for(let tries=0;!abort.signal.aborted;tries++){
-          try{await load(name,{anchor,count:old?.pages.length||1,stamp},abort.signal);break}
-          catch(e){
-            if(abort.signal.aborted)return;
-            if(anchor&&!passing(e)){put(name,{stamp:'',pages:[]});break}
-            if(!passing(e)||tries>30){put(name,{stamp,pages:old?.pages??[],failed:true});break}
-            await new Promise(resolve=>setTimeout(resolve,Math.min(1000,120*(tries+1))));
-          }
+    if(!enabled||!base)return;
+    const jobs=reading.current;
+    async function run(name:string,job:AbortController){
+      const old=live.current.get(name);
+      // Loaded rows keep their place while a new revision replaces them.
+      const anchor=old?.earlier?old.pages[0]?.items[0]?.ref.id??old.anchor:undefined;
+      for(let tries=0;!job.signal.aborted;tries++){
+        try{await load(name,{anchor,count:old?.pages.length||1,stamp},job.signal);break}
+        catch(e){
+          if(job.signal.aborted)return;
+          if(anchor&&!passing(e)){put(name,{stamp:'',pages:[]});break}
+          if(!passing(e)||tries>30){put(name,{stamp,pages:old?.pages??[],failed:true});break}
+          await new Promise(resolve=>setTimeout(resolve,Math.min(1000,120*(tries+1))));
         }
       }
+      if(jobs.get(name)===job){jobs.delete(name);ended(n=>n+1)}
     }
-    for(let i=0;i<4;i++)void run();
-    return ()=>abort.abort();
-  },[work,client,enabled]);
+    for(const name of pending){
+      if(jobs.size>=4)break;
+      if(jobs.has(name))continue;
+      const job=new AbortController();
+      jobs.set(name,job);
+      void run(name,job);
+    }
+  },[work,client,enabled,read]);
 
   // Whoever opens something after a save must not bring back the folders of before.
   const latest=useRef(open);latest.current=open;
