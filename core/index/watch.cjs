@@ -135,12 +135,15 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     if (dirty()) schedule();
   }
   const unsubscribe = onCommit(root, committed);
-  // A picture or another plain file is never read into the index. Its late
-  // notification must not hold up whoever asks right after it was stored.
-  function foreign(key) {
-    if (key.endsWith('.md')) return false;
+  // A picture or another plain file is never read into the index, and a file
+  // that is gone from the index as well as from the disk needs nothing. A late
+  // notification of either must not hold up whoever asks right after a save.
+  function settled(key) {
     const info = fs.lstatSync(path.join(root, key), { throwIfNoEntry: false });
-    return (!info || info.isFile()) &&
+    // macOS can name the project folder itself. A name that is gone and has no
+    // extension may have been a folder of records.
+    if (key === rootName || !info && !path.extname(key)) return false;
+    return (!info || info.isFile() && !key.endsWith('.md')) &&
       !index.db.prepare('SELECT 1 FROM files WHERE path=?').get(key);
   }
   // A late receipt hint may duplicate a save or describe an in-place
@@ -337,7 +340,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         // its directory's identity and timestamp untouched.
         try {
           if (relative && index.observed(relative)) return;
-          if (relative && (foreign(relative) || late(relative))) return;
+          if (relative && (settled(relative) || late(relative))) return;
         } catch (error) {
           if (isCorrupt(error)) return publish(last = degraded(error));
           // A failed observation cannot suppress a reconciliation.
