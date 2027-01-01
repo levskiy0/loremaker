@@ -115,17 +115,28 @@ function cacheFile(input, root) {
 // A live project shares its SQLite pages across four index connections.
 // Leave room for the private writer-state connection. The standalone cold
 // builder runs before readers open and retains its own cache size.
+// A cold build writes one large transaction. Pages that do not fit are written
+// twice and read back, so a project of ten thousand records waited for the disk.
+const coldCache = 262144;
+// Nothing looks these up during a cold build. Filling them afterwards in sorted
+// order is far cheaper than keeping each of them up to date for every row.
+const deferred = ['ordered', 'names', 'text_values', 'numeric_values', 'tagged', 'outgoing', 'incoming', 'typed', 'usage_source',
+  'backlinks', 'review', 'passage_source', 'posting_source', 'posting_field', 'child_category'];
 const sessionCache = Object.freeze({ reader: 20480, host: 1024, editor: 2048, refresh: 4096 });
 
-function connect(file, readOnly, cacheKiB) {
-  if (cacheKiB !== undefined && (!Number.isSafeInteger(cacheKiB) || cacheKiB < 1 || cacheKiB > 32768)) {
+function connect(file, readOnly, cacheKiB, first = false) {
+  if (cacheKiB !== undefined && (!Number.isSafeInteger(cacheKiB) || cacheKiB < 1 || cacheKiB > coldCache)) {
     throw new RangeError('Invalid SQLite cache size');
   }
   const db = new DatabaseSync(file, { readOnly });
   try {
     db.exec(`PRAGMA cache_size=-${cacheKiB ?? 32768}; PRAGMA temp_store=FILE; PRAGMA trusted_schema=OFF;`);
     if (cacheKiB !== undefined) db.exec('PRAGMA temp.cache_size=-512');
-    if (!readOnly) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
+    // The first index of a project has no reader and no earlier generation to
+    // protect. A log would write all of it twice. A crash leaves a file that is
+    // incomplete or fails its check, and either one is built again.
+    if (first) db.exec('PRAGMA journal_mode=MEMORY; PRAGMA synchronous=OFF;');
+    else if (!readOnly) db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
     return db;
   } catch (e) { db.close(); throw e; }
 }
@@ -173,8 +184,10 @@ function checkRepair(file, claim) {
 // never treat a busy database, permission error or low disk space as damage.
 function writable(file, reset, cacheKiB) {
   let db;
+  const first = reset && !stat(file)?.size && !stat(file + '-wal')?.size;
   try {
-    db = connect(file, false, cacheKiB);
+    db = connect(file, false, cacheKiB, first);
+    db.first = first;
     const current = db.prepare('PRAGMA user_version').get().user_version;
     if (current > version) conflict('Newer index version');
     if (!reset && current !== version) conflict('Full rebuild required');
@@ -338,7 +351,14 @@ function openIndex(cacheDir, root, cacheKiB) {
     reader.current = () => !stat(file + '.repair') && !stat(file + '.repairing') && reader.sameFile();
     if (!reader.current()) throw Object.assign(new Error('Index replaced'), { code: 'INDEX_REBUILD_REQUIRED' });
     return reader;
-  } catch (e) { db.close(); throw e; }
+  } catch (e) {
+    db.close();
+    // The first build of another window holds the file until it is complete.
+    if (e.code === 'ERR_SQLITE_ERROR' && (e.errcode & 255) === 5) {
+      throw Object.assign(new Error('Index is being built'), { code: 'INDEX_REBUILD_REQUIRED' });
+    }
+    throw e;
+  }
 }
 
 function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, cacheKiB, check = () => {} } = {}) {
@@ -378,8 +398,12 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
       if (fts5) db.exec('DELETE FROM search');
     } else if (!old.complete || old.fts5 !== fts5) conflict('Full rebuild required');
     const pairs = categoryPairs(db, project, reset, old.revision, check);
+    const lexical = searchRows(db, fts5, project, check);
+    const later = reset ? deferred.map(name => db.prepare('SELECT sql FROM sqlite_schema WHERE type=? AND name=?').get('index', name).sql) : [];
+    if (reset) for (const name of deferred) db.exec('DROP INDEX ' + name);
     return {
-      index, db, fts5, pairs, lexical: searchRows(db, fts5, project, check),
+      index, db, fts5, pairs, lexical,
+      settle() { for (const sql of later.splice(0)) { check(); db.exec(sql); } },
       publish(generation) {
         db.prepare('INSERT OR REPLACE INTO generation VALUES (1,?,?,?,?)')
           .run(root, project, generation.revision, JSON.stringify({
@@ -387,6 +411,11 @@ function startGeneration(cacheDir, root, project, { fts5 = true, reset = true, c
           }));
         checkRepair(file, claim);
         db.exec('COMMIT');
+        if (db.first) {
+          const fd = fs.openSync(file, 'r+');
+          try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+          db.exec('PRAGMA synchronous=NORMAL; PRAGMA journal_mode=WAL;');
+        }
         if (claim) fs.unlinkSync(file + '.repairing');
       },
       close: () => db.close()
@@ -446,9 +475,11 @@ function searchRows(db, fts5, project, check) {
   const fullText = fts5 && db.prepare('INSERT INTO search(rowid,project,id,part,text) VALUES (?,?,?,?,?)');
   const unindex = fts5 && db.prepare('DELETE FROM search WHERE rowid IN (SELECT rowid FROM passages WHERE project=? AND id=?)');
   const attributes = "SELECT rowid FROM passages WHERE project=? AND id=? AND kind='attribute'";
-  const removeValues = db.prepare('DELETE FROM postings WHERE project=? AND id=? AND source IN (' + attributes + ')');
+  // Every row has the same project, so the planner takes the primary key for as
+  // good as the index that was made for this, and reads the whole vocabulary.
+  const removeValues = db.prepare('DELETE FROM postings INDEXED BY posting_source WHERE project=? AND id=? AND source IN (' + attributes + ')');
   const clearValues = db.prepare("DELETE FROM passages WHERE project=? AND id=? AND kind='attribute'");
-  const clearKeys = db.prepare('DELETE FROM postings WHERE project=? AND id=?');
+  const clearKeys = db.prepare('DELETE FROM postings INDEXED BY posting_source WHERE project=? AND id=?');
   const clearText = db.prepare('DELETE FROM passages WHERE project=? AND id=?');
 
   function add(id, kind, field, text, part = -1, heading = null) {
@@ -770,4 +801,4 @@ function verify(root, db, check = () => {}) {
   }
 }
 
-module.exports = { isCorrupt, reportDamage, sessionCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };
+module.exports = { isCorrupt, reportDamage, coldCache, searchRows, sessionCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify };

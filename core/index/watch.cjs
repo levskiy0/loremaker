@@ -4,7 +4,7 @@ const { onCommit, ownsReview } = require('../v2/commit.cjs');
 const { fingerprint } = require('../v2/recovery.cjs');
 const { rootEntry } = require('./paths.cjs');
 const { watchTree } = require('../watch-tree.cjs');
-const { updateIndex } = require('./worker.cjs');
+const { updateIndex, surveyIndex, closeWorker } = require('./worker.cjs');
 const { isCorrupt } = require('./store.cjs');
 
 const empty = (revision, state = 'pending', diagnostics = []) => ({
@@ -39,7 +39,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   let last = empty(revision);
   let pending = queue();
   let undelivered;
-  let timer, deadline, running, controller, events;
+  let timer, deadline, running, controller, events, surveying, surveyor, thorough = false;
   let closed = false, observation = 0, saving;
   // The worker drops its lock before the host can process the save result.
   const dirty = () => pending.bytes || pending.metadata || pending.paths.size > 0 || !!saving?.rootGeneration;
@@ -128,7 +128,6 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       }
     }
     for (const dir of parents) {
-      if (pending.paths.has(dir)) pending.metadata = true;
       try { pending.parents.set(dir, fingerprint(path.join(root, dir))); }
       catch { pending.metadata = true; }
     }
@@ -165,6 +164,36 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     }
     return delta;
   }
+  // Most openings and every quiet minute find nothing. That is established
+  // beside the work of the person, who reads and saves as if nothing ran.
+  async function unchanged(bytes) {
+    const base = last.revision;
+    surveyor = new AbortController();
+    const { clean, metrics } = await surveyIndex(root, index.cacheDir, surveyor.signal, { base, bytes, cacheKiB })
+      .catch(() => ({ clean: false }));
+    if (!clean || closed || locked() || index.generation.revision !== base) return;
+    return { ...empty(base, 'ready'), complete: true, metrics: { reads: metrics.reads, reparsed: 0, entityWrites: 0,
+      revalidated: 0, reviewCount: index.generation.reviewCounts?.review ?? 0 } };
+  }
+  function lookAround(bytes) {
+    const hint = bytes ? { overflow: true } : { metadata: true };
+    thorough ||= bytes;
+    if (closed || surveying) return;
+    if (running || saving || dirty() || !last.complete) { thorough = false; return enqueue(hint); }
+    const observed = observation;
+    surveying = (async () => {
+      let found, whole;
+      // The contents can fall due while only the dates are being compared.
+      do { whole = thorough; thorough = false; found = await unchanged(whole); } while (found && !closed && thorough);
+      return found;
+    })().then(found => {
+      surveying = undefined;
+      // What was saved meanwhile looks like a change from outside. Look again.
+      if (!found && !closed && observed !== observation) clock.setTimeout(() => lookAround(bytes), 5000)?.unref?.();
+      else if (!found) enqueue(hint);
+      return found;
+    });
+  }
   async function drain() {
     let published = undelivered;
     do {
@@ -174,7 +203,9 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       controller = new AbortController();
       let delta;
       try {
-        delta = await updateIndex(root, index.cacheDir, controller.signal, onProgress, {
+        if ((batch.metadata || batch.bytes) && !batch.paths.size && !batch.receipt && !locked()) delta = await unchanged(batch.bytes);
+        if (closed) return empty(last.revision, 'closed');
+        delta ??= await updateIndex(root, index.cacheDir, controller.signal, onProgress, {
           projectId, fts5, cacheKiB, base: last.revision, ...batch, paths: [...batch.paths]
         });
       } catch (error) {
@@ -217,6 +248,15 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     if (closed) return Promise.resolve(empty(last.revision, 'closed'));
     if (saving) return Promise.resolve(empty(last.revision));
     if (running) return running;
+    if (surveying) {
+      // Whoever asks for the latest state hears what the look around finds.
+      running = surveying.then(found => {
+        running = undefined;
+        if (!found && !dirty() && !closed) pending.metadata = true;
+        return found && !dirty() ? publish(found) : flush();
+      });
+      return running;
+    }
     try {
       if (!last.complete || locked() || index.generation.revision !== last.revision) pending.metadata = true;
       if (!dirty()) return Promise.resolve({
@@ -242,14 +282,15 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
       unsubscribe();
       events?.close();
       controller?.abort();
+      surveyor?.abort();
       cancelTimers();
       clock.clearInterval(metadata);
       clock.clearInterval(content);
     }
-    return running ?? Promise.resolve();
+    return Promise.all([running, surveying]).then(() => closeWorker(root));
   }
-  const metadata = clock.setInterval(() => enqueue({ metadata: true }), 60000);
-  const content = clock.setInterval(() => enqueue({ overflow: true }), 900000);
+  const metadata = clock.setInterval(() => lookAround(false), 60000);
+  const content = clock.setInterval(() => lookAround(true), 900000);
   metadata.unref?.();
   content.unref?.();
   if (watch) {

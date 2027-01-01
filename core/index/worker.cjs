@@ -7,8 +7,8 @@ const { parseDoc, pathFor } = require('../v2/document.cjs');
 const { compileSchema } = require('../v2/schema.cjs');
 const { counts } = require('../v2/import.cjs');
 const { reconcile, revisionFor, revised } = require('../v2/commit.cjs');
-const { read, conflict, fingerprint } = require('../v2/recovery.cjs');
-const { isCorrupt, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify } = require('./store.cjs');
+const { read, conflict, fingerprint, writerHead } = require('../v2/recovery.cjs');
+const { isCorrupt, coldCache, openIndex, startGeneration, inputRows, derivedRows, projections, summary, entries, headers, verify } = require('./store.cjs');
 const { rootEntry } = require('./paths.cjs');
 
 const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
@@ -65,6 +65,19 @@ async function readPath(root, key, check = () => {}) {
   } finally { await handle.close(); }
 }
 
+// Links point at the same few thousand records again and again. Reading and
+// parsing each of them once per link took a third of a cold build.
+function recent(read, most = 8192) {
+  const kept = new Map();
+  return id => {
+    if (kept.has(id)) return kept.get(id);
+    const doc = read(id);
+    if (kept.size >= most) kept.delete(kept.keys().next().value);
+    kept.set(id, doc);
+    return doc;
+  };
+}
+
 async function build({ root: input, cacheDir, options, control, progress }) {
   const check = () => { if (Atomics.load(control, 0)) fail('ABORTED'); };
   const metrics = { maxBatch: 0, maxReadsInFlight: 0 };
@@ -90,7 +103,7 @@ async function build({ root: input, cacheDir, options, control, progress }) {
       const manifest = read(path.join(root, 'project.md'));
       const project = manifest && parseDoc('project.md', manifest.bytes);
       if (!project || options.manifestHash && options.manifestHash !== manifest.hash) conflict('Manifest changed');
-      stage = startGeneration(cacheDir, root, project.id, { ...options, check });
+      stage = startGeneration(cacheDir, root, project.id, { cacheKiB: coldCache, ...options, check });
       const { index, db, fts5 } = stage;
       const rows = inputRows(stage, project.id);
       notify('reading');
@@ -99,7 +112,7 @@ async function build({ root: input, cacheDir, options, control, progress }) {
       try {
         while (true) {
           const keys = [];
-          while (keys.length < 4) {
+          while (keys.length < 32) {
             const next = paths.next();
             if (next.done) break;
             keys.push(next.value);
@@ -130,7 +143,7 @@ async function build({ root: input, cacheDir, options, control, progress }) {
       current = null;
       notify('validating');
       const schema = compileSchema(index.definitions());
-      const derived = derivedRows(stage, schema);
+      const derived = derivedRows(stage, schema, recent(index.header));
       for (const category of schema.categories.values()) {
         check();
         derived.ancestry(category);
@@ -148,6 +161,7 @@ async function build({ root: input, cacheDir, options, control, progress }) {
       }
       generation.counts = counts(validated());
       current = null;
+      stage.settle();
       stage.pairs.build();
       notify('verifying');
       result = summary(db, { ...generation, root, projectId: project.id, title: project.name, fts5 }, check);
@@ -191,9 +205,43 @@ function observations(root, stage, request, check) {
     if (sweep) seen.run(key);
     note(key, info, 1, null);
   }
+  // macOS names the folder of a save, not its file. Only the entries of that
+  // folder can have changed, so the rest of the project is left alone. A folder
+  // that came or went brings a whole subtree with it and needs the full sweep.
+  const direct = db.prepare("SELECT path,directory FROM files WHERE path>? AND path<? AND instr(substr(path,?),'/')=0");
+  const keys = new Set(), listed = new Set(), gone = [];
+  let looked = 0;
+  function siblings(dir) {
+    if (listed.has(dir)) return;
+    listed.add(dir);
+    const info = fingerprint(path.join(root, dir)), present = new Set();
+    const stream = fs.opendirSync(path.join(root, dir), { bufferSize: 128 });
+    try {
+      for (let entry; (entry = stream.readSync());) {
+        check();
+        if (entry.name.startsWith('.')) continue;
+        const key = dir + '/' + entry.name;
+        if (entry.isSymbolicLink() || entry.name.includes('\\')) fail('UNSAFE_PATH', key);
+        if (!entry.isDirectory() && !key.endsWith('.md')) continue;
+        const old = find.get(key);
+        if (entry.isDirectory() ? !old?.directory : old?.directory) { sweep = true; return; }
+        present.add(key);
+        looked++;
+        if (same(old, fingerprint(path.join(root, key)))) continue;
+        if (!entry.isDirectory()) keys.add(key);
+        else if (!request.parents.has(key)) siblings(key);
+        if (sweep) return;
+      }
+    } finally { stream.closeSync(); }
+    for (const row of direct.iterate(dir + '/', dir + '0', dir.length + 2)) {
+      if (present.has(row.path)) continue;
+      if (row.directory) { sweep = true; return; }
+      gone.push(row.path);
+    }
+    directory(dir, info);
+  }
   // Inspect each ancestor before touching a hinted file. Hints never grant
   // access to an absolute, redirected or unrelated path.
-  const keys = new Set();
   for (const key of request.paths) {
     check();
     if (sweep) break;
@@ -219,7 +267,10 @@ function observations(root, stage, request, check) {
     if (sweep) break;
     const file = path.join(root, key);
     const type = stat(file);
-    if (type?.isDirectory() || find.get(key)?.directory) sweep = true;
+    if (type?.isDirectory() && find.get(key)?.directory && fs.realpathSync.native(file) === file) {
+      if (request.parents.has(key) && !matchesReceipt(key, fingerprint(file))) sweep = true;
+      else siblings(key);
+    } else if (type?.isDirectory() || find.get(key)?.directory) sweep = true;
     else if (type?.isSymbolicLink()) fail('UNSAFE_PATH', key);
     else if (key.endsWith('.md')) keys.add(key);
   }
@@ -239,6 +290,7 @@ function observations(root, stage, request, check) {
     }
   } else {
     directory('', fingerprint(root));
+    for (const key of gone) keys.add(key);
     for (const key of keys) {
       if (!stat(path.join(root, key))) {
         missing.push(key);
@@ -248,7 +300,7 @@ function observations(root, stage, request, check) {
     }
   }
   return {
-    keys, missing, note, sweep,
+    keys, missing, note, sweep, looked,
     verify() {
       if (sweep) return verify(root, db, check);
       for (const [key, before] of touched) {
@@ -330,6 +382,8 @@ async function refresh({ root, cacheDir, request, control, progress }) {
       }
       notify('reading');
       const scan = observations(root, stage, request, check);
+      metrics.sweep = scan.sweep;
+      metrics.looked = scan.looked + scan.keys.size;
       for (const key of scan.missing) replace(key);
       // Process occupied destinations first, including a move that left an
       // ordinary, unmarked note behind at its previous location.
@@ -440,15 +494,74 @@ async function refresh({ root, cacheDir, request, control, progress }) {
   } finally { stage?.close(); }
 }
 
+// Whether every file is still as the index remembers it. Nothing is written and
+// no lock is taken, so reading and saving go on meanwhile. Anything unexpected
+// is left to a refresh, which looks again under the lock.
+async function survey({ root, cacheDir, request, control }) {
+  const check = () => { if (Atomics.load(control, 0)) fail('ABORTED'); };
+  const metrics = { reads: 0 };
+  let index;
+  try {
+    const head = await writerHead(root);
+    if (head?.revision !== request.base) return { clean: false, metrics };
+    index = openIndex(cacheDir, root, request.cacheKiB);
+    const { db } = index;
+    db.exec('BEGIN');
+    if (index.generation.revision !== request.base || index.hash('project.md') !== head.manifestHash) return { clean: false, metrics };
+    const find = db.prepare('SELECT identity,changed,directory,hash FROM files WHERE path=?');
+    let seen = 0, clean = true;
+    const same = (key, info, directory) => {
+      seen++;
+      const old = find.get(key);
+      // The lock of every save comes and goes in the root itself.
+      if (!old || !!old.directory !== directory || old.identity !== info.id || key && old.changed !== info.changed) clean = false;
+      return old;
+    };
+    const batch = [];
+    async function drain() {
+      for (const file of await Promise.all(batch.splice(0).map(key => readPath(root, key, check)))) {
+        metrics.reads++;
+        if (find.get(file.key)?.hash !== file.hash) clean = false;
+      }
+    }
+    for (const key of walk(root, (key, info) => same(key, info, true))) {
+      check();
+      if (!clean) break;
+      same(key, fingerprint(path.join(root, key)), false);
+      if (request.bytes && batch.push(key) === 32) await drain();
+    }
+    if (batch.length && clean) await drain();
+    if (clean) clean = seen === db.prepare('SELECT count(*) AS n FROM files').get().n;
+    if (stat(path.join(root, '.lore-write.lock'))) clean = false;
+    return { clean, metrics };
+  } catch { return { clean: false, metrics }; }
+  finally { index?.close(); }
+}
+
 function buildIndex(root, cacheDir, signal, onProgress, { fts5, manifestHash } = {}) {
-  return runWorker(root, cacheDir, signal, onProgress, { fts5, manifestHash });
+  return runWorker('build', { root, cacheDir, options: { fts5, manifestHash } }, signal, onProgress);
 }
 
 function updateIndex(root, cacheDir, signal, onProgress, request) {
-  return runWorker(root, cacheDir, signal, onProgress, undefined, request);
+  return runWorker('refresh', { root, cacheDir, request }, signal, onProgress);
 }
 
-function runWorker(root, cacheDir, signal, onProgress, options, request) {
+function surveyIndex(root, cacheDir, signal, request) {
+  return runWorker('survey', { root, cacheDir, request }, signal);
+}
+
+// Starting a thread and loading the parser takes longer than taking in one
+// edit. A root keeps its thread between two of them, for a minute at most.
+const kept = new Map(), rest = 60000;
+const keyOf = root => root + '\0' + (process.env.LORE_STATE_DIR ?? '');
+function closeWorker(root) {
+  const key = keyOf(root), entry = kept.get(key);
+  kept.delete(key);
+  clearTimeout(entry?.timer);
+  return entry?.worker.terminate();
+}
+
+function runWorker(type, job, signal, onProgress) {
   const control = new Int32Array(new SharedArrayBuffer(8));
   const abort = () => {
     Atomics.store(control, 0, 1);
@@ -456,33 +569,55 @@ function runWorker(root, cacheDir, signal, onProgress, options, request) {
     Atomics.notify(control, 1);
   };
   if (signal?.aborted) abort();
+  // A full build is rare and leaves a large heap behind.
+  const keep = type !== 'build', key = keyOf(job.root);
   return new Promise((resolve, reject) => {
-    const data = { marker, root, cacheDir, control, progress: !!onProgress, options, request };
-    const worker = new Worker(__filename, { workerData: data });
+    const waiting = keep && kept.get(key);
+    if (waiting) { kept.delete(key); clearTimeout(waiting.timer); }
+    const worker = waiting?.worker ?? new Worker(__filename, { workerData: { marker } });
+    // A thread that dies at rest is not offered again.
+    if (!waiting) worker.on('error', () => {}).on('exit', () => { if (kept.get(key)?.worker === worker) kept.delete(key); });
+    worker.ref();
     signal?.addEventListener('abort', abort, { once: true });
-    let result, failure;
-    worker.on('message', async message => {
-      if (message.result) result = message.result;
-      else {
+    let failure, over = false;
+    function end(result) {
+      if (over) return;
+      over = true;
+      signal?.removeEventListener('abort', abort);
+      for (const [name, listener] of Object.entries(listeners)) worker.off(name, listener);
+      if (keep && result && !failure && !kept.has(key)) {
+        worker.unref();
+        const entry = { worker, timer: setTimeout(() => {
+          if (kept.get(key) === entry) kept.delete(key);
+          worker.terminate();
+        }, rest) };
+        entry.timer.unref?.();
+        kept.set(key, entry);
+      } else worker.terminate();
+      if (failure || !result) reject(failure ?? Error('Index worker stopped'));
+      else resolve(result);
+    }
+    const listeners = {
+      async message(message) {
+        if (message.result) return end(message.result);
         try { await onProgress(message.progress); }
         catch (error) { failure = error; abort(); }
         finally {
           Atomics.store(control, 1, 1);
           Atomics.notify(control, 1);
         }
-      }
-    });
-    worker.on('error', error => { failure = error; });
-    worker.on('exit', code => {
-      signal?.removeEventListener('abort', abort);
-      if (failure || code || !result) reject(failure ?? Error('Index worker exited ' + code));
-      else resolve(result);
-    });
+      },
+      error(error) { failure = error; end(); },
+      exit(code) { failure ??= Error('Index worker exited ' + code); end(); }
+    };
+    for (const [name, listener] of Object.entries(listeners)) worker.on(name, listener);
+    worker.postMessage({ type, job: { ...job, control, progress: !!onProgress } });
   });
 }
 
 if (!isMainThread && workerData?.marker === marker) {
-  (workerData.request ? refresh : build)(workerData).then(result => parentPort.postMessage({ result }));
+  const jobs = { build, refresh, survey };
+  parentPort.on('message', ({ type, job }) => jobs[type](job).then(result => parentPort.postMessage({ result })));
 }
 
-module.exports = { buildIndex, updateIndex, walk, readPath };
+module.exports = { buildIndex, updateIndex, surveyIndex, closeWorker, walk, readPath };

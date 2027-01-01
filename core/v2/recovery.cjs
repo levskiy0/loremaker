@@ -62,13 +62,13 @@ function syncDirectory(dir) {
   try { fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
 }
 
-function writeNew(file, bytes, mode = 0o600) {
+function writeNew(file, bytes, mode = 0o600, settled = true) {
   const fd = fs.openSync(file, 'wx', mode);
   try {
     fs.writeFileSync(fd, bytes);
     fs.fsyncSync(fd);
   } finally { fs.closeSync(fd); }
-  syncDirectory(path.dirname(file));
+  if (settled) syncDirectory(path.dirname(file));
 }
 
 function sameFile(a, b) {
@@ -306,7 +306,9 @@ function owner(ctx) {
 function claim(ctx) {
   ctx.checkRoot();
   const record = { pid: process.pid, host: os.hostname(), transactionId: ctx.transactionId, state: sha(ctx.dir) };
-  writeNew(ctx.lock, JSON.stringify(record));
+  // Its name need not survive a power cut: the journal in the private state
+  // tells of an interrupted save, and recovery then takes a lock of its own.
+  writeNew(ctx.lock, JSON.stringify(record), undefined, false);
 }
 
 function verifyOwner(ctx) {
@@ -492,6 +494,11 @@ async function recover(input) {
   }
 }
 
+// What the last writer left, read without taking the lock.
+async function writerHead(input) {
+  return withState(input, ctx => ctx.atomic(() => ctx.get('journal') || stat(ctx.lock) ? null : ctx.get('head')));
+}
+
 async function receiptFor(input, transactionId) {
   return withState(input, ctx => ctx.get('receipt/' + transactionId));
 }
@@ -500,6 +507,6 @@ async function recoveryPath(input) {
 }
 
 module.exports = {
-  recover, receiptFor, recoveryPath, withWriter, target, names, read, check, writeNew, syncDirectory,
+  recover, writerHead, receiptFor, recoveryPath, withWriter, target, names, read, check, writeNew, syncDirectory,
   evacuate, discard, conflict, sha, fingerprint, verifyOwner
 };

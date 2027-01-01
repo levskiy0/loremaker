@@ -55,7 +55,7 @@ test('generation swap', async t => {
     assert.equal(built.complete, true, JSON.stringify(built.diagnostics));
     assert.deepEqual([built.docs, built.entities, built.edges], [1012, 1000, 5000]);
     const { metrics } = built;
-    assert.ok(metrics.maxReadsInFlight > 0 && metrics.maxReadsInFlight <= 4);
+    assert.ok(metrics.maxReadsInFlight > 0 && metrics.maxReadsInFlight <= 32);
     assert.ok(metrics.maxBatch > 0 && metrics.maxBatch <= 128);
     assert.equal(reader.revision, built.revision);
     assert.equal(reader.header('ent-7').name, 'Запись');
