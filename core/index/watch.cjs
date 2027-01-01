@@ -170,7 +170,10 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   // compared beside the readers, and only a difference makes them wait.
   const saved = new Map(), comparing = new Map();
   function late(dir) {
-    if (saving || running || dirty() || !(Date.now() - saved.get(dir) < 5000)) return false;
+    // While the next save runs, its own folders keep their check. A folder of the
+    // save before it refuses this one only if something in it really differs.
+    if (saving ? saving.parents.has(dir) : running || dirty()) return false;
+    if (!(Date.now() - saved.get(dir) < 5000)) return false;
     if (comparing.has(dir)) { comparing.set(dir, true); return true; }
     (async () => {
       let same;

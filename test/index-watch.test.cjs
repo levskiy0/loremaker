@@ -215,6 +215,31 @@ test('a look around that began before a save does not refuse it', async t => {
   assert.equal(index.header('one').name, 'foreign');
 });
 
+test('the folder of the last save, named late, does not refuse the next save', { skip: process.platform === 'linux' }, async t => {
+  let named;
+  t.mock.method(fs, 'watch', (root, options, listener) => {
+    named = key => listener('change', key);
+    return { close() {}, on() {} };
+  });
+  const one = entity('one'), folder = 'categories/items/objects', settle = () => new Promise(done => setTimeout(done, 200));
+  const { root, index, watcher, put } = await fixture(t, [items, one], { watch: true });
+  const diff = await previewPatch(index, index.revision, [{ op: 'put', doc: { ...one, name: 'saved' } }]);
+  await commitPatch(root, diff);
+  await watcher.flush();
+  const approval = watcher.beginReview(index.revision, ['project.md']);
+  named(folder);
+  await settle();
+  assert.equal(approval.current(), true);
+  // A real difference in the same folder still refuses it.
+  put(entity('foreign'));
+  named(folder);
+  await settle();
+  assert.equal(approval.current(), false);
+  approval.release();
+  await watcher.flush();
+  assert.deepEqual(ids(index), ['foreign', 'items', 'one', 'shop']);
+});
+
 test('concurrent flushes, a delayed OS hint and explicit verification keep the full delta', async t => {
   const one = entity('one');
   const two = entity('two');
