@@ -1,4 +1,4 @@
-import {test,expect,studio} from './session';
+import {test,expect,studio,openRow,shown} from './session';
 import {mkdtemp,rm,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -22,9 +22,9 @@ test('a ready start opens as a private project, with samples or only its structu
     await page.screenshot({path:'dist/starts-dialog.png'});
     await dialog.getByLabel('Project name').fill('Our studio');
     await button('Create project').click();
-    const pages=page.getByRole('region',{name:'Pages'});
+    const pages=page.getByRole('navigation',{name:'Project structure'});
     await expect(page.locator('.ls-modes')).toBeVisible({timeout:15000});
-    await pages.getByRole('button',{name:'Money',exact:true}).click();
+    await openRow(page,'Money');
     await expect(page.getByRole('heading',{name:'Waiting for a decision'})).toBeVisible();
     await expect(page.getByText('Our studio').first()).toBeVisible();
 
@@ -36,9 +36,9 @@ test('a ready start opens as a private project, with samples or only its structu
     await page.getByLabel('Project name').fill('Empty world');
     await page.getByLabel('Include the sample records').uncheck();
     await button('Create project').click();
-    await expect(page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'World map',exact:true})).toBeVisible({timeout:15000});
+    await shown(page,'World map');
     await expect(page.locator('body')).not.toContainText('Port Ember');
-    await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'World map',exact:true}).click();
+    await openRow(page,'World map');
     await expect(page.getByRole('button',{name:'Add records'}).first()).toBeVisible();
     expect((await readdir(join(profile,'Projects'))).length).toBe(2);
   }finally{await home.close();await rm(base,{recursive:true,force:true})}

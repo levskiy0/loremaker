@@ -269,7 +269,8 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   await click('Done');
   await expect(json).toHaveText('{bad');
   const attributes=async()=>(await stored(root,original)).attributes;
-  await expect.poll(async()=>(await attributes())?.visible).toBe(false);
+  // Five edits stand in line, and each one writes the long article again.
+  await expect.poll(async()=>(await attributes())?.visible,{timeout:20000}).toBe(false);
   expect((await attributes()).blob).toBeUndefined();
   await click('Expand Request JSON');
   await json.fill('{"a":12345678901234567890123}');

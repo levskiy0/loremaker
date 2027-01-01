@@ -104,3 +104,21 @@ test('a star is on every picture before the disk answers, and leaves them all wh
   expect(await page.evaluate(()=>(window as unknown as {stars:number}).stars)).toBe(0);
   expect({...await stored(root,doc),mark:undefined}).toEqual({...before,mark:undefined});
 });
+
+test('the glow of the chosen node follows its shape',async({fixture:{page,root}})=>{
+  const {formatDoc,pathFor}=require('../../core/v2/document.cjs'),{PNG}=require('pngjs'),{dirname,join}=require('node:path'),{mkdir,writeFile}=require('node:fs/promises');
+  for(const [shape,corner] of [['hexagon',[.09,.14]],['diamond',[.2,.2]]] as const){
+    for(const doc of [{lore:2,kind:'category',id:'places',name:'Places',color:'#f0b45a',shape,body:''},{lore:2,kind:'entity',id:'port',name:'Port',category:'places',body:''}]){
+      const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc));
+    }
+    const node=page.locator('.la-node[data-focus][data-entity=port][data-shape='+shape+']');
+    if(shape==='hexagon')await page.locator('.la-node[data-entity=port]').click();
+    await expect(node).toBeVisible();
+    await page.mouse.move(2,2);await page.waitForTimeout(900);
+    const box=(await node.boundingBox())!,image=PNG.sync.read(await page.screenshot({scale:'css',animations:'disabled'}));
+    const red=(x:number,y:number)=>{let sum=0;for(let i=-1;i<2;i++)for(let k=-1;k<2;k++)sum+=image.data[((Math.round(y)+k)*image.width+Math.round(x)+i)*4];return sum/9};
+    const near=red(box.x+box.width*corner[0],box.y+box.height*corner[1]),far=red(box.x-90,box.y-60);
+    // Beside a slanted edge, inside the square around the shape, it shines as well.
+    expect(near-far,shape).toBeGreaterThan(6);
+  }
+});

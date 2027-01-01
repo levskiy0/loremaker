@@ -1,4 +1,5 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode,type Ref as ReactRef} from 'react';
+import {flushSync} from 'react-dom';
 import {ArrowDownUp,CornerLeftUp,Folder,Tags,type LucideIcon} from 'lucide-react';
 import {Button,TagInput} from '../kit/Controls';
 import {Stepper} from '../kit/Inputs';
@@ -10,6 +11,10 @@ import {Editor,Reference} from './Fields';
 import {ordered,replaced,useAhead,useStaged,type Save} from './inline';
 import {useWorkspace} from './data';
 
+// Kept by hand: a lazy component shows its fallback once more after it has
+// arrived, and the first letters would be typed into that.
+let RichText:typeof import('./RichText').default|undefined;
+const loadText=()=>import('./RichText').then(module=>{RichText=module.default});
 // The same field of a record in the panel, on the page and in the next view.
 function useShared(field:string,id?:string){const {project}=useSchema();return id&&JSON.stringify([project,id,field])}
 // The name is typed right in the heading. Nothing opens, moves or changes size.
@@ -17,7 +22,25 @@ export function NameEdit({save,id,...props}:{id?:string,value:string,save:Save,o
   return <Heading label="Entity name" of={useShared('name',id)} commit={(before,next)=>save(doc=>replaced(doc,'name',before,next))} {...props}/>;
 }
 // What the record is, in a sentence or two. A longer text has its own place.
-export function DescriptionEdit({id,value,save}:{id?:string,value:string,save:Save}){
+// Its words can be bold, slanted or a link, like those of the article.
+// The editor takes the place of the plain words once they are not being typed in.
+export function DescriptionEdit({id,value,editable=true,save}:{id?:string,value:string,editable?:boolean,save:Save}){
+  const box=useRef<HTMLDivElement>(null),[ready,set]=useState(!!RichText);
+  // Words that are still on their way to the file are already the text.
+  const [shown]=useAhead(value,useShared('description',id));
+  useEffect(()=>{
+    if(ready)return;
+    let gone=false;
+    const swap=()=>{if(!gone&&RichText&&!box.current?.contains(document.activeElement))flushSync(()=>set(true))},later=()=>setTimeout(swap,0),node=box.current;
+    node?.addEventListener('focusout',later);
+    void loadText().then(swap,()=>{ /* The plain field works on. */ });
+    return ()=>{gone=true;node?.removeEventListener('focusout',later)};
+  },[ready]);
+  const plain=editable?<PlainDescription id={id} value={value} save={save}/>:<p className="ld-lead">{value}</p>;
+  return <div ref={box} className="ld-description">{!ready||!RichText?plain:<RichText line text={shown} label="Description" placeholder="Add a description…" editable={editable} fallback={plain} openSource={()=>{}}
+    save={(before,next)=>save(doc=>replaced(doc,'description',before.trim()||undefined,next.replace(/\s+/g,' ').trim()||undefined))}/>}</div>;
+}
+function PlainDescription({id,value,save}:{id?:string,value:string,save:Save}){
   return <Heading optional of={useShared('description',id)} label="Description" placeholder="Add a description…" value={value}
     commit={(before,next)=>save(doc=>replaced(doc,'description',before||undefined,next||undefined))}/>;
 }

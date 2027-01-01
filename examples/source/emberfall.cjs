@@ -112,6 +112,24 @@ Short sentences. Ash answers a question with a question when money is involved.
     ['left', 'The coast stays dark', { type: 'end', result: 'dark' }, [], {}, 'Nobody else is lost. Port Ember slowly empties.']
   ], 'Opens when **The dark lighthouse** is completed **and** Ash is level 3 or higher. Three endings.');
 
+  const count = (key, op, by) => ({ key, op, by: typeof by === 'string' ? { input: by } : { value: by } });
+  const over = key => ({ op: 'lte', left: { input: key }, right: { value: 0 } });
+  process('qst-hound', 'The hound under the pier', { order: 3, attributes: { summary: 'Keep the long pier safe for one night', coins: 25, xp: 60 },
+    scenario: { inputs: [], variables: [{ key: 'life', name: 'Your life', type: 'integer', value: 6, min: 0, max: 6 }, { key: 'hound', name: 'Hound life', type: 'integer', value: 12, min: 0, max: 12 },
+      { key: 'charge', name: 'Lantern charge', type: 'integer', value: 2, min: 0, max: 2 }, { key: 'score', name: 'Score', type: 'integer', value: 0 }], outputs: [] },
+    links: [['rel-appears', 'loc-pier', {}, 3]] }, [
+    ['start', 'The boards creak', { type: 'start' }, [['round']], {}, 'Something heavy breathes under the pier. It smells the oil in your lantern.'],
+    ['round', 'The hound circles you', { type: 'choice' }, [
+      ['dead', 'flash', { label: 'Flash the lantern', when: { op: 'gt', left: { input: 'charge' }, right: { value: 0 } }, changes: [count('charge', 'subtract', 1), count('hound', 'subtract', 5), count('score', 'add', 2)] }],
+      ['dead', 'strike', { label: 'Strike with the blade', changes: [count('hound', 'subtract', 3), count('score', 'add', 1)] }],
+      ['dead', 'rest', { label: 'Step back and breathe', changes: [count('life', 'add', 3)] }]], {}, 'Your life: {Your life}. Flashes left: {Lantern charge}. The hound still has {Hound life}.'],
+    ['dead', 'Is the hound beaten?', { type: 'condition', when: over('hound') }, [['won', 'true'], ['bite', 'false']]],
+    ['bite', 'The hound bites', { type: 'step', changes: [count('life', 'subtract', 2)] }, [['fallen']], {}, 'Cold teeth, and sea water in the wound.'],
+    ['fallen', 'Are you down?', { type: 'condition', when: over('life') }, [['lost', 'true'], ['round', 'false']]],
+    ['won', 'Quiet under the pier', { type: 'end', result: 'won', changes: [count('score', 'add', 'life')] }, [], {}, 'The hound slides back into the water. You kept {Your life} life. Score: {Score}.'],
+    ['lost', 'You wake up at the inn', { type: 'end', result: 'failed' }, [], {}, 'Somebody carried you. Score: {Score}. The hound is still out there.']
+  ], 'A short fight that counts: two lives, the charge of the lantern and a score. Open **Values** to change where they start, and an answer to change what it costs.');
+
   tree('tree-ash', 'Ash’s skills', 5, [
     ['read', 'Read the light', 3, 1, [], 'The lantern shows older footprints with each rank.'],
     ['steps', 'Quiet steps', 2, 1, [], 'Gulls and guards notice you later.'],
@@ -152,5 +170,11 @@ Short sentences. Ash answers a question with a question when money is involved.
     ['write-two', 'Write the second quest', 'Ira', 'doing', '2026-03-06', ['write-one'], ['qst-deep']],
     ['balance', 'Balance both upgrade trees', 'Sam', 'todo', '2026-03-13', [], ['tree-ash', 'tree-kestrel']],
     ['play', 'Play it from start to end', 'Sam', 'todo', '2026-03-20', ['write-two', 'draw-port', 'balance']]]);
+  p.folders([
+    ['folder-world', 'World', 'drawings', {}, ['draw-world']],
+    ['folder-towns', 'Towns and houses', 'drawings', { parent: 'folder-world' }, ['draw-port', 'draw-tavern']],
+    ['folder-gear', 'Gear', 'drawings', {}, ['draw-blade']],
+    ['folder-shore', 'Mainland', 'records', { of: 'cat-place' }, ['loc-port', 'loc-coast', 'loc-lighthouse']],
+    ['folder-sea', 'Open sea', 'records', { of: 'cat-place' }, ['loc-deep']]]);
   return p.docs;
 };

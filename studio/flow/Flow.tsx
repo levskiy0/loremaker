@@ -1,7 +1,8 @@
-import {useMemo,useState,type ReactNode} from 'react';
+import {useEffect,useMemo,useState,type ReactNode} from 'react';
 import {ArrowRight,BookOpen,CircleAlert,CircleCheck,CirclePlay,CircleStop,CornerDownRight,FileOutput,FormInput,GitFork,ListPlus,MessageCircleQuestion,Plus,Settings2,Trash2,UserRound,Workflow,X,Zap} from 'lucide-react';
 import {Button,Combobox,Field,MultiSelect} from '../kit/Controls';
-import {Checkbox} from '../kit/Inputs';
+import {Checkbox,NumberInput} from '../kit/Inputs';
+import {Changes} from './Changes';
 import {Menu} from '../kit/Patterns';
 import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
 import {useKept,useRequest,useSteady,useWorkspace} from '../entities/data';
@@ -15,9 +16,9 @@ import {Missing} from '../pages/Board';
 import {PageHead} from '../pages/PageHead';
 import {RecordPicker} from '../pages/Pickers';
 import {newId} from '../pages/data';
-import type {Flow as Definition,FlowIssue,FlowStep,Run,Variable} from '../pages/types';
+import type {ValueChange,Flow as Definition,FlowIssue,FlowStep,Run,Variable} from '../pages/types';
 import {words} from '../planning/changes';
-import {connect,disconnect,explainIssue,freeOutcome,keyFrom,kindNames,outcomeName,plural,redrawFlow,redrawStep,summary,type Drawn,type FlowDoc,type Operand,type StepDoc,type StepEdge} from './model';
+import {connect,disconnect,explainIssue,freeOutcome,isNumber,keyFrom,kindNames,outcomeName,plural,redrawFlow,redrawStep,summary,type Drawn,type FlowDoc,type Operand,type StepDoc,type StepEdge} from './model';
 import {ConditionEditor,OperandPicker,SubjectCategory,ValueInput,shapeOf} from './ConditionEditor';
 import {flowSources,useExpressionNames,type Lookup} from './names';
 import {definitionFor} from './roles';
@@ -33,12 +34,14 @@ const icons:Record<string,ReactNode>={start:<CirclePlay size={17}/>,step:<ArrowR
 const addable=['step','input','condition','choice','action','subscenario','output','end'];
 const types=[{id:'text',name:'Text'},{id:'integer',name:'Whole number'},{id:'decimal',name:'Number'},{id:'boolean',name:'Yes / no'},{id:'date',name:'Date'},{id:'enum',name:'Choice'}];
 
-export function Flow({id,play}:{id:string,play?:boolean}){
+export function Flow({id,play,focus}:{id:string,play?:boolean,focus?:string}){
   const {client,openPage,onSelect,update,write,notice}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const ref={project,id};
   const read=useRequest({type:'scenarioValidate',flow:ref}),data=useKept(read?.data,project+'/'+id,read?.error);
   const header=useRequest({type:'get',ref}),got=useKept(header?.data,project+'/'+id,header?.error),doc=got?.header as FlowDoc|undefined;
   const [picked,pick]=useState<string>(),[panel,setPanel]=useState<'step'|'settings'|'run'|undefined>(play?'run':undefined);
+  // Chosen in the structure: it is picked right here.
+  useEffect(()=>{if(focus){pick(focus);setPanel('step')}},[focus]);
   const [run,setRun]=useState<Run>();
   // The process and whom it runs for come from two answers. They are shown together.
   const both=useMemo(():Drawn|undefined=>data?.flows[id]&&(!got||got.revision===data.revision)?{flow:data.flows[id],subject:(doc?.scenario as {subject?:string}|undefined)?.subject}:undefined,[data,got,id]);
@@ -139,7 +142,7 @@ type Configure=(next:(scenario:NonNullable<FlowDoc['scenario']>)=>Record<string,
 
 function Step({step,flow,flows,issues,names,subject,editable,variables,change,link,openFlow,configure}:{step:FlowStep,flow:Definition,flows:Record<string,Definition>,issues:FlowIssue[],names:Lookup,subject?:string,editable:boolean,variables:Variable[],
   change:(next:(doc:StepDoc)=>StepDoc)=>void,link:(to:string,outcome?:string,label?:string)=>void,openFlow:(id:string)=>void,configure:Configure}){
-  const {project}=useSchema(),{update}=useWorkspace();
+  const {project}=useSchema(),{update,notice}=useWorkspace();
   const [choosing,choose]=useState(false),[casting,cast]=useState(false),[fresh,setFresh]=useState<string>();
   const speaker=useSpeakers([step])(step);
   const set=(patch:Record<string,unknown>)=>change(doc=>{
@@ -164,6 +167,12 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
     void update('flow/value',[{id:flow.id,change:doc=>({...doc,scenario:{...(doc as FlowDoc).scenario,inputs:[...(doc as FlowDoc).scenario?.inputs??[],{key,name:title,type:'text'}]}}) as never},
       {id:step.id,change:doc=>({...doc,step:{...(doc as StepDoc).step,inputs:[...(step.inputs as string[]??[]),key]}}) as never}]);
   }
+  // A number named right where it is changed: it starts at zero, and its first change is saved with it.
+  const counted=(put:(doc:StepDoc,changes:ValueChange[])=>StepDoc)=>(title:string,changes:(key:string)=>ValueChange[])=>{
+    const key=keyFrom(title,[...variables,...flow.outputs].map(item=>item.key));
+    void update('flow/value',[{id:flow.id,change:doc=>({...doc,scenario:{...(doc as FlowDoc).scenario,variables:[...(doc as FlowDoc).scenario?.variables??[],{key,name:title,type:'integer',value:0}]}}) as never},
+      {id:step.id,change:doc=>put(doc as StepDoc,changes(key)) as never}]).catch(error=>notice('Not saved. '+(error as Error).message));
+  };
   const ways=step.kind==='condition'?['true','false','unknown']:step.kind==='choice'||step.kind==='end'?[]:['next'];
   return <fieldset className="la-form" disabled={!editable}>
     {!!issues.length&&<div className="lw-todo" role="note"><CircleAlert size={15}/><ul>{issues.map((issue,i)=><li key={i}>{explainIssue(issue,flow)}</li>)}</ul></div>}
@@ -189,6 +198,8 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
     {step.kind==='output'&&<Group id="step/gives" title="Gives back" label="Gives">{flow.outputs.map(output=><div className="lw-map" key={output.key}><span>{output.name??words(output.key)}</span>
       <OperandPicker fixed label={output.name??words(output.key)} other={{type:output.type,unit:output.unit}} value={record(step.outputs)[output.key] as Operand|undefined} onChange={value=>mapped('outputs',output.key,value)} {...{variables,names,subject}}/></div>)}
       {!flow.outputs.length&&<Button onClick={()=>configure(old=>({...old,outputs:[...old.outputs??[],{key:'result',name:'Result',type:'text'}]}))}><Plus size={14}/>Add a result</Button>}</Group>}
+    <Group id="step/changes" title="Changes values" label="Changes values"><Changes label="Changes of the step" value={step.changes} onChange={changes=>set({changes})} {...{variables,names,subject}}
+      create={counted((doc,changes)=>({...doc,step:{...doc.step,changes}}))}/></Group>
     {ways.length>0&&<Group id="step/then" title="Then" label="Then">{ways.map(outcome=>{
       const way=step.transitions.find(item=>item.outcome===outcome),label=outcome==='next'?'Next step':outcomeName(step.kind,outcome);
       if(outcome==='unknown'&&!way)return <Combobox key={outcome} label="If it is not known" placeholder="If it is not known, ask for the value" value="" options={others} onChange={to=>link(to,'unknown')}/>;
@@ -197,7 +208,9 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
     })}</Group>}
     {step.kind==='choice'&&<Group id="step/answers" title="Answers" label="Answers">{step.transitions.map((way,i)=><Answer key={way.id} label={'Answer '+(i+1)} way={way} options={others} rename={label=>edges(edge=>edge.id===way.id?{...edge,label}:edge)}
         to={target=>edges(edge=>edge.id===way.id?{...edge,target:{project,id:target}}:edge)} remove={()=>drop(way.id)}
-        condition={<ConditionEditor empty="Offer only when…" label={'Answer '+(i+1)+' condition'} value={way.when} onChange={when=>edges(edge=>{if(edge.id!==way.id)return edge;const {when:_,...rest}=edge;return when?{...rest,when}:rest})} {...{variables,names,subject}}/>}/>)}
+        condition={<ConditionEditor empty="Offer only when…" label={'Answer '+(i+1)+' condition'} value={way.when} onChange={when=>edges(edge=>{if(edge.id!==way.id)return edge;const {when:_,...rest}=edge;return when?{...rest,when}:rest})} {...{variables,names,subject}}/>}
+        changes={<Changes label={'Answer '+(i+1)+' changes'} value={way.changes} onChange={changes=>edges(edge=>{if(edge.id!==way.id)return edge;const {changes:_,...rest}=edge;return changes?{...rest,changes}:rest})} {...{variables,names,subject}}
+          create={counted((doc,changes)=>({...doc,relations:((doc.relations??[]) as StepEdge[]).map(edge=>edge.id===way.id?{...edge,changes}:edge)}) as StepDoc)}/>}/>)}
       {!!others.length&&<Button onClick={()=>link(others[0].id)}><ListPlus size={14}/>Add answer</Button>}</Group>}
     {step.kind==='end'&&<p><CircleCheck size={14}/> The process is over here.</p>}
     {casting&&<RecordPicker single title="Who speaks" close={()=>cast(false)} onPick={([id])=>set({speaker:{project,id}})}/>}
@@ -208,35 +221,43 @@ function ActionName({value,save}:{value:string,save:(text:string)=>void}){
   const [text,setText]=useState(value);
   return <input className="lk-input" aria-label="What it does" placeholder="For example, Send the refund" value={text} onChange={event=>setText(event.target.value)} onBlur={()=>{if(text.trim()!==value)save(text.trim())}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>;
 }
-function Answer({label,way,options,rename,to,remove,condition}:{label:string,way:FlowStep['transitions'][number],options:{id:string,name:string}[],rename:(text:string)=>void,to:(id:string)=>void,remove:()=>void,condition:ReactNode}){
+function Answer({label,way,options,rename,to,remove,condition,changes}:{label:string,way:FlowStep['transitions'][number],options:{id:string,name:string}[],rename:(text:string)=>void,to:(id:string)=>void,remove:()=>void,condition:ReactNode,changes:ReactNode}){
   const [text,setText]=useState(way.label??'');
   return <div className="lw-answer" role="group" aria-label={label}><div><input className="lk-input" aria-label={label+' text'} value={text} onChange={event=>setText(event.target.value)} onBlur={()=>{const next=text.trim();if(next&&next!==way.label)rename(next)}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
     <Button variant="icon" aria-label={'Remove '+label.toLowerCase()} title="Remove" onClick={remove}><X size={14}/></Button></div>
-    <div className="lw-way"><span><CornerDownRight size={15}/></span><Combobox label={label+' leads to'} value={way.to} options={options} onChange={to}/><i/></div>{condition}</div>;
+    <div className="lw-way"><span><CornerDownRight size={15}/></span><Combobox label={label+' leads to'} value={way.to} options={options} onChange={to}/><i/></div>{!!way.when&&<p className="lw-hint">Offered only when</p>}{condition}{!!way.changes?.length&&<p className="lw-hint">What it changes</p>}{changes}</div>;
 }
 
 function Settings({flow,names,subject,editable,configure,variables}:{flow:Definition,names:Lookup,subject?:string,editable:boolean,configure:Configure,variables:Variable[]}){
   const list=(key:'inputs'|'variables'|'outputs',title:string,hint:string)=><Group id={"step/"+title} title={title}>{!flow[key].length&&<p className="lw-hint">{hint}</p>}
-    {flow[key].map(item=><ValueRow key={item.key} item={item} required={key==='inputs'} save={next=>configure(old=>({...old,[key]:(old[key]??[]).map(value=>value.key===item.key?next:value)}))}
+    {flow[key].map(item=><ValueRow key={item.key} item={item} required={key==='inputs'} begins={key==='variables'} save={next=>configure(old=>({...old,[key]:(old[key]??[]).map(value=>value.key===item.key?next(value):value)}))}
       remove={()=>configure(old=>({...old,[key]:(old[key]??[]).filter(value=>value.key!==item.key)}))}/>)}
-    <Button onClick={()=>configure(old=>({...old,[key]:[...old[key]??[],{key:keyFrom('value',[...old.inputs??[],...old.variables??[],...old.outputs??[]].map(item=>item.key)),name:'New value',type:'text'}]}))}><Plus size={14}/>Add</Button></Group>;
+    <Button onClick={()=>configure(old=>({...old,[key]:[...old[key]??[],{...key==='variables'?{value:0}:{},key:keyFrom('value',[...old.inputs??[],...old.variables??[],...old.outputs??[]].map(item=>item.key)),name:'New value',type:key==='variables'?'integer':'text'}]}))}><Plus size={14}/>Add</Button></Group>;
   return <fieldset className="la-form" disabled={!editable}>
     <SubjectCategory value={subject} onChange={subject=>configure(({...old})=>{const next=old as Record<string,unknown>;if(subject)next.subject=subject;else delete next.subject;return next})}/>
     <Group id="step/may start when" title="May start when" label="May start when"><ConditionEditor label="Start" value={flow.requires} empty="Any time. Add a condition" onChange={requires=>configure(({requires:_,...old})=>requires?{...old,requires}:old)} {...{variables,names,subject}}/></Group>
     {list('inputs','Values it asks for','Order number, amount, reason: what a person enters.')}
-    {list('variables','Values it works out','What steps find out on the way.')}
+    {list('variables','Values it keeps','Score, life, charge of a weapon: steps and answers change them. Write {Score} in a line to show one.')}
     {list('outputs','Results','What another process or a person gets at the end.')}
   </fieldset>;
 }
-function ValueRow({item,required,save,remove}:{item:Variable,required?:boolean,save:(item:Variable)=>void,remove:()=>void}){
+// Every edit changes only its own part of the newest value, so quick edits in a row all stay.
+function ValueRow({item,required,begins,save,remove}:{item:Variable,required?:boolean,begins?:boolean,save:(next:(item:Variable)=>Variable)=>void,remove:()=>void}){
   const [name,setName]=useState(item.name??words(item.key)),[unit,setUnit]=useState(item.unit??'');
   const enter=(event:React.KeyboardEvent<HTMLInputElement>)=>{if(event.key==='Enter')event.currentTarget.blur()};
-  const label=item.name??words(item.key);
-  return <div className="lw-value" role="group" aria-label={label}><input className="lk-input" aria-label="Name" value={name} onChange={event=>setName(event.target.value)} onKeyDown={enter} onBlur={()=>{const next=name.trim();if(next&&next!==item.name)save({...item,name:next});else setName(label)}}/>
-    <Combobox label={'Type of '+label} value={item.type} options={types} onChange={type=>{const {unit:_,options:__,...rest}=item;save({...rest,type,...type==='enum'?{options:['Yes','No']}:{}})}}/>
+  const label=item.name??words(item.key),number=isNumber(item.type),mode=item.type==='integer'?'integer':'decimal';
+  const limit=(text:string)=>text===''?undefined:item.type==='integer'?Number(text):text;
+  const put=(patch:Partial<Variable>)=>save(old=>Object.fromEntries(Object.entries({...old,...patch}).filter(([,value])=>value!==undefined)) as Variable);
+  const unitField=number&&<input className="lk-input" aria-label={'Unit of '+label} placeholder={begins?'None':'Unit'} value={unit} onChange={event=>setUnit(event.target.value)} onKeyDown={enter} onBlur={()=>{if(unit.trim()!==(item.unit??''))put({unit:unit.trim()||undefined})}}/>;
+  return <div className="lw-value" role="group" aria-label={label}><input className="lk-input" aria-label="Name" value={name} onChange={event=>setName(event.target.value)} onKeyDown={enter} onBlur={()=>{const next=name.trim();if(next&&next!==item.name)put({name:next});else setName(label)}}/>
+    <Combobox label={'Type of '+label} value={item.type} options={types} onChange={type=>put({type,unit:undefined,min:undefined,max:undefined,options:type==='enum'?['Yes','No']:undefined,value:begins&&isNumber(type)?type==='decimal'?'0':0:undefined})}/>
     <Button variant="icon" aria-label={'Remove '+label} title="Remove" onClick={remove}><X size={14}/></Button>
-    {(item.type==='integer'||item.type==='decimal')&&<input className="lk-input" aria-label={'Unit of '+label} placeholder="Unit" value={unit} onChange={event=>setUnit(event.target.value)} onKeyDown={enter} onBlur={()=>{if(unit.trim()!==(item.unit??'')){const {unit:_,...rest}=item;save(unit.trim()?{...rest,unit:unit.trim()}:rest)}}}/>}
+    {!begins&&unitField}
     {item.type==='enum'&&<input className="lk-input lw-options" aria-label={'Options of '+label} defaultValue={item.options?.map(option=>typeof option==='string'?option:option.name??option.key).join(', ')} onKeyDown={enter}
-      onBlur={event=>{const next=event.target.value.split(',').map(text=>text.trim()).filter(Boolean);const known=item.options??[];if(next.length)save({...item,options:next.map(text=>known.find(option=>typeof option!=='string'&&(option.name??option.key)===text)??text)})}}/>}
-    {required&&<Checkbox label="Required" checked={!!item.required} onChange={required=>save({...item,required:required||undefined})}/>}</div>;
+      onBlur={event=>{const next=event.target.value.split(',').map(text=>text.trim()).filter(Boolean);const known=item.options??[];if(next.length)put({options:next.map(text=>known.find(option=>typeof option!=='string'&&(option.name??option.key)===text)??text)})}}/>}
+    {begins&&<div className="lw-begins"><label><span>Starts at</span><ValueInput label={label+' starts at'} shape={{type:item.type,options:item.options?.map(option=>typeof option==='string'?{id:option,name:option}:{id:option.key,name:option.name??option.key})}} value={item.value} onChange={value=>put({value})}/></label>
+      {number&&<><label><span>Unit</span>{unitField}</label>
+        <label><span>At least</span><NumberInput label={label+' at least'} mode={mode} step="1" placeholder="Any" value={String(item.min??'')} onChange={min=>put({min:limit(min)})}/></label>
+        <label><span>At most</span><NumberInput label={label+' at most'} mode={mode} step="1" placeholder="Any" value={String(item.max??'')} onChange={max=>put({max:limit(max)})}/></label></>}</div>}
+    {required&&<Checkbox label="Required" checked={!!item.required} onChange={required=>put({required:required||undefined})}/>}</div>;
 }

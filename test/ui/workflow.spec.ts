@@ -1,4 +1,4 @@
-import {readSaved,test,expect} from './session';
+import {readSaved,test,expect,openRow,shown} from './session';
 import type {Page} from 'playwright/test';
 import {createHash} from 'node:crypto';
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
@@ -20,7 +20,7 @@ const bytes=async(root:string)=>{
   for(const file of (await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md')).sort())hash.update(file).update(await readFile(join(root,file)));
   return hash.digest('hex');
 };
-const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
+const pages=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
 const diagram=(page:Page)=>page.getByRole('region',{name:/^Process /});
 const step=(page:Page,name:string|RegExp)=>diagram(page).getByRole('button',{name:typeof name==='string'?new RegExp('^'+name+', '):name});
 const side=(page:Page)=>page.locator('.la-side');
@@ -41,7 +41,7 @@ async function name(page:Page,text:string){
 }
 
 test('a process is put together from nothing and tried out without writing anything',async({fixture:{page,root}})=>{
-  await pages(page).getByRole('button',{name:'New page'}).click();
+  await pages(page).getByRole('button',{name:'Add to project'}).click();
   await page.getByRole('menuitem',{name:'Process',exact:true}).click();
   await expect(step(page,'Start')).toBeVisible();
   await expect(step(page,'Done')).toBeVisible();
@@ -125,7 +125,7 @@ test('edit and step through a return',async({fixture:{page,root}})=>{
   await returns(root);
   const calls:string[]=[];
   page.on('request',request=>{if(/\/action$/.test(new URL(request.url()).pathname))calls.push(request.url())});
-  await page.getByRole('treeitem',{name:'Return an order'}).click();
+  await openRow(page,'Return an order');
   await expect(step(page,'In time\\?')).toContainText('Days since delivery ≤ Return window');
   await expect(page.locator('body')).not.toContainText(/r-late|orderId/);
   const before=await bytes(root);
@@ -181,11 +181,10 @@ test('edit and step through a return',async({fixture:{page,root}})=>{
 
 test('a condition is written without a single key or unit typed by hand',async({fixture:{page,root}})=>{
   await returns(root);
-  await page.getByRole('treeitem',{name:'Return an order'}).click();
+  await openRow(page,'Return an order');
   await step(page,'In time\\?').click();
   await side(page).getByRole('button',{name:'Add another'}).click();
   await choose(page,'Condition 2',/^Order ID/);
-  await choose(page,'Condition 2 other side','A fixed value');
   await side(page).getByLabel('Condition 2 other side value').fill('A-17');
   await side(page).getByLabel('Condition 2 other side value').press('Enter');
   await expect(step(page,'In time\\?')).toContainText('and Order ID is A-17');
@@ -209,7 +208,7 @@ test('a condition is written without a single key or unit typed by hand',async({
 
 test('processes are reached from a record and can be switched off and on again',async({fixture:{page,root}})=>{
   await returns(root);
-  await expect(page.getByRole('treeitem',{name:'Print label'}).or(page.getByRole('treeitem',{name:'Return an order'})).first()).toBeVisible();
+  await shown(page,'Return an order');
   await page.keyboard.press('ControlOrMeta+k');
   await page.getByRole('combobox',{name:'Search records and commands'}).fill('Print label');
   await page.getByRole('option',{name:/Print label/}).first().click();
@@ -233,7 +232,8 @@ test('processes are reached from a record and can be switched off and on again',
 
 test('a quest plays as a conversation right from its card, and an answer can be taken back',async({example})=>{
   const {page,root}=await example('emberfall');
-  await pages(page).getByRole('button',{name:'Quests',exact:true}).click();
+  await openRow(page,'Quests');
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Cards'}).click();
   const before=await bytes(root);
   await page.getByRole('button',{name:'Play The dark lighthouse'}).click();
   const feed=trial(page).getByRole('list',{name:'Steps so far'}),own=feed.locator('.lw-own');
@@ -254,9 +254,80 @@ test('a quest plays as a conversation right from its card, and an answer can be 
   expect(await bytes(root)).toBe(before);
 });
 
+test('a fight counts life, charge and score, and every value stays in sight',async({example})=>{
+  const {page,root}=await example('emberfall');
+  await openRow(page,'Quests');
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Cards'}).click();
+  const before=await bytes(root);
+  await page.getByRole('button',{name:'Play The hound under the pier'}).click();
+  const now=trial(page).getByLabel('Values now'),feed=trial(page).getByRole('list',{name:'Steps so far'}),line=trial(page).locator('.lw-now');
+  const value=(name:string)=>now.locator('div',{has:page.getByText(name,{exact:true})}).locator('dd');
+  await expect(value('Your life')).toHaveText('6 / 6');
+  await expect(value('Hound life')).toHaveText('12 / 12');
+  await expect(value('Score')).toHaveText('0');
+  await expect(line).toContainText('Your life: 6. Flashes left: 2. The hound still has 12.');
+  await trial(page).getByRole('button',{name:'Flash the lantern'}).click();
+  await expect(value('Hound life')).toHaveText('7 / 12');
+  await expect(value('Your life')).toHaveText('4 / 6');
+  await expect(feed.getByLabel('What changed').first()).toContainText('Hound life 12');
+  // The story keeps the numbers of its moment.
+  await expect(feed).toContainText('Your life: 6. Flashes left: 2.');
+  await expect(line).toContainText('Your life: 4. Flashes left: 1. The hound still has 7.');
+  await trial(page).getByRole('button',{name:'Flash the lantern'}).click();
+  // No charge is left: the answer is closed and says why.
+  await expect(line.getByRole('button',{name:'Flash the lantern'})).toHaveCount(0);
+  await expect(line).toContainText('Only when Lantern charge > 0');
+  await trial(page).getByRole('button',{name:'One answer back'}).click();
+  await expect(value('Lantern charge')).toHaveText('1 / 2');
+  await trial(page).getByRole('button',{name:'Flash the lantern'}).click();
+  await trial(page).getByRole('button',{name:'Strike with the blade'}).click();
+  await expect(trial(page).getByRole('heading',{name:'Finished: Quiet under the pier'})).toBeVisible();
+  await expect(feed).toContainText('You kept 2 life. Score: 7.');
+  expect(await bytes(root)).toBe(before);
+});
+
+test('a number is named, changed by an answer and limited without leaving the process',async({example})=>{
+  const {page,root}=await example('emberfall');
+  await openRow(page,'The dark lighthouse');
+  const saved=async(name:string)=>(await docs(root)).find(doc=>doc.name===name)!;
+  await step(page,'How do you go up\\?').click();
+  const costs=side(page).getByRole('group',{name:'Answer 2 changes'});
+  await costs.getByRole('button',{name:'Change a value'}).click();
+  // The process only keeps a yes or no so far, so a number is made here.
+  await costs.getByRole('combobox',{name:'Value to change'}).click();
+  await page.getByRole('option',{name:'New number…'}).click();
+  await costs.getByLabel('Name of the new number').fill('Strength');
+  await costs.getByLabel('Name of the new number').press('Enter');
+  await expect(costs.getByRole('combobox',{name:'What happens to Strength'})).toBeVisible();
+  await costs.getByRole('combobox',{name:'What happens to Strength'}).click();
+  await page.getByRole('option',{name:'Take away'}).click();
+  const by=costs.getByRole('spinbutton',{name:'Strength by value'});
+  await expect(by).toHaveValue('1');
+  await by.press('ArrowUp');
+  await expect.poll(async()=>(await saved('How do you go up?'))?.relations[1].changes).toEqual([{key:'strength',op:'subtract',by:{value:2,type:'integer'}}]);
+  await page.getByRole('button',{name:'Values',exact:true}).click();
+  const own=side(page).getByRole('group',{name:'Strength',exact:true});
+  await own.getByRole('spinbutton',{name:'Strength starts at'}).fill('5');
+  await own.getByRole('spinbutton',{name:'Strength starts at'}).press('Enter');
+  await own.getByRole('spinbutton',{name:'Strength at most'}).fill('3');
+  await own.getByRole('spinbutton',{name:'Strength at most'}).press('Enter');
+  // A start above the limit is shown before anybody plays.
+  await expect(page.getByRole('button',{name:/to fix$/})).toBeVisible();
+  await own.getByRole('spinbutton',{name:'Strength at most'}).fill('5');
+  await own.getByRole('spinbutton',{name:'Strength at most'}).press('Enter');
+  await expect(page.getByRole('button',{name:/to fix$/})).toHaveCount(0);
+  await expect.poll(async()=>(await saved('The dark lighthouse'))?.scenario.variables[1]).toEqual({key:'strength',name:'Strength',type:'integer',value:5,max:5});
+  await page.getByRole('button',{name:'Try it'}).click();
+  await expect(async()=>{
+    await trial(page).getByRole('button',{name:/^Start/}).first().click({timeout:3000});
+    await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click({timeout:3000});
+    await expect(trial(page).getByLabel('Values now')).toContainText('Strength3 / 5',{timeout:3000});
+  }).toPass();
+});
+
 test('a step gets a speaker and a line, and loses the speaker again',async({example})=>{
   const {page,root}=await example('emberfall');
-  await page.getByRole('treeitem',{name:'The dark lighthouse',exact:true}).click();
+  await openRow(page,'The dark lighthouse');
   await step(page,'The stairs give way').click();
   const saved=async()=>(await docs(root)).find(doc=>doc.name==='The stairs give way')!;
   await side(page).getByRole('button',{name:'Nobody, it is told'}).click();
@@ -284,7 +355,8 @@ test('a conversation fits a phone',async({example})=>{
   const {page}=await example('emberfall');
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Show structure'}).click();
-  await pages(page).getByRole('button',{name:'Quests',exact:true}).click();
+  await openRow(page,'Quests');
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Cards'}).click();
   await page.getByRole('button',{name:'Play The dark lighthouse'}).click();
   await trial(page).getByRole('button',{name:'Run up the broken stairs'}).click();
   await trial(page).getByRole('button',{name:'The truth. Her partner did it'}).click();
@@ -300,7 +372,7 @@ test('a closed answer stays visible and says what it needs',async({fixture:{page
   const all=await docs(root),pick=all.find(doc=>doc.id==='l-pick')!;
   pick.relations[1].when={op:'eq',left:{input:'order'},right:{value:'VIP'}};
   await write(root,pick);
-  await page.getByRole('treeitem',{name:'Make a label'}).click();
+  await openRow(page,'Make a label');
   await page.getByRole('button',{name:'Try it'}).click();
   await trial(page).getByRole('button',{name:'Start',exact:true}).click();
   await expect(trial(page).getByRole('button',{name:'Post'})).toBeVisible();
@@ -310,7 +382,7 @@ test('a closed answer stays visible and says what it needs',async({fixture:{page
 
 test('a quest that waits for something says what, and can be tried anyway',async({example})=>{
   const {page}=await example('emberfall');
-  await page.getByRole('treeitem',{name:'Into the Quiet Deep',exact:true}).click();
+  await openRow(page,'Into the Quiet Deep');
   await page.getByRole('button',{name:'Try it'}).click();
   await trial(page).getByRole('button',{name:'Start',exact:true}).click();
   await expect(trial(page)).toContainText(/It needs: .*The dark lighthouse.*Level ≥ 3/);
@@ -321,7 +393,7 @@ test('a quest that waits for something says what, and can be tried anyway',async
 test('an answer given while a save is still being read waits for it and counts once',async({example},info)=>{
   test.skip(info.project.name!=='browser','the desktop app has no requests to answer for');
   const {page}=await example('emberfall');
-  await page.getByRole('treeitem',{name:'The dark lighthouse',exact:true}).click();
+  await openRow(page,'The dark lighthouse');
   await page.getByRole('button',{name:'Try it'}).click();
   // What the project answers while it reads its files again, for a start and for an answer.
   const refused:Record<string,number>={};

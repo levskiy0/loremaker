@@ -1,4 +1,4 @@
-import {expect,savedFile,stored,test} from './session';
+import {expect,savedFile,stored,test,openRow,shown,unfold} from './session';
 import type {Page} from '@playwright/test';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -23,7 +23,14 @@ const place=(id:string,name:string,more={})=>({kind:'entity',id,name,category:'p
 const categories=[{kind:'category',id:'places',name:'Places'},{kind:'category',id:'items',name:'Items',attributes:[{key:'length',name:'Length',type:'number',unit:'m',min:0},{key:'weight',name:'Weight',type:'integer',unit:'kg'}]}];
 const box=(x:number,y:number,w:number,h:number)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
 
-const mode=(page:Page)=>page.getByRole('button',{name:'Drawing',exact:true}).click();
+// The header offers the drawing of a chosen record. Without one a command leads to the map.
+async function mode(page:Page){
+  const own=page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Drawing',exact:true});
+  if(await own.count()){await own.click();return}
+  await page.keyboard.press('ControlOrMeta+k');
+  await page.getByRole('combobox',{name:'Search records and commands'}).fill('Switch to Drawing');
+  await page.getByRole('option',{name:'Switch to Drawing'}).click();
+}
 const shapes=(page:Page)=>page.locator('.dw-shape');
 const shape=(page:Page,id:string)=>page.locator('.dw-shape[data-shape="'+id+'"]');
 const chosen=(page:Page)=>page.locator('.dw-shape[data-selected]');
@@ -75,7 +82,7 @@ test('a world is started, a place gets a name and a record, and a road becomes a
   const port=()=>stored(root,{kind:'entity',id:'port',category:'places'} as never) as Promise<never>;
   await expect.poll(async()=>((await port() as {relations?:unknown[]}).relations??[]).length).toBe(1);
   // The same road is a line of the graph and of the article.
-  await page.getByRole('treeitem',{name:'Port',exact:true}).click();
+  await openRow(page,'Port');
   await expect(inspector(page)).toContainText('Salt mine');
   // One step back takes the road and its relation together. The line itself was drawn before.
   await undo(page);
@@ -126,7 +133,7 @@ test('a place opens from the inside, and the path leads back',async({fixture:{pa
   await expect(path).toContainText('World');
   await expect(page.locator('.dw-sheets')).toContainText('Floor 1');
   // The mode follows the record that is open. The mine is only marked on the map.
-  await page.getByRole('treeitem',{name:'Mine',exact:true}).click();
+  await openRow(page,'Mine');
   await page.getByRole('button',{name:'Graph',exact:true}).click();
   await mode(page);
   await expect(shape(page,'mine')).toHaveAttribute('data-selected');
@@ -221,7 +228,8 @@ const sword=sheet('sword-drawing','Sword',{of:ref('sword'),unit:'cm',grid:{step:
 test('a size and a property of the record change together',async({fixture:{page,root}})=>{
   await seed(root,[...categories,{kind:'entity',id:'sword',name:'Sword',category:'items',attributes:{length:.8,weight:2}},sword]);
   const field=async()=>(await stored(root,{kind:'entity',id:'sword',category:'items'} as never) as never as {attributes:{length:number}}).attributes.length;
-  await page.getByRole('treeitem',{name:'Sword',exact:true}).click();
+  await unfold(page,'Knowledge base');
+  await page.locator('.lb-row[data-entity=sword]').click();
   await mode(page);
   await page.getByRole('button',{name:'Close'}).first().click();
   await tap(page,[-12,40]);
@@ -244,7 +252,8 @@ test('a size and a property of the record change together',async({fixture:{page,
   await expect.poll(field).toBe(.8);
   await expect.poll(async()=>(await drawn())[0].points[2][1]).toBe(80);
   // Changed elsewhere, the drawing says so and waits.
-  await page.getByRole('treeitem',{name:'Sword',exact:true}).click();
+  await unfold(page,'Knowledge base');
+  await page.locator('.lb-row[data-entity=sword]').click();
   await inspector(page).getByRole('button',{name:'Edit Length'}).click();
   const own=inspector(page).getByRole('textbox',{name:'Length'});
   await own.fill('1.2');await own.press('Enter');
@@ -278,7 +287,7 @@ test('a record is dragged from the structure onto the map',async({fixture:{page,
   await seed(root,[...categories,place('port','Port'),place('mine','Mine'),place('tower','Tower'),world]);
   await mode(page);
   const surface=page.locator('.dw-canvas .lg-surface'),frame=(await surface.boundingBox())!,[x,y]=await spot(page,[45,45]);
-  await page.getByRole('treeitem',{name:'Tower',exact:true}).dragTo(surface,{targetPosition:{x:x-frame.x,y:y-frame.y}});
+  await (await shown(page,'Tower')).dragTo(surface,{targetPosition:{x:x-frame.x,y:y-frame.y}});
   await expect.poll(async()=>(await kept(root,'world')).shapes.at(-1)).toMatchObject({type:'place',at:[45,45],ref:ref('tower')});
 });
 
@@ -359,6 +368,21 @@ test('a way goes on over the stairs, and another unit keeps every size',async({f
   await expect.poll(async()=>(await kept(root,'house')).shapes.find(item=>item.id==='chest')!.size).toEqual([2,2]);
 });
 
+test('the name of a drawing leads to its settings on the right, where it is changed',async({fixture:{page,root}})=>{
+  await seed(root,[...categories,place('port','Port'),place('mine','Mine'),world]);
+  await openRow(page,'World');
+  const bar=page.locator('.lp-head[data-floating]');
+  await expect(bar.getByRole('button',{name:'Rename page'})).toHaveCount(0);
+  await bar.getByRole('heading',{level:1}).getByRole('button').click();
+  const panel=page.getByRole('complementary',{name:'Settings of the drawing'});
+  await panel.getByRole('textbox',{name:'Drawing name'}).fill('Archipelago');
+  await page.keyboard.press('Enter');
+  await expect(bar.getByRole('heading',{level:1})).toHaveText('Archipelago');
+  await expect(page.getByRole('treeitem',{name:'Archipelago',exact:true})).toBeVisible();
+  await panel.getByRole('textbox',{name:'Sheet name'}).fill('Islands');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('navigation',{name:'Sheets'}).getByRole('button',{name:'Islands'})).toBeVisible();
+});
 test('a picture lies below the sheet, and numbered places make its legend',async({fixture:{page,root}})=>{
   const spots=['Gate','Well','Tower'].map((name,i)=>({id:'n'+i,type:'place',look:'number',sheet:'map',at:[20+i*25,20+i*10],name}));
   await seed(root,[...categories,sheet('plan','Village',{unit:'m',category:'places',grid:{step:1},sheets:[{id:'map',name:'Map',kind:'plan'}],shapes:spots})]);
@@ -385,7 +409,7 @@ test('a record shows its drawing beside its text, or the map it stands on',async
   const inside=sheet('inside','Port plan',{of:ref('port'),unit:'m',grid:{step:1},sheets:[{id:'f',name:'Floor',kind:'plan'}],shapes:[{id:'hall',type:'room',sheet:'f',points:box(0,0,8,5),name:'Hall'}]},2);
   await seed(root,[...categories,place('port','Port'),place('mine','Mine'),world,inside]);
   const row=(name:string)=>page.getByRole('treeitem',{name,exact:true});
-  await row('Port').click();
+  await openRow(page,'Port');
   const mini=page.getByRole('button',{name:'Open the drawing Port plan'});
   await expect(mini.locator('[data-type=room]')).toHaveCount(1);
   const frame=(await mini.boundingBox())!,room=(await mini.locator('[data-type=room]').boundingBox())!;
@@ -394,7 +418,55 @@ test('a record shows its drawing beside its text, or the map it stands on',async
   await expect(page.getByRole('navigation',{name:'Where it lies'})).toContainText('World');
   await expect(shape(page,'hall')).toBeVisible();
   await page.getByRole('button',{name:'Graph',exact:true}).click();
-  await row('Mine').click();
+  await openRow(page,'Mine');
   await page.getByRole('button',{name:'Marked on World'}).click();
   await expect(shape(page,'mine')).toHaveAttribute('data-selected');
+});
+
+test('an opening is pulled along a wall to any length, and its ends and the thickness of the wall follow the hand',async({fixture:{page,root}})=>{
+  await seed(root,[...categories,sheet('plan','Plan',{unit:'m',grid:{step:.5},sheets:[{id:'one',name:'One',kind:'plan',level:0,height:3}],shapes:[
+    {id:'north',type:'wall',sheet:'one',points:[[0,0],[16,0]],width:.3},{id:'east',type:'wall',sheet:'one',points:[[16,0],[16,10]],width:.3}]})]);
+  await mode(page);
+  const last=async()=>(await kept(root,'plan')).shapes.at(-1)!,one=async(id:string)=>(await kept(root,'plan')).shapes.find(item=>item.id===id)!;
+  await tool(page,'Door');
+  await drag(page,[2,0],[7,0]);
+  await expect.poll(last).toMatchObject({type:'door',at:[4.5,0],turn:0,width:5});
+  await drag(page,[16,3],[16,6]);
+  await expect.poll(last).toMatchObject({type:'door',at:[16,4.5],turn:90,width:3});
+  // One end is pulled, the other one stays.
+  await page.keyboard.press('v');
+  const gate=(await kept(root,'plan')).shapes.find(item=>item.width===5)!.id;
+  await tap(page,[4.5,0]);
+  await expect(shape(page,gate)).toHaveAttribute('data-selected');
+  await drag(page,[7,0],[10,0]);
+  await expect.poll(()=>one(gate)).toMatchObject({at:[6,0],width:8});
+  await undo(page);
+  await expect.poll(()=>one(gate)).toMatchObject({at:[4.5,0],width:5});
+  // The wall is made thicker by its edge, and the others take the same from the menu.
+  await tap(page,[13,0]);
+  await expect(shape(page,'north')).toHaveAttribute('data-selected');
+  const grip=(await page.locator('.dw-reach[data-hold="thick:0"]').boundingBox())!,to=await spot(page,[4,.5]);
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);await page.mouse.down();await page.mouse.move(to[0],to[1],{steps:6});await page.mouse.up();
+  await expect.poll(async()=>(await one('north')).width).toBeCloseTo(1,1);
+  await page.getByRole('button',{name:'More for the shape'}).click();
+  await page.getByRole('menuitem',{name:'All walls this thick'}).click();
+  await expect.poll(async()=>(await one('east')).width===(await one('north')).width).toBe(true);
+});
+
+test('a rock stands up to the ceiling in a section, and lava lies below the floor',async({fixture:{page,root}})=>{
+  await seed(root,[...categories,sheet('cave','Cave',{unit:'m',grid:{step:1},sheets:[{id:'one',name:'One',kind:'plan',level:0,height:4},{id:'cut',name:'Section A',kind:'section',line:[[0,5],[30,5]]}],shapes:[
+    {id:'rock',type:'area',look:'rock',sheet:'one',points:box(2,2,6,6)},{id:'pool',type:'area',look:'lava',sheet:'one',points:box(12,2,8,6),high:2}]})]);
+  await mode(page);
+  await onSheet(page,'Section A');
+  const part=(id:string)=>page.locator('.dw-part[data-part="'+id+'"]').evaluate(node=>['x','y','width','height'].map(name=>Number(node.getAttribute(name))));
+  await expect.poll(()=>part('rock')).toEqual([2,-4,6,4]);
+  expect(await part('pool')).toEqual([12,0,8,2]);
+  // The panel speaks of a depth, not of a height.
+  await onSheet(page,'One');
+  await tap(page,[16,5]);
+  await page.getByRole('button',{name:'Shape settings'}).click();
+  const depth=page.getByRole('spinbutton',{name:'Depth'});
+  await expect(depth).toHaveValue('2');
+  await depth.fill('3');await depth.press('Enter');
+  await expect.poll(async()=>(await kept(root,'cave')).shapes.find(item=>item.id==='pool')!.high).toBe(3);
 });

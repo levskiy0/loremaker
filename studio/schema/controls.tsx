@@ -12,10 +12,13 @@ type Context={
   client?:SessionClient,base:string,project:string,editable:boolean,
   // The project is taking in a save. Nobody lost access, however long it takes.
   refreshing?:boolean,
+  // Icons, colors and names of fields may be read, also by someone who only looks.
+  readable?:boolean,
   staged:Definition[],stage:(doc:Definition)=>void,dirty:(id:string,value:boolean)=>void
 };
 export const SchemaContext=createContext<Context>({base:'',project:'',editable:true,staged:[],stage:()=>{},dirty:()=>{}});
 export function useSchema(){return useContext(SchemaContext)}
+export function useReadable(){const {readable,editable}=useSchema();return readable??editable}
 export function message(error:unknown) {
   return /STALE_BASE|CONFLICT|INDEX_PENDING|UNREVIEWED_PATCH|CURSOR_EXPIRED/.test(String(error))?
     'The project changed. Your draft is still here. Reopen to load the latest version.':
@@ -30,7 +33,7 @@ export function Sheet({dirty,onClose,onSubmit,busy,...props}:DrawerProps & {busy
   const id=useId();
   useEffect(()=>{if(dirty)mark(id,true);return ()=>mark(id,false)},[id,mark,dirty]);
   return createPortal(<>
-    <Drawer {...props} dirty={dirty} open onOpenChange={()=>{if(!busy)dirty?setConfirm(true):onClose()}}
+    <Drawer {...props} asks dirty={dirty} open onOpenChange={()=>{if(!busy)dirty?setConfirm(true):onClose()}}
       onSubmit={event=>{event.stopPropagation();if(!busy)onSubmit?.(event)}}>
       <div className="ls-schema" inert={busy}>{props.children}</div>
     </Drawer>
@@ -62,7 +65,7 @@ export function Select({label,hint,value,options,onChange,own}:{own?:ComponentPr
 const named=(items:Page['items'])=>items.map(({name,ref})=>({id:ref.id,name:name??'Untitled',
   detail:name&&items.filter(item=>item.name===name).length>1?compactId(ref.id):undefined}));
 export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
-  const {client,base,editable}=useSchema();
+  const {client,base}=useSchema(),readable=useReadable();
   const [text,setText]=useState('');
   const [cursors,setCursors]=useState<(string|null)[]>([null]);
   const cursor=cursors.at(-1);
@@ -71,7 +74,7 @@ export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
   useEffect(()=>{
     setResult(undefined);
     setError('');
-    if(!client||!enabled||!editable)return;
+    if(!client||!enabled||!readable)return;
     const abort=new AbortController();
     async function read(session:SessionClient){
       // Rare matches can fall beyond an empty scan window. Keep the original
@@ -94,28 +97,28 @@ export function useDefinitions(kind:DefinitionKind,enabled=true,limit=50) {
     })};
     attempt(0);
     return ()=>{clearTimeout(timer);abort.abort()};
-  },[client,enabled,editable,base,cursor,kind,text,limit]);
+  },[client,enabled,readable,base,cursor,kind,text,limit]);
   const next=result?.next;
   return {items:result?.items??[],text,search:(value:string)=>{setText(value);setCursors([null])},
     previous:cursor?()=>setCursors(cursors.slice(0,-1)):undefined,
     next:next?()=>setCursors([...cursors,next]):undefined,
-    status:!editable?'Editing paused.':error||(!result&&client?'Loading…':undefined)};
+    status:!readable?'Editing paused.':error||(!result&&client?'Loading…':undefined)};
 }
 export function useNames(kind:DefinitionKind,ids:string[]){
-  const {client,base,editable}=useSchema();
+  const {client,base}=useSchema(),readable=useReadable();
   const query=JSON.stringify([...new Set(ids)].slice(0,50));
-  const [names,setNames]=useState<Map<string,string>>(new Map()),[asking,ask]=useState(ids.length>0&&!!client&&editable);
+  const [names,setNames]=useState<Map<string,string>>(new Map()),[asking,ask]=useState(ids.length>0&&!!client&&readable);
   useArriving(asking);
   useEffect(()=>{
     const ids:string[]=JSON.parse(query);
-    setNames(new Map());ask(ids.length>0&&!!client&&editable);
-    if(!ids.length||!client||!editable)return;
+    setNames(new Map());ask(ids.length>0&&!!client&&readable);
+    if(!ids.length||!client||!readable)return;
     const abort=new AbortController();
     client.query({type:'definitions',kind,ids},abort.signal).then(result=>{
       if(!abort.signal.aborted&&result.revision===base)setNames(new Map(result.items.map(item=>[item.ref.id,item.name??'Untitled'])));
     },()=>{ /* Whoever asked shows its own words while there is no name. */ }).finally(()=>{if(!abort.signal.aborted)ask(false)});
     return ()=>abort.abort();
-  },[client,base,editable,kind,query]);
+  },[client,base,readable,kind,query]);
   return names;
 }
 // The caller can pass names it already shows, so they never blink while a save settles.

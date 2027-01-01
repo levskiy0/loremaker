@@ -35,7 +35,7 @@ test('the structure panel follows the open record and only offers arrows that le
 
 test('filtering the structure finds a record at any depth',async({example})=>{
   const {page}=await example('ferry');
-  const filter=side(page).getByRole('searchbox',{name:'Filter records'});
+  const filter=side(page).getByRole('searchbox',{name:'Filter structure'});
   await filter.fill('passenger');
   await expect(node(page,'passengers')).toBeVisible();
   await expect(node(page,'Databases')).toHaveCount(0);
@@ -46,8 +46,8 @@ test('filtering the structure finds a record at any depth',async({example})=>{
 
 test('hiding a folder takes its records off the graph and one click brings them back',async({example})=>{
   const {page}=await example('sea-of-glass');
-  await visit(page,'Остров Лир');
   const board=page.getByRole('region',{name:'Neighborhood'});
+  await visit(page,'Остров Лир');
   const place=board.getByRole('button',{name:'Маяк',exact:true});
   await expect(place).toBeVisible();
   await node(page,'Места').hover();
@@ -60,12 +60,47 @@ test('hiding a folder takes its records off the graph and one click brings them 
   await expect(place).toBeVisible();
 });
 
+test('steps and skills stay off the graph until asked for, and go with their owner',async({example})=>{
+  const {page,root}=await example('sea-of-glass');
+  const docs=await records(root),role=(name:string)=>docs.filter(doc=>doc.kind==='category'&&doc.role===name).map(doc=>doc.id);
+  const all=docs.filter(doc=>doc.kind==='entity'),of=(...roles:string[])=>all.filter(doc=>roles.flatMap(role).includes(doc.category)).length;
+  expect(of('step')).toBeGreaterThan(5);expect(of('rank')).toBeGreaterThan(5);
+  const board=page.getByRole('region',{name:'Neighborhood'}),count=(n:number)=>expect(board).toHaveAttribute('data-nodes',String(n));
+  await count(all.length-of('step','rank'));
+  const ask=async()=>{await page.getByRole('button',{name:'Graph settings'}).click();await page.getByRole('switch',{name:'Show steps and skills'}).click();await page.keyboard.press('Escape')};
+  await ask();
+  await count(all.length);
+  // The eye of a section takes its steps along.
+  const flows=docs.find(doc=>doc.id===role('scenario')[0])!.name;
+  await node(page,flows).hover();
+  await side(page).getByRole('button',{name:'Hide '+flows+' on the graph'}).click();
+  await count(all.length-of('scenario','step'));
+  await ask();
+  await count(all.length-of('scenario','step','rank'));
+});
+test('no record of a grouped graph lies over another one',async({example})=>{
+  for(const project of ['emberfall','sea-of-glass']){
+    const {page}=await example(project);
+    const board=page.getByRole('region',{name:'Neighborhood'});
+    await expect(board).toHaveAttribute('data-layout','settled',{timeout:30000});
+    await page.waitForTimeout(600);
+    const over=await board.evaluate(box=>{
+      const spots=[...box.querySelectorAll('.la-node[data-entity] .la-frame')].map(node=>{const {x,y,width}=node.getBoundingClientRect();return {name:node.closest('[data-entity]')!.getAttribute('aria-label'),x:x+width/2,y:y+width/2,r:width/2}});
+      return {count:spots.length,pairs:spots.flatMap((a,i)=>spots.slice(i+1).filter(b=>Math.hypot(a.x-b.x,a.y-b.y)<a.r+b.r).map(b=>a.name+' / '+b.name))};
+    });
+    expect(over.count).toBeGreaterThan(20);
+    expect(over.pairs,project).toEqual([]);
+  }
+});
+
 test('the graph shows one category with the records linked to it',async({example})=>{
   const {page,root}=await example('sea-of-glass');
   // What the files say is the measure, also for records past the first page.
   const docs=await records(root),by=(name:string)=>docs.filter(doc=>doc.category===docs.find(item=>item.kind==='category'&&item.name===name)!.id);
   const touching=(one:Doc[],other:Doc[])=>one.filter(a=>other.some(b=>[[a,b],[b,a]].some(([from,to])=>
     from.parent===to.id||(from.relations??[]).some((edge:Doc)=>edge.target.id===to.id))));
+  // Steps and skills are not on the graph unless asked for.
+  const inner=docs.filter(doc=>doc.kind==='category'&&['step','rank'].includes(doc.role)).map(doc=>doc.id);
   const places=by('Места'),guilds=by('Фракции'),tied=touching(guilds,places);
   expect(tied.length).toBeGreaterThan(0);expect(tied.length).toBeLessThan(guilds.length);
   const board=page.getByRole('region',{name:'Neighborhood'}),count=(n:number)=>expect(board).toHaveAttribute('data-nodes',String(n));
@@ -77,7 +112,8 @@ test('the graph shows one category with the records linked to it',async({example
     }).toPass();
     await page.getByRole('menuitem',{name:command}).click();
   };
-  await run('Места','Show only this on the graph');
+  // A click on a category narrows the graph to it.
+  await node(page,'Места').locator('.lb-name').click();
   await count(places.length);
   await expect(side(page)).toContainText('Only Места on the graph');
   await expect(page.getByRole('button',{name:'Next page'})).toHaveCount(0);
@@ -89,10 +125,14 @@ test('the graph shows one category with the records linked to it',async({example
   await expect(board.locator('[data-entity="'+tied[0].id+'"]')).toHaveCount(1);
   await expect(board.locator('[data-entity="'+stray.id+'"]')).toHaveCount(0);
 
-  const rest=touching(docs.filter(doc=>doc.kind==='entity'&&!places.includes(doc)),places);
-  const links=side(page).getByRole('switch',{name:'With linked records'});
+  const rest=touching(docs.filter(doc=>doc.kind==='entity'&&!places.includes(doc)&&!inner.includes(doc.category)),places);
+  // Whether linked records come along is a setting of the graph, beside its other ones.
+  await expect(side(page).getByRole('switch')).toHaveCount(0);
+  await page.getByRole('button',{name:'Graph settings'}).click();
+  const links=page.getByRole('switch',{name:'With linked records'});
   await expect(links).not.toBeChecked();
   await links.click();
+  await page.keyboard.press('Escape');
   await count(places.length+rest.length);
   await run('Фракции','Hide on the graph');
   await count(places.length+rest.length-tied.length);
@@ -106,9 +146,9 @@ test('the graph shows one category with the records linked to it',async({example
   await expect(link).toHaveAttribute('aria-pressed','true');
   await count(places.length+rest.length);
   await page.getByRole('button',{name:'Show all'}).click();
-  await expect(page.getByRole('switch',{name:'With linked records of other categories'})).toHaveCount(0);
-  // Everything together is read in pages again.
-  await expect(page.getByRole('button',{name:'Next page'})).toBeVisible();
+  // Everything together is there at once.
+  await count(docs.filter(doc=>doc.kind==='entity'&&!inner.includes(doc.category)).length);
+  await expect(page.getByRole('button',{name:'Next page'})).toHaveCount(0);
 });
 
 test('one dialog finds records, browses a category and runs commands from the keyboard',async({example})=>{
@@ -165,7 +205,6 @@ test('a new row starts inside the folder or the record it was added to',async({e
   await page.keyboard.press('Enter');
   await expect(table.getByRole('gridcell',{name:'Refunds · Name'})).toBeVisible();
   await expect(table.getByRole('button',{name:'Screens, 3 rows'})).toBeVisible();
-  await page.getByRole('button',{name:'Show structure'}).click();
   await expect(node(page,'Refunds')).toBeVisible();
 });
 
@@ -325,7 +364,7 @@ test('the header keeps the view on the left and search on the right at every wid
     const left=await box(modes),right=await box(search),create=await box(page.getByRole('button',{name:'Create',exact:true}));
     expect(left.x+left.width).toBeLessThanOrEqual(width===390?create.x:right.x);
     expect(right.x+right.width).toBeLessThanOrEqual(width);
-    await expect(modes.getByRole('button')).toHaveText(['Graph','Wiki','Table','Drawing']);
+    await expect(modes.getByRole('button')).toHaveText(['Graph','Wiki','Table']);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
 });
@@ -392,9 +431,9 @@ test('a record is renamed, moved and deleted from the structure panel, and each 
   await expect(node(page,'Checkout')).toBeVisible();
   // Dropping one record on another nests it.
   await node(page,'Checkout').dragTo(node(page,'My trips'));
-  await expect(node(page,'Checkout')).toHaveAttribute('aria-level','3');
+  await expect(node(page,'Checkout')).toHaveAttribute('aria-level','4');
   await undo.click();
-  await expect(node(page,'Checkout')).toHaveAttribute('aria-level','2');
+  await expect(node(page,'Checkout')).toHaveAttribute('aria-level','3');
   await node(page,'Checkout').hover();
   await side(page).getByRole('button',{name:'Actions for Checkout'}).click();
   await page.getByRole('menuitem',{name:'Delete'}).click();
@@ -404,20 +443,37 @@ test('a record is renamed, moved and deleted from the structure panel, and each 
   await expect(node(page,'Checkout')).toBeVisible();
 });
 
-test('a folder opens its own tab of the table beside the structure, and the graph only unfolds it',async({example})=>{
+test('a folder opens its own tab of the table beside the structure, also from the graph',async({example})=>{
   const {page}=await example('ferry');
+  // The wiki stays a wiki, and the table then shows the same folder.
   await views(page,'Wiki');
   await node(page,'Services').locator('.lb-name').click();
+  await expect(page.getByRole('region',{name:'Wiki'}).getByRole('heading',{name:'Services',level:1})).toBeVisible();
+  await views(page,'Table');
   await expect(page.getByRole('navigation',{name:'Categories'}).getByRole('button',{name:/^Services/})).toHaveAttribute('aria-current','page');
-  await expect(node(page,'Services')).toBeVisible();
   await expect(page.getByRole('gridcell',{name:'Booking API · Name'})).toBeVisible();
   await expect(page.getByRole('gridcell',{name:'Checkout · Name'})).toHaveCount(0);
   await expect(page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Table'})).toHaveAttribute('aria-pressed','true');
+  // The graph shows the same folder and narrows to the next one without leaving.
+  const shown=()=>page.locator('.la-node[data-entity]');
   await views(page,'Graph');
+  await expect(shown()).toHaveCount(3);
+  await expect(node(page,'Services')).toHaveAttribute('aria-selected','true');
   const open=await node(page,'Services').getAttribute('aria-expanded');
-  await node(page,'Services').locator('.lb-name').click();
-  await expect(node(page,'Services')).not.toHaveAttribute('aria-expanded',open!);
+  await node(page,'Screens').locator('.lb-name').click();
+  await expect(shown()).toHaveCount(2);
   await expect(page.getByRole('region',{name:'Neighborhood'})).toBeVisible();
+  // The way back leads to the folder before, and "Show all" to everything.
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await expect(shown()).toHaveCount(3);
+  await expect(node(page,'Services')).toHaveAttribute('aria-expanded',open!);
+  await views(page,'Table');
+  await expect(page.getByRole('heading',{name:'Services',level:1})).toBeVisible();
+  await expect(side(page)).toBeVisible();
+  await views(page,'Graph');
+  await side(page).getByRole('button',{name:'Show all'}).click();
+  await expect.poll(()=>shown().count()).toBeGreaterThan(10);
+  await expect(node(page,'Services')).toHaveAttribute('aria-selected','false');
 });
 
 test('several quick edits in a row are all written, and undo walks back through them',async({example})=>{

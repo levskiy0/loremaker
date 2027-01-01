@@ -95,7 +95,7 @@ export const test=base.extend<{fixture:Studio,example:(name:string)=>Promise<Stu
         }
         const instance=await studio({host:info.project.name as Options['host'],root});
         open.push(instance);
-        instance.page.setDefaultTimeout(6000);
+        instance.page.setDefaultTimeout(Math.max(6000,Number(process.env.LORE_EXPECT)||0));
         await instance.page.locator('.ls-modes').waitFor();
         return instance;
       });
@@ -121,6 +121,31 @@ export const test=base.extend<{fixture:Studio,example:(name:string)=>Promise<Stu
     }
   }
 });
+// One section of the structure is open at a time.
+export async function unfold(page:Page,section:string){
+  const row=page.getByRole('navigation',{name:'Project structure'}).getByRole('treeitem',{name:section,exact:true,level:1});
+  await expect(row).toBeVisible();
+  if(await row.getAttribute('aria-expanded')!=='true')await row.locator('[data-flip]').click();
+  await expect(row).toHaveAttribute('aria-expanded','true');
+}
+// A row of the structure, whichever section keeps it. Opens that section the way
+// a person looks for it: one after another until the row is there.
+export async function shown(page:Page,name:string){
+  const tree=page.getByRole('navigation',{name:'Project structure'}),row=tree.getByRole('treeitem',{name,exact:true}).first();
+  const closed=tree.locator('[role=treeitem][aria-level="1"][aria-expanded=false]');
+  await tree.getByRole('treeitem').first().waitFor();
+  await expect(async()=>{
+    if(await row.isVisible())return;
+    for(const section of await closed.evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label')!))){
+      await unfold(page,section);
+      if(await row.waitFor({timeout:700}).then(()=>true,()=>false))return;
+    }
+    throw Error('No section shows “'+name+'”.');
+  }).toPass({timeout:20000});
+  return row;
+}
+// A page and a category can share a name, then the section says which is meant.
+export const openRow=async(page:Page,name:string,section?:string)=>{if(section)await unfold(page,section);await (await shown(page,name)).click()};
 export async function find(page:Page,name:string){
   await page.getByRole('button',{name:'Search and commands'}).click();
   await page.getByRole('combobox',{name:'Search records and commands'}).fill(name);

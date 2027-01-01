@@ -1,5 +1,5 @@
 import {useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {DraftingCompass,House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus,PackagePlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
+import {Eye,DraftingCompass,House, PanelLeft, Boxes, Layers, BookOpen, Check, FolderOpen, FolderPlus,PackagePlus, FolderSymlink, Network, Pencil, Search, Table2, Plus, ChevronLeft,Undo2} from 'lucide-react';
 import logo from '../brand/LORE.png';
 import {Button, Field} from './kit/Controls';
 import {Confirmation, Dialog, Drawer, ModalStack, Toast, Menu} from './kit/Overlays';
@@ -9,15 +9,18 @@ import {Skeleton,type Bones} from './kit/Skeleton';
 import {remembering} from './entities/answers';
 import {SchemaContext} from './schema/controls';
 import {Inspector} from './entities/Inspector';
-import {WorkspaceContext} from './entities/data';
+import {settled,WorkspaceContext} from './entities/data';
 import {useEditing} from './entities/useEditing';
 import {entity} from './entities/Drafts';
 import {CohortEditor} from './views/CohortEditor';
 import {GraphProvider} from './views/ViewEditor';
 import {Neighborhood} from './views/Neighborhood';
-import {question,useFilter} from './views/visibility';
 import {Table} from './entities/Table';
 import {Wiki} from './entities/Wiki';
+import {sectionKeys} from './schema/sections';
+import {everything,filtered,setFilter,showOnly,useFilter,filterOf,type Filter} from './views/visibility';
+import {preferences} from './views/preferences';
+import {Modes,type Area,type Mode,type Shown} from './pages/Modes';
 import {PageView} from './pages/PageView';
 import {canvases,PageIcon} from './pages/data';
 import {Sidebar} from './Sidebar';
@@ -107,15 +110,13 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   const [disconnected,setDisconnected]=useState(false);
   const [records,setRecords]=useState<Page>();
   const [search,setSearch]=useState('');
-  const [cursor,setCursor]=useState<string|null>(null);
   const [error,setError]=useState('');
   const [version,reload]=useState(0);
   const [editor,setEditor]=useState<Editor>();
+  const [drawn,draw]=useState<{id:string,of?:string}>();
   const [definition,inspect]=useState<{id:string,field?:string}>();
   const [side,setSide]=useState(readSide);
-  // The table has its own tabs, so it starts without the structure panel.
-  const [wide,setWide]=useState(false);
-  const showSide=(open:boolean)=>{setWide(false);setSide(open);if(!narrow())try{localStorage.setItem('lore.side',open?'open':'closed')}catch{/* Storage can be refused. */}};
+  const showSide=(open:boolean)=>{setSide(open);if(!narrow())try{localStorage.setItem('lore.side',open?'open':'closed')}catch{/* Storage can be refused. */}};
   // On a narrow window the structure lies over the page, so it never stays open by itself.
   useEffect(()=>{
     if(typeof matchMedia==='undefined')return;
@@ -132,7 +133,11 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   const [notice,setNotice]=useState('');
   const {desktop}=client;
   const name=manifest?.title??'Project';
-  const editable=!!manifest?.complete && !manifest.stale && manifest.editable===true && !error;
+  // Reading puts every tool and field away. It is a choice of this window, not a right.
+  const [reading,read]=useState(()=>{try{return localStorage.getItem('lore.reading')==='on'}catch{return false}});
+  const turnReading=()=>{const next=!reading;read(next);try{localStorage.setItem('lore.reading',next?'on':'off')}catch{/* Storage can be refused. */}};
+  const readable=!!manifest?.complete && !manifest.stale && manifest.editable===true && !error;
+  const editable=readable && !reading;
   // Every save is checked for a blink. Only a check that drags on is worth a line that moves the page.
   const checking=!!manifest?.stale,[waiting,wait]=useState(false);
   useEffect(()=>{
@@ -142,21 +147,23 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   },[checking]);
   const allowed=useRef(false);
   const passing=checking||!!manifest&&!manifest.complete;
-  if(!passing)allowed.current=editable;
-  const creates=editable||passing&&!waiting&&!error&&allowed.current;
+  if(!passing)allowed.current=readable;
+  // What the header offers stays in place while a save settles.
+  const steady=readable||passing&&!waiting&&!error&&allowed.current,creates=steady&&!reading;
   const trigger=useRef<HTMLButtonElement>(null);
   const [readerVersion,invalidateReader]=useState(0);
   const board=useEditing(client,manifest,editable,setNotice,records?.revision);
   const {view,selection}=board;
-  // Chosen categories and folders are on the board whole, so it has no pages.
-  const few=!!question(useFilter(manifest?.project??''));
+  const project=manifest?.project??'',filter=useFilter(project);
   const openSearch=(text:string)=>{setSearch(text);setCommands(true)};
   const items=records?.items??[];
   const visible=board.removal&&records?.revision===board.removal.base?
     items.filter(item=>item.ref.id!==board.removal?.id):items;
-  const workspace={...board,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>{client.answers?.clear();invalidateReader(n=>n+1)},client,readerVersion,createCategory:(folder?:string)=>edit('category',undefined,folder),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>id?inspect({id,field}):edit('schema',{kind}),records:visible,search:openSearch,notice:setNotice};
+  const workspace={...board,enter,read:readRecord,title:name,drawn,onDrawn:draw,openWorkspace:(target?:Ref)=>showWorkspace({target}),refreshWorkspace:()=>{client.answers?.clear();invalidateReader(n=>n+1)},client,readerVersion,createCategory:(folder?:string)=>edit('category',undefined,folder),openSets:()=>setSets(true),editSchema:(kind:DefinitionKind,id?:string,field?:string)=>id?inspect({id,field}):edit('schema',{kind}),records:visible,search:openSearch,notice:setNotice};
   // Going somewhere else closes the settings that were opened on the way.
-  useEffect(()=>inspect(undefined),[selection,view,board.page?.kind,board.page?.id]);
+  useEffect(()=>inspect(undefined),[view,board.page?.kind,board.page?.id]);
+  // A record that leaves to make room for the definition does not take it along.
+  useEffect(()=>{if(selection)inspect(undefined)},[selection]);
   useEffect(()=>{document.title=(catalog?'UI kit':name)+' · LORE'},[catalog,name]);
   useEffect(()=>{
     let generation=0;
@@ -217,21 +224,18 @@ export function ProjectShell({client:host}:{client:SessionClient}){
     void refresh(version>0);
     return ()=>{generation++;off();controller.abort()};
   },[client,version]);
-  useEffect(()=>{setCursor(null)},[manifest?.revision]);
   useEffect(()=>{
     if(!manifest?.revision)return;
     const controller=new AbortController();
-    const query={type:'page',cursor} as const;
-    client.query(query,controller.signal,'records').then(page=>{
+    client.query({type:'page'},controller.signal,'records').then(page=>{
       if(controller.signal.aborted||page.revision!==manifest.revision)return;
       setRecords(page);
     },error=>{
       if(controller.signal.aborted||/ABORTED|INDEX_PENDING/.test(String(error)))return;
-      if(cursor&&String(error).includes('CURSOR_EXPIRED'))setCursor(null);
-      else setError('Could not load entities. Check your search and try again.');
+      setError('Could not load entities. Check your search and try again.');
     });
     return ()=>controller.abort();
-  },[client,manifest,cursor]);
+  },[client,manifest]);
   useEffect(()=>{
     if(!notice)return;
     const timeout=setTimeout(()=>setNotice(''),4500);
@@ -242,7 +246,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   useEffect(()=>{if(editable&&later.current){const {kind,open,folder}=later.current;later.current=undefined;reopen.current(kind,open,folder)}},[editable]);
   function edit(kind:Editor['kind'],open?:Editor['open'],folder?:string){
     // Asked for in the blink of a save: it opens as soon as the save is through.
-    later.current=!editable&&passing&&allowed.current?{kind,open,folder}:undefined;
+    later.current=!editable&&!reading&&passing&&allowed.current?{kind,open,folder}:undefined;
     if(editable&&manifest.revision)setEditor({kind,open,folder,project:manifest.project,base:manifest.revision,name:kind==='project'?name:''});
   }
   const wanted=useRef(false),again=useRef(createEntity);
@@ -250,7 +254,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   useEffect(()=>{if(editable&&wanted.current)void again.current()},[editable,manifest?.revision]);
   async function createEntity(){
     // Asked for while a save is being read: it opens as soon as that is through.
-    wanted.current=!editable&&passing&&allowed.current;
+    wanted.current=!editable&&!reading&&passing&&allowed.current;
     if(!editable||!manifest?.revision)return;
     if(records?.items.length){board.create();return}
     try{
@@ -277,23 +281,64 @@ export function ProjectShell({client:host}:{client:SessionClient}){
         if(draft.owner)board.onSelect(draft.owner,'Wiki');else board.openFolder(draft.category);
       }}))
   ];
-  const openTable=()=>{if(view!=='Table')setWide(true);board.openFolder()};
-  // The drawing of the chosen record. Without one, the map of the world.
-  const openDrawing=()=>board.openPage({kind:'drawing',...selection&&{of:selection}},selection);
-  const panel=side&&!(view==='Table'&&wide)&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
+  // Every mode shows one and the same thing: the chosen record, or the section
+  // that is open, or the whole project. A drawing, a process and a skill tree
+  // stand for the record they belong to.
+  const {page}=board;
+  const subject=selection??(view!=='Page'?undefined:page?.kind==='drawing'?drawn?.of:page?.kind==='flow'||page?.kind==='tree'?page.id:undefined);
+  const turn=useRef(0),kept=useRef(new Map<Area,Mode>()),lent=useRef<string>(undefined),given=useRef<Filter>(undefined);
+  async function show(mode:Mode,{subject,section}:Shown){
+    const mine=++turn.current,current=()=>turn.current===mine;
+    if(mode==='Graph'){
+      if(!await focusOn(section,current))return;
+      board.openGraph(section,subject);
+    }else if(mode==='Wiki'){if(subject)board.onSelect(subject,'Wiki');else board.openSection(section)}
+    else if(mode==='Table'){
+      const found=subject?await settled(()=>client.query({type:'page',ids:[subject]})).catch(()=>undefined):undefined;
+      if(current())board.openFolder(found?found.items[0]?.category:section,found?.items.length?subject:undefined);
+    }else if(mode==='Drawing')board.openPage(subject?{kind:'drawing',of:subject}:{kind:'drawing'},subject?selection:undefined);
+  }
+  // The graph is narrowed before it is drawn, so nothing flashes by.
+  async function focusOn(section:string|undefined,current:()=>boolean){
+    // A filter changed by hand is no longer the one this section gave.
+    if(section===lent.current&&(!section||given.current===filterOf(project)))return true;
+    const keys=section?await settled(()=>sectionKeys(client,section)).catch(()=>[section]):[];
+    if(!current())return false;
+    lent.current=section;
+    given.current=section?showOnly(keys,preferences().linked):everything;
+    setFilter(project,given.current);
+    return true;
+  }
+  // The way back leads to what the graph showed then.
+  useEffect(()=>{if(view==='Graph'){const mine=++turn.current;void focusOn(board.folder,()=>turn.current===mine)}},[view,board.folder]);
+  // "Show all" leaves the section, whoever asked for it.
+  useEffect(()=>{if(view==='Graph'&&board.folder&&lent.current===board.folder&&!filtered(filter)){lent.current=undefined;board.openGraph(undefined,selection)}},[filter]);
+  // A section or a folder in the structure narrows the view that is open. Only
+  // from another part of the project it opens the way it was read last.
+  // From elsewhere the lore opens the way it was read last. A table is only for who asks for it.
+  function readAs(){return kept.current.get('lore')==='Wiki'?'Wiki' as const:'Graph' as const}
+  function readRecord(id:string){board.onSelect(id,readAs())}
+  function enter(section?:string,area:'lore'|'flow'|'tree'='lore'){
+    // Processes and trees open as their cards. Only the graph and the table, which show a part of themselves, stay.
+    const mode:Mode=area!=='lore'?view==='Graph'||view==='Table'?view:'Cards':view!=='Page'?view:readAs();
+    if(mode==='Cards')board.openPage({kind:area==='flow'?'flows':'trees',...section?.startsWith('folder/')&&{id:section.slice(7)}});
+    else void show(mode,{section});
+  }
+  const panel=side&&!(error||manifest?.state==='degraded'||manifest?.state==='cancelled');
   const actions:Action[]=[
     ...([['Graph',<Network size={15}/>],['Wiki',<BookOpen size={15}/>]] as const).filter(([id])=>id!==view)
-      .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>board.onSelect(selection,id)})),
+      .map(([id,icon])=>({id:'view-'+id,name:'Switch to '+id,icon,run:()=>void show(id,{subject,section:view==='Page'?undefined:board.folder})})),
     ...(editable?[{id:'category',name:'Create category',icon:<FolderPlus size={15}/>,run:()=>edit('category')},{id:'sets',name:'Add a ready set',icon:<PackagePlus size={15}/>,run:()=>setSets(true)},{id:'rename',name:'Rename project',icon:<Pencil size={15}/>,run:()=>edit('project')},{id:'schema',name:'Edit the schema',icon:<Boxes size={15}/>,run:()=>edit('schema')}]:[]),
-    {id:'drawing',name:'Switch to Drawing',icon:<PageIcon kind="drawing"/>,run:openDrawing},
+    {id:'drawing',name:'Switch to Drawing',icon:<PageIcon kind="drawing"/>,run:()=>void show('Drawing',{subject})},
     {id:'overview',name:'Project overview',icon:<PageIcon kind="home"/>,run:()=>board.openPage({kind:'home'})},
     {id:'diagram',name:'Data model diagram',icon:<Boxes size={15}/>,run:()=>board.openPage({kind:'schema'})},
     ...(desktop?[{id:'open',name:'Open project',run:()=>launch(desktop.open)},{id:'browser',name:'Open in browser',run:()=>launch(desktop.browser)},
       {id:'home',name:'Home',run:()=>launch(desktop.home)}]:[]),
     ...(editable?[{id:'entity',name:'Create entity',icon:<Plus size={15}/>,run:createEntity},{id:'cohort',name:'Cohorts',icon:<Layers size={15}/>,run:()=>edit('cohort')}]:[]),
-    {id:'records',name:'Knowledge base as a table',icon:<Table2 size={15}/>,run:openTable},
+    {id:'records',name:'Knowledge base as a table',icon:<Table2 size={15}/>,run:()=>board.openFolder()},
     {id:'side',name:panel?'Hide structure':'Show structure',icon:<PanelLeft size={15}/>,run:()=>showSide(!panel)},
     {id:'workspace',name:'Workspace',icon:<FolderSymlink size={15}/>,run:()=>showWorkspace({})},
+    ...manifest?.editable?[{id:'reading',name:reading?'Edit the project':'View without editing',icon:reading?<Pencil size={15}/>:<Eye size={15}/>,run:turnReading}]:[],
     {id:'kit',name:'UI kit',run:()=>setCatalog(true)}
   ];
   useEffect(()=>{
@@ -314,7 +359,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
         event.preventDefault();board.save();
       }else if(event.key==='Escape'&&!document.querySelector('.lk-menu')){
         if(side&&narrow())setSide(false);else if(definition)inspect(undefined);else if(selection)board.onSelect();
-        else document.querySelector<HTMLElement>('.la-side [data-close]')?.click();
+        else document.querySelector<HTMLElement>('.la-side:not([hidden]) [data-close]')?.click();
       }
     }
     window.addEventListener('keydown',key);
@@ -329,7 +374,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   });
   const create=editable&&<Button variant="primary" onClick={()=>edit('category')}><FolderPlus size={17}/>Create category</Button>;
   const open=desktop&&<Button variant="secondary" onClick={()=>launch(desktop.open)}><FolderOpen size={17}/>Open project</Button>;
-  const rename=<Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable}>
+  const rename=<Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable} data-told={reading||undefined}>
     <span>{name}</span>{editable&&<Pencil size={13}/>}</Button>;
   const home=desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><House size={17}/></Button>;
   const tools=<>
@@ -352,7 +397,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   return <>
     <RightClick items={common}/>
     {catalog&&<Catalog logo={logo} back={()=>{setCatalog(false);requestAnimationFrame(()=>trigger.current?.focus())}}/>}
-    <SchemaContext.Provider value={{client,editable,refreshing:passing&&!error&&allowed.current,base:manifest?.revision??'',project:manifest?.project??'',
+    <SchemaContext.Provider value={{client,editable,readable,refreshing:passing&&!error&&allowed.current,base:manifest?.revision??'',project:manifest?.project??'',
     staged:[],stage:()=>{},dirty:()=>{}}}>
     <WorkspaceContext.Provider value={workspace}>
       <GraphProvider client={board.guarded} active={!catalog&&(view==='Graph'||view==='Page'&&board.page?.kind==='board')} disconnected={disconnected}
@@ -369,17 +414,14 @@ export function ProjectShell({client:host}:{client:SessionClient}){
               <Button variant="icon" title="Back (Alt + Left)" aria-label="Back" disabled={!board.canBack} onClick={board.back}><ChevronLeft size={17}/></Button>
               {editable&&<Button variant="icon" title="Undo last change (⌘ Z / Ctrl Z)" aria-label="Undo last change" disabled={!board.canUndo} onClick={()=>void board.undo()}><Undo2 size={16}/></Button>}
               {!panel&&<><img src={logo} alt="LORE"/>{rename}</>}
-              <div className="ls-modes" role="group" aria-label="Project view">
-                <Button aria-pressed={view==='Graph'} onClick={()=>board.onSelect(selection,'Graph')}><Network size={15}/>Graph</Button>
-                <Button aria-pressed={view==='Wiki'} onClick={()=>board.onSelect(selection,'Wiki')}><BookOpen size={15}/>Wiki</Button>
-                <Button aria-pressed={view==='Table'} onClick={openTable}><Table2 size={15}/>Table</Button>
-                <Button aria-pressed={view==='Page'&&board.page?.kind==='drawing'} onClick={openDrawing}><DraftingCompass size={15}/>Drawing</Button>
-              </div>
+              <Modes subject={subject} show={(mode,what)=>void show(mode,what)} remember={(area,mode)=>{kept.current.set(area,mode)}}/>
             </div>
             <div className="ls-tools">
                 <Button className="ls-find" aria-label="Search and commands" title="Search and commands (⌘ K / Ctrl K)" ref={trigger} disabled={!!editor?.paused}
                   onClick={()=>setCommands(true)}><Search size={15}/><span>Search</span><kbd>⌘K</kbd></Button>
               {!!draftCommands.length&&manifest?.editable&&<Menu label="Drafts" commands={draftCommands}/>}
+              {steady&&<Button className="ls-reading" aria-pressed={reading} title={reading?'Nothing can be changed by accident. Press to edit':'Read and look around without editing'} onClick={turnReading}>
+                {reading?<Pencil size={15}/>:<Eye size={15}/>}<span>{reading?'Edit':'View'}</span></Button>}
               {creates&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
             </div>
           </header>
@@ -391,10 +433,6 @@ export function ProjectShell({client:host}:{client:SessionClient}){
           empty&&view!=='Page'?start:<Arrival kind={bones(view,board.page?.kind)} of={view==='Wiki'?'Wiki/'+selection:view==='Page'?'Page/'+board.page?.kind+'/'+(board.page?.id??''):view}>
             {view==='Graph'?<>
               <Neighborhood/>
-              {!few&&(cursor||records.next)&&<div className="la-step ls-dock">
-                {cursor&&<Button onClick={()=>setCursor(null)}>First page</Button>}
-                {records.next&&<Button onClick={()=>setCursor(records.next)}>Next page</Button>}
-              </div>}
             </>:view==='Table'?<Table/>:view==='Page'&&board.page?<PageView page={board.page} project={name} start={empty?start:undefined}/>:<Wiki/>}
           </Arrival>}
         </div>

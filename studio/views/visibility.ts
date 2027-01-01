@@ -22,6 +22,18 @@ export function show(filter:Filter,{own,below,above}:Branch,as:Shown):Filter{
   if(shownAs({rest:filter.rest,set},above)!==as)for(const key of own)set[key]=as;
   return {rest:filter.rest,set};
 }
+// Steps of a process and skills of a tree are its insides. They stay off the
+// graph of a project, go with their owner when it is chosen or hidden, and are
+// there beside everything else only when a person asks for them.
+export type Parts={of:string,id:string}[];
+export function withParts(filter:Filter,parts:Parts,asked:boolean):Filter{
+  const set={...filter.set};
+  for(const {of,id} of parts)if(!Object.hasOwn(filter.set,id)){
+    const owner=shownAs(filter,[of]);
+    set[id]=asked||filter.rest!=='all'&&owner==='all'?owner:'off';
+  }
+  return {rest:filter.rest,set};
+}
 // One state for a whole branch, or nothing when its parts differ.
 export function stateOf(filter:Filter,{own,below,above}:Branch):Shown|undefined{
   const states=new Set([...own.map(key=>shownAs(filter,[key,...above])),...below.flatMap(key=>Object.hasOwn(filter.set,key)?[filter.set[key]]:[])]);
@@ -45,4 +57,5 @@ export function setFilter(project:string,filter:Filter){
   for(const listener of listeners)listener();
 }
 const watch=(listener:()=>void)=>{listeners.add(listener);return ()=>{listeners.delete(listener)}};
-export const useFilter=(project:string)=>useSyncExternalStore(watch,()=>filters.get(project)??everything);
+export const filterOf=(project:string)=>filters.get(project)??everything;
+export const useFilter=(project:string)=>useSyncExternalStore(watch,()=>filterOf(project));

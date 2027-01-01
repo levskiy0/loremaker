@@ -141,9 +141,21 @@ test('links join only the listed records and expose nothing beyond the grant', a
   assert.deepEqual(seen(reader), seen(w));
   const names = links(index, { ...scope, allowedFields: ['name'] }, all);
   assert.deepEqual(names.edges, []);
-  for (const bad of [undefined, 'a', [1], Array.from({ length: 201 }, (_, i) => 'n' + i)]) {
+  for (const bad of [undefined, 'a', [1], Array.from({ length: 801 }, (_, i) => 'n' + i)]) {
     assert.throws(() => links(index, scope, bad), { code: 'INVALID_QUERY' });
   }
+});
+
+test('a board holds a whole project at once and says when one is too large for it', async t => {
+  const rows = count => Array.from({ length: count }, (_, i) => item('n' + String(i).padStart(4, '0'), i ? [edge('e' + i, 'n' + String(i - 1).padStart(4, '0'))] : []));
+  const { index, scope } = await fixture(t, rows(450));
+  const whole = around(index, scope, { rest: 'all' });
+  assert.deepEqual([whole.nodes.length, whole.complete], [450, true]);
+  const joined = links(index, scope, whole.nodes.map(node => node.ref.id));
+  assert.deepEqual([joined.edges.length, joined.complete], [449, true]);
+  const large = await fixture(t, rows(620));
+  const part = around(large.index, large.scope, { rest: 'all' });
+  assert.deepEqual([part.nodes.length, part.complete], [600, false]);
 });
 
 test('a board of chosen categories brings only the linked records of others', async t => {
@@ -206,23 +218,23 @@ test('a folder follows its category on a board until it is named itself', async 
   assert.deepEqual(ids(around(index, { ...scope, allowedFields: ['name', 'category', 'parent'] }, { all: ['coast'] })), []);
 });
 
-test('a board of chosen categories stops at two hundred records and says so', async t => {
+test('a board of chosen categories stops at six hundred records and says so', async t => {
   const many = count => Array.from({ length: count }, (_, i) => item('n' + i, i ? [] : [edge('far', 'ore')], { order: i }));
-  const { index, scope, publish } = await fixture(t, [{ kind: 'category', id: 'ores' }, item('ore', [], { category: 'ores' }), ...many(199)]);
+  const { index, scope, publish } = await fixture(t, [{ kind: 'category', id: 'ores' }, item('ore', [], { category: 'ores' }), ...many(599)]);
   const read = () => around(index, scope, { all: ['items'], linked: ['ores'] });
-  assert.deepEqual([read().nodes.length, read().complete], [200, true]);
-  await publish(item('n199'));
-  assert.deepEqual([read().nodes.length, read().complete, ids(read()).includes('ore')], [200, false, false]);
-  await publish(item('n200'));
-  assert.deepEqual([read().nodes.length, read().complete], [200, false]);
+  assert.deepEqual([read().nodes.length, read().complete], [600, true]);
+  await publish(item('n599'));
+  assert.deepEqual([read().nodes.length, read().complete, ids(read()).includes('ore')], [600, false, false]);
+  await publish(item('n600'));
+  assert.deepEqual([read().nodes.length, read().complete], [600, false]);
 });
 
 test('links report a partial result at the edge budget', async t => {
-  const nodes = Array.from({ length: 30 }, (_, i) => 'n' + i);
+  const nodes = Array.from({ length: 90 }, (_, i) => 'n' + i);
   const { index, scope } = await fixture(t, nodes.map((id, i) =>
     item(id, nodes.filter((_, j) => j > i).map(target => edge('to-' + target, target)))));
   const w = links(index, scope, nodes);
-  assert.deepEqual([w.edges.length, w.complete], [400, false]);
+  assert.deepEqual([w.edges.length, w.complete], [3000, false]);
 });
 
 test('directed boundary links retain the return path to the root exactly once', async t => {

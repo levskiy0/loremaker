@@ -48,7 +48,7 @@ test('the right button opens commands of the project and never the menu of the b
   expect(await leaked()).toEqual([]);
   // A field keeps the system menu, or nobody could paste with the mouse.
   await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph'}).click();
-  await page.getByRole('searchbox',{name:'Filter records'}).click({button:'right'});
+  await page.getByRole('searchbox',{name:'Filter structure'}).click({button:'right'});
   expect(await leaked()).toEqual(['INPUT']);
   await expect(menu).toHaveCount(0);
 });

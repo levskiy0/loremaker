@@ -18,6 +18,8 @@ export type Entry=
   // A place holds categories, or records of one category.
   {kind:'place',key:string,place:Place,total:number,depth:number,open:boolean,categories:string[]}|
   {kind:'folder',key:string,folder:Folder,total:number,depth:number,open:boolean}|
+  // Everything of one sort: the drawings, the boards, the lore.
+  {kind:'section',key:string,depth:0,open:boolean,total:number}|
   {kind:'row',key:string,item:Summary,peers:Summary[],depth:number,open:boolean}|
   {kind:'more',key:string,branch:string,depth:number}|
   {kind:'earlier',key:string,branch:string,depth:number};
@@ -25,21 +27,29 @@ type Branch={stamp:string,pages:Page[],anchor?:string,earlier?:boolean,failed?:b
 const pageRows=50,maxPages=4;
 const root='root',folderKey=(id:string)=>'category/'+id,recordKey=(id:string)=>'record/'+id;
 export const placeKey=(id:string)=>'folder/'+id;
-const noPlaces:Place[]=[],quiet=()=>()=>{},zero=()=>0;
+const noPlaces:Place[]=[],noIds:string[]=[],quiet=()=>()=>{},zero=()=>0;
+export const sectionKey=(name:string)=>'section/'+name;
+const lore=sectionKey('lore');
 
 
 // What was open stays open when the person visits the graph and returns.
 const remembered=new Map<string,{open:string[],lead?:string}>();
+const storage='lore.tree/';
 
 // A tree over the same bounded pages as a plain list. Only open branches are
 // read, and a branch never holds more than a few pages.
-export function useOutline(arrange:Arrange,client:SessionClient,place=''){
+export function useOutline(arrange:Arrange,client:SessionClient,place='',
+  // Categories that are sections of their own in the panel, like the quests.
+  apart=noIds){
   const {project,base,editable}=useSchema();
   const {readerVersion}=useWorkspace();
   const enabled=arrange!=='list';
   const byFolder=enabled&&arrange==='folders';
   // Only the panel sorts by the folders of a person. A table groups by category.
   const side=place==='side';
+  // The rows at the very top of the panel. One of them is open at a time, so
+  // the others always stay in sight.
+  const isTop=(key:string)=>side&&(key.startsWith('section/')||key.startsWith('category/')&&apart.includes(key.slice(9)));
   const source=(branch:string)=>branch===root?{parent:null}:branch.startsWith('record/')?{parent:branch.slice(7)}:
     branch.startsWith('folder/')?{parent:null,folder:branch.slice(7)}:{parent:null,category:branch.slice(9),...side&&{folder:null}};
   const memory=place+project+'/'+arrange;
@@ -59,7 +69,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
     const totals=new Map(found.items.map(item=>[item.category,item.total]));
     return side?shelved(definitions?.items??[],totals,places):folderTree(definitions?.items??[],totals);
   },[found,definitions,nameless,side,places]);
-  const open=current.open??new Set(folders?[...firstOpen(folders).map(folderKey),...places.filter(item=>item.kind==='categories').map(item=>placeKey(item.id))]:[]);
+  const open=current.open??new Set(folders?[...firstOpen(folders).map(folderKey).filter(key=>!isTop(key)),...places.filter(item=>item.kind!=='records').map(item=>placeKey(item.id)),...side?[lore]:[]]:[]);
   useSyncExternalStore(client.coming?.subscribe??quiet,client.coming?.now??zero);
   const [branches,setBranches]=useState<Map<string,Branch>>(new Map());
   const live=useRef(branches);live.current=branches;
@@ -119,10 +129,14 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
       if(place.kind==='records'&&place.total)branch(key,depth+1);
     }
   }
-  if(byFolder){
-    shelf(childrenOf(places,undefined,'categories'),0);
-    visit((folders??[]).filter(folder=>!folder.folder||!places.some(item=>item.id===folder.folder)),0);
-  }else if(enabled)branch(root,0);
+  const loose=(folders??[]).filter(folder=>!folder.folder||!places.some(item=>item.id===folder.folder));
+  const standsApart=(folder:Folder)=>side&&loose.includes(folder)&&apart.includes(folder.id);
+  if(side&&folders){
+    visit(loose.filter(standsApart).sort((a,b)=>apart.indexOf(a.id)-apart.indexOf(b.id)),0);
+    const expanded=open.has(lore),rest=loose.filter(folder=>!standsApart(folder));
+    entries.push({kind:'section',key:lore,depth:0,open:expanded,total:folders.reduce((sum,folder)=>sum+(standsApart(folder)?0:totalOf(folder)),0)});
+    if(expanded){shelf(childrenOf(places,undefined,'categories'),1);visit(rest,1)}
+  }else if(byFolder&&!side)visit(loose,0);else if(enabled)branch(root,0);
 
   const pending=wanted.filter(name=>branches.get(name)?.stamp!==stamp);
   const work=JSON.stringify([stamp,pending]);
@@ -159,9 +173,12 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
   // Whoever opens something after a save must not bring back the folders of before.
   const latest=useRef(open);latest.current=open;
   const show=(...names:string[])=>{turns.current++;save(new Set([...latest.current,...names]))};
-  const save=(next:Set<string>,lead=current.lead)=>{
+  const save=(wanted:Set<string>,lead=current.lead)=>{
+    const tops=[...wanted].filter(isTop),kept=tops.filter(key=>!latest.current.has(key)).at(-1)??tops.at(-1);
+    const next=new Set([...wanted].filter(key=>!isTop(key)||key===kept));
     latest.current=next;
     remembered.set(memory,{open:[...next],lead});
+    if(side)try{localStorage.setItem(storage+memory,JSON.stringify([...next]))}catch{/* Storage can be refused. */}
     setState({memory,open:next,lead});
   };
   const turns=useRef(0);
@@ -208,6 +225,7 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
         // A record in a folder stands under the category that owns the folder.
         const own=places.find(item=>item.id===top.folder),line=path(folders??[])??[top.category];
         const chain=own?line.slice(0,line.indexOf(own.of!)+1||undefined):line,shelfOf=(folders??[]).find(folder=>folder.id===chain[0])?.folder;
+        if(side&&!(folders??[]).some(folder=>folder.id===line[0]&&standsApart(folder)))names.push(lore);
         names.push(...pathOf(places,shelfOf).map(placeKey),...chain.map(folderKey),...own?pathOf(places,own.id).map(placeKey):[]);
       }
       const home=item.parent?recordKey(item.parent):!byFolder?root:side&&item.folder?placeKey(item.folder):folderKey(item.category!);
@@ -227,12 +245,18 @@ export function useOutline(arrange:Arrange,client:SessionClient,place=''){
   const lead=byFolder?current.lead&&found?.items.some(item=>item.category===current.lead)?current.lead:undefined:undefined;
   return {enabled,byFolder,entries,folders:folders??[],places,toggle,show,extend,reveal,sought:sought?.id,lead,
     restart:(name:string)=>put(name,{stamp:'',pages:[]}),
-    collapse:()=>save(new Set(),undefined),anyOpen:open.size>0,
+    // The sections stay: without them there would be nothing to look at.
+    isOpen:(key:string)=>open.has(key),collapse:()=>save(new Set([...open].filter(isTop)),undefined),anyOpen:[...open].some(key=>!isTop(key)),
+    ready:!byFolder||!!folders||!!counts?.error&&!passing(counts.error),
     failed:wanted.some(name=>branches.get(name)?.failed)||!!counts?.error&&!passing(counts.error),
     loading};
 }
 function restore(memory:string):{memory:string,open?:Set<string>,lead?:string}{
-  const kept=remembered.get(memory);
+  let kept=remembered.get(memory);
+  if(!kept)try{
+    const list:unknown=JSON.parse(localStorage.getItem(storage+memory)??'null');
+    if(Array.isArray(list))kept={open:list.filter((key):key is string=>typeof key==='string')};
+  }catch{/* What cannot be read is arranged anew. */}
   return kept?{memory,open:new Set(kept.open),lead:kept.lead}:{memory};
 }
 export type Outline=ReturnType<typeof useOutline>;

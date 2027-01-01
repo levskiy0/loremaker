@@ -2,6 +2,7 @@ import {useLayoutEffect,useMemo,useRef,useState,type PointerEvent,type ReactNode
 import {CalendarPlus} from 'lucide-react';
 import {Button} from '../kit/Controls';
 import {addDays,dayName,daysBetween,scales,span,ticks,today,type Scale} from './scheduleModel';
+import {useSheetDrag} from './TableTools';
 import './schedule.css';
 
 export type Span={id:string,name:string,start?:string,end?:string,icon?:ReactNode,group?:string,tone?:string,note?:string};
@@ -11,6 +12,7 @@ type Props={items:Span[],scale:Scale,editable:boolean,ends:boolean,selected?:str
 // Bars over days. A bar moves as a whole or by either end.
 export function Timeline({items,scale,editable,ends,selected,onOpen,onChange}:Props){
   const area=useRef<HTMLDivElement>(null),dropped=useRef(false);
+  useSheetDrag(area);
   const [drag,setDrag]=useState<{id:string,part:'whole'|'start'|'end',by:number}>();
   const origin=useRef<{pointer:number,x:number}>(undefined);
   const now=today(),width=scales[scale].width;

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {accepts,childrenOf,dropPlace,movePlaces,moveRecord,pathOf,type StoredPlace,type Subject} from '../../studio/places/model';
+import {accepts,arranged,replaced,childrenOf,dropPlace,movePlaces,moveRecord,pathOf,type StoredPlace,type Subject} from '../../studio/places/model';
 import type {Entity} from '../../studio/entities/Drafts';
 
 const all:StoredPlace[]=[{id:'lir',name:'Lir',kind:'records',of:'places'},{id:'port',name:'Port',kind:'records',of:'places',parent:'lir'},
@@ -46,8 +46,37 @@ describe('folders',()=>{
     expect(accepts(all,subject('folder','port'),{category:'quests',name:''})).toBe(false);
     expect(accepts(all,subject('folder','lir'),{folder:'pier',name:''})).toBe(false);
   });
+  it('keeps drawings, boards and definitions in sections of their own',()=>{
+    const more:StoredPlace[]=[...all,{id:'towns',name:'Towns',kind:'drawings'}];
+    expect(accepts(more,subject('drawing'),{folder:'towns',name:''})).toBe(true);
+    expect(accepts(more,subject('drawing'),{folder:'maps',name:''})).toBe(false);
+    expect(accepts(more,subject('page'),{folder:'towns',name:''})).toBe(false);
+    // The top of a section takes only what the section is made of.
+    for(const [type,kind] of [['drawing','drawings'],['page','pages'],['category','categories']] as const)
+      for(const top of ['drawings','pages','categories'] as const)expect(accepts(more,subject(type),{top,name:''}),type+' to '+top).toBe(kind===top);
+    expect(accepts(more,subject('folder','maps'),{top:'pages',name:''})).toBe(true);
+    expect(accepts(more,subject('folder','maps'),{top:'drawings',name:''})).toBe(false);
+    expect(accepts(more,subject('folder','port'),{top:'categories',name:''})).toBe(false);
+    expect(accepts(more,subject('record'),{top:'categories',name:''})).toBe(false);
+  });
   it('sorts numbered folders the way people count',()=>{
     const acts=['Act 10','Act 2','Act 1'].map((name,i):StoredPlace=>({id:'a'+i,name,kind:'pages'}));
     expect(childrenOf(acts,undefined,'pages').map(item=>item.name)).toEqual(['Act 1','Act 2','Act 10']);
+  });
+});
+
+describe('the order of sections',()=>{
+  it('keeps what a person arranged and puts a new section beside its usual neighbour',()=>{
+    expect(arranged(['a','b','c'],[])).toEqual(['a','b','c']);
+    expect(arranged(['a','b','c'],['c','a'])).toEqual(['c','a','b']);
+    expect(arranged(['new','a','b'],['b','a'])).toEqual(['new','b','a']);
+    expect(arranged(['a'],['gone','a'])).toEqual(['a']);
+  });
+  it('moves one section to the place of another, in both directions',()=>{
+    expect(replaced(['a','b','c','d'],'a','c')).toEqual(['b','c','a','d']);
+    expect(replaced(['a','b','c','d'],'d','b')).toEqual(['a','d','b','c']);
+    const same=['a','b'];
+    expect(replaced(same,'a','a')).toBe(same);
+    expect(replaced(same,'a','gone')).toBe(same);
   });
 });

@@ -19,6 +19,7 @@ drawing:
     - id: town
       name: Town
       kind: plan
+folder: folder-towns
 ---
 ```lore-drawing
 {"id":"shore","type":"area","sheet":"town","look":"land","points":[[0,0],[180,0],[180,62,-0.1],[120,70,0.12],[60,66,-0.1],[0,78]]}

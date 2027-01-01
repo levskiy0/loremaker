@@ -1,4 +1,4 @@
-import {test,expect,stored} from './session';
+import {test,expect,stored,openRow} from './session';
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import type {Page} from 'playwright/test';
@@ -28,8 +28,8 @@ const view=(id:string,name:string,rest:Doc)=>make('sheet',id,{name,order:1,view:
 test('a blocked task says what it waits for, and a cancelled move writes nothing',async({fixture:{page,root}})=>{
   const plan=make('plan','release',{name:'Release',tasks:[{id:'tests',title:'Tests',owner:'Ana',status:'doing'},{id:'deploy',title:'Deploy',owner:'Ben',status:'todo',requires:['tests']}]});
   await put(root,[plan]);
-  await page.getByRole('button',{name:'Release',exact:true}).click();
-  await page.getByRole('group',{name:'Plan view'}).getByRole('button',{name:'Board'}).click();
+  await openRow(page,'Release');
+  await page.getByRole('group',{name:'Plan view'}).getByRole('button',{name:'Kanban'}).click();
   await expect(card(page,'Deploy')).toContainText('Waiting for Tests');
   const before=await files(root);
   await drag(page,'Deploy','In progress');
@@ -48,7 +48,7 @@ test('a board and a timeline are two views of the same records',async({fixture:{
     view('calendar','Calendar',{mode:'timeline',category:'chapters',start:'from',end:'to'})]);
   const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
   await put(root,[{...view('map','Map',{mode:'graph'}),placements:[{id:'p1',ref:{project,id:'storm'},x:0,y:0}]}]);
-  await page.getByRole('button',{name:'Stages',exact:true}).click();
+  await openRow(page,'Stages');
   // Escape puts the card back while it is still in the hand.
   const before=await files(root);
   await drag(page,'The storm','Ready',false);
@@ -67,7 +67,7 @@ test('a board and a timeline are two views of the same records',async({fixture:{
   await page.keyboard.press('Enter');
   await expect(lane(page,'Outline').getByRole('button',{name:'Epilogue',exact:true})).toBeVisible();
 
-  await page.getByRole('button',{name:'Calendar',exact:true}).click();
+  await openRow(page,'Calendar');
   const bar=page.getByRole('button',{name:/^The storm, /});
   await expect(bar).toBeVisible();
   const sheets=Object.fromEntries(Object.entries(await files(root)).filter(([file])=>file.startsWith('sheets/')));
@@ -90,7 +90,7 @@ test('a board and a timeline are two views of the same records',async({fixture:{
   expect(Object.fromEntries(Object.entries(after).filter(([file])=>file.startsWith('sheets/')))).toEqual(sheets);
 
   // Moving the same chapter on a map changes the map and nothing else.
-  await page.getByRole('button',{name:'Map',exact:true}).click();
+  await openRow(page,'Map');
   const node=page.locator('.la-node[data-entity="storm"]');
   const at=(await node.boundingBox())!;
   await page.mouse.move(at.x+at.width/2,at.y+Math.min(24,at.height/2));await page.mouse.down();await page.mouse.move(at.x+at.width/2+90,at.y+80,{steps:6});await page.mouse.up();
@@ -102,7 +102,7 @@ test('a board and a timeline are two views of the same records',async({fixture:{
 test('an empty board asks for the records and adds the missing field',async({fixture:{page,root}})=>{
   const ideas=make('category','ideas',{name:'Ideas'});
   await put(root,[ideas,make('entity','boat',{name:'Glass boat',category:'ideas'})]);
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'New page'}).click();
+  await page.getByRole('button',{name:'Add to project'}).click();
   await page.getByRole('menuitem',{name:'Kanban'}).click();
   await page.getByRole('combobox',{name:'Records'}).click();
   await page.getByRole('option',{name:'Ideas'}).click();
@@ -116,10 +116,104 @@ test('an empty board asks for the records and adds the missing field',async({fix
 
 test('a board whose field was deleted explains itself and does not accept moves',async({fixture:{page,root}})=>{
   await put(root,[chapters,storm,view('stages','Stages',{mode:'board',category:'chapters',lanes:'gone'})]);
-  await page.getByRole('button',{name:'Stages',exact:true}).click();
+  await openRow(page,'Stages');
   await expect(page.getByRole('status')).toContainText('no longer');
   await expect(card(page,'The storm')).toHaveCount(0);
   await page.getByRole('combobox',{name:'Columns from'}).click();
   await page.getByRole('option',{name:'Stage',exact:true}).click();
   await expect(lane(page,'Outline').getByRole('button',{name:'The storm',exact:true})).toBeVisible();
+});
+
+test('the right button moves a kanban and a timeline, and a plain click still opens the menu',async({fixture:{page,root}})=>{
+  const tasks=Array.from({length:40},(_,i)=>({id:'t'+i,title:'Task '+i,status:'todo',due:'2026-0'+(1+i%9)+'-10'}));
+  await put(root,[make('plan','release',{name:'Release',tasks})]);
+  await openRow(page,'Release');
+  await page.setViewportSize({width:780,height:700});
+  const mode=(name:string)=>page.getByRole('group',{name:'Plan view'}).getByRole('button',{name}).click();
+  await mode('Kanban');
+  const board=page.locator('.ly-board'),list=lane(page,'To do').getByRole('list'),menu=page.getByRole('menu');
+  const pull=async(x:number,y:number,dx:number,dy:number)=>{await page.mouse.move(x,y);await page.mouse.down({button:'right'});await page.mouse.move(x+dx,y+dy,{steps:6});await page.mouse.up({button:'right'})};
+  const first=(await card(page,'Task 1').boundingBox())!;
+  // Held on a card, it moves the columns across and the column under it down.
+  await pull(first.x+190,first.y+20,-150,-90);
+  await expect.poll(()=>board.evaluate(node=>node.scrollLeft)).toBe(150);
+  expect(await list.evaluate(node=>node.scrollTop)).toBe(90);
+  await expect(menu).toHaveCount(0);
+  await pull(600,400,150,0);
+  await expect.poll(()=>board.evaluate(node=>node.scrollLeft)).toBe(0);
+  await card(page,'Task 3').click({button:'right'});
+  await expect(menu.getByRole('menuitem',{name:'In progress'})).toBeVisible();
+  await page.keyboard.press('Escape');
+  await mode('Dates');
+  const area=page.locator('.lz-area'),box=(await area.boundingBox())!,left=await area.evaluate(node=>node.scrollLeft);
+  await pull(box.x+box.width/2,box.y+box.height/2,-120,0);
+  await expect.poll(()=>area.evaluate(node=>node.scrollLeft)).toBe(left+120);
+  await expect(menu).toHaveCount(0);
+});
+
+test('the name of a plan and its switch stay where they are in every view',async({fixture:{page,root}})=>{
+  const tasks=Array.from({length:40},(_,i)=>({id:'t'+i,title:'Task '+i,status:'todo',due:'2026-03-10'}));
+  await put(root,[make('plan','release',{name:'Release',tasks})]);
+  await openRow(page,'Release');
+  const view=page.getByRole('group',{name:'Plan view'}),title=page.getByRole('heading',{name:'Release',level:1});
+  for(const width of [1700,1440,1150]){
+    await page.setViewportSize({width,height:800});
+    await view.getByRole('button',{name:'List'}).click();
+    const places=async()=>[await title.boundingBox(),await view.boundingBox()];
+    const first=await places();
+    for(const name of ['Order of work','Kanban','Dates','List']){
+      await view.getByRole('button',{name}).click();
+      await expect(view.getByRole('button',{name})).toHaveAttribute('aria-pressed','true');
+      expect(await places(),name+' at '+width).toEqual(first);
+    }
+  }
+});
+
+test('a record opened from a task takes its place and leads back, and the page stays wide enough',async({fixture:{page,root}})=>{
+  const project=/^id: ['"]?(.+?)['"]?$/m.exec(await readFile(join(root,'project.md'),'utf8'))![1];
+  await put(root,[make('category','rooms',{name:'Rooms'}),make('entity','hall',{name:'Hall',category:'rooms'}),
+    make('plan','release',{name:'Release',tasks:[{id:'paint',title:'Paint walls',status:'todo',targets:[{project,id:'hall'}]},{id:'open',title:'Open',status:'todo'}]})]);
+  await openRow(page,'Release');
+  const panels=page.locator('.la-inspector:visible'),task=page.getByRole('complementary',{name:'Task Paint walls'}),main=page.locator('.la-main');
+  await page.getByRole('list',{name:'Tasks'}).getByRole('button',{name:/^Paint walls/}).click();
+  await expect(panels).toHaveCount(1);
+  const wide=(await main.boundingBox())!,place=(await panels.boundingBox())!;
+  await task.getByRole('button',{name:'Hall',exact:true}).click();
+  await expect(page.getByRole('complementary',{name:'Inspector'})).toContainText('Hall');
+  // One panel in the same place. Nothing on the page moved.
+  await expect(panels).toHaveCount(1);
+  expect(await panels.boundingBox()).toEqual(place);
+  expect(await main.boundingBox()).toEqual(wide);
+  await page.getByRole('button',{name:'Task: Paint walls'}).click();
+  await expect(task).toBeVisible();
+  // Escape makes the same step, closing leaves nothing behind.
+  await task.getByRole('button',{name:'Hall',exact:true}).click();
+  await expect(task).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(task).toBeVisible();
+  await task.getByRole('button',{name:'Hall',exact:true}).click();
+  await page.getByRole('button',{name:'Close inspector'}).click();
+  await expect(panels).toHaveCount(0);
+  // Something else on the page starts anew.
+  await page.getByRole('list',{name:'Tasks'}).getByRole('button',{name:/^Paint walls/}).click();
+  await task.getByRole('button',{name:'Hall',exact:true}).click();
+  await page.getByRole('list',{name:'Tasks'}).getByRole('button',{name:/^Open/}).click();
+  await expect(page.getByRole('complementary',{name:'Task Open'})).toBeVisible();
+  await expect(panels).toHaveCount(1);
+  await expect(page.locator('.la-back')).toHaveCount(0);
+  // The panel never covers the page: it gives way to it as far as it can, and the head keeps one line.
+  const view=page.getByRole('group',{name:'Plan view'}),title=page.getByRole('heading',{name:'Release',level:1});
+  for(const width of [1440,1280,1100,960,800]){
+    await page.setViewportSize({width,height:800});
+    const left=width>900?(await page.getByRole('navigation',{name:'Project structure'}).boundingBox())!.width:0;
+    await expect.poll(async()=>(await main.boundingBox())!.width).toBeGreaterThanOrEqual(Math.min(520,width-left-341));
+    const edge=(await main.boundingBox())!;
+    expect(Math.abs(edge.x+edge.width-(await panels.boundingBox())!.x),'the panel stands beside the page at '+width).toBeLessThan(1);
+    const [a,b]=[(await title.boundingBox())!,(await view.boundingBox())!];
+    expect(Math.abs(a.y+a.height/2-b.y-b.height/2),'one line at '+width).toBeLessThan(6);
+    const box=(await main.boundingBox())!;
+    expect(b.x+b.width).toBeLessThanOrEqual(box.x+box.width);
+    const [dock,tools]=[(await page.locator('.ls-toolbar>.ls-dock').boundingBox())!,(await page.locator('.ls-tools').boundingBox())!];
+    expect(dock.x+dock.width,'the top bar at '+width).toBeLessThan(tools.x);
+  }
 });

@@ -193,10 +193,12 @@ test('a source is exactly one whole template', async t => {
 });
 
 test('an exported record keeps a parent that travels and drops one that stays', async t => {
-  const f = await fixture(t, [doc('category', 'tools'), doc('entity', 'box', { category: 'tools' }), doc('entity', 'drill', { category: 'tools', parent: 'box' })]);
+  const f = await fixture(t, [doc('category', 'tools'), doc('entity', 'box', { category: 'tools' }), doc('entity', 'drill', { category: 'tools', parent: 'box', folder: 'shelf' })]);
   const samples = async ids => parseDoc('templates/kit.md', Buffer.from((await f.ask({ type: 'templateExport', id: 'kit', name: 'Kit', ids })).source)).samples;
   assert.equal((await samples(['drill'])).find(item => item.id === 'drill').parent, undefined);
   assert.equal((await samples(['drill', 'box'])).find(item => item.id === 'drill').parent, '@box');
+  // A folder belongs to the project it was made in.
+  assert.equal((await samples(['drill'])).find(item => item.id === 'drill').folder, undefined);
   await assert.rejects(samples(['blank']), { code: 'INVALID_TEMPLATE' });
   await assert.rejects(samples(['ghost']), { code: 'NOT_FOUND' });
 });

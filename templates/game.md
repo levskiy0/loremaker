@@ -1012,6 +1012,237 @@ samples:
       result: dark
     body: Nobody else is lost. Port Ember slowly empties.
   - kind: entity
+    id: qst-hound
+    name: The hound under the pier
+    category: "@cat-process"
+    order: 3
+    attributes:
+      summary: Keep the long pier safe for one night
+      coins: 25
+      xp: 60
+    scenario:
+      inputs: []
+      variables:
+        - key: life
+          name: Your life
+          type: integer
+          value: 6
+          min: 0
+          max: 6
+        - key: hound
+          name: Hound life
+          type: integer
+          value: 12
+          min: 0
+          max: 12
+        - key: charge
+          name: Lantern charge
+          type: integer
+          value: 2
+          min: 0
+          max: 2
+        - key: score
+          name: Score
+          type: integer
+          value: 0
+      outputs: []
+    relations:
+      - id: edge-17
+        type: "@rel-appears"
+        target:
+          project: "@project"
+          id: "@loc-pier"
+        weight: 3
+        attributes: {}
+    body: "A short fight that counts: two lives, the charge of the lantern and a score. Open **Values** to change where they start, and an answer to change what it costs."
+  - kind: entity
+    id: qst-hound-start
+    name: The boards creak
+    category: "@cat-step"
+    parent: "@qst-hound"
+    order: 0
+    step:
+      type: start
+    relations:
+      - id: then-1
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-round"
+        weight: 1
+    body: Something heavy breathes under the pier. It smells the oil in your lantern.
+  - kind: entity
+    id: qst-hound-round
+    name: The hound circles you
+    category: "@cat-step"
+    parent: "@qst-hound"
+    order: 1
+    step:
+      type: choice
+    relations:
+      - id: then-1
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-dead"
+        weight: 1
+        outcome: flash
+        label: Flash the lantern
+        when:
+          op: gt
+          left:
+            input: charge
+          right:
+            value: 0
+        changes:
+          - key: charge
+            op: subtract
+            by:
+              value: 1
+          - key: hound
+            op: subtract
+            by:
+              value: 5
+          - key: score
+            op: add
+            by:
+              value: 2
+      - id: then-2
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-dead"
+        weight: 1
+        outcome: strike
+        label: Strike with the blade
+        changes:
+          - key: hound
+            op: subtract
+            by:
+              value: 3
+          - key: score
+            op: add
+            by:
+              value: 1
+      - id: then-3
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-dead"
+        weight: 1
+        outcome: rest
+        label: Step back and breathe
+        changes:
+          - key: life
+            op: add
+            by:
+              value: 3
+    body: "Your life: {Your life}. Flashes left: {Lantern charge}. The hound still has {Hound life}."
+  - kind: entity
+    id: qst-hound-dead
+    name: Is the hound beaten?
+    category: "@cat-step"
+    parent: "@qst-hound"
+    order: 2
+    step:
+      type: condition
+      when:
+        op: lte
+        left:
+          input: hound
+        right:
+          value: 0
+    relations:
+      - id: then-1
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-won"
+        weight: 1
+        outcome: "true"
+      - id: then-2
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-bite"
+        weight: 1
+        outcome: "false"
+  - kind: entity
+    id: qst-hound-bite
+    name: The hound bites
+    category: "@cat-step"
+    parent: "@qst-hound"
+    order: 3
+    step:
+      type: step
+      changes:
+        - key: life
+          op: subtract
+          by:
+            value: 2
+    relations:
+      - id: then-1
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-fallen"
+        weight: 1
+    body: Cold teeth, and sea water in the wound.
+  - kind: entity
+    id: qst-hound-fallen
+    name: Are you down?
+    category: "@cat-step"
+    parent: "@qst-hound"
+    order: 4
+    step:
+      type: condition
+      when:
+        op: lte
+        left:
+          input: life
+        right:
+          value: 0
+    relations:
+      - id: then-1
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-lost"
+        weight: 1
+        outcome: "true"
+      - id: then-2
+        type: "@rel-then"
+        target:
+          project: "@project"
+          id: "@qst-hound-round"
+        weight: 1
+        outcome: "false"
+  - kind: entity
+    id: qst-hound-won
+    name: Quiet under the pier
+    category: "@cat-step"
+    parent: "@qst-hound"
+    order: 5
+    step:
+      type: end
+      result: won
+      changes:
+        - key: score
+          op: add
+          by:
+            input: life
+    body: "The hound slides back into the water. You kept {Your life} life. Score: {Score}."
+  - kind: entity
+    id: qst-hound-lost
+    name: You wake up at the inn
+    category: "@cat-step"
+    parent: "@qst-hound"
+    order: 6
+    step:
+      type: end
+      result: failed
+    body: "Somebody carried you. Score: {Score}. The hound is still out there."
+  - kind: entity
     id: tree-ash
     name: Ash’s skills
     category: "@cat-tree"
@@ -1050,7 +1281,7 @@ samples:
       maxRank: 1
       cost: 2
     relations:
-      - id: edge-17
+      - id: edge-18
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1069,7 +1300,7 @@ samples:
       maxRank: 1
       cost: 2
     relations:
-      - id: edge-18
+      - id: edge-19
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1088,7 +1319,7 @@ samples:
       maxRank: 1
       cost: 3
     relations:
-      - id: edge-19
+      - id: edge-20
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1096,7 +1327,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-20
+      - id: edge-21
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1134,7 +1365,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-21
+      - id: edge-22
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1163,7 +1394,7 @@ samples:
       maxRank: 1
       cost: 2
     relations:
-      - id: edge-22
+      - id: edge-23
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1218,7 +1449,7 @@ samples:
       maxRank: 1
       cost: 1
     relations:
-      - id: edge-23
+      - id: edge-24
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1240,7 +1471,7 @@ samples:
       maxRank: 1
       cost: 1
     relations:
-      - id: edge-24
+      - id: edge-25
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1262,7 +1493,7 @@ samples:
       maxRank: 1
       cost: 1
     relations:
-      - id: edge-25
+      - id: edge-26
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1284,7 +1515,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-26
+      - id: edge-27
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1306,7 +1537,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-27
+      - id: edge-28
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1328,7 +1559,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-28
+      - id: edge-29
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1352,7 +1583,7 @@ samples:
       cost: 2
       size: notable
     relations:
-      - id: edge-29
+      - id: edge-30
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1360,7 +1591,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-30
+      - id: edge-31
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1383,7 +1614,7 @@ samples:
       cost: 2
       size: notable
     relations:
-      - id: edge-31
+      - id: edge-32
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1391,7 +1622,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-32
+      - id: edge-33
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1414,7 +1645,7 @@ samples:
       cost: 2
       size: notable
     relations:
-      - id: edge-33
+      - id: edge-34
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1422,7 +1653,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-34
+      - id: edge-35
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1445,7 +1676,7 @@ samples:
       cost: 3
       size: keystone
     relations:
-      - id: edge-35
+      - id: edge-36
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1453,7 +1684,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-36
+      - id: edge-37
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1477,7 +1708,7 @@ samples:
       cost: 3
       size: keystone
     relations:
-      - id: edge-37
+      - id: edge-38
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1485,7 +1716,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-38
+      - id: edge-39
         type: "@rel-needs"
         target:
           project: "@project"

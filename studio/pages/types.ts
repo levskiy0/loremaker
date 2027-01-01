@@ -3,9 +3,10 @@ import type {Placement,View} from '../views/registry';
 import type {Drawing} from '../drawing/model';
 
 // Everything that opens as a page of its own, beside the graph and the wiki.
-export type PageKind='board'|'dashboard'|'schedule'|'plan'|'schema'|'proposals'|'flow'|'tree'|'home'|'flows'|'trees'|'drawing';
+export type PageKind='board'|'dashboard'|'schedule'|'plan'|'schema'|'proposals'|'flow'|'tree'|'home'|'flows'|'trees'|'drawing'|'shelf';
 // `run` opens a process already playing and a skill tree in its builder.
 // `of` asks for the drawing of a record, `focus` for a record on it.
+// `shelf` lists a section or a folder, named by its key in the tree.
 export type Page={kind:PageKind,id?:string,run?:boolean,of?:string,focus?:string,sheet?:string};
 
 export type SheetLink={id:string,to:Ref,label?:string,focus?:Ref,fromPlacement?:string};
@@ -34,17 +35,19 @@ export type ProposalReview={revision:string,id:string,name:string,state:Proposal
   graph:{added:Change,removed:Change},touchedPaths:string[],review:Issue[],blocking:Issue[]};
 export type Decision={id:string,state:'approved'|'rejected'|'conflict'|'pending',digest?:string};
 
-export type Variable={key:string,name?:string,type:string,unit?:string,required?:boolean,options?:(string|{key:string,name?:string})[]};
+// A value of a process. What it counts has a first value and may have limits.
+export type Variable={key:string,name?:string,type:string,unit?:string,required?:boolean,value?:unknown,min?:number|string,max?:number|string,options?:(string|{key:string,name?:string})[]};
+export type ValueChange={key:string,op:'set'|'add'|'subtract'|'multiply',by:unknown};
 export type FlowStep={id:string,name?:string,description?:string,kind:string,speaker?:Ref,when?:unknown,result?:string,call?:Ref,inputs?:unknown,outputs?:unknown,
-  action?:{name?:string,simulate?:Record<string,unknown>},
-  transitions:{id:string,to:string,outcome:string,label?:string,when?:unknown,order:number}[]};
+  action?:{name?:string,simulate?:Record<string,unknown>},changes?:ValueChange[],
+  transitions:{id:string,to:string,outcome:string,label?:string,when?:unknown,changes?:ValueChange[],order:number}[]};
 export type Flow={id:string,name?:string,start?:string,requires?:unknown,inputs:Variable[],variables:Variable[],outputs:Variable[],
   steps:Record<string,FlowStep>};
 export type FlowIssue={code:string,flow:string,step?:string,detail?:string};
 export type Reason={code:string,input?:string,[key:string]:unknown};
-export type Run={id:string,status:string,step:string,current?:{flow:string,step:string,name?:string},variables:Record<string,unknown>,
+export type Run={id:string,status:string,step:string,current?:{flow:string,step:string,name?:string,values?:Record<string,unknown>},variables:Record<string,unknown>,
   choices?:{key:string,label?:string}[],waiting?:{inputs:Variable[],reasons:Reason[]},outcome?:string,output?:Record<string,unknown>,
-  stop?:string,trace:{seq:number,flow:string,step:string,kind:string,result?:string}[]};
+  stop?:string,trace:{seq:number,flow:string,step:string,kind:string,result?:string,values?:Record<string,unknown>,changes?:{key:string,from?:unknown,to:unknown}[]}[]};
 
 export type RankNode={node:string,name?:string,rank:number,maxRank:number,cost:number,state:'plain'|'ready'|'learned'|'locked'|'maximum',field?:string,requires?:unknown,
   reasons:{code:string,node?:string,need?:number,of?:{node:string,need:number}[]}[],prerequisites:{node:string,rank:number,group?:string}[],

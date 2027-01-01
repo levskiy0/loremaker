@@ -1,8 +1,8 @@
 // Named folders of a project. They live in project.md and only say where a
-// record, a category or a page stands. Fields always come from the category.
+// record, a definition, a drawing or a page stands. Fields always come from the category.
 const { isId, isMap } = require('../v2/value.cjs');
 
-const kinds = ['pages', 'categories', 'records'];
+const kinds = ['pages', 'drawings', 'categories', 'records'];
 
 // A folder of records belongs to one category and takes records of every
 // category below it too. A lost, foreign or circular parent is ignored, so a
@@ -29,8 +29,8 @@ function directory(header) {
 const projectFolders = (index, context) =>
   context.grant.field('folder') ? directory(index.header(context.project)) : new Map();
 
-// The folder a category or a page stands in, or nothing.
-const standsIn = (known, folder, kind) => known.get(folder)?.kind === kind ? folder : undefined;
+// The folder a definition, a drawing or a page stands in, or nothing.
+const standsIn = (known, folder, ...kinds) => kinds.includes(known.get(folder)?.kind) ? folder : undefined;
 
 // Where records stand. Only a record that starts a branch lies in a folder:
 // one inside another record is found under its parent.

@@ -68,10 +68,13 @@ export function clauseOf({field,values,text,min,max}:Rule):Predicate|undefined{
   }
   return text?.trim()?{op:'contains',field:path,value:text.trim()}:undefined;
 }
-export function filterOf(rules:Rule[],category?:string,name?:string):Predicate|undefined{
+// `within` is what the table is about from the start: a folder, or a category
+// with everything below it. The category then only says which columns it has.
+export function filterOf(rules:Rule[],category?:string,name?:string,within?:Predicate):Predicate|undefined{
   const clauses=rules.flatMap(rule=>clauseOf(rule)??[]);
-  if(!clauses.length)return;
-  if(category)clauses.push({op:'eq',field:'category',value:category});
+  if(!clauses.length&&!within)return;
+  if(within)clauses.unshift(within);
+  else if(category)clauses.push({op:'eq',field:'category',value:category});
   if(name)clauses.push({op:'contains',field:'name',value:name});
   return {op:'all',clauses};
 }

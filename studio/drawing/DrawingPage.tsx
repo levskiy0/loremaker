@@ -14,6 +14,7 @@ import {useOriginal} from '../entities/FileValue';
 import {useSchema} from '../schema/controls';
 import {newId,usePageActions} from '../pages/data';
 import {PageHead} from '../pages/PageHead';
+import {Shelf} from '../pages/Shelf';
 import {Missing} from '../pages/Board';
 import type {DrawingEntry,Page} from '../pages/types';
 import type {Header,Ref} from '../host';
@@ -46,9 +47,16 @@ export function DrawingPage({page}:{page:Page}){
   const {project}=useSchema(),asked=page.id??page.of;
   const read=useRequest({type:'drawings',...asked&&{ref:{project,id:asked}}}),found=useKept(read?.data,project+'/'+asked,read?.error);
   if(!found)return read?.error&&!/PENDING|BUSY|STALE/.test(read.error)?<Missing kind="drawing"/>:<div className="ls-empty" aria-busy="true"/>;
+  // Nobody asked for one: several are offered together, a single one opens at once.
+  if(!asked&&found.items.length>1)return <AllDrawings/>;
   const id=page.id??found.drawing?.id;
   if(!id)return <Beginning key={page.of??''} of={page.of}/>;
   return <Editor key={id} id={id} path={found.path} items={found.items} focus={page.focus??(page.of&&!found.own?found.focus?.id:undefined)} first={page.sheet} bare={page.of&&!found.own?page.of:undefined}/>;
+}
+function AllDrawings(){
+  const {onDrawn}=useWorkspace();
+  useEffect(()=>onDrawn(undefined),[]);
+  return <Shelf id="section/drawings"/>;
 }
 function Choices({of}:{of?:{id:string,name?:string,category?:string}}){
   const start=useStart();
@@ -67,13 +75,14 @@ function Beginning({of}:{of?:string}){
 }
 
 function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],items:DrawingEntry[],focus?:string,first?:string,bare?:string}){
-  const {client,openPage,onSelect,selection,notice}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
+  const {client,openPage,onSelect,selection,notice,onDrawn}=useWorkspace(),{project,editable:now}=useSchema(),editable=useSteady(now);
   const {sheet:page,missing,drawing,save,sizes}=useDrawing(id),{unit}=drawing,all=drawing.shapes??[],sheets=drawing.sheets??[];
   const [asked,openSheet]=useState(first),current=sheets.find(sheet=>sheet.id===asked)??sheets[0]??{id:'',kind:'plan' as const};
   const [tool,setTool]=useState<Tool>('select'),[picked,setPicked]=useState<Set<string>>(new Set()),[bending,bend]=useState(false);
   const [panel,setPanel]=useState<'shape'|'sheet'|'check'|'list'>(),[naming,name]=useState<string>(),[roads,askRoad]=useState<{shape:string,from:Ref,to:Ref}>();
   const [menu,setMenu]=useState<{at:{x:number,y:number},items:MenuItem[]}>(),[hidden,hide]=useState<Hidden>(new Set()),[printing,print]=useState(false),[starting,start]=useState<string>(),[tying,tie]=useState<Shape>();
   const [removing,remove]=useState<string[]>(),[dropping,dropSheet]=useState(false),[line,setLine]=useState<{kind:SheetKind,replace?:string}>({kind:'section'}),[stamp,setStamp]=useState<Partial<Record<Tool,Partial<Shape>>>>({});
+  useEffect(()=>onDrawn({id,...drawing.of?.project===project&&{of:drawing.of.id}}),[id,drawing.of?.id]);
   const canvas=useRef<CanvasHandle>(null),upload=useRef<HTMLInputElement>(null);
   const names=useRecordNames(all),grid={step:drawing.grid?.step??1,snap:drawing.grid?.snap!==false};
   const picture=useOriginal(current.base?.asset,!!current.base)?.url;
@@ -136,6 +145,8 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
     const usual=stamp[kind]??{},shape:Shape={id:newId(kind),type:kind,...!geometry.sheets&&{sheet:current.id},...usual,...geometry};
     if(kind==='item'&&!shape.size)shape.size=[metres(unit==='cm'||unit==='mm'?.1:1,unit),metres(unit==='cm'||unit==='mm'?.1:1,unit)];
     if(kind==='item'||kind==='door'||kind==='lift')setStamp({...stamp,[kind]:{...usual,...shape.size&&{size:shape.size},...shape.width&&{width:shape.width},...shape.high&&{high:shape.high},...shape.look&&{look:shape.look},...kind!=='door'&&shape.turn&&{turn:shape.turn}}});
+    // The next wall is as thick as the last one.
+    if(kind==='wall'&&!shape.width){const width=all.findLast(other=>other.type==='wall')?.width;if(width)shape.width=width}
     if(kind==='text')shape.text='Text';
     const ends=held.map(at=>all.find(other=>other.id===at)?.ref),[from,to]=ends;
     void save({put:[shape]});
@@ -181,6 +192,7 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
     ...one&&!one.ref&&one.type!=='dimension'?[{name:one.type==='text'?'Edit text':'Name',run:()=>name(one.id)}]:[],
     {name:'Duplicate',hint:'⌘D',icon:<Copy size={15}/>,run:()=>copy()},
     {name:'Mirror',icon:<FlipHorizontal2 size={15}/>,items:[{name:'Left to right',run:()=>mirror('x',false)},{name:'Top to bottom',run:()=>mirror('y',false)},{name:'Mirrored copy to the right',run:()=>mirror('x',true)},{name:'Mirrored copy below',run:()=>mirror('y',true)}]},
+    ...one?.type==='wall'?[{name:'All walls this thick',run:()=>void save({put:all.filter(shape=>shape.type==='wall').map(({width:_,...shape})=>({...shape,...one.width&&{width:one.width}}))})}]:[],
     {name:'Bring to front',run:()=>void save({front:[...picked]})},{name:'Send to back',run:()=>void save({back:[...picked]})},
     {name:'Shape settings',icon:<Settings2 size={15}/>,run:()=>{mine.current=undefined;if(selection)onSelect();setPanel('shape')}},
     {name:'Delete',icon:<Trash2 size={15}/>,run:()=>erase()}];
@@ -266,6 +278,7 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
   const calling=naming?shapes.find(shape=>shape.id===naming):undefined;
   const receive=editable?{onDragOver:(event:DragEvent)=>{if(event.dataTransfer.types.includes(dragType)){event.preventDefault();event.dataTransfer.dropEffect='copy'}},
     onDrop:(event:DragEvent)=>{const record=event.dataTransfer.getData(dragType);if(record){event.preventDefault();put(record,canvas.current!.snapped(event))}}}:{};
+  const settings=()=>{if(selection)onSelect();mine.current=undefined;setPanel(panel==='sheet'?undefined:'sheet')};
   return <div className="lp-canvas dw-page" {...receive}>
     <Canvas key={current.id} name={title+', '+(current.name??kindNames[current.kind])} scene={project+'/'+id+'/'+current.id} handle={canvas} begun={begun.current} sheet={current} shapes={shapes} parts={parts} levels={levels} views={views} unit={unit} grid={grid} hidden={hidden} picture={picture}
       tool={tool} bending={bending} editable={editable} all={printing} selected={picked} trouble={trouble} nameOf={nameOf} colorOf={colorOf} opens={opens} numbers={numbers}
@@ -287,13 +300,13 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
       {tool!=='select'&&<div className="dw-hint" role="status">{tool==='view'?<><b>{kindNames[line.kind]}</b>{tools.view.hint}</>:<><b>{tools[tool].name}</b>{tools[tool].hint}</>}<Button onClick={()=>choose('select')}>Done</Button></div>}
       {!all.length&&!parts.length&&tool==='select'&&!current.base&&!printing&&<div className="lp-note"><h2>An empty sheet</h2><p>{editable?'Choose a tool on the left, or drag records here from the structure.':'Nothing is drawn here yet.'}</p></div>}
     </Canvas>
-    <PageHead id={id} name={title} mode="drawing" floating before={path.length>1&&<nav className="dw-path" aria-label="Where it lies">{path.slice(0,-1).map(entry=><span key={entry.ref.id}><Button aria-label={entry.name??'Drawing'} onClick={()=>openPage({kind:'drawing',id:entry.ref.id,focus:path[path.indexOf(entry)+1]?.of?.id})}><ChevronLeft size={16}/><span>{entry.name??'Drawing'}</span></Button><i>/</i></span>)}</nav>}>
+    <PageHead id={id} name={title} mode="drawing" floating onName={settings} before={path.length>1&&<nav className="dw-path" aria-label="Where it lies">{path.slice(0,-1).map(entry=><span key={entry.ref.id}><Button aria-label={entry.name??'Drawing'} onClick={()=>openPage({kind:'drawing',id:entry.ref.id,focus:path[path.indexOf(entry)+1]?.of?.id})}><ChevronLeft size={16}/><span>{entry.name??'Drawing'}</span></Button><i>/</i></span>)}</nav>}>
       <Button variant="icon" aria-label="Everything on this sheet" title="Everything on this sheet" aria-pressed={panel==='list'} onClick={()=>{if(selection)onSelect();mine.current=undefined;setPanel(panel==='list'?undefined:'list')}}><ListTree size={15}/></Button>
       <Button variant="icon" aria-label="Check the plan" title="Check the plan" aria-pressed={panel==='check'} onClick={()=>{if(selection)onSelect();mine.current=undefined;setPanel(panel==='check'?undefined:'check')}}><ShieldCheck size={15}/></Button>
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" aria-label="What is shown" title="What is shown"><SlidersHorizontal size={15}/></Button></Popover.Trigger>
         <Popover.Portal><Popover.Content sideOffset={8} collisionPadding={8} className="lk-kit lk-menu la-fly la-look"><strong>Show</strong>
           {([['names','Names'],['sizes','Sizes'],['things','Things and stairs'],['picture','Picture below'],['grid','Grid']] as const).map(([key,label])=><Switch key={key} label={label} checked={!hidden.has(key)} onChange={on=>hide(old=>{const next=new Set(old);if(on)next.delete(key);else next.add(key);return next})}/>)}</Popover.Content></Popover.Portal></Popover.Root>
-      <Button variant="icon" aria-label="Settings of the drawing" title="Settings of the drawing" aria-pressed={panel==='sheet'} onClick={()=>{if(selection)onSelect();mine.current=undefined;setPanel(panel==='sheet'?undefined:'sheet')}}><Settings2 size={15}/></Button>
+      <Button variant="icon" aria-label="Settings of the drawing" title="Settings of the drawing" aria-pressed={panel==='sheet'} onClick={settings}><Settings2 size={15}/></Button>
       <Menu label="More for the drawing" icon={<Ellipsis size={15}/>} commands={[...drawing.of?[{name:'Open the article',icon:<BookOpen size={15}/>,run:()=>onSelect(drawing.of!.id,'Wiki')}]:[],
         {name:'Save this sheet as a picture',run:picturing},{name:'Export for a game',run:()=>keep(writeExchange({...drawing,shapes:all.map(shape=>{const text=nameOf(shape);return text?{...shape,name:text}:shape})},title),'application/json','.json')},
         ...editable?[{name:'Read a file from a game',run:()=>upload.current?.click()}]:[]]}/>
@@ -306,7 +319,7 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
       {visitorOwn&&<Button onClick={()=>openPage({kind:'drawing',id:visitorOwn})}>Open its drawing</Button>}
       {editable&&!visitorOwn&&<Button onClick={()=>start(visitor.id)}>Draw it</Button>}{editable&&stray&&<Button onClick={()=>put(visitor.id)}>Put it here</Button>}</div>}
     {panel==='shape'&&one&&<ShapePanel key={one.id} shape={one} drawing={drawing} sizes={sizes} name={nameOf(one)} editable={editable} save={patch=>void save(patch)} remove={()=>erase()} openRecord={()=>{setPanel(undefined);mine.current=one.ref!.id;onSelect(one.ref!.id)}} close={()=>setPanel(undefined)}/>}
-    {panel==='sheet'&&<SheetPanel key={current.id} sheet={current} drawing={drawing} editable={editable} save={(patch:Patch)=>void save(patch)} redraw={()=>side(current.kind,current.id)} remove={()=>dropSheet(true)} close={()=>setPanel(undefined)}/>}
+    {panel==='sheet'&&<SheetPanel key={current.id} id={id} title={title} sheet={current} drawing={drawing} editable={editable} save={(patch:Patch)=>void save(patch)} redraw={()=>side(current.kind,current.id)} remove={()=>dropSheet(true)} close={()=>setPanel(undefined)}/>}
     {panel==='check'&&<CheckPanel issues={issues} close={()=>setPanel(undefined)} show={(issue:Issue)=>{if(issue.sheet&&issue.sheet!==current.id)openSheet(issue.sheet);setPicked(new Set(issue.shapes));requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.current?.reveal(issue.shapes)))}}/>}
     {panel==='list'&&<ListPanel shapes={shapes} nameOf={nameOf} numbers={numbers} selected={picked} close={()=>setPanel(undefined)} pick={shape=>{setPicked(new Set([shape]));canvas.current?.reveal([shape])}}/>}
     {menu&&!!menu.items.length&&<ContextMenu label="Drawing" at={menu.at} items={menu.items} close={()=>setMenu(undefined)}/>}

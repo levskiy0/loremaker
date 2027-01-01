@@ -93,7 +93,9 @@ function start({bodies,links,focus,alpha,lead,still,aspect,spacing,rest,...next}
     .force('links',forceLink<Particle,Spring>(springs)
       .distance(({source:a,target:b})=>(a===center||b===center?122:74)*spacing+a.pad+b.pad)
       // Links between groups bend, or they would pull every area into one heap.
-      .strength(({source:a,target:b,weight})=>a.group===b.group?weight===1?.14:.4:a===center||b===center?.07:.025))
+      .strength(({source:a,target:b,weight})=>a.group===b.group?weight===1?.14:.4:a===center||b===center?.07:
+        // A node with dozens of links is not torn towards all of them at once.
+        .025*Math.min(1,4/Math.max(a.degree,b.degree))))
     .force('repel',forceManyBody<Particle>().strength(p=>(grouped?-190-p.degree*6-p.r*3:-330-p.degree*20-p.r*3)*spacing).distanceMax(grouped?520:900))
     .force('x',forceX<Particle>().strength(p=>p===center?.26:(p.degree?.036:.075)/aspect))
     .force('y',forceY<Particle>().strength(p=>p===center?.26:(p.degree?.044:.09)*aspect))

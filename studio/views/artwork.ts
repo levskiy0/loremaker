@@ -1,8 +1,9 @@
-import atlas from '../../sketches/atlas.png';
-import sea from '../../prototype/sea.png';
+import atlas from '../art/atlas.webp';
+import sea from '../art/sea.webp';
 
 // Decoded thumbnails are shared by every dense board. They are released with
-// the page, and the two sheets are only fetched when a canvas needs them.
+// the page. The two sheets are fetched once the page is at rest, so the first
+// portrait is there together with its record.
 type Picture={image:CanvasImageSource,full:boolean};
 const sheets=new Map<string,HTMLImageElement>();
 const pictures=new Map<string,Picture>();
@@ -16,6 +17,7 @@ function load(key:string,url:string,ready:()=>void){
   image.src=url;
   return image;
 }
+if(typeof requestIdleCallback==='function')requestIdleCallback(()=>{for(const url of [atlas,sea])if(!sheets.has(url))sheets.set(url,load(url,url,()=>{}))});
 export function artwork(art:unknown,ready:()=>void):Picture|undefined{
   const i=typeof art==='string'&&/^\d+$/.test(art)?+art:art;
   if(typeof i!=='number'||!Number.isInteger(i)||i<0||i>23)return;

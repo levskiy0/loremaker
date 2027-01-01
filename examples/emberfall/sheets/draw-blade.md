@@ -21,6 +21,7 @@ drawing:
     - id: side
       name: Side
       kind: view
+folder: folder-gear
 ---
 ```lore-drawing
 {"id":"blade","type":"area","sheet":"front","look":"steel","points":[[-2.6,71],[-2.2,12,0.18],[0,0,0.18],[2.2,12],[2.6,71]],"name":"Blade"}

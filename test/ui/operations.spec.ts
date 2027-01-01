@@ -1,4 +1,4 @@
-import {test,expect,stored,drag} from './session';
+import {test,expect,stored,drag,openRow,shown} from './session';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {dirname,join} from 'node:path';
@@ -19,7 +19,7 @@ const binding={category:'invoices'};
 
 test('a dashboard is built from one kind of records and leads back to them',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet()]);
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   await page.getByRole('combobox',{name:'Records'}).click();
   await page.getByRole('option',{name:'Invoices'}).click();
   await page.getByRole('button',{name:'Build the dashboard'}).click();
@@ -43,7 +43,7 @@ test('a dashboard is built from one kind of records and leads back to them',asyn
 });
 test('a widget is set up in the panel while it shows the result',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet([{id:'sum',kind:'sum',binding,field:'total'},{id:'count',kind:'count',binding}])]);
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   const sum=widget(page,'Invoices · Total');
   await sum.getByRole('button',{name:'Invoices · Total',exact:true}).click();
   const panel=settings(page);
@@ -68,7 +68,7 @@ test('a widget is set up in the panel while it shows the result',async({fixture:
 });
 test('widgets are moved and resized with the keyboard and the mouse',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet([{id:'sum',title:'Money in',kind:'sum',binding,field:'total'},{id:'count',title:'How many',kind:'count',binding},{id:'list',title:'All of them',kind:'list',binding}])]);
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   const order=async()=>((await stored(root,sheet())).view.widgets as Doc[]).map(item=>item.id+':'+(item.grid?.w??'-'));
   await expect(widget(page,'Money in')).toContainText('EUR');
   const before=(await widget(page,'Money in').boundingBox())!.width;
@@ -87,7 +87,7 @@ test('widgets are moved and resized with the keyboard and the mouse',async({fixt
 });
 test('a widget let go between two others lands next to the closest one',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet([{id:'sum',title:'Money in',kind:'sum',binding,field:'total'},{id:'count',title:'How many',kind:'count',binding},{id:'list',title:'All of them',kind:'list',binding}])]);
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   await expect(widget(page,'All of them').getByRole('row')).toHaveCount(4);
   await expect(widget(page,'Money in')).toContainText('EUR');
   const from=(await widget(page,'All of them').locator('header').boundingBox())!,to=(await widget(page,'Money in').boundingBox())!;
@@ -99,7 +99,7 @@ test('a widget let go between two others lands next to the closest one',async({f
 });
 test('a waiting record is decided on the dashboard and undone',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet([{id:'wait',title:'To approve',kind:'approvals',binding,field:'state',pending:['Waiting'],decisions:{approve:'Approved',reject:'Rejected'},columns:['total']}])]);
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   const wait=widget(page,'To approve');
   await wait.getByRole('button',{name:'Approved: Invoice a2'}).click();
   await expect(wait).not.toContainText('Invoice a2');
@@ -109,7 +109,7 @@ test('a waiting record is decided on the dashboard and undone',async({fixture:{p
 });
 test('a widget whose field is gone says so and can be repaired',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet([{id:'old',title:'Old total',kind:'sum',binding,field:'gone'},{id:'odd',title:'Odd',kind:'sum',binding}])]);
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   await expect(widget(page,'Old total')).toContainText('The field it was built on is gone');
   await expect(widget(page,'Odd').getByRole('button',{name:'Set up'})).toBeVisible();
   await widget(page,'Old total').getByRole('button',{name:'Old total',exact:true}).click();
@@ -121,7 +121,7 @@ test('a dashboard reads as one column on a phone',async({fixture:{page,root}})=>
   await page.setViewportSize({width:390,height:844});
   await put(root,[invoices,...bills,sheet([{id:'sum',title:'Money in',kind:'sum',binding,field:'total'},{id:'count',title:'How many',kind:'count',binding},{id:'list',title:'All of them',kind:'list',binding,columns:['total','due','state']}])]);
   await page.getByRole('button',{name:/structure|sidebar|Show/i}).first().click();
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   await expect(widget(page,'All of them')).toContainText('Invoice a3');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   for(const name of ['Money in','How many','All of them']){const box=(await widget(page,name).boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390)}
@@ -155,9 +155,9 @@ test('an outside action leaves only after its exact text was approved, and only 
         body:JSON.stringify(step)});
       if(!reply.ok)throw Error(await reply.text());
     },[target,text]);
-    await expect(page.getByRole('button',{name:'Money',exact:true})).toBeVisible();
+    await shown(page,'Money');
     await stage('ana@example.test','Paid today');
-    await page.getByRole('button',{name:'Money',exact:true}).click();
+    await openRow(page,'Money');
     const outbox=widget(page,'External actions'),panel=page.getByRole('complementary',{name:'Action'});
     await outbox.getByRole('button',{name:/ana@example.test/}).click();
     await expect(panel).toContainText('Sends one email.');
@@ -185,7 +185,7 @@ test('an outside action leaves only after its exact text was approved, and only 
 
 test('saving never makes the page jump',async({fixture:{page,root}})=>{
   await put(root,[invoices,...bills,sheet([{id:'sum',title:'Money in',kind:'sum',binding,field:'total'},{id:'count',title:'How many',kind:'count',binding}])]);
-  await page.getByRole('button',{name:'Money',exact:true}).click();
+  await openRow(page,'Money');
   await expect(widget(page,'Money in')).toContainText('EUR');
   await page.evaluate(()=>{
     const seen=new Set<string>();

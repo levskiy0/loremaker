@@ -159,7 +159,9 @@ function folders(index, scope) {
     const readable = grant.categories.length && grant.field('category') && grant.field('parent');
     const items = readable ? structure(context).roots().filter(row => grant.category(row.category)) : [];
     items.sort((a, b) => a.category < b.category ? -1 : 1);
-    return { items, folders: readable ? visibleFolders(index, context, scope) : [], next: null, revision, complete: true };
+    const order = readable ? index.header(context.project)?.sections ?? [] : [];
+    const sections = order.filter(key => !key.startsWith('category/') || grant.category(key.slice(9)));
+    return { items, folders: readable ? visibleFolders(index, context, scope) : [], ...sections.length && { sections }, next: null, revision, complete: true };
   }, null, true);
 }
 

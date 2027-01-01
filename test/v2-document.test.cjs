@@ -193,3 +193,9 @@ test('a plain opening line becomes the description, anything richer stays an art
   for (const text of ['', '# Title', '- item', 'Two\nlines', 'With `code`', 'A **bold** word', '| a |', '[x](y)', '1. one', '> quote',
     '<!-- document: A -->', 'a'.repeat(281)]) assert.deepEqual(lead(text), { body: text }, text.slice(0, 20));
 });
+
+test('the order of the sections is a list of different keys', () => {
+  const project = sections => formatDoc({ lore: 2, kind: 'project', id: 'atlas', name: 'Atlas', body: '', sections });
+  assert.deepEqual(parseDoc('project.md', Buffer.from(project(['section/lore', 'category/quests']))).sections, ['section/lore', 'category/quests']);
+  for (const wrong of ['section/lore', ['lore'], ['section/lore', 'section/lore'], [3], ['section/Not a key']]) assert.throws(() => project(wrong), error => error.code === 'INVALID_SECTIONS');
+});

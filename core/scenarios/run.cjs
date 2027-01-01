@@ -3,6 +3,7 @@ const { z } = require('zod');
 const { isMap } = require('../v2/value.cjs');
 const { fail } = require('../query/access.cjs');
 const { evaluate, recordContext, accepts, operand } = require('./conditions.cjs');
+const { applyChanges } = require('./changes.cjs');
 const { compileFlow, moduleRead, reference } = require('./definition.cjs');
 const { compileTree, rankOf } = require('../progression/tree.cjs');
 
@@ -40,7 +41,24 @@ function assign(flow, variables, values) {
   }
 }
 
-const frameFor = (flow, variables = {}) => ({ flow: flow.id, step: flow.start, variables, outputs: {}, visited: [] });
+// What a process counts begins at its first value, unless it was given another.
+const begins = flow => Object.fromEntries(flow.variables.filter(d => d.value !== undefined).map(d => [d.key, d.value]));
+const frameFor = (flow, variables = {}) => ({ flow: flow.id, step: flow.start, variables: { ...begins(flow), ...variables }, outputs: {}, visited: [] });
+const change = (run, flow, frame, context, changes = [], reasons) =>
+  applyChanges(changes, declarations(flow), frame.variables, variables => contextFor(run, flow, { variables }, context), reasons);
+// These do their own work first: an answer, an action or another process brings
+// the value that is counted with. Every other step changes its values on arrival.
+const afterwards = new Set(['input', 'action', 'subscenario']);
+// A step is over: what it and the answer changed belongs to its line of the story.
+function enter(frame, id) {
+  frame.step = id;
+  delete frame.changed;
+  delete frame.values;
+}
+const lineOf = ({ changed = [], values }, more) =>
+  ({ ...changed.length + more.length && { changes: [...changed, ...more] }, ...values && { values } });
+// A line may show a value. The story keeps the one of its moment.
+const told = frame => Object.keys(frame.variables).length ? { values: { ...frame.variables } } : {};
 
 function stop(run, code) {
   run.status = 'failed';
@@ -60,21 +78,35 @@ function resume(run, context, answered = false) {
     const step = flow.steps[frame.step];
     const ctx = contextFor(run, flow, frame, context);
     const reasons = [];
-    const trace = result => run.trace.push({ seq: run.trace.length + 1, flow: flow.id, step: step.id, kind: step.kind,
-      ...result !== undefined && { result } });
+    const trace = (result, more = []) => run.trace.push({ seq: run.trace.length + 1, flow: flow.id, step: step.id, kind: step.kind,
+      ...result !== undefined && { result }, ...lineOf(frame, more) });
     const follow = (outcome, result) => {
       if (run.transitions >= maxTransitions) return stop(run, 'RUN_LIMIT');
       if (moved >= maxUninterrupted) return stop(run, 'STEP_LIMIT');
+      const way = step.transitions.find(t => t.outcome === outcome);
+      const own = afterwards.has(step.kind) ? step.changes ?? [] : [];
+      const more = change(run, flow, frame, context, [...own, ...way.changes ?? []], reasons);
+      if (!more) return unknown();
       run.transitions++;
       moved++;
-      trace(result);
-      frame.step = step.transitions.find(t => t.outcome === outcome).to;
+      trace(result, more);
+      enter(frame, way.to);
     };
     const wait = keys => {
       run.status = 'waiting_input';
       run.waiting = { inputs: declarations(flow).filter(d => keys.includes(d.key)), reasons };
     };
     const waitForReasons = () => wait(reasons.map(r => r.input).filter(Boolean));
+    const unknown = () => reasons.some(r => r.input) ? waitForReasons() : stop(run, 'UNKNOWN_VALUE');
+    // Once per visit, however often the run waits here.
+    if (!frame.changed) {
+      const done = change(run, flow, frame, context, afterwards.has(step.kind) ? [] : step.changes, reasons);
+      if (!done) {
+        unknown();
+        break;
+      }
+      Object.assign(frame, { changed: done, ...told(frame) });
+    }
     switch (step.kind) {
       case 'input': {
         const first = !frame.visited.includes(step.id);
@@ -108,8 +140,9 @@ function resume(run, context, answered = false) {
           break;
         }
         assign(flow, frame.variables, step.action.simulate ?? {});
-        run.completed.push(`${run.id}:${step.id}:${run.transitions}`);
+        const done = `${run.id}:${step.id}:${run.transitions}`;
         follow('next');
+        if (run.status === 'running') run.completed.push(done);
         break;
       }
       case 'output': {
@@ -163,8 +196,16 @@ function resume(run, context, answered = false) {
         }
         if (run.transitions >= maxTransitions) stop(run, 'RUN_LIMIT');
         else {
+          const way = call.transitions.find(t => t.outcome === 'next');
+          const more = change(run, parent, caller, context, [...call.changes ?? [], ...way.changes ?? []]);
+          if (!more) {
+            stop(run, 'UNKNOWN_VALUE');
+            break;
+          }
+          // The call already has its line in the story.
+          if (more.length) run.trace.findLast(item => item.flow === parent.id && item.step === call.id).changes = more;
           run.transitions++;
-          caller.step = call.transitions.find(t => t.outcome === 'next').to;
+          enter(caller, way.to);
         }
         break;
       }
@@ -173,7 +214,8 @@ function resume(run, context, answered = false) {
   }
   const frame = run.stack.at(-1);
   run.step = frame.step;
-  run.current = { flow: frame.flow, step: frame.step, name: flows[frame.flow].steps[frame.step].name };
+  run.current = { flow: frame.flow, step: frame.step, name: flows[frame.flow].steps[frame.step].name,
+    ...frame.changed && frame.values && { values: frame.values } };
   run.variables = frame.variables;
   run.seq++;
   return run;
@@ -195,7 +237,7 @@ function startRun(definition, subject, inputs = {}, mode = 'simulation', context
   // A rehearsal may begin where a real run has to wait.
   if (flow.requires !== undefined && !(context.force && mode === 'simulation') &&
       evaluate(flow.requires, contextFor(run, flow, run.stack[0], full), reasons) !== 'true') {
-    return { ...run, step: flow.start, variables, waiting: { inputs: [], reasons } };
+    return { ...run, step: flow.start, variables: run.stack[0].variables, waiting: { inputs: [], reasons } };
   }
   return resume(run, full);
 }
@@ -223,9 +265,15 @@ function advance(previous, event, context) {
       run.seq++;
       return { run };
     }
+    const way = step.transitions.find(t => t.outcome === event.payload), more = change(run, flow, frame, context, way.changes);
+    if (!more) {
+      stop(run, 'UNKNOWN_VALUE');
+      run.seq++;
+      return { run };
+    }
     run.transitions++;
-    run.trace.push({ seq: run.trace.length + 1, flow: flow.id, step: step.id, kind: step.kind, result: event.payload });
-    frame.step = step.transitions.find(t => t.outcome === event.payload).to;
+    run.trace.push({ seq: run.trace.length + 1, flow: flow.id, step: step.id, kind: step.kind, result: event.payload, ...lineOf(frame, more) });
+    enter(frame, way.to);
   }
   resume(run, context, event.type === 'input');
   return { run, ...run.pendingAction && { pendingAction: run.pendingAction } };

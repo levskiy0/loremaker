@@ -65,7 +65,7 @@ test('every process of the demos can be stepped through', async t => {
       seen++;
     }
   }
-  assert.equal(seen, 3);
+  assert.equal(seen, 4);
 });
 
 // Every answer of every process, down to each of its ends.
@@ -77,9 +77,13 @@ test('no answer in the demos leads into a dead end', async t => {
     for (const doc of docs(name).filter(d => d.scenario)) {
       const definition = compileFlow(demo.ref(doc.id), context.catalog), flow = definition.flows[doc.id];
       delete flow.requires;
-      const full = { ...context, definition }, seen = new Set();
+      const full = { ...context, definition }, seen = new Set(), been = new Set();
       const inputs = Object.fromEntries((flow.inputs ?? []).filter(i => i.type === 'boolean').map(i => [i.key, true]));
       const walk = run => {
+        // A fight comes back to the same question. The same question with the same values is settled.
+        const state = JSON.stringify([run.step, run.variables]);
+        if (been.has(state)) return;
+        been.add(state);
         if (run.status !== 'waiting_choice') {
           // A question about real records waits for an answer. Everything else has to finish.
           assert.ok(['completed', 'waiting_input'].includes(run.status), doc.name + ' ' + run.current.name + ' ' + (run.stop ?? run.status));
@@ -96,6 +100,8 @@ test('no answer in the demos leads into a dead end', async t => {
   }
   assert.equal(ends['qst-lighthouse'], 1);
   assert.equal(ends['qst-deep'], 2);
+  // Won or lost, and nothing in between.
+  assert.equal(ends['qst-hound'], 2);
 });
 
 test('the second quest opens only after the first one and at level 3', async t => {

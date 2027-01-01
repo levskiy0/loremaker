@@ -10,7 +10,7 @@
 .lk-kit .la-form>.lk-field:is(:first-child,.lw-todo+*){border-top:0}
 .la-form .lk-field>.lk-label{font-size:13px;font-weight:460}
 .lk-kit .la-form .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number){min-height:30px;font-size:13px}
-.lk-kit .la-form .lk-field :is(.lk-input,.lk-combo,.lk-tags):not(:hover,:focus,:focus-within,[aria-expanded=true]){box-shadow:none;background:none}
+.lk-kit .la-form .lk-field :is(.lk-input,.lk-combo,.lk-tags,.lk-number):not(:hover,:focus,:focus-within,[aria-expanded=true],:has([aria-invalid=true])){box-shadow:none;background:none}
 .la-form>.li-section>[id]{display:grid;gap:8px;min-width:0}.la-form>.li-section>[id][hidden]{display:none}
 .la-form>.li-section>[id]>.lk-button{justify-self:start}
 .la-form>.li-section h3{font-size:15px}.la-form>.li-section [id]>h3{font-size:13px;margin:8px 0 0}

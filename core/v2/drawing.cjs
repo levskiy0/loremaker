@@ -2,6 +2,7 @@
 // side view or an object. Its settings stay in the header. The shapes follow
 // it as a block of JSON, one shape per line, since there can be thousands.
 const units = ['mm', 'cm', 'm', 'km'];
+const sides = ['top', 'front', 'back', 'left', 'right'];
 const views = ['plan', 'section', 'facade', 'wall', 'view'];
 const limits = { shapes: 5000, points: 500, sheets: 60, far: 1e7 };
 const fence = '```lore-drawing\n';
@@ -31,7 +32,8 @@ const shapes = {
   lift: { at: isAt },
   route: { points: line(2) },
   dimension: { from: isAt, to: isAt },
-  text: { at: isAt, text: isText }
+  text: { at: isAt, text: isText },
+  picture: { at: isAt, size: value => Array.isArray(value) && value.length === 2 && value.every(isSize), asset: isAsset }
 };
 // A number of a record that a dimension speaks for.
 const isField = value => isMap(value) && isRef(value.ref) && Array.isArray(value.path) && value.path.length > 0 &&
@@ -52,13 +54,17 @@ function create(fail) {
     for (const name of ['turn', 'up', 'offset']) if (!optional(shape[name], isNumber)) bad('expected a number in ' + name);
     for (const name of ['high', 'width', 'step']) if (!optional(shape[name], isSize)) bad('expected a size in ' + name);
     if (!optional(shape.count, value => Number.isInteger(value) && value >= 1 && value <= 1000)) bad('expected a count from 1 to 1000');
+    // A thing can be a copy of a component, which is a drawing of its own.
+    if (!optional(shape.part, value => shape.type === 'item' && isKey(value))) bad('expected a component');
+    for (const name of ['stretch', 'flip']) if (!optional(shape[name], value => typeof value === 'boolean')) bad('expected yes or no in ' + name);
+    if (!optional(shape.opacity, value => Number.isFinite(value) && value >= 0 && value <= 1)) bad('expected an opacity from 0 to 1');
     if (!optional(shape.link, link => isMap(link) && isRef(link.from) && isRef(link.to) && isKey(link.edge))) bad('expected a relation between two records');
     if (!optional(shape.to, to => shape.type === 'dimension' || isMap(to) && known(to.sheet) && optional(to.at, isAt))) bad('expected another sheet');
     if (!optional(shape.field, isField)) bad('expected a field of a record');
     if (!optional(shape.sheets, list => Array.isArray(list) && list.length === shape.points?.length && list.every(known))) bad('expected a sheet for every step');
   }
   function checkSheet(sheet, seen) {
-    if (!isMap(sheet) || !isKey(sheet.id) || seen.has(sheet.id) || !views.includes(sheet.kind) || !optional(sheet.name, isText)) {
+    if (!isMap(sheet) || !isKey(sheet.id) || seen.has(sheet.id) || !views.includes(sheet.kind) || !optional(sheet.name, isText) || !optional(sheet.side, value => sides.includes(value))) {
       fail('INVALID_DRAWING', 'Expected sheets with a unique ID, a name and a kind');
     }
     seen.add(sheet.id);
@@ -71,7 +77,7 @@ function create(fail) {
   function check(drawing) {
     if (drawing === undefined) return;
     if (!isMap(drawing) || !optional(drawing.of, isRef) || !units.includes(drawing.unit) ||
-        !optional(drawing.category, isKey) || !optional(drawing.relation, isKey) ||
+        !optional(drawing.component, value => typeof value === 'boolean') || !optional(drawing.category, isKey) || !optional(drawing.relation, isKey) ||
         !optional(drawing.grid, grid => isMap(grid) && isSize(grid.step) && optional(grid.snap, value => typeof value === 'boolean'))) {
       fail('INVALID_DRAWING', 'Expected a unit and valid settings');
     }
@@ -103,8 +109,10 @@ function create(fail) {
   return { check, read, write };
 }
 
-// Every picture a drawing lies on.
-const bases = drawing => (Array.isArray(drawing?.sheets) ? drawing.sheets : []).flatMap(sheet => sheet?.base?.asset ? [sheet.base.asset] : []);
+// Every picture a drawing lies on or shows.
+const list = value => Array.isArray(value) ? value : [];
+const bases = drawing => [...list(drawing?.sheets).flatMap(sheet => sheet?.base?.asset ? [sheet.base.asset] : []),
+  ...list(drawing?.shapes).flatMap(shape => shape?.type === 'picture' && shape.asset ? [shape.asset] : [])];
 const isDrawing = header => header?.kind === 'sheet' && isMap(header.drawing);
 
 module.exports = { create, bases, isDrawing, units, limits };

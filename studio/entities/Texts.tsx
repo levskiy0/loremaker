@@ -1,5 +1,6 @@
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowDown,ArrowUp,BookOpen,Ellipsis,Pencil,Plus,Trash2} from 'lucide-react';
+import {NameText} from '../kit/NameText';
 import {Button} from '../kit/Controls';
 import {fold} from '../kit/Group';
 import {Menu} from '../kit/Overlays';
@@ -59,7 +60,7 @@ export function Texts({refId,body,partial,editable,full,save,more}:{
   return <>
     {shown.map(({id,name})=>{
       const at=list.findIndex(item=>item.id===id),opening=fresh===id&&naming===undefined;
-      const heading=naming===id?<NameInput value={name} done={next=>named(id,next)}/>:undefined,action=at>=0&&actions(id,name,at);
+      const heading=naming===id?<h3><NameText label="Article name" className="la-textname" value={name} done={next=>named(id,next??name)}/></h3>:undefined,action=at>=0&&actions(id,name,at);
       if(!id)return <Article key="first" refId={refId} text={body} partial={partial} editable={editable} full={full} start={writing&&!article.trim()} save={save}
         group={{id:'article',title:name,icon:<BookOpen size={15}/>,heading,action}}/>;
       return <Article key={id+(opening?'!':'')} part={id} refId={refId} text={all} label={name} placeholder="Write here…" editable={editable} full={full} start={opening} save={save}
@@ -70,15 +71,4 @@ export function Texts({refId,body,partial,editable,full,save,more}:{
       <Button onClick={()=>{if(shown.length||cut)create();else{fold('article',false);write(true)}}}><Plus size={14}/>Article</Button>
     </div>}
   </>;
-}
-function NameInput({value,done}:{value:string,done:(name:string)=>void}){
-  const input=useRef<HTMLInputElement>(null),over=useRef(false);
-  const finish=(name:string)=>{if(over.current)return;over.current=true;done(name)};
-  useEffect(()=>{input.current?.focus();input.current?.select()},[]);
-  return <input ref={input} className="la-textname" aria-label="Article name" defaultValue={value} maxLength={120} onBlur={event=>finish(event.target.value)}
-    onKeyDown={event=>{
-      if(event.nativeEvent.isComposing)return;
-      if(event.key==='Enter'){event.preventDefault();finish(event.currentTarget.value)}
-      if(event.key==='Escape'){event.preventDefault();event.stopPropagation();finish(value)}
-    }}/>;
 }

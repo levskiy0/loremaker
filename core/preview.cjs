@@ -12,7 +12,7 @@ const assets = new Map(['index.html','style.css','editor.css','vendor/force.min.
 assets.set('/studio/', 'prototype/index.html');
 assets.set('/brand/LORE.png', 'brand/LORE.png');
 assets.set('/sketches/atlas.png', 'sketches/atlas.png');
-const mime = { '.js':'text/javascript', '.html':'text/html', '.css':'text/css', '.png':'image/png' };
+const mime = { '.js':'text/javascript', '.html':'text/html', '.css':'text/css', '.png':'image/png', '.webp':'image/webp' };
 
 async function receive(request, limit = 20000000) {
   const chunks = [];
@@ -76,6 +76,8 @@ async function serve(port, hostname, files, api) {
               .replace('<!-- Home script -->','<script src="build/'+entry+'.js"></script>');
           }
         }
+        // The name of a built file carries its content, so a browser never has to ask again.
+        if (file.startsWith('dist/studio/assets/')) response.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
         response.writeHead(200, { 'Content-Type':mime[path.extname(file)] });
         return response.end(bytes);
       }
@@ -178,7 +180,7 @@ function studioAssets() {
   const build = JSON.parse(readFileSync(manifest, 'utf8'));
   for (const chunk of Object.values(build)) {
     for (const file of [chunk.file, ...chunk.css || [], ...chunk.assets || []]) {
-      if (/^assets\/[a-zA-Z0-9_.-]+\.(?:css|js|png)$/.test(file)) files.set('/studio/' + file, 'dist/studio/' + file);
+      if (/^assets\/[a-zA-Z0-9_.-]+\.(?:css|js|png|webp)$/.test(file)) files.set('/studio/' + file, 'dist/studio/' + file);
     }
   }
   files.set('/studio/', 'dist/studio/index.html');

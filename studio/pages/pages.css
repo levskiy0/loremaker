@@ -1,21 +1,10 @@
 /* Pages of the project in the structure panel. */
-.lb-pages{flex:none;display:flex;flex-direction:column;max-height:42%;min-height:0;padding-bottom:8px;margin-bottom:6px;border-bottom:1px solid var(--lk-divider)}
-.lb-pages ul{list-style:none;margin:0;padding:0 8px;overflow:auto;overscroll-behavior:contain}
-.lb-pages .lb-row{padding-left:12px}
-.lk-kit .lb-pages .lb-name{border-radius:0;font-size:13px}
-.lb-pages .lb-name svg{color:var(--lk-muted)}
-.lb-pages .lb-row[aria-current]{background:#323c66;color:white}
-.lb-pages .lb-row[aria-current] .lb-name svg{color:var(--lk-accent)}
-.lb-pages .lb-row:has(.lb-name:focus-visible){outline:2px solid var(--lk-focus);outline-offset:-2px}
-.lk-kit .lb-pages .lb-name:focus-visible{outline:none}
-.lk-kit .lb-pages .lb-head .lk-button{width:26px;min-height:26px;padding:0}
 
 /* A page heading: over a canvas it floats, in a document it leads the text. */
 .lp-head{display:flex;align-items:center;gap:8px;min-width:0;flex-wrap:wrap}
 .lp-head h1{margin:0;min-width:0;font-size:24px;line-height:1.3;font-weight:620;letter-spacing:-.4px}
-.lk-kit .lp-name{max-width:calc(100% + 6px);padding:2px 6px;margin-left:-6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;text-align:left}
+.lk-kit .lp-name{display:inline-block;vertical-align:top;max-width:calc(100% + 6px);padding:2px 6px;margin-left:-6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:6px;text-align:left}
 .lk-kit button.lp-name:hover{background:var(--lk-hover)}
-.lk-kit input.lp-name{flex:0 1 420px;font-size:24px;line-height:1.3;font-weight:620;letter-spacing:-.4px;outline:none;background:var(--lk-cell)}
 .lp-head>.lk-icon{width:28px;min-height:28px;opacity:0}
 .lp-head:is(:hover,:focus-within)>.lk-icon{opacity:1}
 .lp-icon{display:grid;place-items:center;color:var(--lk-accent)}
@@ -24,11 +13,13 @@
   position:absolute;z-index:2;left:16px;top:76px;max-width:calc(100% - 32px);min-height:40px;padding:3px 5px 3px 12px;gap:4px;
   background:#242730;border:1px solid #383c46;border-radius:11px;box-shadow:0 3px 12px #0003,0 1px 3px #0002;
 }
-.lp-head[data-floating] h1,.lk-kit [data-floating] input.lp-name{font-size:14px;font-weight:580;letter-spacing:-.1px}
+.lp-head[data-floating] h1{font-size:14px;font-weight:580;letter-spacing:-.1px}
 .lp-head[data-floating] .lp-name{margin-left:2px;max-width:min(300px,40cqw)}
-.lp-head[data-floating]>.lk-icon{width:24px;opacity:1}
 .lp-head[data-floating] .lp-tools{margin-left:4px;padding-left:5px;border-left:1px solid #41454f;gap:3px}
-.lp-page{flex:1;min-height:0;overflow:auto;padding:26px max(24px,3cqw) 72px}
+.lk-kit [data-floating] :is(button,[data-typing]).lp-name{height:30px;line-height:30px;padding:0 7px;margin-left:-1px;border-radius:7px}
+.lk-kit [data-floating] button.lp-name{cursor:pointer}
+.lk-kit [data-floating] button.lp-name:hover{background:var(--lk-hover)}
+.lp-page{flex:1;min-height:0;overflow:auto;padding:26px 24px 72px}
 .lp-page>.lp-head{margin-bottom:18px}
 .lp-empty{display:grid;justify-items:center;gap:10px;margin:9vh auto 0;max-width:420px;text-align:center;color:var(--lk-secondary)}
 .lp-empty h2{margin:0;font-size:18px;color:var(--lk-text);font-weight:600}
@@ -39,13 +30,12 @@
 @container main (max-width:460px){
   .lp-head[data-floating]{left:8px;top:66px;max-width:calc(100% - 16px);flex-wrap:nowrap;min-height:46px;padding:3px 4px 3px 11px}
   /* One line: the name gives way, the tools keep their icons. */
-  .lp-head[data-floating]>.lk-icon{display:none}
   .lp-head[data-floating] h1{flex:0 1 auto}
   .lp-head[data-floating] .lp-name{max-width:100%}
   .lp-head[data-floating] .lp-tools{flex:none;flex-wrap:nowrap;gap:0}
   .lp-head[data-floating] .lp-tools .lk-button:has(>svg){min-width:40px;min-height:38px;padding:0;gap:0;justify-content:center;font-size:0}
   .lp-page{padding:16px 14px calc(96px + env(safe-area-inset-bottom))}
-  .lp-head h1,.lk-kit input.lp-name{font-size:20px}
+  .lp-head h1{font-size:20px}
   .lp-head:not([data-floating])>.lk-icon{opacity:1}
 }
 .lp-canvas{position:absolute;inset:0;display:flex}
@@ -84,10 +74,17 @@
 .lo-grid[data-small] small{grid-column:3;line-height:20px;font-variant-numeric:tabular-nums}
 @container main (max-width:460px){.lo-grid[data-small]{gap:8px}.lo-page>section{margin-top:24px}}
 .lo-about .lrt-text[data-full] .tiptap:has(>p.is-editor-empty:only-child){min-height:1.7em}
-.lb-pages .lb-row[data-folder] .lb-name>svg:last-child{color:var(--lk-muted);margin-left:-4px}
 .lo-grid>li:has(.lo-run){position:relative}
 .lo-grid>li:has(.lo-run) .lo-card{padding-bottom:16px}
 .lk-kit .lo-run{position:absolute;right:9px;bottom:9px;min-height:30px;padding:0 10px;background:#ffffff0f;font-size:13px}
 .lk-kit .lo-run:hover{background:var(--lk-primary);color:white}
 .lo-grid>li:has(.lo-run) small{margin-top:9px}
 .lo-page>.ls-empty{flex:none;padding:56px 0 24px;overflow:visible}
+/* A page of a section or a folder: every folder inside it under its own name. */
+.lo-shelf>:is(.lo-grid,section){max-width:1120px}
+.lo-shelf>section,.lp-page>.lo-grid+section{margin-top:28px}
+.lo-none{margin:0;font-size:13px;color:var(--lk-muted)}
+.lo-drawing{align-content:start;gap:7px}
+.lk-kit .lo-drawing .dw-mini{margin:0}
+.lk-kit .lo-under{padding:0 2px;font-size:14px;line-height:20px;font-weight:560;text-align:left;cursor:pointer;color:var(--lk-text);overflow-wrap:anywhere}
+.lo-under:hover{color:var(--lk-accent)}

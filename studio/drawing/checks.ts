@@ -1,4 +1,4 @@
-import {away,boundsOf,footprints,inside,measure,metres,spanOf,touching,type At,type Drawing,type FieldLink,type Shape} from './model';
+import {isSolid,away,boundsOf,footprints,inside,measure,metres,spanOf,touching,type At,type Drawing,type FieldLink,type Shape} from './model';
 
 export type Issue={code:'in-wall'|'overlap'|'closed'|'narrow'|'size',shapes:string[],sheet?:string,where?:string,text:string};
 // What stops the plan from working comes before what only makes it tight.
@@ -32,6 +32,8 @@ export function findIssues({unit,sheets=[],shapes=[]}:Drawing,value?:(field:Fiel
     const items=here.filter(shape=>shape.type==='item').map(place),walls=here.filter(shape=>shape.type==='wall').map(place);
     for(const {shape,box,outlines} of items)for(const wall of walls)
       if(level(shape,wall.shape)&&touching(box,wall.box)&&outlines.some(a=>wall.outlines.some(b=>depth(a,b)>slack))){add('in-wall',[shape,wall.shape],name(shape)+' stands in a wall');break}
+    for(const body of here.filter(isSolid).map(place))for(const {shape,box} of items)
+      if(level(shape,body.shape)&&touching(box,body.box)&&inside(body.outlines[0],shape.at!))add('in-wall',[shape,body.shape],name(shape)+' stands in '+name(body.shape));
     items.sort((a,b)=>a.box.x-b.box.x);
     items.forEach((a,i)=>{
       for(let k=i+1;k<items.length&&items[k].box.x<=a.box.x+a.box.width+narrow;k++){

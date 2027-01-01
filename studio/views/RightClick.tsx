@@ -26,7 +26,8 @@ export function RightClick({items}:{items:()=>MenuItem[]}){
       if(target.closest('dialog,.lk-menu,[role=dialog]'))return;
       const box=target.getBoundingClientRect(),at=event.clientX||event.clientY?{x:event.clientX,y:event.clientY}:{x:box.left+20,y:box.bottom};
       const row=target.closest('.lb-row,.ld-relation,.le-heading,li,tr');
-      const button=row?.querySelector('[data-commands]'),own=button&&commandsOf(button);
+      // A row can also have a plus with a menu. Its own commands come first.
+      const button=row?.querySelector('.lb-acts [data-commands]')??row?.querySelector('[data-commands]'),own=button&&commandsOf(button);
       if(away)return setMenu({at,label:'Link',items:[
         {label:'Open link',run:()=>window.open(link.href,'_blank','noopener')},{label:'Copy link',run:()=>void navigator.clipboard?.writeText(link.href)}]});
       if(own?.length)return setMenu({at,label:button!.getAttribute('aria-label')??'Actions',items:own.flatMap(item=>'items' in item?[]:[{label:item.name,run:item.run}])});

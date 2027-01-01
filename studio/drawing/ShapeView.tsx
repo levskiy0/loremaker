@@ -32,11 +32,12 @@ export const ShapeView=memo(function ShapeView({shape,unit,color,selected,inner,
   const [w,h]=sizeOf(shape,unit);
   return <g {...frame} data-own={own?'':undefined}>{copies(shape).map((at,i)=><g key={i} transform={'translate('+at[0]+' '+at[1]+') rotate('+(shape.turn??0)+')'}>
     {shape.type==='door'?<Door look={look} w={w} h={h}/>:shape.type==='lift'?<Lift look={look} w={w} h={h}/>:
-      look==='round'||look==='plant'?<ellipse className="dw-box" rx={w/2} ry={h/2}/>:<><rect className="dw-box" x={-w/2} y={-h/2} width={w} height={h}/>{look==='shelf'&&<path className="dw-detail" d={'M'+-w/2+' 0H'+w/2}/>}</>}</g>)}</g>;
+      look==='round'||look==='plant'||look==='column'?<ellipse className="dw-box" rx={w/2} ry={h/2}/>:<><rect className="dw-box" x={-w/2} y={-h/2} width={w} height={h}/>{look==='shelf'&&<path className="dw-detail" d={'M'+-w/2+' 0H'+w/2}/>}</>}</g>)}</g>;
 });
 function Door({look,w,h}:{look:string,w:number,h:number}){
-  const gap=<rect className="dw-gap" x={-w/2} y={-h*.55} width={w} height={h*1.1}/>;
-  if(look==='opening')return gap;
+  // The way through is lit on the wall, whatever closes it.
+  const gap=<><rect className="dw-gap" x={-w/2} y={-h*.55} width={w} height={h*1.1}/><rect className="dw-pass" x={-w/2} y={-h*.55} width={w} height={h*1.1}/><path className="dw-jamb" d={'M'+-w/2+' '+-h*.7+'V'+h*.7+'M'+w/2+' '+-h*.7+'V'+h*.7}/></>;
+  if(look==='opening')return <>{gap}<path className="dw-leaf" strokeDasharray="2 4" d={'M'+-w/2+' 0H'+w/2}/></>;
   if(look==='window')return <>{gap}<path className="dw-detail" d={'M'+-w/2+' '+-h/2+'H'+w/2+'M'+-w/2+' 0H'+w/2+'M'+-w/2+' '+h/2+'H'+w/2}/></>;
   if(look==='gate')return <>{gap}<path className="dw-leaf" strokeDasharray="4 3" d={'M'+-w/2+' 0H'+w/2}/></>;
   const leaf=(x:number,r:number)=>'M'+x+' 0V'+-Math.abs(r)+'A'+Math.abs(r)+' '+Math.abs(r)+' 0 0 '+Number(r>0)+' '+(x+r)+' 0';

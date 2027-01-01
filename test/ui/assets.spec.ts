@@ -70,7 +70,7 @@ test('a record without its own picture shows the one of its category',async({exa
   await pictures(page);
   await upload(page,docker);
   await expect(images(page).getByRole('option',{name:'Docker',selected:true})).toBeVisible();
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Data model'}).click();
+  await page.getByRole('treeitem',{name:'Data model'}).click();
   await page.getByRole('region',{name:'Data model'}).getByRole('button',{name:/^Category Services/}).click();
   const editor=page.getByRole('complementary',{name:'Category Services'});
   await editor.getByRole('button',{name:'Picture',exact:true}).click();
@@ -99,7 +99,7 @@ test('a board gives a record a picture of its own and takes it back',async({exam
   await expect(images(page).getByRole('option',{name:'Captain',selected:true})).toBeVisible();
   await images(page).getByRole('option',{name:'Captain'}).click();
   await expect(images(page).getByRole('option',{selected:true})).toHaveCount(0);
-  await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'New page'}).click();
+  await page.getByRole('button',{name:'Add to project'}).click();
   await page.getByRole('menuitem',{name:'Board',exact:true}).click();
   await page.getByRole('button',{name:'Add records'}).first().click();
   const dialog=page.getByRole('dialog',{name:'Add records'});

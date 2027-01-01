@@ -3,6 +3,7 @@ const { z } = require('zod');
 const { isMap, isId } = require('../v2/value.cjs');
 const { readScope, fail } = require('../query/access.cjs');
 const { accepts, validateExpr } = require('./conditions.cjs');
+const { checkChanges, checkStart } = require('./changes.cjs');
 
 const blocks = new Set(['start', 'step', 'input', 'condition', 'choice', 'action', 'subscenario', 'output', 'end']);
 const maxFlows = 64, maxSteps = 1000;
@@ -51,6 +52,7 @@ function compileStep(catalog, doc, issue) {
     if (label !== undefined) item.label = label;
     const when = edge.when ?? legacyGuard(attributes);
     if (when !== undefined) item.when = when;
+    if (edge.changes !== undefined) item.changes = edge.changes;
     return item;
   }).sort((a, b) => a.order - b.order);
   const step = { id: doc.id, name: doc.name, kind, transitions };
@@ -60,6 +62,7 @@ function compileStep(catalog, doc, issue) {
     step.speaker = { project: data.speaker.project, id: data.speaker.id };
   }
   if (data.when !== undefined) step.when = data.when;
+  if (data.changes !== undefined) step.changes = data.changes;
   if (kind === 'input') step.inputs = list(data.inputs);
   if (kind === 'action') step.action = map(data.action);
   if (kind === 'subscenario') Object.assign(step, { call: data.call, inputs: map(data.inputs), outputs: map(data.outputs) });
@@ -73,6 +76,7 @@ function checkFlow(flow, issue) {
   const declared = [...flow.inputs, ...flow.variables];
   const keys = new Set(declared.map(d => d.key));
   if (keys.size !== declared.length || declared.some(d => typeof d.key !== 'string')) issue('DUPLICATE_VARIABLE');
+  for (const decl of flow.variables) checkStart(decl, (code, detail) => issue(code, undefined, detail));
   const outputs = new Set(flow.outputs.map(d => d.key));
   const expression = (expr, step) => {
     for (const found of validateExpr(expr, declared)) issue('INVALID_EXPRESSION', step, found.code);
@@ -80,8 +84,11 @@ function checkFlow(flow, issue) {
   const operandValue = (source, step) => expression({ op: 'eq', left: source, right: source }, step);
   if (flow.requires !== undefined) expression(flow.requires);
   for (const step of Object.values(flow.steps)) {
+    const changed = (code, detail) => issue(code, step.id, detail);
+    checkChanges(step.changes, declared, changed);
     const seen = new Set();
     for (const t of step.transitions) {
+      checkChanges(t.changes, declared, changed);
       if (!Object.hasOwn(flow.steps, t.to)) issue('UNKNOWN_TARGET', step.id, t.to);
       if (seen.has(t.outcome)) issue('DUPLICATE_BRANCH', step.id, t.outcome);
       seen.add(t.outcome);

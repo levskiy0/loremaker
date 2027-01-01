@@ -1,4 +1,4 @@
-import {test,expect,find,openRecords} from '../ui/session';
+import {test,expect,find,openRecords,openRow} from '../ui/session';
 import type {Page} from 'playwright/test';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
@@ -21,7 +21,7 @@ function changed(before:Buffer,after:Buffer){
   }
   return {count,diff:PNG.sync.write(diff)};
 }
-const openPage=(page:Page,name:string)=>page.getByRole('region',{name:'Pages'}).getByRole('button',{name,exact:true}).or(page.getByRole('treeitem',{name,exact:true})).first().click();
+const openPage=openRow;
 const view=(page:Page,name:string)=>page.getByRole('group',{name:'Project view'}).getByRole('button',{name,exact:true}).click();
 const record=(name:string,mode:string)=>async(page:Page)=>{await find(page,name);await view(page,mode)};
 const onPage=(name:string)=>(page:Page)=>openPage(page,name);
@@ -51,7 +51,7 @@ const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
       await page.locator('.dw-sheets').getByText('Section A',{exact:true}).click();
     },'draw-blade':onPage('Keeper’s blade')},
   market:{
-    'data-schema':onPage('Schema'),'data-table':record('orders','Wiki'),'data-changes':onPage('Migrations')},
+    'data-schema':onPage('Schema'),'data-table':record('orders','Wiki'),'data-changes':page=>openPage(page,'Migrations','Boards and plans')},
   northlight:{
     'work-money':onPage('Money'),'work-team':onPage('Team'),'work-kanban':onPage('Work this month'),'work-calendar':onPage('Calendar'),
     'work-process':onPage('Pay a supplier'),'work-records':page=>openRecords(page)},

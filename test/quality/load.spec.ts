@@ -1,4 +1,4 @@
-import {test,expect,studio} from '../ui/session';
+import {test,expect,studio,shown} from '../ui/session';
 import type {Page} from 'playwright/test';
 import {mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -109,8 +109,8 @@ test('a drawing of five thousand shapes opens at once and moves without jerks',a
   for(const doc of docs){const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc))}
   const ui=await studio({host:'browser',root,cacheDir}),{page}=ui;
   try{
-    await page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Overview',exact:true}).click();
-    const open=page.getByRole('region',{name:'Pages'}).getByRole('button',{name:'Plan',exact:true});
+    await page.getByRole('treeitem',{name:'Overview',exact:true}).click();
+    const open=await shown(page,'Plan');
     let started=performance.now();
     await open.click();
     await page.locator('.dw-shape[data-shape=room-99]').waitFor();

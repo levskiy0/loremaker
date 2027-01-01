@@ -19,6 +19,7 @@ export type Predicate =
   {op:'range',field:string,min?:number,max?:number} |
   {op:'tag',value:string} |
   {op:'descendant-of',category:string} |
+  {op:'in-folder',folder:string} |
   {op:'relation',type:string,direction?:'in'|'out',target?:Ref};
 export type Cohort = {id?:string} & ({members:Ref[]}|{filter:Predicate});
 export type GroupView = {groupBy:string,filter?:Predicate,cohort?:Cohort|string,cohorts?:(Cohort|string)[]};
@@ -98,7 +99,7 @@ type Responses = {
   workspaceLabels:Result & {items:Resolved[]},
   workspaceResolve:Result & {resolved:Resolved,next:string|null},workspacePage:Page & {state:Resolved['state']},
   editFields:Page<EditField> & {links?:{target?:string[],rows:Record<string,{target?:Ref,locked?:boolean}>},types:Record<string,Definition>,name:string,target?:string[],start:number}, faces:Page<Face>,
-  folders:Result & {items:{category:string,total:number}[],folders?:Place[],next:null,complete:boolean},
+  folders:Result & {items:{category:string,total:number}[],folders?:Place[],sections?:string[],next:null,complete:boolean},
   manifest:Manifest, definitions:Page, definitionFields:Page<FieldSummary>, page:Page, search:Page<Summary & {excerpt:string}> & {truncated:boolean},
   context:Result & {status:string,evidence:unknown[],truncated:boolean,excluded:boolean},
   get:Result & {item:Summary & {kind:string},header?:Header,file?:string}, section:Omit<Page<string>,'total'>,
@@ -193,6 +194,7 @@ function validate(query:Query,id:string,value:unknown) {
   check(digest(value.revision));
   if(query.type==='locateChild')check(typeof value.parent==='string'&&Number.isFinite(value.order)&&typeof value.cursor==='string');
   else if(query.type==='folders')check(Array.isArray(value.items)&&value.items.every(item=>record(item)&&typeof item.category==='string'&&Number.isInteger(item.total))&&
+    (value.sections===undefined||Array.isArray(value.sections)&&value.sections.every(item=>typeof item==='string'))&&
     (value.folders===undefined||Array.isArray(value.folders)&&value.folders.every(item=>record(item)&&typeof item.id==='string'&&typeof item.name==='string'&&typeof item.kind==='string')));
   else if(query.type==='workspaceResolve')check(resolved(value.resolved,query.ref));
   else if(query.type==='workspaceLabels')check(Array.isArray(value.items)&&value.items.length===query.refs.length&&
@@ -218,9 +220,10 @@ function validate(query:Query,id:string,value:unknown) {
     if (query.type==='editFields') check(record(value.types) && typeof value.name==='string' &&
       Array.isArray(value.items) && value.items.length<=50 && value.items.every(item=>record(item?.field)&&record(item.values)));
     if (query.type==='neighbors'||query.type==='impact'||query.type==='rowLinks'||query.type==='links'||query.type==='around') {
-      check(Array.isArray(value.nodes) && value.nodes.length<=200 && Array.isArray(value.edges) && value.edges.length<=400);
+      const board=query.type==='links'||query.type==='around';
+      check(Array.isArray(value.nodes) && value.nodes.length<=(board?600:200) && Array.isArray(value.edges) && value.edges.length<=(board?3000:400));
     } else {
-      check(Array.isArray(value.items) && value.items.length<=100 && value.items.every(item=>query.type==='section'?
+      check(Array.isArray(value.items) && value.items.length<=(query.type==='faces'?800:100) && value.items.every(item=>query.type==='section'?
         typeof item==='string':record(item) && record(item.ref) && typeof item.ref.id==='string' &&
         typeof item.ref.project==='string' && (item.name===undefined||typeof item.name==='string')));
     }

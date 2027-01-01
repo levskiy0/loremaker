@@ -19,6 +19,12 @@ function project(id, name, body, graph, modules = []) {
     category: (itemId, title, data) => add('category', itemId, title, data),
     type: (itemId, title, attributes, data) => add('type', itemId, title, { attributes, ...data }),
     relation: (itemId, title, data) => add('relation', itemId, title, data),
+    // Where things stand in the panel: [id, name, kind, { of, parent }] and the
+    // documents inside. Call it last, when everything is there.
+    folders: list => {
+      docs[0].folders = list.map(([folderId, name, kind, more]) => ({ id: folderId, name, kind, ...more }));
+      for (const [folderId, , , , held = []] of list) for (const itemId of held) docs.find(doc => doc.id === itemId).folder = folderId;
+    },
     sheet: (itemId, title, order, view, placements = [], links = []) => add('sheet', itemId, title, { order,
       view: { layout: 'manual', ...view },
       placements: placements.map(([target, x, y], i) => ({ id: 'place-' + (i + 1), ref: { project: id, id: target }, x, y })), links }),

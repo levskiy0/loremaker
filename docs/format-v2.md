@@ -263,8 +263,24 @@ attributes:
 
 A folder is only a place in the interface. It never changes a record's fields.
 The manifest lists them in `folders`: each has an `id`, a `name`, a `kind`
-(`pages`, `categories` or `records`), an optional `parent` folder and, for
-`records`, the category in `of`. A document names its folder in `folder`.
+(`drawings`, `pages`, `categories` or `records`), an optional `parent` folder
+and, for `records`, the category in `of`. A document names its folder in
+`folder`. Folders go inside folders of the same kind, to any depth.
+
+The panel shows one tree. Its sections are fixed, their order and the folders
+are yours. `sections` in the manifest keeps the order as a list of keys:
+`section/lore`, `section/drawings`, `section/pages`, `section/model` and
+`category/<id>` for quests and skill trees. A section that is not listed stands
+beside its usual neighbour.
+
+| Section | Folders | What stands in them |
+|---|---|---|
+| Data model | `categories` | Categories, relations, data types and bundles |
+| Drawings | `drawings` | Sheets with a `drawing` |
+| Boards and plans | `pages` | Every other sheet, and plans |
+| Quests, skill trees | `records` | Processes and trees, under the name of their category |
+| Knowledge base | `categories`, `records` | Categories, and the records of one category |
+
 Deleting a folder moves its content one level up.
 
 ## Skill trees and conversations
@@ -277,6 +293,40 @@ A skill may set `progression.size` to `small`, `notable` or `keystone`.
 A scenario step may name who says it in `step.speaker`, a local entity
 reference. Its `description` is the line. The body is a longer text and is
 read when there is no line.
+
+### Values a process counts
+
+`scenario.variables` may begin somewhere and have limits, and a step or an
+answer may change them:
+
+```yaml
+scenario:
+  variables:
+    - {key: life, name: Your life, type: integer, value: 10, min: 0, max: 10}
+    - {key: score, name: Score, type: integer, value: 0}
+```
+
+```yaml
+step:
+  type: step
+  changes:
+    - {key: life, op: subtract, by: {value: 3}}
+relations:
+  - id: to-hit
+    # …
+    label: Strike
+    changes:
+      - {key: score, op: add, by: {input: life}}
+```
+
+- `op` is `set`, `add`, `subtract` or `multiply`. Values that are not numbers
+  only know `set`. `by` is an operand, the same as in a condition.
+- A step changes its values once, when it is reached. `input`, `action` and
+  `subscenario` do it after they bring their value. An answer does it when it
+  is chosen. Changes go in order, each on top of the one before.
+- Numbers are exact: `0.1` and `0.2` make `0.3`. A result past `min` or `max`
+  stays at the limit, and a whole number is rounded.
+- `{Your life}` or `{life}` in a `description` or the body shows the value of that moment.
 
 ## Drawings
 
@@ -328,6 +378,12 @@ Every shape needs a unique `id` and can have `sheet`, `name`, `look`, `color`,
 on every plan. The third number of a point bends the way to the next one: the
 height of the arc over half its length, so 1 is a half circle and 0.2 a soft bow. Y grows downwards, heights grow
 upwards. On a `view` sheet the ground is at zero and up is minus.
+
+A door or a window lies on a wall and takes its length from `width`, its height
+from `high` and its sill from `up`. `look` says what a shape is made of. A
+`solid`, `rock` or `column` fills the space from the floor to the ceiling unless
+`high` says otherwise. `water`, `lava`, `acid`, `swamp` and `oil` lie below the
+floor: `up` is their surface and `high` their depth, half a metre by default.
 
 `link: {from, to, edge}` on a line points at a relation stored in the record
 `from`. A drawing holds up to 5000 shapes with up to 500 points each, and a

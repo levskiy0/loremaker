@@ -9,6 +9,7 @@ import { json, jsonParseLinter } from '@codemirror/lang-json';
 import { oneDark } from '@codemirror/theme-one-dark';
 import { Braces, Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from './Controls';
+import { useBackdrop } from './Overlays';
 import './json.css';
 
 const controlled=Annotation.define<boolean>();
@@ -93,6 +94,8 @@ export function JsonEditor({id,label,value,onChange,error}:Props) {
       }
     };
   },[expanded]);
+  // Its words live in the field below, so nothing is lost.
+  const backdrop=useBackdrop(()=>expand(false),true);
   function formatJson(){
     const view=instance.current!;
     const source=view.state.doc.toString();
@@ -114,7 +117,7 @@ export function JsonEditor({id,label,value,onChange,error}:Props) {
   return <div className="lj-editor" data-invalid={!!error}>
     {toolbar(false)}
     <div ref={inline}/>
-    <dialog className="lk-kit lj-large" ref={dialog} aria-label={label}
+    <dialog className="lk-kit lj-large" ref={dialog} aria-label={label} {...backdrop.props}
       onCancel={e=>{e.preventDefault();e.stopPropagation();expand(false)}}>
       {toolbar(true)}
       <div className="lj-space" ref={large}/>

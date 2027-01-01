@@ -1,5 +1,5 @@
 import {expect,test} from 'vitest';
-import {everything,filtered,flipped,folderOf,question,show,showOnly,shownAs,stateOf,type Branch,type Filter} from '../../studio/views/visibility';
+import {everything,filtered,flipped,folderOf,question,show,showOnly,shownAs,stateOf,withParts,type Branch,type Filter} from '../../studio/views/visibility';
 
 // Places hold a coast with a cape in it, and hills. Ores have no folders.
 const coast=folderOf('coast'),cape=folderOf('cape'),hills=folderOf('hills');
@@ -55,4 +55,18 @@ test('the eye shows a branch that is partly away and hides one that is whole',()
   const several:Branch={own:['places','ores'],below:[],above:[]};
   expect(stateOf(showOnly(['places']),several)).toBeUndefined();
   expect(look(flipped(showOnly(['places']),several))).toBe('all all all all all');
+});
+
+test('steps and skills stay off the graph and go with their owner',()=>{
+  const parts=[{of:'quests',id:'steps'}],as=(filter:Filter,asked=false)=>shownAs(withParts(filter,parts,asked),['steps']);
+  expect(as(everything)).toBe('off');
+  expect(as(everything,true)).toBe('all');
+  // A hidden process hides its steps, whatever the setting says.
+  expect(as({rest:'all',set:{quests:'off'}},true)).toBe('off');
+  expect(as(showOnly(['quests']))).toBe('all');
+  expect(as(showOnly(['people'],true))).toBe('off');
+  expect(as(showOnly(['people'],true),true)).toBe('linked');
+  // A choice of their own is kept.
+  expect(as({rest:'all',set:{steps:'all'}})).toBe('all');
+  expect(shownAs(withParts(everything,parts,false),['people'])).toBe('all');
 });

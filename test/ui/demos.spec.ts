@@ -1,4 +1,4 @@
-import {test,expect,find,openRecords,readSaved} from './session';
+import {test,expect,find,openRecords,readSaved,openRow} from './session';
 import type {Page} from 'playwright/test';
 import {readFile,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -12,9 +12,9 @@ const demos={
   northlight:['Money','Team','Work this month','Calendar','Pay a supplier'],
   ferry:['Data model']
 };
-const pages=(page:Page)=>page.getByRole('region',{name:'Pages'});
+const pages=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
 // Shared pages stand above, processes and skill trees among the records.
-const open=(page:Page,name:string)=>pages(page).getByRole('button',{name,exact:true}).or(page.getByRole('treeitem',{name,exact:true})).first().click();
+const open=openRow;
 const boxOf=async(target:ReturnType<Page['locator']>)=>(await target.boundingBox())!;
 
 for(const [demo,names] of Object.entries(demos))test(demo+' opens page by page without a raw value or a page wider than the window',async({example})=>{
@@ -81,6 +81,7 @@ test('names stay readable: whole words in a phone table, dots instead of a sidew
 test('dates of a plan stand in one column, with or without linked records',async({example})=>{
   const {page}=await example('emberfall');
   await open(page,'Demo in spring');
+  await expect(page.locator('.lt-due').nth(3)).toBeVisible();
   const right=await page.locator('.lt-due').evaluateAll(all=>all.map(node=>Math.round(node.getBoundingClientRect().right)));
   expect(right.length).toBeGreaterThan(3);
   expect(new Set(right).size).toBe(1);

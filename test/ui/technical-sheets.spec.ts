@@ -181,6 +181,30 @@ test('a table with hundreds of columns stays quick to open, find and edit',async
   await expect.poll(async()=>readFile(join(dir,'col-wide-250.md'),'utf8').catch(()=>'being saved: defaultValue')).not.toContain('defaultValue');
 });
 
+for(const place of ['Wiki','Table'] as const)test('what is typed before the values of a row arrive goes into its cell · '+place,async({example},info)=>{
+  test.skip(info.project.name!=='browser','the desktop app has no requests to hold');
+  const {page,root}=await example('ferry'),file=join(root,place==='Wiki'?'categories/cat-column/objects/col-bookings-passenger-id.md':'categories/cat-database/objects/db-bookings.md');
+  const wiki=place==='Wiki',cell=wiki?article(page).getByRole('gridcell',{name:'passenger_id · Default'}):page.getByRole('treegrid',{name:'Entities'}).getByRole('gridcell',{name:'Bookings DB · Host'});
+  let free=()=>{},held=0;
+  const gate=new Promise<void>(done=>{free=done});
+  await page.route('**/api/v2/query',async route=>{
+    // The columns are known, the values of these rows are not yet.
+    if(/"type":"editFields".*"ids":\["/.test(route.request().postData()??'')){held++;await gate}
+    await route.fallback();
+  });
+  if(wiki)await visit(page,'bookings','Wiki');else await openRecords(page);
+  await expect.poll(()=>held).toBeGreaterThan(0);
+  await cell.focus();
+  await page.keyboard.type('423');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.press('Enter');
+  expect(await readFile(file,'utf8')).not.toContain('42');
+  free();
+  await expect.poll(async()=>readFile(file,'utf8').catch(()=>'')).toMatch(/(defaultValue|host): "42"/);
+  await expect(cell).toHaveText('42');
+  await expect(cell).toBeFocused();
+});
+
 test('methods and tables stay usable at 390 pixels',async({example})=>{
   const {page}=await example('ferry');
   await visit(page,'Create booking','Wiki');

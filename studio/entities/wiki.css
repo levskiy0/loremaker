@@ -1,0 +1,22 @@
+/* Pages of the wiki that lead to its records. */
+.wiki-page{width:100%}
+.wiki-page>*{max-width:1000px;margin-inline:auto}
+.wiki-page>section{margin-top:30px}
+/* The icons stand under the title, the light of a row reaches past them. */
+.wiki-page>.wiki-list{margin-inline:max(-8px,calc(50% - 508px))}
+.wiki-page>.lo-about{margin-top:0}
+.wiki-page section section{margin-top:16px}
+.wiki-page [data-level="3"] .lo-title,.wiki-page [data-level="4"] .lo-title{margin-bottom:6px;font-size:13.5px;color:var(--lk-secondary)}
+.wiki-about{margin-block:0 18px;color:var(--lk-secondary);font-size:16px;line-height:1.6}
+.wiki-list{list-style:none;margin:0 -8px;max-width:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,230px),1fr));gap:2px 12px}
+.wiki-list[data-told]{grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr))}
+.lk-kit .wiki-list .lk-button{width:100%;min-height:36px;padding:5px 8px;gap:10px;justify-content:flex-start;align-items:center;text-align:left;font-weight:400}
+.lk-kit .wiki-list[data-told] .lk-button{align-items:flex-start;padding-block:9px;height:100%}
+.wiki-list .li-glyph{flex:none;width:24px;height:24px;border-radius:6px}
+.wiki-list .li-glyph svg{width:14px;height:14px}
+.wiki-list span:last-child{min-width:0}
+.wiki-list strong{display:block;font-weight:520;font-size:14px;line-height:24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wiki-list small{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;color:var(--lk-muted);font-size:13px;line-height:19px}
+.lk-kit .wiki-all{min-height:32px;margin-top:4px;padding-inline:0;color:var(--lk-accent);font-size:13px}
+
+.wiki-page>.lk-crumbs>span:first-child .lk-button{margin-left:-4px}

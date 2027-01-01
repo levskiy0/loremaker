@@ -5,7 +5,7 @@ import {TableViews} from '../views/TableViews';
 import {GraphAppearance} from '../views/ViewEditor';
 import {compactId,projectLabels,targetLabel} from '../Workspace';
 import {Button,Field,Pager,pageSize} from '../kit/Controls';
-import {Breadcrumb} from '../kit/Patterns';
+import {WikiPath} from './WikiPath';
 import {Group,fold} from '../kit/Group';
 import {Confirmation,TooltipButton} from '../kit/Overlays';
 import {useNames,useSchema} from '../schema/controls';
@@ -208,7 +208,7 @@ export function Identity({name,face,category,description,editable,doc,full,save,
       </button>
       {editable?<NameEdit id={refId} value={name} save={save} open={open} buttonRef={editRef}/>:<h2>{name}</h2>}
     </div>
-    {editable?<DescriptionEdit id={refId} value={description??''} save={save}/>:description&&<p className="ld-lead">{description}</p>}
+    {(editable||description)&&<DescriptionEdit key={refId} id={refId} value={description??''} editable={editable} save={save}/>}
     {editable&&picture&&doc&&<Appearance doc={doc}/>}
     <div className="li-actions">
       {!full&&<Button variant="secondary" onClick={()=>showWiki()}><BookOpen size={16}/>Open in Wiki</Button>}
@@ -313,8 +313,7 @@ export function Presentation({refId,full=false,editRef}:{
       <Button variant="icon" aria-label="Close inspector" title="Close inspector" onClick={close}><X size={18}/></Button>
     </Cap>}
     <div className={full?'la-article':'lk-body'} data-wide={layout.kind==='endpoint'||layout.kind==='table'||undefined}>
-      {full&&parent&&<Breadcrumb path={[{id:parent.ref.id,name:parent.name??'Untitled'},{id:refId,name}]}
-        onChange={id=>onSelect(id)}/>}
+      {full&&<WikiPath category={item.category} above={parent?[{id:parent.ref.id,name:parent.name??'Untitled'}]:[]} here={{id:refId,name}}/>}
       <Identity name={name} face={face} category={category} description={typeof doc?.description==='string'?doc.description:undefined} editRef={editRef}
         editable={live} doc={doc} full={full} refId={refId} save={attributes.record} open={focus==='name'?ask:undefined}
         picture={picture} togglePicture={()=>showPicture(!picture)}

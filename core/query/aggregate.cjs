@@ -49,7 +49,7 @@ function aggregate(index, scope, view) {
   if (groupBy === 'cohort' ? !Array.isArray(cohorts) || cohorts.length > 50 : cohorts !== undefined) fail('INVALID_QUERY');
   return readScope(index, scope, context => {
     const { db, grant, graph, revision, project } = context;
-    const scan = projection(context);
+    const scan = projection(index, context);
     const selection = cohort === undefined ? undefined : resolveCohort(index, context, cohort);
     const conditions = [filter ? scan.predicate(filter) : '1'];
     if (selection?.filter) conditions.push(scan.predicate(selection.filter));

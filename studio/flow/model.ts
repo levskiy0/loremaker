@@ -1,13 +1,13 @@
 import type {Ref} from '../host';
 import type {Edge,Entity} from '../entities/Drafts';
-import type {Flow,FlowIssue,FlowStep,Reason,Variable} from '../pages/types';
+import type {ValueChange,Flow,FlowIssue,FlowStep,Reason,Variable} from '../pages/types';
 import {words} from '../planning/changes';
 
 export type Operand={input:string}|{field:{ref:Ref|'subject',path:string}}|{completed:Ref}|{rank:{tree:Ref,node:string}}|{value:unknown,type?:string,unit?:string,anyUnit?:boolean};
 export type Compare={op:'eq'|'gt'|'gte'|'lt'|'lte',left?:Operand,right?:Operand};
 export type Group={op:'all'|'any',of:Expr[]};
 export type Expr=Group|Compare;
-export type StepEdge=Edge & {outcome?:string,label?:string,when?:unknown,order?:number};
+export type StepEdge=Edge & {outcome?:string,label?:string,when?:unknown,changes?:ValueChange[],order?:number};
 export type StepDoc=Entity & {step?:Record<string,unknown>};
 export type FlowDoc=Entity & {scenario?:{inputs?:Variable[],variables?:Variable[],outputs?:Variable[],requires?:unknown}};
 
@@ -41,6 +41,29 @@ export function describe(expr:unknown,names:Names,inner=false):string{
   const shown=has(right,'value')?names.option?.(left,right.value):undefined;
   return tell(left,names)+' '+comparisons.find(item=>item.id===op)?.sign+' '+(shown??tell(right,names));
 }
+
+export const isNumber=(type?:string)=>type==='integer'||type==='decimal'||type==='number';
+export const changeSigns:Record<ValueChange['op'],string>={add:'+',subtract:'−',multiply:'×',set:'='};
+export function shownValue(item:Variable|undefined,value:unknown):string{
+  if(value===undefined)return '…';
+  if(typeof value==='boolean')return value?'Yes':'No';
+  const own=value&&typeof value==='object'?value as {value?:unknown,unit?:string}:{value,unit:item?.unit};
+  const option=item?.options?.find(option=>typeof option!=='string'&&option.key===own.value);
+  return String(typeof option==='object'?option.name??option.key:own.value)+(own.unit?' '+own.unit:'');
+}
+// A line names a value in braces, by the name a person gave it or by its key. Anything else stays as written.
+export function fill(text:string,variables:Variable[],values:Record<string,unknown>={}):string{
+  return text.replace(/\{([^{}]{1,120})\}/g,(whole,name:string)=>{
+    const key=name.trim(),low=key.toLowerCase();
+    const item=variables.find(item=>item.key===key)??variables.find(item=>item.name?.trim().toLowerCase()===low);
+    return item&&values[item.key]!==undefined?shownValue(item,values[item.key]):whole;
+  });
+}
+// All changes of a step in a few words: Your life − 3, Score + 1.
+export const tellChanges=(changes:ValueChange[]|undefined,names:Names)=>(Array.isArray(changes)?changes:[]).map(({key,op,by})=>{
+  const option=by&&typeof by==='object'&&'value' in by?names.option?.({input:key},by.value):undefined;
+  return (names.variable(key)?.name??words(key))+' '+(changeSigns[op]??'?')+' '+(option??tell(by as Operand,names));
+}).join(', ');
 
 export const kindNames:Record<string,string>={start:'Start',step:'Step',input:'Ask for data',condition:'Decision',choice:'Choice',action:'Action',subscenario:'Another process',output:'Result',end:'End'};
 export const outcomeName=(kind:string,outcome:string)=>kind==='condition'?({true:'Yes',false:'No',unknown:'Not known'})[outcome]??outcome:outcome;
@@ -86,6 +109,8 @@ export function explainIssue({code,step,detail}:FlowIssue,flow:Flow):string{
     case 'UNDECLARED_VARIABLE':return '“'+value(detail)+'” is not in the list of values.';
     case 'WRONG_VALUE':return 'The assumed “'+value(detail)+'” does not fit its kind.';
     case 'INVALID_EXPRESSION':return detail==='TYPE_MISMATCH'?'The condition compares two different kinds of values.':detail==='UNDECLARED_INPUT'?'The condition uses a value that was removed.':'Finish the condition.';
+    case 'INVALID_CHANGE':return detail?'Finish how “'+value(detail)+'” changes: the amount has to be of the same kind.':'Finish how the values change.';
+    case 'WRONG_START':return 'The first value of “'+value(detail)+'” does not fit its kind or its limits.';
     case 'RECURSIVE_CALL':return 'This process ends up calling itself.';
     case 'UNKNOWN_FLOW':return 'Choose which process to run here.';
     case 'MISSING_INPUT_MAPPING':return 'Fill in what the other process needs.';
@@ -97,13 +122,16 @@ export function explainIssue({code,step,detail}:FlowIssue,flow:Flow):string{
   }
 }
 export const stops:Record<string,string>={STEP_LIMIT:'It took too many steps without asking anybody. There may be an endless circle.',RUN_LIMIT:'The run became too long and was stopped.',
-  STACK_LIMIT:'Processes call each other too deeply.',NO_CHOICE:'None of the answers is available now.',BLOCKED:'The process it calls may not start yet.',FEATURE_DISABLED:'Processes were turned off.'};
+  STACK_LIMIT:'Processes call each other too deeply.',NO_CHOICE:'None of the answers is available now.',BLOCKED:'The process it calls may not start yet.',UNKNOWN_VALUE:'A change could not be counted, because a value is not known yet or became too large.',FEATURE_DISABLED:'Processes were turned off.'};
 export function explainReason(reason:Reason,names:Names):string{
   const source=has(reason,'input')?{input:reason.input as string}:has(reason,'field')?{field:reason.field}:has(reason,'completed')?{completed:reason.completed}:has(reason,'rank')?{rank:reason.rank}:undefined;
   return source?tell(source as Operand,names)+' is not known':'Something it compares is not known';
 }
 // One line under the name: the part of the step that matters at a glance.
 export function summary(step:FlowStep,flow:Flow,names:Names):string{
+  return [about(step,flow,names),tellChanges(step.changes,names)].filter(Boolean).join(' · ');
+}
+function about(step:FlowStep,flow:Flow,names:Names):string{
   const list=(keys:unknown)=>Array.isArray(keys)?keys.map(key=>names.variable(String(key))?.name??words(String(key))).join(', '):'';
   return step.kind==='condition'?describe(step.when,names):step.kind==='input'?list(step.inputs):step.kind==='action'?words(step.action?.name??''):
     step.kind==='subscenario'?names.record((step.call as Ref|undefined)?.id??'')??'':step.kind==='choice'?plural(step.transitions.length,'answer'):step.kind==='end'?words(String(step.result??'')):
