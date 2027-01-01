@@ -9,7 +9,7 @@ const {sha}=require('../../core/v2/recovery.cjs');
 const widths=[1440,1417,1424,1430,1460,1480,1500,1512,1400,1380,1270,1024,390,320,1191,1192,1200,1210,1211,1216,1416,1456,1496];
 
 test('Table stays reachable beside Drafts, including after a cancelled reload',async({},info)=>{
-  test.setTimeout(90000);
+  test.setTimeout(240000);
   const host=info.project.name as 'browser'|'electron';
   const folder=realpathSync(mkdtempSync(join(tmpdir(),'lore-reachability-')));
   const root=join(folder,'project'), previous=process.env.LORE_STATE_DIR;

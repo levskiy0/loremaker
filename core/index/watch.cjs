@@ -139,7 +139,8 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   // notification must not hold up whoever asks right after it was stored.
   function foreign(key) {
     if (key.endsWith('.md')) return false;
-    return !!fs.lstatSync(path.join(root, key), { throwIfNoEntry: false })?.isFile() &&
+    const info = fs.lstatSync(path.join(root, key), { throwIfNoEntry: false });
+    return (!info || info.isFile()) &&
       !index.db.prepare('SELECT 1 FROM files WHERE path=?').get(key);
   }
   // A late receipt hint may duplicate a save or describe an in-place
