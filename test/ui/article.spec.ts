@@ -138,7 +138,9 @@ test('a record opens with a short description, and longer texts are there only w
   // The plain field carries its own padding, the editor stands inside of one. Words are compared, not frames.
   const words=()=>description(page).evaluate(node=>{const box=node.getBoundingClientRect(),style=getComputedStyle(node),side=(name:string)=>parseFloat(style.getPropertyValue('padding-'+name));
     return {x:box.x+side('left'),y:box.y+side('top'),width:box.width-side('left')-side('right'),height:box.height-side('top')-side('bottom'),font:style.fontSize+' '+style.lineHeight}});
-  const box=await words();
+  // The record may be read once more while it opens.
+  let box=await words();
+  await expect.poll(async()=>(box=await words()).width).toBeGreaterThan(0);
   await description(page).click();
   await page.keyboard.type('A quiet harbour');
   // The caret, the first letters and saving move nothing.

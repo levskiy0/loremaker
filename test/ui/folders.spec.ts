@@ -295,6 +295,7 @@ test('a click opens what a row stands for, and only the arrow unfolds it',async(
     await expect(side(page).locator('[aria-selected=true]')).toHaveCount(1);
     if(inside)expect(await state()).toEqual(before);else expect(await at(key).getAttribute('aria-expanded'),key).toBe(unfolded);
   };
+  const unfolded=async(key:string)=>{if(await at(key).getAttribute('aria-expanded')==='false')await at(key).locator('[data-flip]').click()};
   const title=(name:string)=>()=>expect(main.getByRole('heading',{name,level:1})).toBeVisible();
   const rows=(...names:string[])=>async()=>{for(const name of names)await expect(main.getByRole('gridcell',{name:name+' · Name'})).toBeVisible()};
   await opens('section/drawings',async()=>{
@@ -307,13 +308,13 @@ test('a click opens what a row stands for, and only the arrow unfolds it',async(
   await page.getByRole('treeitem',{name:'Overview'}).click();
   await opens('category/cat-process',title('Quests'));
   await opens('section/drawings',title('Drawings'));
-  if(await at('section/drawings').getAttribute('aria-expanded')==='false')await flip(page,'Drawings');
+  await unfolded('section/drawings');
   await opens('folder/folder-towns',title('Towns and houses'));
   // The knowledge base is a table for as long as a person wants one.
   await opens('section/lore',()=>expect(main.getByRole('region',{name:'Neighborhood'})).toBeVisible());
   await view('Table');
   await rows('Mira Holt')();
-  if(await at('section/lore').getAttribute('aria-expanded')==='false')await flip(page,'Lore');
+  await unfolded('section/lore');
   await opens('category/cat-character',rows('Mira Holt'));
   const first=side(page).locator('[data-key^="folder/"]').and(node(page,'Mainland'));
   await opens((await first.getAttribute('data-key'))!,async()=>{
@@ -331,6 +332,7 @@ test('a click opens what a row stands for, and only the arrow unfolds it',async(
   await expect(main.locator('.lo-card').first()).toBeVisible();
   await view('Table');
   await opens('section/lore',rows('Mira Holt'));
+  await unfolded('section/lore');
   await opens('category/cat-character',rows('Mira Holt'));
   // The arrow unfolds and leaves the page where it is.
   await at('category/cat-character').locator('[data-flip]').click();
