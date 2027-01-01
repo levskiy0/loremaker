@@ -144,8 +144,8 @@ function Directory({choose,exclude}:{choose:(ref:Ref)=>void,exclude?:string}){
     {list.error?<p role="alert">Could not load cohorts. <Button onClick={list.retry}>Retry</Button></p>:
       list.data&&!list.data.items.length&&<p>{list.next?'Continue to the next page.':text?'No matching cohorts.':'No saved cohorts yet.'}</p>}
     {list.data?.items.filter(item=>item.ref.id!==exclude).map(({name,ref})=>
-      <Button key={ref.id} className="ls-expand" aria-label={name||ref.id} aria-description={ref.id} onClick={()=>choose(ref)}>
-        <span>{name||ref.id}<small>{ref.id}</small></span><ChevronRight size={16}/>
+      <Button key={ref.id} className="ls-expand" onClick={()=>choose(ref)}>
+        <span>{name||'Untitled'}</span><ChevronRight size={16}/>
       </Button>)}
     <More {...list} label="cohorts"/>
   </>;

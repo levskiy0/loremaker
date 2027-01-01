@@ -77,7 +77,7 @@ export function PropertyValue({field,value,types,resolvedDefault}:{field:Attribu
     {typeof raw==='string'&&recordId.test(raw)?<Named id={raw}/>:formatValue(raw,field,types)}{raw!==undefined&&field.unit&&<> <small className="lk-unit">{field.unit}</small></>}</span>;
 }
 
-function Named({id}:{id:string}){return <>{useLabels([id])(id)??compactId(id)}</>}
+function Named({id}:{id:string}){return <>{useLabels([id])(id)??'…'}</>}
 function Target({target}:{target:Ref}){
   const {onSelect,openWorkspace}=useWorkspace();
   const local=target.project===useSchema().project;
@@ -85,7 +85,7 @@ function Target({target}:{target:Ref}){
   const linked=useRequest(local?undefined:{type:'workspaceLabels',refs:[target]});
   const label=local?page?.data?.items[0]?.name:linked&&targetLabel(linked.data?.items[0]);
   return <button className="li-ref" onClick={()=>local?onSelect(target.id):openWorkspace(target)}>
-    {label??(page||linked?compactId(target.id):'…')}<ArrowUpRight size={14}/></button>;
+    {label??(page?.data?'Missing record':'…')}<ArrowUpRight size={14}/></button>;
 }
 function Related({title,children,count,incoming,action}:{
   title:string,children:ReactNode,count:number,incoming?:boolean,action?:ReactNode
@@ -126,7 +126,7 @@ function LinkedRelations({doc,save}:{doc:Entity,save?:Save}){
       const result=labels?.data?.items[i];
       const projectLink=target.project===target.id;
       const label=labels?.error?'Unavailable':result?.state==='ready'&&projectLink?titles[i]:targetLabel(result);
-      const detail=[types.get(type)??compactId(type)];
+      const detail=[types.get(type)??'Relation'];
       if(!projectLink||result?.state!=='ready')detail.push(titles[i]);
       if(!projectLink&&result?.state!=='ready')detail.push(compactId(target.id));
       detail.push('Weight '+weight);
@@ -285,7 +285,8 @@ export function Presentation({refId,full=false,editRef}:{
   const parent=useRequest(item?.parent?{type:'page',ids:[item.parent]}:undefined)?.data?.items[0];
   const [tagPage,setTagPage]=useState(0);
   const name=item?.name??'Untitled';
-  const category=face?.categoryName??item?.category??'Entity';
+  // The name comes after the record, and an ID in its place would mean nothing.
+  const category=face?.categoryName??'…';
   const body=section.data?.items.join('');
   const close=()=>onSelect();
   const visit=(target:Summary)=>onSelect(target.ref.id);

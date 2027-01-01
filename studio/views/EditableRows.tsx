@@ -303,7 +303,7 @@ export function EditableRows({folder,title,tabs,kinds=none,parent,view,columns:c
     const name=doc?.name??item.name??'Untitled';
     const open=expanded===id;
     function resolve(c:Binding){
-      if(builtin(c))return {column:c,value:c.key==='name'?name:c.key==='order'?item.order:categories.get(item.category??'')??item.category};
+      if(builtin(c))return {column:c,value:c.key==='name'?name:c.key==='order'?item.order:categories.get(item.category??'')??'…'};
       if(c.type==='relation'){
         const entry=data?.links?.rows[id];
         if(!entry||link!==c.key)return;

@@ -1,7 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Locator,Page} from 'playwright/test';
-import {expect,test,visit,openSchema} from './session';
+import {expect,test,visit,openRecords,openSchema} from './session';
 const {parseDoc}=require('../../core/v2/document.cjs');
 const {files}=require('../../examples/build.cjs');
 const paths=new Map([...files('ferry')].map(([path,text]:[string,string])=>[/^id: (.+)$/m.exec(text)![1],path]));
@@ -121,6 +121,39 @@ test('no screen of the software example shows an internal ID',async({example})=>
     const text=await page.locator('body').innerText();
     expect(text.match(/.*\b(cat|col|tbl|api|svc|rel|edge|stage|inf|pipe)-[a-z0-9]+.*/g),name+' in '+view).toBeNull();
   }
+});
+
+// A slow computer shows the screen before the names of categories and relations arrive.
+test('names that are still on their way never show as internal IDs',async({example},info)=>{
+  test.skip(info.project.name!=='browser','the desktop app has no requests to hold');
+  const {page}=await example('ferry');
+  let late=true;
+  const asked=new Set<string>();
+  await page.route('**/api/v2/query',async route=>{
+    const type=route.request().postData()?.match(/"type":"(faces|definitions)"/)?.[1];
+    if(!type||!late)return route.fallback();
+    asked.add(type);
+    // What a project answers while it is still reading its files.
+    await route.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:'INDEX_PENDING'})});
+  });
+  for(const [name,view] of [['Create booking','Wiki'],['passenger_id','Wiki'],['Release pipeline','Graph'],['bookings','Table']] as const){
+    asked.clear();
+    // Without groups each row of the table names its category in a cell.
+    if(view==='Table'){
+      await openRecords(page);
+      await page.getByRole('button',{name:/^Group: /}).click();
+      await page.getByRole('menuitem',{name:'None'}).click();
+      await expect(page.getByRole('gridcell',{name:/ · Category$/}).first()).toHaveText('…');
+    }
+    else await visit(page,name,view);
+    await page.waitForTimeout(400);
+    const text=await page.locator('body').innerText();
+    expect(text.match(/.*\b(cat|col|tbl|api|svc|rel|edge|stage|inf|pipe)-[a-z0-9]+.*/g),name+' in '+view).toBeNull();
+    expect([...asked],name+' in '+view+' waits for names').toContain('faces');
+  }
+  late=false;
+  await visit(page,'Create booking','Wiki');
+  await expect(article(page).locator('small').first()).toHaveText('API methods');
 });
 
 test('a table with hundreds of columns stays quick to open, find and edit',async({example})=>{

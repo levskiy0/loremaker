@@ -183,7 +183,7 @@ export function ViewEditor({graph,item,placement,face,count,point,onSave,onClose
     <h3>{item.name??'Untitled'}</h3>
     <RadioGroup label="Apply to" segmented options={[{id:'placement',name:'Placement'},
       {id:'view',name:'View rule',disabled:!category}]} value={scope} onChange={setScope}/>
-    <p>{occurrence?'Only this placement in this graph.':'All '+(face?.categoryName??item.category)+' in this graph. Placement overrides take priority.'}</p>
+    <p>{occurrence?'Only this placement in this graph.':'All '+(face?.categoryName??'records of this category')+' in this graph. Placement overrides take priority.'}</p>
     {placementChanged&&ruleChanged&&<p role="status">Saving changes to both the placement and the view rule.</p>}
     <Preview appearance={preview} name={item.name??'Untitled'} face={face&&{...face,shape:shape||face.parentShape||'circle'}} count={count}/>
     <StyleFields style={style} view={view} patch={patch}/>
