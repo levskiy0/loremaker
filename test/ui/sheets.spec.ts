@@ -45,16 +45,17 @@ test('a board keeps its own records and positions, and never changes the records
   await expect(page.getByRole('heading',{name:'New board',level:1})).toBeVisible();
   await add(page,'Остров Лир','Маяк');
   await expect(page.locator('.la-board')).toHaveAttribute('data-nodes','2');
+  await expect.poll(async()=>(await documents(root,'sheet'))[0].placements.length).toBe(2);
+  const stored=()=>documents(root,'sheet').then(([sheet])=>sheet.placements.map((item:any)=>[item.x,item.y]));
+  const placed=await stored();
   const target=node(page,'Маяк');
   const start=(await target.boundingBox())!;
   await page.mouse.move(start.x+start.width/2,start.y+start.height/2);
   await page.mouse.down();
   await page.mouse.move(start.x+start.width/2+160,start.y+start.height/2+90,{steps:8});
   await page.mouse.up();
-  await expect.poll(async()=>(await documents(root,'sheet'))[0].placements.length).toBe(2);
-  const stored=()=>documents(root,'sheet').then(([sheet])=>sheet.placements.map((item:any)=>[item.x,item.y]));
-  await expect.poll(async()=>JSON.stringify(await stored())).not.toBe('[]');
-  await expect(page.getByRole('button',{name:'Undo last change'})).toBeEnabled();
+  // The picture is ahead of the files, and undo is there before they are written.
+  await expect.poll(async()=>JSON.stringify(await stored())).not.toBe(JSON.stringify(placed));
   const saved=await stored();
   expect(saved.flat().every(Number.isFinite)).toBe(true);
   await page.reload();

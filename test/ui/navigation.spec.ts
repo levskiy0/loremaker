@@ -311,6 +311,8 @@ test('blocks of the card keep the same space above and below',async({example})=>
   const {page}=await example('sea-of-glass');
   await visit(page,'Адмирал Роан');
   await expect(page.getByRole('table',{name:'Properties'})).toBeVisible();
+  // What is known of a record stands there only until the rest has come.
+  await expect(page.locator('.la-inspector .lk-body')).toHaveCount(1);
   const gaps=await page.locator('.la-inspector .lk-body').evaluate(body=>[...body.children].filter(block=>block.getBoundingClientRect().height>0).map(block=>{
     const own=block.getBoundingClientRect(),first=block.firstElementChild!.getBoundingClientRect(),last=[...block.children].filter(item=>item.getBoundingClientRect().height).at(-1)!.getBoundingClientRect();
     return {name:block.className,top:Math.round(first.top-own.top),bottom:Math.round(own.bottom-last.bottom)};
