@@ -121,6 +121,8 @@ test('a corrupt warm table retires the shared generation and both workers before
 test('corruption first encountered in the refresh worker blocks stale answers until retry', async t => {
   const f = await fixture(t);
   f.damage('documents');
+  // The same text in a file that was written again has to be taken in once more.
+  f.item('Original');
   const session = await f.open();
   await assert.rejects(session.ready(), { code: 'INDEX_FAILED' });
   await assertBlocked(session);

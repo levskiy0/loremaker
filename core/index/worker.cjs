@@ -509,6 +509,8 @@ async function survey({ root, cacheDir, request, control }) {
     const { db } = index;
     db.exec('BEGIN');
     if (index.generation.revision !== request.base || index.hash('project.md') !== head.manifestHash) return { clean: false, metrics };
+    // An index made by an earlier version is completed by a refresh.
+    if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='index' AND name='child_category'").get()) return { clean: false, metrics };
     const find = db.prepare('SELECT identity,changed,directory,hash FROM files WHERE path=?');
     let seen = 0, clean = true;
     const same = (key, info, directory) => {
