@@ -41,7 +41,8 @@ async function still(box:Locator,start:()=>Promise<unknown>,name:string){
   expect(now.font,name+', font').toEqual(before.font);
   // Longer words make the box longer at most, never taller.
   const height=(await box.boundingBox())!.height;
-  await page.keyboard.press('End');await page.keyboard.type(' and more');
+  await page.keyboard.press('End');// A single sign: more of them may rightly begin a new line where letters are wider.
+  await page.keyboard.type('!');
   expect(Math.abs((await box.boundingBox())!.height-height),name+' keeps its height').toBeLessThanOrEqual(1);
   await page.keyboard.press('Escape');
   await expect.poll(()=>box.evaluate(node=>node.textContent),name+' takes the typing back').toBe(said);

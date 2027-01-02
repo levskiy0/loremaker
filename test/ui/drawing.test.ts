@@ -1,8 +1,9 @@
 import {describe,expect,test} from 'vitest';
-import {legs,labelsOf,dimensionLine,inside,apply,followed,fitted,onWall,bent,top,away,along,area,bendOf,bounds,boundsOf,convert,copies,cut,flatten,footprints,hit,length,mark,measure,mirrored,moved,path,snap,square,stretch,withPoint,withoutPoint,inserted,spanWall,widened,thickened,type Shape,type Sheet} from '../../studio/drawing/model';
+import {legs,labelsOf,dimensionLine,inside,apply,followed,fitted,onWall,bent,top,away,along,area,bendOf,bounds,boundsOf,convert,copies,cut,flatten,footprints,hit,length,mark,measure,mirrored,moved,path,snap,square,stretch,withPoint,withoutPoint,inserted,spanWall,widened,thickened,backwards,marksOf,nextMark,type Corner,type Shape,type Sheet} from '../../studio/drawing/model';
 import {sideView} from '../../studio/drawing/section';
 import {findIssues} from '../../studio/drawing/checks';
 import {inUnit,readExchange,writeExchange} from '../../studio/drawing/exchange';
+import {afloat,layered,natureOf,terrainOf} from '../../studio/drawing/terrain';
 import {withoutRecord} from '../../studio/pages/detach';
 
 const line=(id:string,points:number[][],rest={})=>({id,type:'line',points,...rest}) as Shape;
@@ -665,5 +666,88 @@ describe('solid bodies and liquids from the side',()=>{
     expect(found(box([2,2]))).toEqual(['Box stands in Rock']);
     expect(found(box([8,2]))).toEqual([]);
     expect(found(box([2,2],{up:2}))).toEqual([]);
+  });
+});
+describe('lines that are seen from the side',()=>{
+  const side=(id:string,name?:string)=>({id,name,kind:'section',line:[[0,0],[4,0]]}) as Sheet;
+  const letters=(...names:(string|undefined)[])=>[...marksOf(names.map((name,i)=>side('s'+i,name))).values()].join('');
+  test('every line has a letter of its own, and the one in its name stays',()=>{
+    expect(letters('Section A','Front','Section C')).toBe('ABC');
+    expect(letters('Front','Section A')).toBe('BA');
+    expect(letters('Section A','Facade A')).toBe('AB');
+    // A Russian А looks like a Latin A, so both never stand on one plan.
+    expect(letters('Разрез А','Вход')).toBe('АB');
+    expect(letters(undefined,undefined)).toBe('AB');
+  });
+  test('sheets without a line have no letter',()=>{expect([...marksOf([{id:'p',kind:'plan'},side('s')]).keys()]).toEqual(['s'])});
+  test('letters do not run out',()=>{
+    const all=Array.from({length:26},(_,i)=>String.fromCharCode(65+i));
+    expect(nextMark(all)).toBe('A2');expect(nextMark(['A','C'])).toBe('B');
+  });
+  test('a line walked from its other end shows its other side and keeps its course',()=>{
+    const line:Corner[]=[[0,0,.5],[4,0],[4,3]],back=backwards(line);
+    expect(back).toEqual([[4,3],[4,0,-.5],[0,0]]);
+    expect(backwards(back)).toEqual([[0,0,.5],[4,0],[4,3]]);
+    expect(length(back)).toBeCloseTo(length(line),9);
+    const box=(id:string,y:number)=>({id,type:'item',sheet:'p',at:[2,y],size:[1,1]}) as Shape,plan={id:'p',kind:'plan'} as Sheet,view={id:'f',kind:'facade',line:[[0,0],[4,0]]} as Sheet;
+    const seen=(view:Sheet)=>sideView([box('up',-3),box('down',3)],view,[plan,view]).map(part=>part.shape);
+    expect(seen(view)).toEqual(['up']);
+    expect(seen({...view,line:backwards(view.line!)})).toEqual(['down']);
+  });
+});
+describe('open ground is drawn as a map',()=>{
+  const ground=(id:string,look:string,points:number[][],rest={})=>({id,type:'area',look,points,...rest}) as Shape,plan={id:'m',kind:'plan'} as Sheet;
+  const sea=ground('sea','water',[[0,0],[60,0],[60,40],[0,40]]),isle=ground('isle','land',[[20,10,.3],[30,10,.3],[30,20,.3],[20,20,.3]]),coast=ground('coast','land',[[60,0],[60,40],[45,40,.1],[40,20,.1],[45,0]]);
+  const numbers=(d:string)=>[...d.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map(([,x,y])=>[Number(x),Number(y)]);
+  test('the sea below everything goes on past the sheet',()=>{
+    const terrain=terrainOf(plan,[sea,isle],'km')!;
+    expect(terrain).toEqual({base:'sea',open:true,box:{x:0,y:0,width:60,height:40},size:60});
+    // A lake is not the sea, and neither is a round bay as large as the sheet.
+    expect(terrainOf(plan,[isle,coast],'km')!.base).toBeUndefined();
+    expect(terrainOf(plan,[{...sea,points:sea.points!.map(([x,y])=>[x,y,.2])} as Shape,isle],'km')!.base).toBeUndefined();
+  });
+  test('a building, a side view and a sheet without ground are no maps',()=>{
+    expect(terrainOf(plan,[sea,{id:'r',type:'room',points:sea.points} as Shape],'m')).toBeUndefined();
+    expect(terrainOf({id:'v',kind:'view'},[sea],'m')).toBeUndefined();
+    expect(terrainOf(plan,[{id:'p',type:'place',at:[1,1]} as Shape],'m')).toBeUndefined();
+  });
+  test('a coast is worn near its corners, always the same way, and a straight edge stays straight',()=>{
+    const terrain=terrainOf(plan,[sea,isle],'km')!,d=natureOf(isle,terrain),near=boundsOf(isle,'km');
+    expect(numbers(d).length).toBeGreaterThan(60);
+    for(const [x,y] of numbers(d)){expect(x).toBeGreaterThan(near.x-2);expect(x).toBeLessThan(near.x+near.width+2);expect(y).toBeGreaterThan(near.y-2);expect(y).toBeLessThan(near.y+near.height+2)}
+    expect(natureOf({...isle},terrain)).toBe(d);
+    const pier=ground('pier','rock',[[5,5],[9,5],[9,6],[5,6]]);
+    expect(natureOf(pier,terrain)).toBe(path(pier.points!,true));
+  });
+  test('what reaches the edge goes on behind it, and the rest of it stays where it was drawn',()=>{
+    const all=numbers(natureOf(coast,terrainOf(plan,[sea,coast],'km')!));
+    expect(Math.max(...all.map(([x])=>x))).toBeGreaterThan(300);
+    // Inside the sheet the shore keeps its course.
+    const inner=all.filter(([,y])=>y>3&&y<37);
+    expect(inner.length).toBeGreaterThan(20);
+    for(const [x] of inner){expect(x).toBeGreaterThan(36);expect(x).toBeLessThan(48)}
+  });
+  test('land and water that share the sheet go on past it, an island alone does not',()=>{
+    const north=ground('north','land',[[0,0],[60,0],[60,20,.1],[30,22,-.1],[0,20]]),south=ground('south','water',[[0,20,.1],[30,22,-.1],[60,20],[60,40],[0,40]]);
+    const shared=terrainOf(plan,[north,south],'km')!;
+    expect(shared).toMatchObject({open:true,size:60});expect(shared.base).toBeUndefined();
+    const edge=numbers(natureOf(north,shared));
+    expect(Math.min(...edge.map(([x])=>x))).toBeLessThan(-300);expect(Math.min(...edge.map(([,y])=>y))).toBeLessThan(-300);
+    expect(terrainOf(plan,[isle],'km')!.open).toBeUndefined();
+  });
+  test('a river begins and ends where it was drawn, a road is not worn at all',()=>{
+    const terrain=terrainOf(plan,[sea,isle],'km')!,course=[[21,11,.2],[25,15,.2],[29,19]];
+    const river=numbers(natureOf(line('r',course,{look:'river'}),terrain));
+    expect(river[0]).toEqual([21,11]);expect(river.at(-1)).toEqual([29,19]);expect(river.length).toBeGreaterThan(20);
+    expect(natureOf(line('w',course,{look:'road'}),terrain)).toBe(path(course as Corner[]));
+  });
+  test('ways lie on rivers, rivers on grounds, and equals keep their order',()=>{
+    const list=[line('road',[[0,0],[1,1]],{look:'road'}),{id:'spot',type:'place',at:[0,0]} as Shape,line('river',[[0,0],[1,1]],{look:'river'}),line('ferry',[[0,0],[1,1]],{look:'ferry'}),sea,isle];
+    expect(layered(list).map(shape=>shape.id)).toEqual(['sea','isle','river','ferry','road','spot']);
+  });
+  test('words on open water are its name, words on land are not',()=>{
+    const list=[sea,isle],terrain=terrainOf(plan,list,'km')!,words=(at:number[])=>({id:'t',type:'text',at,text:'Sea'}) as Shape;
+    expect(afloat(words([5,5]),list,terrain)).toBe(true);expect(afloat(words([25,15]),list,terrain)).toBe(false);
+    expect(afloat({id:'p',type:'place',at:[5,5]} as Shape,list,terrain)).toBe(false);
   });
 });

@@ -1992,7 +1992,7 @@ samples:
         - id: road-deep
           type: line
           sheet: map
-          look: border
+          look: ferry
           points:
             - - 13
               - 23

@@ -1,3 +1,8 @@
+/* Only the surface itself reads these. Inherited, every move of the sheet would
+   ask each of its thousands of shapes again. */
+@property --grid{syntax:"<length>";inherits:false;initial-value:24px}
+@property --grid-x{syntax:"<length>";inherits:false;initial-value:0px}
+@property --grid-y{syntax:"<length>";inherits:false;initial-value:0px}
 .lg-diagram{position:absolute;inset:0;overflow:hidden;background:var(--lk-workspace)}
 .lg-surface{
   position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;

@@ -35,7 +35,7 @@ const shapes=(page:Page)=>page.locator('.dw-shape');
 const shape=(page:Page,id:string)=>page.locator('.dw-shape[data-shape="'+id+'"]');
 const chosen=(page:Page)=>page.locator('.dw-shape[data-selected]');
 // Where a point of the sheet is on the screen right now.
-const spot=(page:Page,at:At)=>page.locator('.dw-svg>g').evaluate((node,[x,y])=>{const to=(node as SVGGElement).getScreenCTM()!;return [to.a*x+to.e,to.d*y+to.f] as [number,number]},at);
+const spot=(page:Page,at:At)=>page.locator('.dw-main .dw-svg>g').evaluate((node,[x,y])=>{const to=(node as SVGGElement).getScreenCTM()!;return [to.a*x+to.e,to.d*y+to.f] as [number,number]},at);
 async function tap(page:Page,at:At,options={}){const [x,y]=await spot(page,at);await page.mouse.move(x,y);await page.mouse.click(x,y,options)}
 async function drag(page:Page,from:At,to:At){
   const [a,b]=[await spot(page,from),await spot(page,to)];
@@ -45,7 +45,10 @@ const tool=(page:Page,name:string)=>page.getByRole('toolbar',{name:'Drawing tool
 const kept=async(root:string,id:string)=>(await read<{drawing:{shapes:Record<string,any>[],sheets:Record<string,any>[],relation?:string}}>(root,{kind:'sheet',id})).drawing;
 const undo=(page:Page)=>page.getByRole('button',{name:'Undo last change'}).click();
 const inspector=(page:Page)=>page.locator('.la-inspector');
-const onSheet=(page:Page,name:string)=>page.locator('.dw-sheets').getByText(name,{exact:true}).click();
+const column=(page:Page)=>page.getByRole('complementary',{name:'Parts of the drawing'});
+const sheetRow=(page:Page,name:string)=>column(page).locator('ul:is([aria-label=Floors],[aria-label=Views]) .dw-to').filter({has:page.getByText(name,{exact:true})});
+const onSheet=(page:Page,name:string)=>sheetRow(page,name).click();
+const beside=(page:Page,name:string)=>page.getByRole('region',{name:'Side view '+name});
 
 const world=sheet('world','World',{unit:'m',category:'places',grid:{step:1},sheets:[{id:'map',name:'Map',kind:'plan'}],shapes:[
   {id:'land',type:'area',look:'land',sheet:'map',points:box(0,0,100,60)},{id:'port',type:'place',sheet:'map',at:[20,30],ref:ref('port')},{id:'mine',type:'place',sheet:'map',at:[70,30],ref:ref('mine')}]});
@@ -226,23 +229,34 @@ const house=sheet('house','House',{unit:'m',grid:{step:1},sheets:[{id:'low',name
 test('a section is built from the plan and follows it',async({fixture:{page,root}})=>{
   await seed(root,[...categories,house]);
   await mode(page);
-  await page.getByRole('button',{name:'Add a sheet'}).click();
-  await page.getByRole('menuitem',{name:'Section through the plan'}).click();
-  await drag(page,[-1,4],[11,4]);
-  await expect(page.locator('.dw-sheets [aria-current],.dw-sheets [aria-selected=true]')).toContainText('Section A');
   const part=(id:string)=>page.locator('.dw-part[data-part="'+id+'"]').first();
-  await expect(part('chest')).toHaveAttribute('x','4');
+  await page.getByRole('button',{name:'Add a view'}).click();
+  await page.getByRole('menuitem',{name:'Cut through'}).click();
+  // Two clicks are a whole line, nothing else has to be pressed.
+  await tap(page,[0,4]);await tap(page,[10,4]);
+  // The plan stays, what the line shows opens below it.
+  await expect(sheetRow(page,'Low')).toHaveAttribute('aria-current','page');
+  await expect(beside(page,'Section A')).toBeVisible();
+  await expect(part('chest')).toHaveAttribute('x','3');
   await expect(part('chest')).toHaveAttribute('y','-1');
   await expect(part('loft')).toHaveAttribute('y','-6');
   await expect(page.locator('.dw-level')).toHaveText(['0 m','+3 m'].map(text=>new RegExp(text.replace('+','\\+'))));
-  // What was built leads to where it is drawn.
-  await page.mouse.click(...await spot(page,[4.6,-.5]));
+  // What was built leads to where it is drawn, and follows it.
+  const box=(await beside(page,'Section A').locator('[data-part=chest]').boundingBox())!;
+  await page.mouse.click(box.x+box.width*.8,box.y+box.height/2);
   await expect(shape(page,'chest')).toHaveAttribute('data-selected');
-  await drag(page,[4,4],[7,4]);
+  await expect(part('chest')).toHaveAttribute('data-selected');
+  // The whole plan is in sight above its view.
+  const sight=(await page.locator('.dw-main').boundingBox())!,hall=(await shape(page,'hall').boundingBox())!;
+  expect(hall.y).toBeGreaterThanOrEqual(sight.y);expect(hall.y+hall.height).toBeLessThanOrEqual(sight.y+sight.height);
+  // The line runs over the chest, and the chest that is chosen is moved, not the line.
+  await drag(page,[3.3,4],[6.3,4]);
   await expect.poll(async()=>(await kept(root,'house')).shapes.find(item=>item.id==='chest')!.at).toEqual([7,4]);
-  await page.locator('.dw-view').click();
-  await expect(part('chest')).toHaveAttribute('x','7');
+  await expect(part('chest')).toHaveAttribute('x','6');
   // A part of its own lies on top and stays on this sheet.
+  await page.getByRole('button',{name:'Open it alone'}).click();
+  await expect(beside(page,'Section A')).toHaveCount(0);
+  await expect(sheetRow(page,'Section A')).toHaveAttribute('aria-current','page');
   await tool(page,'Area');
   await drag(page,[2,-5],[8,-4]);
   await page.getByRole('textbox',{name:'Name of the shape'}).waitFor({state:'detached'});
@@ -409,7 +423,7 @@ test('the name of a drawing leads to its settings on the right, where it is chan
   await expect(page.getByRole('treeitem',{name:'Archipelago',exact:true})).toBeVisible();
   await panel.getByRole('textbox',{name:'Sheet name'}).fill('Islands');
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('navigation',{name:'Sheets'}).getByRole('button',{name:'Islands'})).toBeVisible();
+  await expect(sheetRow(page,'Islands')).toBeVisible();
 });
 test('a picture lies below the sheet, and numbered places make its legend',async({fixture:{page,root}})=>{
   const spots=['Gate','Well','Tower'].map((name,i)=>({id:'n'+i,type:'place',look:'number',sheet:'map',at:[20+i*25,20+i*10],name}));
@@ -425,8 +439,7 @@ test('a picture lies below the sheet, and numbered places make its legend',async
   await page.getByLabel('Picture width',{exact:true}).fill('120');await page.keyboard.press('Enter');
   await expect(picture).toHaveAttribute('width','120');
   await expect.poll(async()=>(await kept(root,'plan')).sheets[0].base).toMatchObject({at:[0,0],width:120});
-  await page.getByRole('button',{name:'Everything on this sheet'}).click();
-  const legend=page.getByRole('list',{name:'Shapes'}).getByRole('button');
+  const legend=column(page).getByRole('list',{name:'Places'}).getByRole('button');
   await expect(legend).toHaveText([/^1\s*Gate/,/^2\s*Well/,/^3\s*Tower/]);
   await legend.nth(2).click();
   await expect(shape(page,'n2')).toHaveAttribute('data-selected');
@@ -497,7 +510,7 @@ test('a rock stands up to the ceiling in a section, and lava lies below the floo
   expect(await part('pool')).toEqual([12,0,8,2]);
   // The panel speaks of a depth, not of a height.
   await onSheet(page,'One');
-  await tap(page,[16,5]);
+  await tap(page,[16,3]);
   await page.getByRole('button',{name:'Shape settings'}).click();
   const depth=page.getByRole('spinbutton',{name:'Depth'});
   await expect(depth).toHaveValue('2');
@@ -541,4 +554,141 @@ test('a step back is on the sheet at once, and its file follows',async({fixture:
   expect(took[1]).toBeLessThan(400);
   await expect.poll(async()=>[await spotOf('chest'),await spotOf('bench')]).toEqual([[4,4],[12,6]]);
   expect([await at('chest'),await at('bench')]).toEqual([chest,bench]);
+});
+
+const tower=sheet('tower','Tower',{unit:'m',grid:{step:1},sheets:[{id:'low',name:'Ground',kind:'plan',level:0,height:3},{id:'high',name:'Attic',kind:'plan',level:3,height:3},{id:'deep',name:'Cellar',kind:'plan',level:-3,height:3},
+  {id:'cut',name:'Section A',kind:'section',line:[[-2,4],[12,4]]},{id:'front',name:'Front',kind:'facade',line:[[-2,10],[12,10]]}],shapes:[
+  {id:'hall',type:'room',sheet:'low',points:box(0,0,10,8),name:'Hall'},{id:'shell',type:'wall',sheet:'low',points:[[0,0],[10,0],[10,8],[0,8],[0,0]]},{id:'stairs',type:'lift',sheet:'low',at:[2,2],to:{sheet:'high'}},
+  {id:'store',type:'item',sheet:'low',at:[7,2],size:[2,2],high:1,name:'Northern shelf',ref:ref('port')},{id:'table',type:'item',sheet:'low',at:[7,6],size:[2,1],high:1,name:'Southern table'},
+  {id:'loft',type:'room',sheet:'high',points:box(0,0,10,8),name:'Loft'},{id:'trunk',type:'item',sheet:'high',at:[5,5],size:[1,1],name:'Old trunk'},{id:'well',type:'place',sheet:'deep',at:[5,5],name:'Well'}]});
+const harbour=sheet('harbour','Harbour',{of:ref('port'),unit:'m',grid:{step:1},sheets:[{id:'pier',name:'Pier',kind:'plan'}],shapes:[{id:'boat',type:'place',sheet:'pier',at:[3,3],name:'Boat'}]},2);
+async function openTower(page:Page,root:string){await seed(root,[...categories,place('port','Port'),tower,harbour]);await openRow(page,'Tower');await expect(shape(page,'hall')).toBeVisible()}
+
+test('floors stand in their order beside the drawing and on it, and both lead to them',async({fixture:{page,root}})=>{
+  await openTower(page,root);
+  await expect(column(page).getByRole('list',{name:'Floors'}).getByRole('button')).toHaveText([/^Attic\+3 m$/,/^Ground0 m$/,/^Cellar-3 m$/]);
+  const floor=page.getByRole('navigation',{name:'Floor'}).getByRole('button');
+  await expect(floor).toHaveText([/^Attic/,/^Ground/,/^Cellar/]);
+  await floor.nth(2).click();
+  await expect(shape(page,'well')).toBeVisible();await expect(shapes(page)).toHaveCount(1);
+  await expect(sheetRow(page,'Cellar')).toHaveAttribute('aria-current','page');
+  await onSheet(page,'Attic');
+  await expect(floor.first()).toHaveAttribute('aria-current','page');
+  await expect(shape(page,'trunk')).toBeVisible();
+  // A name is changed where it stands.
+  await sheetRow(page,'Attic').dblclick();
+  await page.getByRole('textbox',{name:'Sheet name'}).fill('Under the roof');await page.keyboard.press('Enter');
+  await expect.poll(async()=>(await kept(root,'tower')).sheets.find(item=>item.id==='high')!.name).toBe('Under the roof');
+  await expect(floor.first()).toContainText('Under the roof');
+});
+test('the list names every shape, finds them on all floors and goes inside',async({fixture:{page,root}})=>{
+  await openTower(page,root);
+  const row=(name:string)=>column(page).locator('ul .dw-to').filter({has:page.getByText(name,{exact:true})});
+  // A row points at its shape on the sheet and says nothing twice.
+  await row('Southern table').hover();await expect(page.locator('.dw-over')).toHaveCount(1);await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await row('Southern table').click();
+  await expect(shape(page,'table')).toHaveAttribute('data-selected');await expect(row('Southern table')).toHaveAttribute('aria-current','true');
+  await row('Hall').click({modifiers:['Shift']});
+  await expect(chosen(page)).toHaveCount(2);
+  // What is chosen on the sheet is found in the list.
+  await tap(page,[5,5.8]);
+  await expect(row('Hall')).toHaveAttribute('aria-current','true');await expect(row('Southern table')).not.toHaveAttribute('aria-current');
+  await column(page).getByRole('searchbox',{name:'Filter shapes'}).fill('trunk');
+  await expect(column(page).getByRole('list',{name:'Things'}).getByRole('button')).toHaveText([/Old trunk.*Attic/]);
+  await row('Old trunk').click();
+  await expect(shape(page,'trunk')).toHaveAttribute('data-selected');await expect(sheetRow(page,'Attic')).toHaveAttribute('aria-current','page');
+  await column(page).getByRole('searchbox',{name:'Filter shapes'}).fill('');
+  await onSheet(page,'Ground');
+  // Stairs lead up, a record with a drawing of its own leads inside.
+  await column(page).getByRole('button',{name:'Go to Attic'}).click();
+  await expect(shape(page,'loft')).toBeVisible();
+  await onSheet(page,'Ground');
+  await column(page).getByRole('button',{name:'Go inside Port'}).click();
+  await expect(shape(page,'boat')).toBeVisible();
+});
+test('the pointer is told what it is over and what a click does',async({fixture:{page,root}})=>{
+  await openTower(page,root);
+  const tip=page.getByRole('tooltip'),over=async(at:At)=>{const [x,y]=await spot(page,at);await page.mouse.move(x-4,y-4);await page.mouse.move(x,y)};
+  await over([7,5.8]);await expect(tip).toHaveText('Southern tableThing');
+  await over([2,1.5]);await expect(tip).toContainText('Double-click: go to Attic');
+  await over([7,1.5]);await expect(tip).toContainText('Double-click: go inside Port');
+  await expect(page.locator('.dw-over')).toHaveCount(1);
+  // The mark at its name is a way in by itself.
+  await expect(shape(page,'store')).not.toHaveAttribute('data-selected');
+  await over([-2,4]);await expect(tip).toHaveText('Section ASide view AClick to see it');
+  await over([-5,-3]);await expect(tip).toHaveCount(0);
+  // While something is drawn nothing else speaks.
+  await tool(page,'Wall');await over([7,5.8]);await expect(tip).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.locator('[data-enter]').click();
+  await expect(shape(page,'boat')).toBeVisible();
+});
+test('a side view opens under its plan, is moved on it, looks the other way and can be hidden',async({fixture:{page,root}})=>{
+  await openTower(page,root);
+  const line=async(id:string)=>(await kept(root,'tower')).sheets.find(item=>item.id===id)!.line;
+  await expect(page.locator('.dw-view circle')).toHaveCount(4);
+  await tap(page,[-2,4]);
+  await expect(beside(page,'Section A')).toBeVisible();await expect(shape(page,'hall')).toBeVisible();
+  const seen=beside(page,'Section A').locator('[data-part]');
+  await expect(seen.and(page.locator('[data-part=store]'))).toHaveCount(1);await expect(seen.and(page.locator('[data-part=table]'))).toHaveCount(0);
+  // The line looks up the sheet. Turned round, it shows what lies below it.
+  await column(page).locator('.dw-row').filter({hasText:'Section A'}).click({button:'right'});
+  await page.getByRole('menuitem',{name:'Look from the other side'}).click();
+  await expect.poll(()=>line('cut')).toEqual([[12,4],[-2,4]]);
+  await expect(seen.and(page.locator('[data-part=table]'))).toHaveCount(1);await expect(seen.and(page.locator('[data-part=store]'))).toHaveCount(0);
+  // Its ends and the whole line are pulled by hand while its view is open.
+  await drag(page,[12,4],[12,6]);
+  await expect.poll(()=>line('cut')).toEqual([[12,6],[-2,4]]);
+  await undo(page);await expect.poll(()=>line('cut')).toEqual([[12,4],[-2,4]]);
+  await drag(page,[11,4],[11,5]);
+  await expect.poll(()=>line('cut')).toEqual([[12,5],[-2,5]]);
+  // Another line takes the same place. Its button puts it away.
+  await column(page).getByRole('button',{name:'Show Front beside the plan'}).click();
+  await expect(beside(page,'Front')).toBeVisible();await expect(beside(page,'Section A')).toHaveCount(0);
+  const border=page.getByRole('separator',{name:'Resize the side view'}),tall=async()=>(await beside(page,'Front').boundingBox())!.height,old=await tall();
+  await border.focus();await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowUp');
+  await expect.poll(tall).toBeGreaterThan(old+30);
+  await page.getByRole('button',{name:'Close the side view'}).click();
+  await expect(beside(page,'Front')).toHaveCount(0);
+  await page.getByRole('button',{name:'What is shown'}).click();
+  await page.getByRole('switch',{name:'Lines of side views'}).click();
+  await expect(page.locator('.dw-view')).toHaveCount(0);
+});
+test('the column is put away and comes back, and never lies over the sheet',async({fixture:{page,root}})=>{
+  await openTower(page,root);
+  const place=async()=>{const [a,b]=[await column(page).boundingBox(),await page.locator('.dw-canvas').first().boundingBox()];return b!.x-(a!.x+a!.width)};
+  expect(await place()).toBeGreaterThanOrEqual(0);
+  await column(page).getByRole('separator').focus();await page.keyboard.press('Shift+ArrowRight');
+  expect(await place()).toBeGreaterThanOrEqual(0);
+  const toggle=page.getByRole('button',{name:'Parts of the drawing'});
+  await toggle.click();await expect(column(page)).toHaveCount(0);
+  // Without it the sheets are still one click away.
+  await page.getByRole('navigation',{name:'Sheets'}).getByRole('button',{name:'Front',exact:true}).click();
+  await expect(page.locator('.dw-part').first()).toBeVisible();
+  await page.reload();await openRow(page,'Tower');await expect(shape(page,'hall')).toBeVisible();await expect(column(page)).toHaveCount(0);
+  await toggle.click();await expect(column(page)).toBeVisible();
+  // On a phone it is a sheet from below, and a line leads straight to its view.
+  await page.setViewportSize({width:390,height:844});
+  await expect(column(page)).toHaveCount(0);
+  await toggle.click();
+  await column(page).getByText('Cellar',{exact:true}).click();
+  await expect(shape(page,'well')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+test('open water fills the sheet, and a map still answers where its shapes were drawn',async({fixture:{page,root}})=>{
+  await seed(root,[...categories,place('port','Port'),sheet('sea','Sea',{unit:'km',grid:{step:1},sheets:[{id:'map',name:'Map',kind:'plan'}],shapes:[{id:'water',type:'area',look:'water',sheet:'map',points:box(0,0,60,40)},
+    {id:'isle',type:'area',look:'land',sheet:'map',name:'Isle',points:[[20,10,.3],[30,10,.3],[30,20,.3],[20,20,.3]]},{id:'wood',type:'area',look:'forest',sheet:'map',points:[[22,12,.2],[27,12,.2],[27,17,.2],[22,17,.2]]},{id:'port',type:'place',sheet:'map',at:[30,15],ref:ref('port')},{id:'name',type:'text',sheet:'map',at:[8,6],text:'Glass Sea'}]})]);
+  await openRow(page,'Sea');
+  const canvas=(await page.locator('.dw-canvas').boundingBox())!,base=(await page.locator('.dw-base').boundingBox())!;
+  expect(base.x).toBeLessThanOrEqual(canvas.x);expect(base.y).toBeLessThanOrEqual(canvas.y);expect(base.x+base.width).toBeGreaterThanOrEqual(canvas.x+canvas.width);expect(base.y+base.height).toBeGreaterThanOrEqual(canvas.y+canvas.height);
+  await expect(page.locator('.dw-texture')).toHaveCount(1);
+  await expect(page.locator('.dw-name[data-look=water]')).toHaveText('Glass Sea');
+  await tap(page,[21,11]);await expect(shape(page,'isle')).toHaveAttribute('data-selected');
+  await tap(page,[5,30]);await expect(shape(page,'water')).toHaveAttribute('data-selected');
+  await page.keyboard.press('Escape');
+  const before=(await kept(root,'sea')).shapes;
+  await drag(page,[30,15],[33,15]);
+  await expect.poll(async()=>(await kept(root,'sea')).shapes.find(item=>item.id==='port')!.at).toEqual([33,15]);
+  // Only the place has moved: how a coast looks is never written down.
+  expect((await kept(root,'sea')).shapes.filter(item=>item.id!=='port')).toEqual(before.filter(item=>item.id!=='port'));
 });

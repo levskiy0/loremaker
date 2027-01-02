@@ -29,7 +29,7 @@ folder: folder-world
 {"id":"ember-river","type":"line","sheet":"map","look":"river","points":[[23,0,-0.2],[23,7,0.25],[17,17,-0.2],[18,23.4]],"name":"Ember river"}
 {"id":"road-coast","type":"line","sheet":"map","look":"road","points":[[13,23,0.12],[24,14,-0.12],[32,10]],"link":{"from":{"project":"project-emberfall","id":"loc-port"},"to":{"project":"project-emberfall","id":"loc-coast"},"edge":"edge-1"}}
 {"id":"road-light","type":"line","sheet":"map","look":"path","points":[[32,10,-0.15],[41,7,0.1],[53,4]],"link":{"from":{"project":"project-emberfall","id":"loc-coast"},"to":{"project":"project-emberfall","id":"loc-lighthouse"},"edge":"edge-3"}}
-{"id":"road-deep","type":"line","sheet":"map","look":"border","points":[[13,23,-0.2],[46,32.5]],"link":{"from":{"project":"project-emberfall","id":"loc-port"},"to":{"project":"project-emberfall","id":"loc-deep"},"edge":"edge-2"}}
+{"id":"road-deep","type":"line","sheet":"map","look":"ferry","points":[[13,23,-0.2],[46,32.5]],"link":{"from":{"project":"project-emberfall","id":"loc-port"},"to":{"project":"project-emberfall","id":"loc-deep"},"edge":"edge-2"}}
 {"id":"port","type":"place","sheet":"map","at":[13,23],"ref":{"project":"project-emberfall","id":"loc-port"}}
 {"id":"coast","type":"place","sheet":"map","at":[32,10],"ref":{"project":"project-emberfall","id":"loc-coast"}}
 {"id":"lighthouse","type":"place","sheet":"map","at":[53,4],"ref":{"project":"project-emberfall","id":"loc-lighthouse"}}

@@ -1,5 +1,5 @@
-import {useState,type ReactNode} from 'react';
-import {Check,CircleAlert,ImagePlus,Link2,Link2Off,Plus,Search,Trash2,Unlink} from 'lucide-react';
+import {useState} from 'react';
+import {Check,CircleAlert,ImagePlus,Link2,Link2Off,Plus,Trash2,Unlink} from 'lucide-react';
 import {Button,ColorPicker,Combobox,Field} from '../kit/Controls';
 import {Words} from '../entities/PlainText';
 import {Dialog} from '../kit/Overlays';
@@ -12,7 +12,7 @@ import {PageIcon,usePageActions} from '../pages/data';
 import {DefinitionPicker,TextField,useSchema} from '../schema/controls';
 import {isLiquid,isSolid,area,closed,convert,isAt,length,measure,metres,spanOf,stretch,tidy,type Drawing,type Patch,type Shape,type Sheet,type Unit} from './model';
 import {inUnit} from './exchange';
-import {kindNames,looks,lookOf,named,tools,unitNames} from './looks';
+import {kindNames,looks,lookOf,tools,unitNames} from './looks';
 import {sizeKey,useNumbers,type Size} from './useDrawing';
 import {troubles,type Issue} from './checks';
 
@@ -132,17 +132,4 @@ function Troubles({title,list,show}:{title:string,list:Issue[],show:(issue:Issue
   const [limit,grow]=useState(20);
   return <><ul className="dw-list" aria-label={title}>{list.slice(0,limit).map((issue,i)=><li key={i}><button type="button" onClick={()=>show(issue)}><span>{issue.text}{issue.where&&<small>{issue.where}</small>}</span></button></li>)}</ul>
     {list.length>limit&&<Button onClick={()=>grow(limit+100)}><Plus size={14}/>Show more</Button>}</>;
-}
-
-export function ListPanel({shapes,nameOf,numbers,selected,pick,close}:{shapes:Shape[],nameOf:(shape:Shape)=>string|undefined,numbers:Map<string,number>,selected:Set<string>,pick:(id:string)=>void,close:()=>void}){
-  const [text,setText]=useState(''),[limit,grow]=useState(200),wanted=text.trim().toLowerCase();
-  const list=shapes.map(shape=>({shape,name:nameOf(shape)??shape.text??(shape.type==='dimension'?'Size':'')})).filter(item=>!wanted||item.name.toLowerCase().includes(wanted)||tools[item.shape.type].name.toLowerCase().includes(wanted))
-    .sort((a,b)=>Number(!a.name)-Number(!b.name)||(numbers.get(a.shape.id)??1e9)-(numbers.get(b.shape.id)??1e9)||a.name.localeCompare(b.name));
-  return <SidePanel label="Everything on this sheet" kind="On this sheet" icon={<PageIcon kind="drawing"/>} close={close}>
-    <label className="lb-find dw-find"><Search size={14}/><input type="search" aria-label="Filter shapes" placeholder="Filter" value={text} onChange={event=>{setText(event.target.value);grow(200)}}/></label>
-    <ul className="dw-list" aria-label="Shapes">{list.slice(0,limit).map(({shape,name}):ReactNode=>{const {icon:Icon,name:kind}=tools[shape.type];
-      return <li key={shape.id}><button type="button" aria-current={selected.has(shape.id)||undefined} onClick={()=>pick(shape.id)}>{numbers.has(shape.id)?<b>{numbers.get(shape.id)}</b>:<Icon size={15}/>}<span>{name||named(shape)}</span>{name&&<small>{kind}</small>}</button></li>})}</ul>
-    {!list.length&&<p role="status">{wanted?'Nothing matches.':'Nothing is drawn here yet.'}</p>}
-    {list.length>limit&&<Button onClick={()=>grow(limit+200)}><Plus size={14}/>Show more</Button>}
-  </SidePanel>;
 }

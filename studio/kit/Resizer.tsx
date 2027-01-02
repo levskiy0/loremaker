@@ -4,6 +4,7 @@ import {useSheet} from './sheet';
 type Panel={name:string,edge:'left'|'right',initial:number,min:number,max:number};
 export const panels={
   side:{name:'structure',edge:'right',initial:264,min:200,max:480},
+  outline:{name:'parts of the drawing',edge:'right',initial:248,min:190,max:420},
   inspector:{name:'inspector',edge:'left',initial:456,min:340,max:860}
 } satisfies Record<string,Panel>;
 const key='lore.width.';

@@ -50,7 +50,9 @@ export function usePanel(frame:RefObject<HTMLElement|null>,close:()=>void,active
     if(!active||hidden||!shell||!main||!box||typeof ResizeObserver==='undefined')return;
     const fit=()=>{
       const free=shell.getBoundingClientRect().right-main.getBoundingClientRect().left;
-      shell.style.setProperty('--panel-room',Math.max(least,free-room)+'px');
+      // A list beside a drawing is not the drawing, so it does not count as room for it.
+      const list=main.querySelector<HTMLElement>('.dw-outline')?.offsetWidth??0;
+      shell.style.setProperty('--panel-room',Math.max(least,free-room-list)+'px');
       shell.style.setProperty('--drawer',box.offsetWidth+'px');
     };
     const size=new ResizeObserver(fit);

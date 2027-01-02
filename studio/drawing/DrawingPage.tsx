@@ -1,6 +1,6 @@
-import {useEffect,useMemo,useRef,useState,type DragEvent} from 'react';
+import {useEffect,useMemo,useRef,useState,useSyncExternalStore,type DragEvent,type MouseEvent,type ReactNode} from 'react';
 import {flushSync} from 'react-dom';
-import {BookOpen,Building2,ChevronLeft,Copy,CornerDownRight,DraftingCompass,Ellipsis,FlipHorizontal2,Layers,Link2,ListTree,Map as MapIcon,Plus,Ruler,Settings2,ShieldCheck,SlidersHorizontal,Spline,Swords,Trash2} from 'lucide-react';
+import {BookOpen,Building2,ChevronLeft,Copy,CornerDownRight,DraftingCompass,Ellipsis,FlipHorizontal2,Layers,Link2,Maximize2,PanelLeft,Map as MapIcon,Plus,Ruler,Settings2,ShieldCheck,SlidersHorizontal,Spline,Swords,Trash2,X} from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import {Button,Combobox} from '../kit/Controls';
 import {PlainText} from '../entities/PlainText';
@@ -19,16 +19,24 @@ import {Shelf} from '../pages/Shelf';
 import {Missing} from '../pages/Board';
 import type {DrawingEntry,Page} from '../pages/types';
 import type {Header,Ref} from '../host';
-import {boundsOf,bounds,closed,convert,fitted,isAt,measure,metres,mirrored,moved,spanOf,stretch,touching,type At,type Box,type Drawing,type Patch,type Shape,type Sheet,type SheetKind,type Unit} from './model';
+import {backwards,boundsOf,bounds,closed,convert,fitted,isAt,marksOf,measure,metres,mirrored,nextMark,moved,spanOf,stretch,touching,type At,type Box,type Drawing,type Patch,type Shape,type Sheet,type SheetKind,type Unit} from './model';
 import {sideView} from './section';
 import {findIssues,type Issue} from './checks';
 import {readExchange,writeExchange} from './exchange';
 import {kindNames,looks,lookOf,named,tools,toolsFor,type Tool} from './looks';
-import {Canvas,type CanvasHandle,type Unfinished,type Hidden} from './Canvas';
-import {CheckPanel,FieldPicker,ListPanel,ShapePanel,SheetPanel} from './panels';
+import {Canvas,type CanvasHandle,type Hidden,type Pointed,type Told,type Unfinished} from './Canvas';
+import {SidePanel} from '../entities/SidePanel';
+import {phone} from '../kit/sheet';
+import {Resizer,useWidth} from '../kit/Resizer';
+import {Floors,levelOf,Outline} from './Outline';
+import {CheckPanel,FieldPicker,ShapePanel,SheetPanel} from './panels';
 import {sizeKey,useDrawing,useRecordNames,type Change} from './useDrawing';
 import './drawing.css';
 
+// The list on the left is a habit of the person, like the width of a panel.
+const narrow=typeof matchMedia==='undefined'?undefined:matchMedia(phone);
+const onPhone=()=>useSyncExternalStore(change=>{narrow?.addEventListener?.('change',change);return ()=>narrow?.removeEventListener?.('change',change)},()=>!!narrow?.matches);
+const recall=(key:string)=>{try{return localStorage.getItem(key)}catch{return null}},remember=(key:string,value:string)=>{try{localStorage.setItem(key,value)}catch{/* Storage can be refused. */}};
 type Doc=Header & {body:string};
 type Edge={id:string,type:string,target:Ref,weight?:number};
 type Start={id:string,name:string,text:string,icon:typeof MapIcon,drawing:Omit<Drawing,'of'>};
@@ -82,8 +90,11 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
   const [tool,setTool]=useState<Tool>('select'),[picked,setPicked]=useState<Set<string>>(new Set()),[bending,bend]=useState(false);
   const [panel,setPanel]=useState<'shape'|'sheet'|'check'|'list'>(),[naming,name]=useState<string>(),[roads,askRoad]=useState<{shape:string,from:Ref,to:Ref}>();
   const [menu,setMenu]=useState<{at:{x:number,y:number},items:MenuItem[]}>(),[hidden,hide]=useState<Hidden>(new Set()),[printing,print]=useState(false),[starting,start]=useState<string>(),[tying,tie]=useState<Shape>();
-  const [removing,remove]=useState<string[]>(),[dropping,dropSheet]=useState(false),[line,setLine]=useState<{kind:SheetKind,replace?:string}>({kind:'section'}),[stamp,setStamp]=useState<Partial<Record<Tool,Partial<Shape>>>>({});
+  const [removing,remove]=useState<string[]>(),[dropping,dropSheet]=useState<string>(),[line,setLine]=useState<{kind:SheetKind,replace?:string}>({kind:'section'}),[stamp,setStamp]=useState<Partial<Record<Tool,Partial<Shape>>>>({});
   useEffect(()=>onDrawn({id,...drawing.of?.project===project&&{of:drawing.of.id}}),[id,drawing.of?.id]);
+  const small=onPhone(),[outlined,outline]=useState(()=>recall('lore.parts')!=='closed'),parted=useWidth('outline'),column=useRef<HTMLElement>(null);
+  const [besides,setBeside]=useState<string>(),besideOf=current.kind==='plan'&&!small?sheets.find(sheet=>sheet.id===besides&&sheet.line):undefined;
+  const marks=useMemo(()=>marksOf(sheets),[sheets]);
   const canvas=useRef<CanvasHandle>(null),upload=useRef<HTMLInputElement>(null);
   const names=useRecordNames(all),grid={step:drawing.grid?.step??1,snap:drawing.grid?.snap!==false};
   const picture=useOriginal(current.base?.asset,!!current.base)?.url;
@@ -98,7 +109,7 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
   const issues=useMemo(()=>panel==='check'?findIssues(drawing,value,shape=>nameOf(shape)??named(shape)):all.some(shape=>shape.field)?findIssues({...drawing,sheets:[]},value):[],[panel,drawing,sizes,nameOf]);
   const trouble=useMemo(()=>new Set(issues.flatMap(issue=>issue.shapes)),[issues]);
   const chosen=shapes.filter(shape=>picked.has(shape.id)),one=chosen.length===1?chosen[0]:undefined;
-  const levels=useMemo(()=>current.line?sheets.filter(sheet=>sheet.kind==='plan').map(sheet=>({name:((sheet.level??0)>0?'+':'')+measure(sheet.level??0,unit),y:-(sheet.level??0)})):[],[current,sheets]);
+  const levels=useMemo(()=>current.line?sheets.filter(sheet=>sheet.kind==='plan').map(sheet=>({name:levelOf(sheet,unit),y:-(sheet.level??0)})):[],[current,sheets]);
   const views=current.kind==='plan'?sheets.filter(sheet=>sheet.line):[];
   const opens=(shape:Shape)=>!!shape.ref&&own.has(shape.ref.id);
 
@@ -108,7 +119,7 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
     const next=new Set(add?[...picked].filter(id=>!ids.includes(id)).concat(ids.filter(id=>!picked.has(id))):ids);
     setPicked(next);bend(false);name(undefined);
     const shape=next.size===1?all.find(item=>next.has(item.id)):undefined,record=shape?.ref?.project===project?shape.ref.id:undefined;
-    if(panel==='check'||panel==='list'||!open)return;
+    if(panel==='check'||!open)return;
     mine.current=record;
     if(record){setPanel(undefined);if(record!==selection)onSelect(record)}
     else{if(selection)onSelect();setPanel(old=>old==='shape'&&shape?old:undefined)}
@@ -135,13 +146,22 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
     begun.current=undefined;
     if(tool==='route'&&draft?.points.length&&sheets.find(item=>item.id===sheet)?.kind==='plan'){begun.current=draft;openSheet(sheet);return}
     openSheet(sheet);setPicked(new Set());setTool('select');if(panel==='shape')setPanel(undefined)}
+  // A view from the side opens below its plan, so both are seen at once.
+  function look(sheet:string,whole=false){
+    if(small||whole){setBeside(undefined);visit(sheet);return}
+    if(current.kind!=='plan'){const plan=sheets.find(item=>item.kind==='plan');if(plan)visit(plan.id)}
+    setBeside(sheet);if(panel==='shape')setPanel(undefined);
+  }
+  useEffect(()=>{const frame=requestAnimationFrame(()=>canvas.current?.fit());return ()=>cancelAnimationFrame(frame)},[besideOf?.id]);
 
   function draw(kind:Exclude<Tool,'select'>,geometry:Partial<Shape>,held:(string|undefined)[]){
     if(kind==='view'){
-      const old=sheets.find(sheet=>sheet.id===line.replace),count=sheets.filter(sheet=>sheet.kind===line.kind).length;
-      const next:Sheet=old?{...old,line:geometry.points}:{id:newId('sheet'),name:kindNames[line.kind]+' '+String.fromCharCode(65+count%26),kind:line.kind,line:geometry.points};
+      const old=sheets.find(sheet=>sheet.id===line.replace),count=nextMark(marks.values());
+      const next:Sheet=old?{...old,line:geometry.points}:{id:newId('sheet'),name:kindNames[line.kind]+' '+count,kind:line.kind,line:geometry.points};
       void save({sheets:old?sheets.map(sheet=>sheet===old?next:sheet):[...sheets,next]});
-      setTool('select');visit(next.id);return;
+      // The view takes a part of the page, so the plan is fitted to what is left.
+      canvas.current?.camera.set({touched:false});
+      setTool('select');look(next.id);return;
     }
     const usual=stamp[kind]??{},shape:Shape={id:newId(kind),type:kind,...!geometry.sheets&&{sheet:current.id},...usual,...geometry};
     if(kind==='item'&&!shape.size)shape.size=[metres(unit==='cm'||unit==='mm'?.1:1,unit),metres(unit==='cm'||unit==='mm'?.1:1,unit)];
@@ -204,9 +224,10 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
     const {left,top}={left:at.x,top:at.y};
     // The choice made just now is what the menu is about.
     requestAnimationFrame(()=>setMenu({at:{x:left,y:top},items:shape?editable?[...closed(shape)?[{label:'Add a place here',run:()=>draw('place',{at:canvas.current!.snapped({clientX:left,clientY:top})},[])}]:[],...flat(latest.current())]:shape.ref?[{label:'Go inside',run:()=>enter(shape)}]:[]:[
-      ...editable?[{label:'Add a place here',run:()=>draw('place',{at:canvas.current!.snapped({clientX:left,clientY:top})},[])},{label:'Settings of the drawing',run:()=>setPanel('sheet')}]:[],{label:'Everything on this sheet',run:()=>setPanel('list')},{label:'Check the plan',run:()=>setPanel('check')}]}));
+      ...editable?[{label:'Add a place here',run:()=>draw('place',{at:canvas.current!.snapped({clientX:left,clientY:top})},[])},{label:'Settings of the drawing',run:()=>setPanel('sheet')}]:[],{label:'Check the plan',run:()=>setPanel('check')}]}));
   }
-  const {main,more}=toolsFor(current.kind,sheets.some(sheet=>sheet.height)||all.some(shape=>shape.type==='room'||shape.type==='wall'));
+  // Only what has walls or heights is worth a look from the side.
+  const built=sheets.some(sheet=>sheet.height)||all.some(shape=>shape.type==='room'||shape.type==='wall'),{main,more}=toolsFor(current.kind,built);
   function choose(next:Tool){setTool(next);if(next!=='select'){setPicked(new Set());name(undefined);if(next!=='view')setLine({kind:'section'})}}
   const keys=useRef<(event:KeyboardEvent)=>void>(undefined);
   keys.current=event=>{
@@ -251,6 +272,24 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
     // The tool begins on the plan, so it waits until that sheet is there.
     requestAnimationFrame(()=>{setLine({kind,replace});setTool('view')});
   }
+  const changed=(sheet:Sheet,patch:Partial<Sheet>)=>void save({sheets:sheets.map(item=>item.id===sheet.id?{...item,...patch}:item)});
+  // What a list row or a line offers on a right click.
+  function sheetMenu(event:MouseEvent,sheet:Sheet){
+    const items:MenuItem[]=[{label:'Open',run:()=>{setBeside(undefined);visit(sheet.id)}},...sheet.line&&!small?[{label:'Show beside the plan',run:()=>look(sheet.id)}]:[],
+      ...editable?[...sheet.line?[{label:'Look from the other side',run:()=>changed(sheet,{line:backwards(sheet.line!)})},{label:'Draw its line again',run:()=>side(sheet.kind,sheet.id)}]:[],
+        ...sheet.kind==='plan'?[{label:'Add a floor with the same walls',run:()=>addFloor(sheet)}]:[],{label:'Settings',run:()=>{setBeside(undefined);visit(sheet.id);if(selection)onSelect();mine.current=undefined;setPanel('sheet')}},
+        ...sheets.length>1?[{label:'Delete',run:()=>dropSheet(sheet.id)}]:[]]:[]];
+    setMenu({at:{x:event.clientX,y:event.clientY},items});
+  }
+  const floorName=(shape:Shape)=>shape.type==='lift'&&shape.to&&!isAt(shape.to)?sheets.find(sheet=>sheet.id===(shape.to as {sheet:string}).sheet)?.name??'the other floor':undefined;
+  const leads=(shape:Shape)=>opens(shape)?'Go inside '+(nameOf(shape)??'it'):floorName(shape)?'Go to '+floorName(shape):undefined;
+  function tell({shape,part,view}:Pointed):Told|undefined{
+    if(view)return {name:view.name??kindNames[view.kind],kind:'Side view '+(marks.get(view.id)??''),act:besideOf?.id===view.id?'Drag it, or double-click to open it alone':'Click to see it'};
+    if(part){const own=all.find(item=>item.id===part.shape);return {name:own&&nameOf(own)||part.name||(own?named(own):tools[part.kind].name),act:'Click to find it on the plan'}}
+    if(!shape||shape.type==='text')return;
+    const own=nameOf(shape),to=leads(shape);
+    return {name:own??named(shape),...own&&{kind:named(shape)},...to&&{act:'Double-click: '+to[0].toLowerCase()+to.slice(1)}};
+  }
   const keep=(text:string,type:string,ending:string)=>{const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([text],{type}));link.download=title.replace(/[^\p{L}\p{N} _-]+/gu,'').trim()+ending;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),2000)};
   function picturing(){
     flushSync(()=>{print(true);setPicked(new Set())});
@@ -266,9 +305,11 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
       if(await save({sheets:merged,put:read.shapes}))notice(read.shapes.length+' shapes read'+(known.size?', '+known.size+' sheets':''));
     }catch(error){notice('Not read. '+(error as Error).message)}
   }
+  const sideCommands:Command[]=[{name:'Cut through',run:()=>side('section')},{name:'From outside',run:()=>side('facade')},{name:'Along a wall',run:()=>side('wall')}];
   const plans=sheets.filter(sheet=>sheet.kind==='plan').length,visitorOwn=visitor&&own.get(visitor.id);
   const bar=chosen.length&&editable?<><>{one&&looks[one.type]&&<Menu label="Look" text={looks[one.type]!.find(([id])=>id===lookOf(one.type,one.look))?.[1]??'Look'} icon={<Layers size={14}/>} commands={looks[one.type]!.map(([look,name])=>({name,run:()=>set({look})}))}/>}
       {one?.ref&&<Button title={opens(one)?'Open its drawing':'Create its drawing'} onClick={()=>enter(one)}><CornerDownRight size={15}/>{opens(one)?'Go inside':'Draw inside'}</Button>}
+      {one&&floorName(one)&&<Button onClick={()=>enter(one)}><CornerDownRight size={15}/>{leads(one)}</Button>}
       {one?.points&&<Button variant="icon" aria-label="Bend" title="Bend: drag the middle of a side into an arc" aria-pressed={bending} onClick={()=>bend(!bending)}><Spline size={15}/></Button>}
       {one?.type==='dimension'&&one.field&&trouble.has(one.id)&&value(one.field)!==undefined&&<Button onClick={()=>{const next=stretch(all,one,value(one.field!)!,current.kind==='view');if(next.length)void save({put:next})}}><Ruler size={14}/>Fit to {value(one.field)} {unit}</Button>}
       {one?.type==='dimension'&&!one.field&&<Button onClick={()=>tie(one)}><Link2 size={14}/>Link a property</Button>}
@@ -280,10 +321,20 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
   const receive=editable?{onDragOver:(event:DragEvent)=>{if(event.dataTransfer.types.includes(dragType)){event.preventDefault();event.dataTransfer.dropEffect='copy'}},
     onDrop:(event:DragEvent)=>{const record=event.dataTransfer.getData(dragType);if(record){event.preventDefault();put(record,canvas.current!.snapped(event))}}}:{};
   const settings=()=>{if(selection)onSelect();mine.current=undefined;setPanel(panel==='sheet'?undefined:'sheet')};
+  const nearby=besideOf?sideView(fitted(all,unit),besideOf,sheets,unit):[],floorsHere=sheets.filter(sheet=>sheet.kind==='plan').map(sheet=>({name:levelOf(sheet,unit),y:-(sheet.level??0)}));
+  const contents=<Outline key={id} sheets={sheets} shapes={shapes} all={all} current={current} beside={besideOf?.id} unit={unit} marks={marks} editable={editable} selected={picked} numbers={numbers} nameOf={nameOf} leads={leads}
+    open={sheet=>{if(sheets.find(item=>item.id===sheet)?.kind!=='plan')setBeside(undefined);visit(sheet)}} aside={small?undefined:sheet=>{if(besideOf?.id===sheet)setBeside(undefined);else look(sheet)}}
+    pick={(shape,add)=>{if(shape.sheet&&shape.sheet!==current.id)seek(shape);else{pick([shape.id],add,!small);canvas.current?.reveal([shape.id])}}} enter={enter} point={at=>canvas.current?.point(at)}
+    rename={(sheet,name)=>changed(sheet,{name})} menu={(event,{sheet,shape})=>{if(sheet)sheetMenu(event,sheet);else if(shape)openMenu(shape,{x:event.clientX,y:event.clientY})}}
+    addFloor={editable&&<Menu label="Add a floor" icon={<Plus size={14}/>} commands={[{name:plans?'Floor':'Plan',run:()=>addFloor()},...current.kind==='plan'?[{name:'Floor with the same walls',run:()=>addFloor(current)}]:[]]}/>}
+    addView={editable&&(built||!plans)&&<Menu label="Add a view" icon={<Plus size={14}/>} commands={[...plans?sideCommands:[],{name:'Blank sheet',run:addView},...plans?[]:[{name:'Plan',run:()=>addFloor()}]]}/>}/>;
   return <div className="lp-canvas dw-page" {...receive}>
+    {outlined&&!small&&<aside className="dw-outline lk-kit" aria-label="Parts of the drawing" ref={column} style={parted.style}>{contents}<Resizer target={column} {...parted}/></aside>}
+    <div className="dw-stage"><div className="dw-main">
     <Canvas key={current.id} name={title+', '+(current.name??kindNames[current.kind])} scene={project+'/'+id+'/'+current.id} handle={canvas} begun={begun.current} sheet={current} shapes={shapes} parts={parts} levels={levels} views={views} unit={unit} grid={grid} hidden={hidden} picture={picture}
       tool={tool} bending={bending} editable={editable} all={printing} selected={picked} trouble={trouble} nameOf={nameOf} colorOf={colorOf} opens={opens} numbers={numbers}
-      onPick={pick} onOpen={enter} onMenu={openMenu} onView={visit} onDraw={draw} onChange={next=>void save({put:next})}
+      marks={marks} active={besideOf?.id} two={line.kind!=='wall'} tell={tell} onLine={(id,points)=>{const sheet=sheets.find(item=>item.id===id);if(sheet)changed(sheet,{line:points})}}
+      onPick={pick} onOpen={enter} onMenu={openMenu} onView={look} onDraw={draw} onChange={next=>void save({put:next})}
       onPart={part=>{const shape=all.find(shape=>shape.id===part.shape);if(!shape)return;visit(part.sheet);setPicked(new Set([shape.id]));requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.current?.reveal([shape.id])))}}
       bar={calling?<Naming key={calling.id} shape={calling} value={nameOf(calling)} category={drawing.category} close={()=>name(undefined)}
         rename={text=>{name(undefined);void save({put:[calling.type==='text'?{...calling,text}:{...calling,name:text}]})}}
@@ -298,15 +349,15 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
         <i/>
         {!!more.length&&<Menu label="More tools" icon={<Plus size={18}/>} commands={more.map(id=>{const {name,icon:Icon,key}=tools[id];return {name,icon:<Icon size={15}/>,hint:key?.toUpperCase(),run:()=>choose(id)}})}/>}
       </div>}
-      {tool!=='select'&&<div className="dw-hint" role="status">{tool==='view'?<><b>{kindNames[line.kind]}</b>{tools.view.hint}</>:<><b>{tools[tool].name}</b>{tools[tool].hint}</>}<Button onClick={()=>choose('select')}>Done</Button></div>}
+      {tool!=='select'&&<div className="dw-hint" role="status">{tool==='view'?<><b>{kindNames[line.kind]}</b>{line.kind==='wall'?'Click along the wall. Enter finishes':'Click two points. You see what lies to the left of the line'}</>:<><b>{tools[tool].name}</b>{tools[tool].hint}</>}<Button onClick={()=>choose('select')}>Done</Button></div>}
       {!all.length&&!parts.length&&tool==='select'&&!current.base&&!printing&&<div className="lp-note"><h2>An empty sheet</h2><p>{editable?'Choose a tool on the left, or drag records here from the structure.':'Nothing is drawn here yet.'}</p></div>}
     </Canvas>
     <PageHead id={id} name={title} mode="drawing" floating onName={settings} before={path.length>1&&<nav className="dw-path" aria-label="Where it lies">{path.slice(0,-1).map(entry=><span key={entry.ref.id}><Button aria-label={entry.name??'Drawing'} onClick={()=>openPage({kind:'drawing',id:entry.ref.id,focus:path[path.indexOf(entry)+1]?.of?.id})}><ChevronLeft size={16}/><span>{entry.name??'Drawing'}</span></Button><i>/</i></span>)}</nav>}>
-      <Button variant="icon" aria-label="Everything on this sheet" title="Everything on this sheet" aria-pressed={panel==='list'} onClick={()=>{if(selection)onSelect();mine.current=undefined;setPanel(panel==='list'?undefined:'list')}}><ListTree size={15}/></Button>
+      <Button variant="icon" aria-label="Parts of the drawing" title="Floors, views and shapes" aria-pressed={small?panel==='list':outlined} onClick={()=>{if(!small){outline(!outlined);remember('lore.parts',outlined?'closed':'open');return}if(selection)onSelect();mine.current=undefined;setPanel(panel==='list'?undefined:'list')}}><PanelLeft size={15}/></Button>
       <Button variant="icon" aria-label="Check the plan" title="Check the plan" aria-pressed={panel==='check'} onClick={()=>{if(selection)onSelect();mine.current=undefined;setPanel(panel==='check'?undefined:'check')}}><ShieldCheck size={15}/></Button>
       <Popover.Root><Popover.Trigger asChild><Button variant="icon" aria-label="What is shown" title="What is shown"><SlidersHorizontal size={15}/></Button></Popover.Trigger>
         <Popover.Portal><Popover.Content sideOffset={8} collisionPadding={8} className="lk-kit lk-menu la-fly la-look"><strong>Show</strong>
-          {([['names','Names'],['sizes','Sizes'],['things','Things and stairs'],['picture','Picture below'],['grid','Grid']] as const).map(([key,label])=><Switch key={key} label={label} checked={!hidden.has(key)} onChange={on=>hide(old=>{const next=new Set(old);if(on)next.delete(key);else next.add(key);return next})}/>)}</Popover.Content></Popover.Portal></Popover.Root>
+          {([['names','Names'],['sizes','Sizes'],['things','Things and stairs'],['views','Lines of side views'],['picture','Picture below'],['grid','Grid']] as const).map(([key,label])=><Switch key={key} label={label} checked={!hidden.has(key)} onChange={on=>hide(old=>{const next=new Set(old);if(on)next.delete(key);else next.add(key);return next})}/>)}</Popover.Content></Popover.Portal></Popover.Root>
       <Button variant="icon" aria-label="Settings of the drawing" title="Settings of the drawing" aria-pressed={panel==='sheet'} onClick={settings}><Settings2 size={15}/></Button>
       <Menu label="More for the drawing" icon={<Ellipsis size={15}/>} commands={[...drawing.of?[{name:'Open the article',icon:<BookOpen size={15}/>,run:()=>onSelect(drawing.of!.id,'Wiki')}]:[],
         {name:'Save this sheet as a picture',run:picturing},{name:'Export for a game',run:()=>keep(writeExchange({...drawing,shapes:all.map(shape=>{const text=nameOf(shape);return text?{...shape,name:text}:shape})},title),'application/json','.json')},
@@ -314,25 +365,47 @@ function Editor({id,path,items,focus,first,bare}:{id:string,path:DrawingEntry[],
     </PageHead>
     <input ref={upload} type="file" accept=".json,application/json" hidden aria-label="Drawing file" onChange={event=>{void load(event.target.files?.[0]);event.target.value=''}}/>
     <div className="dw-sheets"><TabLine snug label="Sheets" active={current.id} onOpen={visit} tabs={sheets.map(sheet=>({id:sheet.id,name:sheet.name??kindNames[sheet.kind],label:sheet.name??kindNames[sheet.kind]}))}/>
-      {editable&&<Menu label="Add a sheet" icon={<Plus size={15}/>} commands={[...plans?[{name:'Section through the plan',run:()=>side('section')},{name:'Facade',run:()=>side('facade')},{name:'Along a wall',run:()=>side('wall')}]:[],
-        {name:plans?'Floor':'Plan',run:()=>addFloor()},...current.kind==='plan'?[{name:'Floor with the same walls',run:()=>addFloor(current)}]:[],{name:'Blank view',run:addView}]}/>}</div>
+      {editable&&<Menu label="Add a sheet" icon={<Plus size={15}/>} commands={[...plans?sideCommands:[],
+        {name:plans?'Floor':'Plan',run:()=>addFloor()},...current.kind==='plan'?[{name:'Floor with the same walls',run:()=>addFloor(current)}]:[],{name:'Blank sheet',run:addView}]}/>}</div>
+    {current.kind==='plan'&&!small&&<Floors sheets={sheets} current={current.id} unit={unit} open={visit}/>}
     {visitor&&tool==='select'&&<div className="dw-hint" role="status"><b>{visitor.name??'Untitled'}</b>{bare&&!stray?'has no drawing of its own.':'is not on this drawing.'}
       {visitorOwn&&<Button onClick={()=>openPage({kind:'drawing',id:visitorOwn})}>Open its drawing</Button>}
       {editable&&!visitorOwn&&<Button onClick={()=>start(visitor.id)}>Draw it</Button>}{editable&&stray&&<Button onClick={()=>put(visitor.id)}>Put it here</Button>}</div>}
+    </div>{besideOf&&<Beside key={besideOf.id} name={besideOf.name??kindNames[besideOf.kind]} mark={marks.get(besideOf.id)??''} whole={()=>look(besideOf.id,true)} close={()=>setBeside(undefined)}>
+      <Canvas name={title+', '+(besideOf.name??kindNames[besideOf.kind])} scene={project+'/'+id+'/'+besideOf.id+'/beside'} handle={null} beside sheet={besideOf} shapes={all.filter(shape=>shape.sheet===besideOf.id)} parts={nearby} levels={floorsHere} views={[]} unit={unit} grid={grid} hidden={hidden}
+        tool="select" bending={false} editable={false} all={false} selected={picked} trouble={noTrouble} nameOf={nameOf} colorOf={colorOf} opens={nothing} numbers={noNumbers} marks={marks} tell={tell}
+        onPick={()=>pick([])} onOpen={()=>{}} onMenu={()=>{}} onView={()=>{}} onDraw={()=>{}} onChange={()=>{}} onPart={part=>seek(all.find(shape=>shape.id===part.shape))}/></Beside>}</div>
     {panel==='shape'&&one&&<ShapePanel key={one.id} shape={one} drawing={drawing} sizes={sizes} name={nameOf(one)} editable={editable} save={patch=>void save(patch)} remove={()=>erase()} openRecord={()=>{setPanel(undefined);mine.current=one.ref!.id;onSelect(one.ref!.id)}} close={()=>setPanel(undefined)}/>}
-    {panel==='sheet'&&<SheetPanel key={current.id} id={id} title={title} sheet={current} drawing={drawing} editable={editable} save={(patch:Patch)=>void save(patch)} redraw={()=>side(current.kind,current.id)} remove={()=>dropSheet(true)} close={()=>setPanel(undefined)}/>}
+    {panel==='sheet'&&<SheetPanel key={current.id} id={id} title={title} sheet={current} drawing={drawing} editable={editable} save={(patch:Patch)=>void save(patch)} redraw={()=>side(current.kind,current.id)} remove={()=>dropSheet(current.id)} close={()=>setPanel(undefined)}/>}
     {panel==='check'&&<CheckPanel issues={issues} close={()=>setPanel(undefined)} show={(issue:Issue)=>{if(issue.sheet&&issue.sheet!==current.id)openSheet(issue.sheet);setPicked(new Set(issue.shapes));requestAnimationFrame(()=>requestAnimationFrame(()=>canvas.current?.reveal(issue.shapes)))}}/>}
-    {panel==='list'&&<ListPanel shapes={shapes} nameOf={nameOf} numbers={numbers} selected={picked} close={()=>setPanel(undefined)} pick={shape=>{setPicked(new Set([shape]));canvas.current?.reveal([shape])}}/>}
+    {panel==='list'&&small&&<SidePanel label="Parts of the drawing" kind="Parts of the drawing" icon={<PanelLeft size={16}/>} close={()=>setPanel(undefined)}>{contents}</SidePanel>}
     {menu&&!!menu.items.length&&<ContextMenu label="Drawing" at={menu.at} items={menu.items} close={()=>setMenu(undefined)}/>}
     {tying&&<FieldPicker of={drawing.of?.id} unit={unit} length={spanOf(tying)} close={()=>tie(undefined)} pick={(record,key)=>{tie(undefined);void save({put:[{...tying,field:{ref:{project,id:record},path:[key]}}]})}}/>}
     {starting&&<Inside id={starting} close={()=>start(undefined)}/>}
     {roads&&<Road from={names.get(roads.from.id)} to={names.get(roads.to.id)} close={()=>askRoad(undefined)} pick={type=>{askRoad(undefined);const shape=all.find(shape=>shape.id===roads.shape);if(shape)joinRoad(shape,roads.from,roads.to,type)}}/>}
     {removing&&<Dialog open title="Delete the road?" onOpenChange={()=>remove(undefined)}><p>It also stands for a relation between two records.</p>
       <div className="lp-pickfoot"><Button onClick={()=>remove(undefined)}>Cancel</Button><Button variant="secondary" onClick={()=>erase(removing,false)}>Only the line</Button><Button variant="primary" onClick={()=>erase(removing,true)}>The line and the relation</Button></div></Dialog>}
-    {dropping&&<Confirmation title="Delete this sheet?" action="Delete sheet" onCancel={()=>dropSheet(false)} onConfirm={()=>{dropSheet(false);setPanel(undefined);void save({sheets:sheets.filter(sheet=>sheet.id!==current.id)})}}><p>Everything drawn on {current.name??'it'} goes with it. The records stay. You can undo it.</p></Confirmation>}
+    {dropping&&<Confirmation title="Delete this sheet?" action="Delete sheet" onCancel={()=>dropSheet(undefined)} onConfirm={()=>{dropSheet(undefined);setPanel(undefined);if(besides===dropping)setBeside(undefined);void save({sheets:sheets.filter(sheet=>sheet.id!==dropping)})}}><p>Everything drawn on {sheets.find(sheet=>sheet.id===dropping)?.name??'it'} goes with it. The records stay. You can undo it.</p></Confirmation>}
   </div>;
 }
 
+const noTrouble=new Set<string>(),noNumbers=new Map<string,number>(),nothing=()=>false;
+// The view from the side under its plan. The border between them can be moved.
+function Beside({name,mark,whole,close,children}:{name:string,mark:string,whole:()=>void,close:()=>void,children:ReactNode}){
+  const box=useRef<HTMLElement>(null),[part,set]=useState(()=>{const old=Number(recall('lore.split'));return old>=20&&old<=75?old:42}),drag=useRef<number>(undefined);
+  const clamp=(value:number)=>Math.round(Math.max(20,Math.min(75,value)));
+  const keep=(value:number)=>{set(clamp(value));remember('lore.split',String(clamp(value)))};
+  const at=(y:number)=>{const stage=box.current!.parentElement!.getBoundingClientRect();return clamp((stage.bottom-y)/stage.height*100)};
+  return <section className="dw-beside" aria-label={'Side view '+name} ref={box} style={{flexBasis:part+'%'}}>
+    <div role="separator" tabIndex={0} aria-orientation="horizontal" aria-label="Resize the side view" aria-valuenow={part} aria-valuemin={20} aria-valuemax={75} className="dw-split"
+      onPointerDown={event=>{if(event.button)return;event.preventDefault();event.currentTarget.setPointerCapture(event.pointerId);drag.current=part}}
+      onPointerMove={event=>{if(drag.current===undefined)return;drag.current=at(event.clientY);set(drag.current)}}
+      onPointerUp={()=>{if(drag.current!==undefined)keep(drag.current);drag.current=undefined}} onPointerCancel={()=>{drag.current=undefined}}
+      onKeyDown={event=>{const by={ArrowUp:4,ArrowDown:-4}[event.key];if(!by)return;event.preventDefault();event.stopPropagation();keep(part+by)}}/>
+    {children}
+    <header className="dw-title"><b className="dw-letter">{mark}</b><strong>{name}</strong><Button variant="icon" aria-label="Open it alone" title="Open it alone" onClick={whole}><Maximize2 size={14}/></Button><Button variant="icon" aria-label="Close the side view" title="Close the side view" onClick={close}><X size={15}/></Button></header>
+  </section>;
+}
 function Inside({id,close}:{id:string,close:()=>void}){
   const record=useRecord(id);
   return <Dialog open title={'Draw '+(record?.name??'it')} onOpenChange={close}><p>What kind of drawing is it? You can change everything later.</p>{record&&<Choices of={record}/>}</Dialog>;
@@ -371,11 +444,11 @@ function Naming({shape,value,category,rename,link,create,close}:{shape:Shape,val
 }
 
 // The sheet as a file of its own: the styles go along, the handles do not.
-const styled=['fill','fill-opacity','stroke','stroke-width','stroke-dasharray','stroke-linecap','stroke-linejoin','opacity','font-size','font-weight','text-anchor','vector-effect','paint-order','transform'];
+const styled=['fill','fill-opacity','stroke','stroke-width','stroke-dasharray','stroke-linecap','stroke-linejoin','opacity','font-size','font-weight','text-anchor','vector-effect','paint-order','transform','letter-spacing','font-style'];
 function drawnAs(node:SVGSVGElement,list:Box[],unit:Unit):string{
   const copy=node.cloneNode(true) as SVGSVGElement,from=[...node.querySelectorAll('*')],to=[...copy.querySelectorAll('*')];
   const box=bounds(list.flatMap(({x,y,width,height}):At[]=>[[x,y],[x+width,y+height]])),edge=Math.max(box.width,box.height)*.06||metres(1,unit),[w,h]=[box.width+edge*2,box.height+edge*2],scale=1100/Math.max(w,h);
-  const near=Number(getComputedStyle(node).getPropertyValue('--near'))||1;
+  const near=Number(node.dataset.near)||1;
   from.forEach((item,i)=>{
     const style=getComputedStyle(item),own=to[i] as SVGElement;
     own.setAttribute('style',styled.map(key=>key==='transform'&&style.transform==='none'||key==='transform'&&!(item as SVGElement).style.transform?'':key+':'+style.getPropertyValue(key)).filter(Boolean).join(';'));
@@ -386,7 +459,8 @@ function drawnAs(node:SVGSVGElement,list:Box[],unit:Unit):string{
     if((item as SVGElement).style.strokeWidth)own.style.strokeWidth=(item as SVGElement).style.strokeWidth;
   });
   copy.querySelectorAll('.dw-holds,.dw-reach,.dw-cross,.dw-draft').forEach(item=>item.remove());
-  copy.querySelector('g')?.removeAttribute('transform');
+  copy.querySelector(':scope>g')?.removeAttribute('transform');copy.removeAttribute('data-near');
+  for(const marks of copy.querySelectorAll('pattern'))marks.setAttribute('patternTransform','scale('+1/scale+')');
   copy.setAttribute('xmlns','http://www.w3.org/2000/svg');copy.setAttribute('viewBox',[box.x-edge,box.y-edge,w,h].join(' '));
   copy.setAttribute('width',String(Math.round(w*scale)));copy.setAttribute('height',String(Math.round(h*scale)));copy.setAttribute('style','background:#171920;font-family:-apple-system,Helvetica,Arial,sans-serif');
   copy.removeAttribute('class');

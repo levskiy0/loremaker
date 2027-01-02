@@ -387,6 +387,14 @@ from `high` and its sill from `up`. `look` says what a shape is made of. A
 `high` says otherwise. `water`, `lava`, `acid`, `swamp` and `oil` lie below the
 floor: `up` is their surface and `high` their depth, half a metre by default.
 
+A plan that has ground on it (`land`, `water`, `forest`, `sand`, `rock`,
+`swamp`, `lava` or `ice` areas) and no rooms or walls is drawn as a map. An
+area with four straight sides that covers the whole sheet is the ground below
+everything and goes on past the edge. Outlines with bends and rivers get a
+natural course on the screen only: the file keeps the corners as written.
+`river`, `road` and `ferry` (a way over water) are looks of a `line`. Text that
+stands on open water is its name.
+
 `link: {from, to, edge}` on a line points at a relation stored in the record
 `from`. A drawing holds up to 5000 shapes with up to 500 points each, and a
 broken line of the block is reported by its number.

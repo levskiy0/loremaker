@@ -6,7 +6,7 @@
 /* One line in every view: the name gives way, then the views that are not open keep only their signs. */
 .lp-head:has(.lt-switch){flex-wrap:nowrap}
 .lp-head:has(.lt-switch) h1{flex:0 1 auto}
-.lp-head:has(.lt-switch)>:not(h1){flex:none}
+.lp-head:has(.lt-switch)>:is(.lp-icon,.lk-icon,.lp-tools){flex:none}
 @container main (max-width:700px){.lk-kit .lt-switch .lk-button[aria-pressed=false]{width:36px;padding:0;gap:0;font-size:0}}
 .lt-scale{display:flex;margin:0 24px 12px}
 .lt-bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:12px}

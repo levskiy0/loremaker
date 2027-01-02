@@ -5,7 +5,7 @@ export type Tool='select'|ShapeType|'view';
 // How a kind of shape can look. The first one is what a new shape gets.
 export const looks:Partial<Record<ShapeType,[string,string][]>>={
   place:[['pin','Pin'],['number','Number']],
-  line:[['road','Road'],['path','Path'],['rail','Rail'],['river','River'],['edge','Edge'],['thin','Thin line'],['border','Border']],
+  line:[['road','Road'],['path','Path'],['rail','Rail'],['river','River'],['ferry','Sea way'],['edge','Edge'],['thin','Thin line'],['border','Border']],
   area:[['zone','Zone'],['land','Land'],['water','Water'],['forest','Forest'],['sand','Sand'],['rock','Rock'],['solid','Solid body'],['lava','Lava'],['acid','Acid'],['swamp','Swamp'],['oil','Oil'],['building','Building'],['steel','Steel'],['wood','Wood'],['leather','Leather'],['gold','Gold'],['glass','Glass']],
   room:[['room','Room'],['hall','Hall'],['service','Service'],['open','Open space']],
   wall:[['wall','Wall'],['glass','Glass'],['fence','Fence']],

@@ -13,7 +13,7 @@ module.exports = p => {
     ['map', 'line', 'ember-river', { look: 'river', points: [[23, 0, -0.2], [23, 7, 0.25], [17, 17, -0.2], [18, 23.4]], name: 'Ember river' }],
     ['map', 'line', 'road-coast', { look: 'road', points: [[13, 23, 0.12], [24, 14, -0.12], [32, 10]], link: ['loc-port', 'loc-coast'] }],
     ['map', 'line', 'road-light', { look: 'path', points: [[32, 10, -0.15], [41, 7, 0.1], [53, 4]], link: ['loc-coast', 'loc-lighthouse'] }],
-    ['map', 'line', 'road-deep', { look: 'border', points: [[13, 23, -0.2], [46, 32.5]], link: ['loc-port', 'loc-deep'] }],
+    ['map', 'line', 'road-deep', { look: 'ferry', points: [[13, 23, -0.2], [46, 32.5]], link: ['loc-port', 'loc-deep'] }],
     ['map', 'place', 'port', { at: [13, 23], ref: 'loc-port' }], ['map', 'place', 'coast', { at: [32, 10], ref: 'loc-coast' }],
     ['map', 'place', 'lighthouse', { at: [53, 4], ref: 'loc-lighthouse' }], ['map', 'place', 'deep', { at: [46, 32.5], ref: 'loc-deep' }],
     ['map', 'dimension', 'sailing', { from: [13, 23], to: [46, 32.5], offset: 4 }]

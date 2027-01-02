@@ -398,3 +398,24 @@ export function labelsOf(shapes:Shape[],scale:number,unit:Unit,nameOf:(shape:Sha
   }
   return found;
 }
+
+// ---- Views from the side ----
+// Every line on a plan has a letter of its own. A letter that ends the name of
+// the view is kept, so the plan and the list say the same. Letters that look
+// alike in two alphabets count as one.
+const alike:Record<string,string>=Object.fromEntries([...'АВЕКМНОРСТХ'].map((letter,i)=>[letter,'ABEKMHOPCTX'[i]]));
+export function marksOf(sheets:Sheet[]):Map<string,string>{
+  const lines=sheets.filter(sheet=>sheet.line),found=new Map<string,string>(),taken=new Set<string>(),plain=(letter:string)=>alike[letter]??letter;
+  for(const sheet of lines){
+    const letter=/\s(\p{Lu})$/u.exec(sheet.name?.trim()??'')?.[1];
+    if(letter&&!taken.has(plain(letter))){found.set(sheet.id,letter);taken.add(plain(letter))}
+  }
+  for(const sheet of lines)if(!found.has(sheet.id)){const letter=nextMark(taken);found.set(sheet.id,letter);taken.add(letter)}
+  return new Map(lines.map(sheet=>[sheet.id,found.get(sheet.id)!]));
+}
+export function nextMark(taken:Iterable<string>):string{
+  const used=new Set([...taken].map(letter=>alike[letter]??letter));
+  for(let i=0;;i++){const letter=String.fromCharCode(65+i%26)+(i<26?'':Math.floor(i/26)+1);if(!used.has(letter))return letter}
+}
+// The same line walked from its other end, so it looks to its other side.
+export const backwards=(points:Corner[]):Corner[]=>points.map((_,i)=>{const at=points.length-1-i,[x,y]=points[at],bend=at?points[at-1][2]:undefined;return bend?[x,y,-bend]:[x,y]});

@@ -1,20 +1,34 @@
 import {memo,type ReactNode} from 'react';
 import {closed,copies,dimensionLine,distance,flatten,legs,measure,metres,path,sizeOf,spanOf,type At,type Shape,type Unit} from './model';
 import {lookOf} from './looks';
+import {isGround,natureOf,textured,type Terrain} from './terrain';
 
-// Stays the same size on screen, however far the sheet is.
+// Stays the same size on screen, however far the sheet is. Each mark is told how
+// near that is by itself: said once for the whole sheet, every shape of it would
+// be asked again at each step of the wheel.
+export function nearer(svg:SVGSVGElement|null,near:number){
+  if(!svg||svg.dataset.near===String(near))return;
+  svg.dataset.near=String(near);
+  for(const mark of svg.querySelectorAll<SVGElement>('[data-fixed]'))mark.style.setProperty('--near',String(near));
+}
+const placed=(node:SVGElement|null)=>{const near=node?.ownerSVGElement?.dataset.near;if(near)node!.style.setProperty('--near',near)};
 export const Fixed=({at:[x,y],turn=0,children}:{at:At,turn?:number,children:ReactNode})=>
-  <g style={{transform:'translate('+x+'px,'+y+'px) scale(var(--near,1)) rotate('+turn+'deg)'}}>{children}</g>;
+  <g data-fixed ref={placed} style={{transform:'translate('+x+'px,'+y+'px) scale(var(--near,1)) rotate('+turn+'deg)'}}>{children}</g>;
 
-type Props={shape:Shape,unit:Unit,color?:string,selected?:boolean,inner?:boolean,number?:number,trouble?:boolean,floor?:string};
-export const ShapeView=memo(function ShapeView({shape,unit,color,selected,inner,number,trouble,floor}:Props){
+type Props={shape:Shape,unit:Unit,color?:string,selected?:boolean,inner?:boolean,number?:number,trouble?:boolean,floor?:string,terrain?:Terrain,marks?:string};
+export const ShapeView=memo(function ShapeView({shape,unit,color,selected,inner,number,trouble,floor,terrain,marks}:Props){
   const look=lookOf(shape.type,shape.look),own=shape.color??color;
-  const frame={className:'dw-shape','data-shape':shape.id,'data-type':shape.type,'data-look':look,'data-selected':selected||undefined,'data-trouble':trouble||undefined,
+  const frame={className:'dw-shape','data-wide':shape.width&&shape.type==='line'?'':undefined,'data-shape':shape.id,'data-type':shape.type,'data-look':look,'data-selected':selected||undefined,'data-trouble':trouble||undefined,
     style:own?{'--own':own} as React.CSSProperties:undefined};
+  if(terrain&&isGround(shape)){
+    const d=natureOf(shape,terrain);
+    // The ground below everything is painted over the whole sheet already.
+    return <g {...frame} data-own={own?'':undefined} className="dw-shape dw-ground" fill="none">{(shape.id!==terrain.base||selected)&&<path className="dw-fill" d={shape.id===terrain.base?path(shape.points!,true):d} style={shape.id===terrain.base?{fill:'none'}:undefined}/>}{marks&&textured.has(look)&&<path className="dw-texture" d={d} fill={'url(#'+marks+look+')'}/>}</g>;
+  }
   if(shape.type==='area'||shape.type==='room')return <g {...frame} data-own={own?'':undefined}><path className="dw-fill" d={path(shape.points!,true)}/></g>;
   if(shape.type==='line'||shape.type==='route'){
-    const {here,away}=legs(shape,floor),d=here.map(leg=>path(leg)).join(''),wide=shape.width?{strokeWidth:shape.width,vectorEffect:'none' as const}:undefined;
-    return <g {...frame} data-own={own?'':undefined} fill="none">{(look==='road'||look==='rail'||look==='river')&&<path className="dw-bed" d={d} style={wide}/>}<path className="dw-line" d={d} style={wide&&look!=='road'&&look!=='rail'?wide:undefined}/>
+    const {here,away}=legs(shape,floor),d=terrain&&shape.type==='line'&&!shape.sheets?natureOf(shape,terrain):here.map(leg=>path(leg)).join(''),wide=shape.width?{strokeWidth:shape.width,vectorEffect:'none' as const}:undefined;
+    return <g {...frame} data-own={own?'':undefined} fill="none">{(look==='road'||look==='rail'||look==='river')&&<path className="dw-bed" d={d} style={wide}/>}<path className="dw-line" d={d} style={wide&&look==='road'&&terrain?{strokeWidth:shape.width!*.84,vectorEffect:'none'}:wide&&look!=='road'&&look!=='rail'?wide:undefined}/>
       {!!away.length&&<path className="dw-line dw-else" d={away.map(leg=>path(leg)).join('')}/>}
       {shape.type==='route'&&shape.points!.map(([x,y],i)=>(!shape.sheets||shape.sheets[i]===floor)&&<Fixed key={i} at={[x,y]}><circle r={i&&i<shape.points!.length-1?3:5} className="dw-stop"/></Fixed>)}</g>;
   }

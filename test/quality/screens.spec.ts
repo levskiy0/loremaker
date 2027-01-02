@@ -48,7 +48,7 @@ const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
     },'game-plan':onPage('Demo in spring'),
     'draw-world':onPage('The world'),'draw-plan':onPage('The Last Lamp'),'draw-section':async page=>{
       await onPage('The Last Lamp')(page);
-      await page.locator('.dw-sheets').getByText('Section A',{exact:true}).click();
+      await page.locator('.dw-outline ul[aria-label=Views] .dw-to').filter({hasText:'Section A'}).click();
     },'draw-blade':onPage('Keeper’s blade')},
   market:{
     'data-schema':onPage('Schema'),'data-table':record('orders','Wiki'),'data-changes':page=>openPage(page,'Migrations','Boards and plans')},

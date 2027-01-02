@@ -120,7 +120,7 @@ test('a drawing of five thousand shapes opens at once and moves without jerks',a
     const pan=await frames(async()=>{await page.mouse.move(x,y);await page.mouse.down({button:'right'});for(let i=0;i<60;i++)await page.mouse.move(x+i*3,y+i);await page.mouse.up({button:'right'})});
     const zoom=await frames(async()=>{for(let i=0;i<30;i++){await page.mouse.wheel(0,i<15?-80:80);await page.waitForTimeout(16)}});
     started=performance.now();
-    await page.locator('.dw-sheets').getByText('Section',{exact:true}).click();
+    await page.locator('.dw-outline ul[aria-label=Views] .dw-to').filter({hasText:'Section'}).click();
     await page.locator('.dw-part').first().waitFor();
     const section=Math.round(performance.now()-started);
     console.log(JSON.stringify({shapes:shapes.length,opened,pan,zoom,section}));
