@@ -38,6 +38,7 @@ const screens:Record<string,Record<string,(page:Page)=>Promise<unknown>>>={
     },
     'game-dialogue':async page=>{
       await onPage('Quests')(page);
+      await view(page,'Cards');
       await page.getByRole('button',{name:'Play The dark lighthouse'}).click();
       await page.getByRole('button',{name:'Run up the broken stairs'}).click();
     },

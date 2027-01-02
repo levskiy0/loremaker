@@ -308,10 +308,17 @@ test('a duel in a ring shows both blows as they are counted and comes back to th
   // A blow that ends in the guard does not heal him.
   await expect(feed).toContainText('Attack 0 − guard 5 = 0 damage. The captain has 19 left.');
   await expect(line).toContainText('Your health: 17. The captain: 19. His blow is 8, his guard is 0.');
-  for(const name of [/^Block/,/^Strike hard/,/^Drink/,/^Block/])await answer(name);
+  // Every move stands in every round, so the next one waits for the new count.
+  for(const [name,left] of [[/^Block/,17],[/^Strike hard/,8],[/^Drink/,8],[/^Block/,6]] as [RegExp,number][]){
+    const rounds=await feed.getByText(/The captain has \d+ left/).count();
+    await answer(name);
+    await expect(feed.getByText(/The captain has \d+ left/)).toHaveCount(rounds+1);
+    await expect(line).toContainText('The captain: '+left+'.');
+  }
   await expect(line).toContainText('Only when Flasks > 0');
   await answer(/^Strike hard/);
-  await expect(trial(page).getByRole('heading',{name:/^Finished: The ship is yours/})).toHaveCount(0);
+  // Nine is more than the six he has left: the last blow wins.
+  await expect(trial(page).getByRole('heading',{name:/^Finished: The ship is yours/})).toBeVisible();
   expect(await bytes(root)).toBe(before);
 });
 

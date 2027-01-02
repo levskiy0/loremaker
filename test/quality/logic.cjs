@@ -80,12 +80,12 @@ function copy() {
   return root;
 }
 const running = new Set();
-function execute(root, [command, args]) {
+function execute(root, [command, args], limit) {
   return new Promise(resolve => {
     const child = spawn(command, args, { cwd: root, stdio: 'ignore', detached: true, env: { ...process.env, LORE_STATE_DIR: path.join(root, '.state') } });
     running.add(child);
     const stop = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* Already finished. */ } };
-    const timer = setTimeout(() => { stop(); resolve('timeout'); }, 60000);
+    const timer = setTimeout(() => { stop(); resolve('timeout'); }, limit);
     child.on('error', () => resolve('error'));
     child.on('close', code => { clearTimeout(timer); running.delete(child); resolve(code === 0 ? 'survived' : 'killed'); });
   });
@@ -95,7 +95,7 @@ async function main() {
   const { values } = parseArgs({ options: { limit: { type: 'string', default: '20' }, seed: { type: 'string', default: '1' }, only: { type: 'string' }, workers: { type: 'string', default: '4' } } });
   const chosen = targets.filter(target => !values.only || target.file.includes(values.only));
   if (!chosen.length) throw Error('No module matches ' + values.only);
-  const jobs = [], results = new Map(chosen.map(target => [target.file, []])), broken = new Set();
+  const jobs = [], results = new Map(chosen.map(target => [target.file, []])), broken = new Set(), limits = new Map();
   for (const target of chosen) {
     const source = fs.readFileSync(path.join(project, target.file), 'utf8');
     jobs.push({ target }, ...sample(mutants(source, target.file), +values.limit, +values.seed).map(mutant => ({ target, source, mutant })));
@@ -106,9 +106,19 @@ async function main() {
       for (let job; (job = jobs.shift());) {
         const { target, source, mutant } = job, file = path.join(root, target.file);
         // The untouched module has to pass first, or every result is a lie.
-        if (!mutant) { if (await execute(root, target.run) !== 'survived') { broken.add(target.file); console.log('BROKEN  ' + target.file); } continue; }
+        if (!mutant) {
+          const started = Date.now(), checked = execute(root, target.run, 600000);
+          // A change may hang its tests. Slow tests are not a hang, so the
+          // time a changed module gets follows the time the untouched one took.
+          limits.set(target.file, checked.then(() => Math.max(60000, 3 * (Date.now() - started))));
+          const status = await checked;
+          if (status !== 'survived') { broken.add(target.file); console.log('BROKEN  ' + target.file + '  ' + status); }
+          continue;
+        }
+        const limit = await limits.get(target.file);
+        if (broken.has(target.file)) continue;
         fs.writeFileSync(file, source.slice(0, mutant.from) + mutant.text + source.slice(mutant.to));
-        const status = await execute(root, target.run);
+        const status = await execute(root, target.run, limit);
         fs.writeFileSync(file, source);
         results.get(target.file).push({ line: mutant.line, was: source.slice(mutant.from, mutant.to), now: mutant.text, status, code: source.split('\n')[mutant.line - 1].trim().slice(0, 160) });
       }

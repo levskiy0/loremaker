@@ -84,7 +84,24 @@ test('prerequisites outside the current cohort', async t => {
   const plans = await session.query({ type: 'plans' });
   assert.deepEqual(plans.items.map(item => [item.ref.id, item.tasks]),
     [['groundwork', 1], ['release', 10], ['staff-only', 1]]);
+  const some = await session.query({ type: 'plans', limit: 2 });
+  assert.deepEqual([some.items.map(item => item.ref.id), some.complete], [['groundwork', 'release'], false]);
+  const rest = await session.query({ type: 'plans', limit: 2, cursor: some.next });
+  assert.deepEqual([rest.items.map(item => item.ref.id), rest.complete, rest.next], [['staff-only'], true, null]);
   await assert.rejects(session.query({ type: 'planReady', planId: 'widget' }), { code: 'NOT_FOUND' });
+});
+
+test('a question that makes no sense is refused, and a broken or repeated task is passed over', async t => {
+  const f = fixture(t);
+  const file = path.join(f.root, pathFor(doc('plan', 'rough')));
+  fs.writeFileSync(file, formatDoc(doc('plan', 'rough', { tasks: [task('first', { title: 'The first one' }),
+    'just words', task('no such id!'), task('first', { title: 'The second one' }), task('last')] })));
+  const session = await f.open();
+  const page = await session.query({ type: 'planReady', planId: 'rough' });
+  assert.deepEqual(page.items.map(item => [item.id, item.title]), [['first', 'The first one'], ['last', 'last']]);
+  for (const wrong of [{ planId: 'no such id!' }, { state: 'someday' }, { limit: 0 }, { limit: 'many' }]) {
+    await assert.rejects(session.query({ type: 'planReady', planId: 'release', ...wrong }), { code: 'INVALID_QUERY' }, JSON.stringify(wrong));
+  }
 });
 
 test('a hidden prerequisite blocks without identifying its owner', async t => {

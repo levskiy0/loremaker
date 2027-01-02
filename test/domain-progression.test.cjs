@@ -70,6 +70,24 @@ test('two trainees, one tree', () => {
   assert.equal(upgrade(compiled, reverted, 'refunds', 'c3', ann), reverted);
 });
 
+test('the last point is enough, and an award never leaves the numbers a computer can count', () => {
+  const catalog = setup(), compiled = compileTree(ref('support'), catalog), ann = { catalog, subject: ref('ann') };
+  const exact = { ...newProgress(compiled, ref('ann')), points: 1 };
+  const last = availability(compiled, exact, 'basics', ann);
+  assert.deepEqual([last.state, last.reasons], ['ready', []]);
+  assert.deepEqual(availability(compiled, { ...exact, points: 0 }, 'basics', ann).reasons, [{ code: 'POINTS', need: 1 }]);
+  const full = { ...exact, points: Number.MAX_SAFE_INTEGER };
+  assert.throws(() => award(full, 'more', 1), { code: 'INVALID_AWARD' });
+  assert.equal(award(full, 'none', 0).points, Number.MAX_SAFE_INTEGER);
+});
+
+test('a tree whose branches meet again and again is read once, not once for every way through it', () => {
+  // Thirty floors of two skills, each asking for both below: a billion ways.
+  const floors = Array.from({ length: 30 }, (_, i) => ['l', 'r'].map(side =>
+    rank(side + i, { maxRank: 1, cost: 1 }, ...i ? [['l' + (i - 1)], ['r' + (i - 1)]] : []))).flat();
+  assert.equal(Object.keys(compileTree(ref('support'), setup([tree, ...floors])).nodes).length, 60);
+});
+
 test('impossible trees are rejected', () => {
   const fails = (records, code) => assert.throws(() => compileTree(ref('support'), setup([tree, ...records])), code);
   fails([rank('a', { maxRank: 1, cost: 1 }, ['b']), rank('b', { maxRank: 1, cost: 1 }, ['a'])], /REQUIREMENT_CYCLE/);

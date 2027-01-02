@@ -30,6 +30,13 @@ describe('the way to a skill',()=>{
     expect(wayTo(list,'b',false)).toEqual({path:['a','a','a','b'],cost:7});
     expect(wayTo([{...list[0],rank:2},list[1]],'b',true)).toEqual({path:['a','b'],cost:3});
   });
+  it('finds the cheap way even when the dear one is met first',()=>{
+    const [start,a,b,dear,goal]=nodes();
+    expect(wayTo([start,dear,a,b,{...goal,prerequisites:[...goal.prerequisites].reverse()}],'goal',true)).toEqual({path:['start','a','b','goal'],cost:4});
+    // x is cheap itself, but the line from it asks for five ranks.
+    const list=[node('x',[],{maxRank:5}),node('y',[],{cost:2}),node('goal',[{node:'x',rank:5},'y'])];
+    expect(wayTo(list,'goal',true)).toEqual({path:['y','goal'],cost:3});
+  });
   it('goes around a skill whose own condition is not met, or says what blocks it',()=>{
     const shut={reasons:[{code:'CONDITION'}]};
     expect(wayTo(nodes({a:shut}),'goal',true)).toEqual({path:['start','dear','goal'],cost:7});
@@ -116,6 +123,12 @@ describe('places of a constellation',()=>{
     expect([...arrange(relinked)]).toEqual([...settle(relinked)]);
     const places={[wide[0].node]:[40,50] as [number,number]};
     expect(arrange(relinked,places).get(wide[0].node)).toEqual({x:40,y:50});
+  });
+  it('goes further out when every place near the neighbour is taken',()=>{
+    const ring=Array.from({length:16},(_,i)=>node('m'+i,['s'])),
+      kept=Object.fromEntries([['s',[0,0]],...ring.map(({node},i)=>[node,[Math.round(Math.cos(i*Math.PI/8)*132),Math.round(Math.sin(i*Math.PI/8)*132)]])]) as Record<string,[number,number]>;
+    const at=settle([node('s'),...ring,node('new',['s'])],kept).get('new')!;
+    expect(Math.hypot(at.x,at.y)).toBeCloseTo(132*2.4,0);
   });
   it('keeps saved places and finds room for a new skill beside its neighbour',()=>{
     const kept=Object.fromEntries([...settle(wide)].map(([id,at])=>[id,[at.x,at.y] as [number,number]]));

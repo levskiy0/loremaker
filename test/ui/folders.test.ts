@@ -46,6 +46,21 @@ describe('folders',()=>{
     expect(accepts(all,subject('folder','port'),{category:'quests',name:''})).toBe(false);
     expect(accepts(all,subject('folder','lir'),{folder:'pier',name:''})).toBe(false);
   });
+  it('lists the folders of one place only',()=>{
+    const names=(...args:[string|undefined,StoredPlace['kind'],string?])=>childrenOf(all,...args).map(item=>item.id);
+    expect(names(undefined,'records','places')).toEqual(['lir']);
+    expect(names(undefined,'records','quests')).toEqual(['act']);
+    expect(names('lir','records')).toEqual(['port']);
+    expect(names(undefined,'pages')).toEqual(['maps']);
+  });
+  it('puts a folder only into one of its own kind and its own category',()=>{
+    expect(accepts(all,subject('folder','pier'),{folder:'lir',name:''})).toBe(true);
+    expect(accepts(all,subject('folder','pier'),{folder:'act',name:''})).toBe(false);
+    expect(accepts(all,subject('folder','gone'),{folder:'lir',name:''})).toBe(false);
+    // Only a record goes inside a record.
+    for(const type of ['page','category','drawing'] as const)expect(accepts(all,subject(type),{record:'tower',name:''}),type).toBe(false);
+    expect(accepts(all,subject('folder','maps'),{folder:'world',name:''})).toBe(false);
+  });
   it('keeps drawings, boards and definitions in sections of their own',()=>{
     const more:StoredPlace[]=[...all,{id:'towns',name:'Towns',kind:'drawings'}];
     expect(accepts(more,subject('drawing'),{folder:'towns',name:''})).toBe(true);

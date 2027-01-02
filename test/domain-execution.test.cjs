@@ -125,6 +125,24 @@ test('loops need input and runs are bounded', () => {
   assert.ok(run.trace.length <= 1001);
 });
 
+test('a run goes on for exactly as many steps as it may take in a row', () => {
+  const line = length => runner([flow('line', {}, [step('start', { type: 'start' }, to('n0')),
+    ...Array.from({ length }, (_, i) => step(`n${i}`, { type: 'step' }, to(i + 1 < length ? `n${i + 1}` : 'end'))),
+    step('end', { type: 'end' })])], 'line').start({});
+  // The line has one way more than it has steps in the middle.
+  assert.equal(line(99).status, 'completed');
+  assert.equal(line(100).stop, 'STEP_LIMIT');
+});
+
+test('an answer that is not a set of values is refused and changes nothing', () => {
+  const r = runner([refund], 'refund');
+  const paused = r.start({ orderId: 'A1' });
+  for (const payload of [undefined, null, [], 'soon', 3]) {
+    assert.throws(() => advance(paused, event(paused, 'e1', 'input', payload), r.context), { code: 'INVALID_INPUT' });
+  }
+  assert.equal(paused.status, 'waiting_input');
+});
+
 test('a process that may not start says why, alone and inside another one', () => {
   const gate = { op: 'gte', left: { input: 'age' }, right: { value: 18, type: 'integer' } };
   const adult = flow('adult', { inputs: [{ key: 'age', type: 'integer', required: true }], requires: gate }, [
@@ -208,6 +226,12 @@ test('session runs are private, replayable, gated by the module and never write'
   await ask({ type: 'scenarioReset', run: started.run.id });
   await assert.rejects(ask({ type: 'scenarioInspect', run: started.run.id }), { code: 'NOT_FOUND' });
   assert.deepEqual(snapshot(), before);
+
+  // A process runs for a record of this project, and for nothing else.
+  for (const subject of [ref('gone'), ref('policy'), { project: 'elsewhere', id: 'eu' }]) {
+    await assert.rejects(ask({ type: 'scenarioStart', flow: ref('desk'), subject }), { code: 'NOT_FOUND' });
+  }
+  assert.equal((await ask({ type: 'scenarioStart', flow: ref('desk'), subject: ref('eu') })).run.status, 'waiting_choice');
 
   // A policy the caller cannot read is unknown, not a failed comparison.
   const limited = await open({ ...profile, principal: 'support', operations: ['read'],

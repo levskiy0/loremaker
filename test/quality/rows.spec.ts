@@ -75,7 +75,6 @@ test('row grid baseline and neighbors',async({},info)=>{
     await shot('narrow');
     await page.setViewportSize({width:1440,height:900});
     await button('Table').click();
-    await button('Expand Owner').first().click();
     await expect(page.locator('.la-table')).toContainText('BIGINT');
     await shot('table');
   }finally{await ui.close()}
