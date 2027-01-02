@@ -72,6 +72,8 @@ const pools=new WeakMap<SessionClient,Reads>();
 // The project is between two revisions. Nobody lost access, so ask again
 // shortly and leave the last answer on screen.
 export const passing=(error:unknown)=>/INDEX_PENDING|BUSY|STALE_BASE/.test(String(error));
+// Only what stays wrong is worth telling a person.
+export const lasting=(error?:string)=>error&&!passing(error)?error:undefined;
 // Work a person asked for waits out a save in progress instead of failing.
 export async function settled<T>(job:()=>Promise<T>):Promise<T>{
   // A large project takes its time. A conflict that stays is a real one, so it is told soon.
@@ -163,7 +165,8 @@ export function useKept<T>(value:T|undefined,scope:string,error?:string):T|undef
   const last=useRef<{scope:string,value:T}>(undefined);
   if(error&&!passing(error)||last.current&&last.current.scope!==scope)last.current=undefined;
   if(value!==undefined)last.current={scope,value};
-  return value??last.current?.value;
+  const shown=value??last.current?.value,coming=useSchema().client?.coming;
+  return useSyncExternalStore(coming?.subscribe??silent,()=>coming?coming.again(shown):shown);
 }
 export function useWindow<Q extends Query & {cursor?:string|null}>(query:Q|undefined) {
   const {base}=useSchema();

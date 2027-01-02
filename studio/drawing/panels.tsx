@@ -1,6 +1,7 @@
 import {useState,type ReactNode} from 'react';
 import {Check,CircleAlert,ImagePlus,Link2,Link2Off,Plus,Search,Trash2,Unlink} from 'lucide-react';
 import {Button,ColorPicker,Combobox,Field} from '../kit/Controls';
+import {Words} from '../entities/PlainText';
 import {Dialog} from '../kit/Overlays';
 import {NumberInput,RadioGroup,Switch} from '../kit/Inputs';
 import {Group} from '../kit/Group';
@@ -37,7 +38,7 @@ export function ShapePanel({shape,drawing,sizes,name,editable,save,remove,openRe
       {!size&&shape.type!=='text'&&<Field label="Record">{shape.ref?<span className="dw-pair"><Button variant="secondary" onClick={openRecord}>{name??'Open'}</Button>
         <Button variant="icon" aria-label="Unlink the record" title="Unlink the record" onClick={()=>save({put:[{...without(shape,'ref'),...name&&{name}}]})}><Link2Off size={15}/></Button></span>:
         <Button variant="secondary" onClick={()=>link('record')}><Link2 size={14}/>Link a record</Button>}</Field>}
-      {shape.type==='text'&&<Field label="Text"><textarea className="lk-input" aria-label="Text" rows={2} defaultValue={shape.text} key={shape.text} onBlur={event=>{if(event.target.value.trim()&&event.target.value!==shape.text)set({text:event.target.value})}}/></Field>}
+      {shape.type==='text'&&<Field label="Text"><Words lines label="Text" key={shape.id} value={shape.text??''} save={text=>set({text})}/></Field>}
       {looks[shape.type]&&<Field label="Look"><Combobox label="Look" value={lookOf(shape.type,shape.look)} options={looks[shape.type]!.map(([id,name])=>({id,name}))} onChange={look=>set({look})}/></Field>}
       {size&&<>
         <Num label="Length" unit={unit} value={tidy(spanOf(shape))} min="0" step={step} onChange={next=>{if(next)sized(next)}}/>

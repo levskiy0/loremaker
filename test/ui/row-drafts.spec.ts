@@ -1,12 +1,12 @@
-import {test,expect,type studio,openRecords} from './session';
+import {test,expect,patient,type studio,openRecords,readSaved} from './session';
 import {join,dirname} from 'node:path';
-import {mkdir,writeFile,readFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 const {parseDoc,pathFor,formatDoc}=require('../../core/v2/document.cjs');
 
 type Studio=Awaited<ReturnType<typeof studio>>;
 
 async function prepare({page,root}:Studio,typed=true){
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(patient(6000));
   const columns=[{key:'name',label:'Name',type:'text'},{key:'syntax',label:'Format',type:'sql'},
     {key:'order',label:'Order',type:'number'}];
   const tableViews=typed?[{id:'inventory',name:'Inventory',source:'children',category:'parts',columns}]:[];
@@ -27,7 +27,7 @@ async function prepare({page,root}:Studio,typed=true){
   await expect(grid.getByRole('gridcell',{name:'Part · Name'})).toBeVisible();
   return {button,grid};
 }
-async function read(root:string,path:string){return parseDoc(path,await readFile(join(root,path)))}
+async function read(root:string,path:string){return parseDoc(path,await readSaved(join(root,path)))}
 
 // Hold the preview boundary so keyboard events reach the live editor during a real save.
 async function holdPreview({app,page}:Studio){

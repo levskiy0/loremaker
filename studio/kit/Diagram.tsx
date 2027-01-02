@@ -1,3 +1,4 @@
+import {useHand} from './useHand';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
 import {Maximize,Minus,Plus} from 'lucide-react';
 import {TooltipButton} from './Overlays';
@@ -37,7 +38,7 @@ const edgeOf=(node:DiagramNode,at:Spot,side:1|-1,direction:'right'|'down',port?:
 export function Diagram({label,nodes,edges,direction:wanted='right',selected,current,onSelect,onOpen,onConnect,onMenu,movable,spots,onPlace,straight,foot=0,onHover,aside=0,lead:left=0,children,rail}:Props){
   const surface=useRef<HTMLDivElement>(null),world=useRef<HTMLDivElement>(null);
   const [camera]=useState(()=>new Camera());
-  const [line,setLine]=useState<{from:string,to:Spot}>();
+  const [line,setLine,pulled]=useHand<{from:string,to:Spot}|undefined>(undefined);
   const [hover,setHover]=useState<string>();
   const [room,measure]=useState<{width:number,height:number}>();
   useLayoutEffect(()=>{const box=surface.current;if(box?.clientWidth)measure({width:box.clientWidth-96-aside-left,height:box.clientHeight-212})},[]);
@@ -52,7 +53,7 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
   const direction=wanted==='auto'?settled.current??'right':wanted;
   const key=JSON.stringify([direction,nodes.map(node=>[node.id,node.width,node.height]),edges.map(edge=>[edge.id,edge.from,edge.to,edge.label])]);
   const placed=useMemo(()=>layered(nodes,edges,direction),[key]);
-  const [moved,setMoved]=useState(()=>movable&&places.get(movable)||none);
+  const [moved,setMoved,held]=useHand(()=>movable&&places.get(movable)||none);
   const arranged=JSON.stringify(spots&&[...spots]),loose=!!movable||!!onPlace;
   // A place that was saved comes back with the project. Until then the box
   // stays where the hand has left it.
@@ -144,7 +145,7 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
   },[]);
   // The same hands as on the graph: the right or the middle button and an
   // empty place move the sheet, the left button moves a box.
-  type Grab={pointer:number,at:Spot,x:number,y:number,id?:string,box?:Spot,menu:boolean,before:Map<string,Spot>};
+  type Grab={pointer:number,at:Spot,x:number,y:number,id?:string,box?:Spot,menu:boolean,before:Map<string,Spot>,to?:Spot};
   const pointers=useRef(new Map<number,Spot>()),grab=useRef<Grab>(undefined),dragged=useRef(false);
   function down(event:PointerEvent<HTMLDivElement>){
     const at=middle(event),target=event.target as Element;
@@ -165,7 +166,7 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
     if(!pointers.current.has(event.pointerId))return;
     const at=middle(event),old=pointers.current.get(event.pointerId)!;
     pointers.current.set(event.pointerId,at);
-    if(line){setLine({...line,to:toWorld(at)});return}
+    if(pulled.current){setLine({...pulled.current,to:toWorld(at)});return}
     if(pointers.current.size===2){
       const other=[...pointers.current].find(([id])=>id!==event.pointerId)![1];
       const before=Math.hypot(old.x-other.x,old.y-other.y),after=Math.hypot(at.x-other.x,at.y-other.y);
@@ -184,12 +185,13 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
     }
     if(start.box){
       if(!camera.view.touched)camera.set({touched:true});
-      place(new Map(moved).set(start.id!,{x:start.box.x+dx/camera.view.scale,y:start.box.y+dy/camera.view.scale}));
+      start.to={x:start.box.x+dx/camera.view.scale,y:start.box.y+dy/camera.view.scale};
+      place(new Map(held.current).set(start.id!,start.to));
     }else camera.set({x:start.x+dx,y:start.y+dy,touched:true});
   }
   function up(event:PointerEvent<HTMLDivElement>){
     if(!pointers.current.delete(event.pointerId))return;
-    const start=grab.current;
+    const start=grab.current,line=pulled.current;
     grab.current=undefined;
     if(line){
       const at=toWorld(middle(event));
@@ -201,7 +203,7 @@ export function Diagram({label,nodes,edges,direction:wanted='right',selected,cur
       if(target?.id!==line.from)onConnect?.(line.from,target?.id);
     }else if(!start||start.pointer!==event.pointerId)return;
     else if(event.type==='pointercancel'){if(start.box&&dragged.current)place(start.before)}
-    else if(dragged.current){if(start.box&&!tied(start.box,points.get(start.id!)!))onPlace?.(points);return}
+    else if(dragged.current){if(start.to&&!tied(start.box!,start.to))onPlace?.(new Map(points).set(start.id!,start.to));return}
     else if(start.menu)onMenu?.(start.id,{x:event.clientX,y:event.clientY});
     else if(!start.id&&event.button===0)onSelect?.();
   }

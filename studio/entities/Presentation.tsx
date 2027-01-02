@@ -12,7 +12,7 @@ import {useNames,useSchema} from '../schema/controls';
 import {renderTemplate,templateFields} from '../schema/template';
 import {optionKey,optionName,type Attribute,type Definition} from '../schema/model';
 import type {Face,Graph,Ref,Summary,Value} from '../host';
-import {More,useFaces,useFields,recordId,useKept,useLabels,useQualified,useSteady,useRequest,useWindow,useWorkspace} from './data';
+import {lasting,More,useFaces,useFields,recordId,useKept,useLabels,useQualified,useSteady,useRequest,useWindow,useWorkspace} from './data';
 import {boundKeys,isFact,layoutOf,rowsOf} from '../presentations/model';
 import {EndpointList,LayoutPage} from '../presentations/Pages';
 import {useAttributes} from '../presentations/data';
@@ -140,12 +140,14 @@ function LinkedRelations({doc,save}:{doc:Entity,save?:Save}){
     })}
   </Related>;
 }
-function RelationList({graph,id,incoming,doc,full,save}:{graph:Graph,id:string,incoming?:boolean,doc?:Entity,full:boolean,save?:Save}){
-  const {onSelect,focus,ask}=useWorkspace();
+type Fresh={of:string,edge:Edge};
+function RelationList({graph,id,incoming,doc,full,save,begun,begin}:{begun?:Fresh,begin?:(fresh?:Fresh)=>void,graph:Graph,id:string,incoming?:boolean,doc?:Entity,full:boolean,save?:Save}){
+  const {onSelect,focus,ask,notice}=useWorkspace();
   const {project}=useSchema();
   const [offset,set]=useState(0);
   const {open,toggle,put,button,close}=useLinks(save);
-  const [fresh,start]=useState<Edge>();
+  // The form outlives the list, which goes away while the links of a new record are read.
+  const fresh=begun?.of===id?begun.edge:undefined,start=(edge?:Edge)=>begin?.(edge&&{of:id,edge});
   // Asking for a relation from the graph can already name its target.
   useEffect(()=>{
     if(!save||incoming||!focus?.startsWith('relation:new'))return;
@@ -164,7 +166,10 @@ function RelationList({graph,id,incoming,doc,full,save}:{graph:Graph,id:string,i
   const title=incoming?'Incoming relations':'Outgoing relations';
   return <Related title={title} count={edges.length} incoming={incoming} action={save&&!incoming&&
     <Button className="le-add" onClick={()=>{fold('outgoing',false);start(newEdge())}}><Plus size={15}/>Add relation</Button>}>
-    {fresh&&save&&<RelationEdit key={fresh.id} edge={fresh} source={id} fresh save={async edge=>{await put(edge);start(undefined);toggle(edge.id)}}
+    {fresh&&save&&<RelationEdit key={fresh.id} edge={fresh} source={id} fresh save={async edge=>{
+      // The list shows the new relation at once, so its form does not wait for the file. What could not be saved comes back.
+      start(undefined);toggle(edge.id);
+      try{await put(edge)}catch(error){close(edge.id);start(edge);notice('Not saved. '+(error as Error).message)}}}
       close={()=>start(undefined)}/>}
     {incoming&&full&&<small>Backlinks</small>}
     <Pager offset={offset} total={edges.length} label={title} onChange={set}/>
@@ -264,6 +269,7 @@ export function Presentation({refId,full=false,editRef}:{
   const article=useWindow({type:'section',ref});
   const section={...article,data:useKept(article.data,scope,article.error)};
   const near=useWindow({type:'neighbors',ref,depth:1});
+  const [begun,begin]=useState<Fresh>();
   const links={...near,data:useKept(near.data,scope,near.error)};
   const below=useWindow({type:'page',parent:refId,ordered:true});
   const rows={...below,data:useKept(below.data,scope,below.error)};
@@ -335,7 +341,7 @@ export function Presentation({refId,full=false,editRef}:{
       {(!!properties.length||schema.error||schema.next||schema.previous)&&<Group id="properties" title="Properties" count={properties.length||undefined}>
         {!!properties.length&&<PropertyTable items={properties} refId={refId} types={schema.data!.types} attributes={attributes} wide={full}
           focus={focus} ask={ask} show={(item,value)=><PropertyValue {...item} types={schema.data!.types} value={value}/>}/>}
-        {schema.error&&<p role="alert">Properties unavailable. Try again after the project refreshes.</p>}
+        {lasting(schema.error)&&<p role="alert">Properties unavailable. Try again after the project refreshes.</p>}
         <More {...schema} label="properties"/>
       </Group>}
       {schema.data?.items.map(({field,values})=>{
@@ -351,7 +357,7 @@ export function Presentation({refId,full=false,editRef}:{
       {layout.kind!=='table'&&table}
       {doc&&<LinkedRelations doc={doc} save={live?attributes.record:undefined}/>}
       {links.data&&<>
-        <RelationList graph={links.data} id={refId} doc={doc} full={full} save={live?attributes.record:undefined}/>
+        <RelationList graph={links.data} id={refId} begun={begun} begin={begin} doc={doc} full={full} save={live?attributes.record:undefined}/>
         <RelationList graph={links.data} id={refId} incoming full={full}/>
         {links.next&&<Button onClick={links.next}>More relations</Button>}
       </>}

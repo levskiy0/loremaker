@@ -38,10 +38,10 @@ const icon={board:<SquareKanban size={16}/>,timeline:<CalendarPlus size={16}/>};
 export function Schedule({id}:{id:string}){
   const {project,...schema}=useSchema(),editable=useSteady(schema.editable);
   const {openPage,selection,update,write,notice,client}=useWorkspace();
-  const query=useRequest({type:'sheet',ref:{project,id}}),sheet=useKept(query?.data?.sheet,project+'/'+id,query?.error);
+  const query=useRequest({type:'sheet',ref:{project,id}}),sheet=useKept(query?.data,project+'/'+id,query?.error)?.sheet;
   const edit=usePageEdit(id);
   const [draft,setDraft]=useState<Partial<Setup>>({});
-  useEffect(()=>{setDraft({})},[query?.data?.revision]);
+  useEffect(()=>{setDraft({})},[query?.data]);
   const view={...sheet?.view,...draft} as Setup,board=view.mode!=='timeline',{category}=view;
   const {columns,ready,error}=useColumns(category),known=new Map(columns.map(column=>[column.key,column]));
   const wanted=board?[view.lanes]:[view.start,view.end,view.lanes];

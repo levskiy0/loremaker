@@ -1,6 +1,6 @@
-import {test,expect,openRow} from './session';
+import {test,expect,openRow,readSaved} from './session';
 import type {Page} from 'playwright/test';
-import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
+import {mkdir,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 const {openSession}=require('../../core/session.cjs');
@@ -12,7 +12,7 @@ async function write(root:string,...docs:Doc[]){
 }
 async function read(root:string,kind:string){
   const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md'));
-  return (await Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))))).filter((doc:Doc)=>doc.kind===kind) as Doc[];
+  return (await Promise.all(files.map(async file=>parseDoc(file,await readSaved(join(root,file)))))).filter((doc:Doc)=>doc.kind===kind) as Doc[];
 }
 const sidebar=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
 const tasks=(page:Page)=>page.getByRole('list',{name:'Tasks'});

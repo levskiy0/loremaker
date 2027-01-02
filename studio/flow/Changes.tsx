@@ -1,6 +1,7 @@
 import {useEffect,useState} from 'react';
 import {ArrowRight,Plus,X} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
+import {PlainText} from '../entities/PlainText';
 import type {ValueChange,Variable} from '../pages/types';
 import {words} from '../planning/changes';
 import {OperandPicker} from './ConditionEditor';
@@ -39,8 +40,8 @@ export function Changes({label,value=[],onChange,create,variables,names,subject,
       return next.filter((row):row is ValueChange=>!!(row.key&&row.op&&row.by));
     });
   }
-  const asking=<input autoFocus className="lk-input" aria-label="Name of the new number" placeholder="For example, Score or Boss life" value={naming?.text??''} onChange={event=>setNaming(old=>old&&{...old,text:event.target.value})} onBlur={name}
-    onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();if(event.key==='Escape'){event.stopPropagation();setNaming(undefined)}}}/>;
+  const asking=<PlainText className="lk-input" label="Name of the new number" placeholder="For example, Score or Boss life" value={naming?.text??''} onChange={text=>setNaming(old=>old&&{...old,text})} onBlur={name}
+    onKeyDown={event=>{if(event.key==='Enter')(event.target as HTMLElement).blur();if(event.key==='Escape'){event.stopPropagation();setNaming(undefined)}}}/>;
   return <div className="lw-condition" role="group" aria-label={label}>
     {rows.map((row,at)=>{
       const item=known(row.key),title=item?.name??words(row.key??''),number=isNumber(item?.type);
@@ -58,8 +59,9 @@ export function Changes({label,value=[],onChange,create,variables,names,subject,
 }
 
 // The values of a run as they are now. Life and charge are easier to read as a bar.
-export function Meters({variables,values}:{variables:Variable[],values:Record<string,unknown>}){
-  const known=variables.filter(item=>values[item.key]!==undefined);
+// A number that begins nowhere is only a step in the counting, and the story tells it.
+export function Meters({variables,values,inputs=new Set()}:{variables:Variable[],values:Record<string,unknown>,inputs?:Set<string>}){
+  const known=variables.filter(item=>values[item.key]!==undefined&&(!isNumber(item.type)||item.value!==undefined||inputs.has(item.key)));
   if(!known.length)return null;
   return <dl className="lw-meters" aria-label="Values now">{known.map(item=>{
     const value=Number(values[item.key]),low=Number(item.min??0),high=Number(item.max??NaN),bar=isNumber(item.type)&&high>low&&Number.isFinite(value);

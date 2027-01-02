@@ -130,6 +130,44 @@ Short sentences. Ash answers a question with a question when money is involved.
     ['lost', 'You wake up at the inn', { type: 'end', result: 'failed' }, [], {}, 'Somebody carried you. Score: {Score}. The hound is still out there.']
   ], 'A short fight that counts: two lives, the charge of the lantern and a score. Open **Values** to change where they start, and an answer to change what it costs.');
 
+  // A fight in a ring. The captain shows his next move, you answer it, and the numbers are told as they are counted.
+  const sets = values => Object.entries(values).map(([key, value]) => count(key, 'set', value));
+  const health = (key, name, value, more) => ({ key, name, type: 'integer', value, min: 0, max: value, ...more });
+  const number = (key, name) => ({ key, name, type: 'integer', min: 0 });
+  const next = value => ({ op: 'eq', left: { input: 'move' }, right: { value } });
+  process('qst-captain', 'The drowned captain', { order: 4, mark: 'swords', attributes: { summary: 'Win a duel on a wreck that the tide is taking', coins: 90, xp: 200 },
+    scenario: { inputs: [], variables: [health('health', 'Your health', 20), health('captain', 'Captain’s health', 30), health('flasks', 'Flasks', 2),
+      number('blow', 'His blow'), number('guard', 'His guard'), number('attack', 'Your attack'), number('block', 'Your block'), number('dealt', 'Damage dealt'), number('taken', 'Damage taken'), number('move', 'His next move')], outputs: [] },
+    links: [['rel-appears', 'loc-coast', {}, 3]] }, [
+    ['start', 'He climbs aboard', { type: 'start' }, [['heavy']], {}, 'Water runs out of his sleeves. “One of us stays with the ship.”'],
+    ['heavy', 'He lifts the anchor', { type: 'step', changes: sets({ blow: 8, guard: 0, move: 2 }) }, [['fight']], {}, 'A slow, heavy swing. It will hurt, and it leaves him open.'],
+    ['quick', 'He draws the sabre', { type: 'step', changes: sets({ blow: 5, guard: 1, move: 3 }) }, [['fight']], {}, 'Short and fast. He hardly covers himself.'],
+    ['shield', 'He hides behind a hatch', { type: 'step', changes: sets({ blow: 3, guard: 5, move: 1 }) }, [['fight']], {}, 'Most blows will end in the wood. A good moment to breathe.'],
+    ['fight', 'Your move', { type: 'choice' }, [
+      ['hit', 'strike', { label: 'Strike: attack 6, block 1', changes: sets({ attack: 6, block: 1 }) }],
+      ['hit', 'hard', { label: 'Strike hard: attack 10, his blow +2', changes: [...sets({ attack: 10, block: 0 }), count('blow', 'add', 2)] }],
+      ['hit', 'block', { label: 'Block: attack 2, block 6', changes: sets({ attack: 2, block: 6 }) }],
+      ['hit', 'drink', { label: 'Drink a flask: health +8, block 1', when: { op: 'gt', left: { input: 'flasks' }, right: { value: 0 } },
+        changes: [count('flasks', 'subtract', 1), count('health', 'add', 8), ...sets({ attack: 0, block: 1 })] }]], {},
+    'Your health: {health}. The captain: {captain}. His blow is {blow}, his guard is {guard}.'],
+    ['hit', 'You strike', { type: 'step', changes: [count('dealt', 'set', 'attack'), count('dealt', 'subtract', 'guard'), count('captain', 'subtract', 'dealt')] }, [['down']], {}, 'Attack {attack} − guard {guard} = {dealt} damage. The captain has {captain} left.'],
+    ['down', 'Is the captain down?', { type: 'condition', when: over('captain') }, [['won', 'true'], ['hurt', 'false']]],
+    ['hurt', 'He strikes back', { type: 'step', changes: [count('taken', 'set', 'blow'), count('taken', 'subtract', 'block'), count('health', 'subtract', 'taken')] }, [['standing']], {}, 'Blow {blow} − block {block} = {taken} damage. You have {health} left.'],
+    ['standing', 'Are you down?', { type: 'condition', when: over('health') }, [['lost', 'true'], ['sabre', 'false']]],
+    ['sabre', 'Does he draw the sabre?', { type: 'condition', when: next(2) }, [['quick', 'true'], ['hatch', 'false']]],
+    ['hatch', 'Does he hide?', { type: 'condition', when: next(3) }, [['shield', 'true'], ['heavy', 'false']]],
+    ['won', 'The ship is yours', { type: 'end', result: 'won' }, [], {}, 'He lets go of the rail. You are still standing with {health} health.'],
+    ['lost', 'The tide takes you', { type: 'end', result: 'failed' }, [], {}, 'You wake up on the sand. The captain had {captain} health left.']
+  ], `A boss fight in a ring: he shows a move, you answer, both blows are counted, and the next round begins until somebody has no health left.
+
+## How a round is counted
+
+- Your attack − his guard = damage dealt
+- His blow − your block = damage taken
+- Less than zero counts as zero
+
+He repeats three moves: the anchor, the sabre, the hatch. Blind strikes lose. Block the anchor, strike hard at the sabre, and drink behind the hatch.`);
+
   tree('tree-ash', 'Ash’s skills', 5, [
     ['read', 'Read the light', 3, 1, [], 'The lantern shows older footprints with each rank.'],
     ['steps', 'Quiet steps', 2, 1, [], 'Gulls and guards notice you later.'],
@@ -172,8 +210,8 @@ Short sentences. Ash answers a question with a question when money is involved.
     ['play', 'Play it from start to end', 'Sam', 'todo', '2026-03-20', ['write-two', 'draw-port', 'balance']]]);
   p.folders([
     ['folder-world', 'World', 'drawings', {}, ['draw-world']],
-    ['folder-towns', 'Towns and houses', 'drawings', { parent: 'folder-world' }, ['draw-port', 'draw-tavern']],
-    ['folder-gear', 'Gear', 'drawings', {}, ['draw-blade']],
+    ['folder-towns', 'Towns and houses', 'drawings', { parent: 'folder-world' }, ['draw-port', 'draw-tavern', 'draw-lighthouse']],
+    ['folder-gear', 'Gear', 'drawings', {}, ['draw-blade', 'draw-kestrel']],
     ['folder-shore', 'Mainland', 'records', { of: 'cat-place' }, ['loc-port', 'loc-coast', 'loc-lighthouse']],
     ['folder-sea', 'Open sea', 'records', { of: 'cat-place' }, ['loc-deep']]]);
   return p.docs;

@@ -1,7 +1,7 @@
-import {test,expect,visit,find,stored} from './session';
+import {test,expect,visit,find,stored,readSaved} from './session';
 import type {Page} from 'playwright/test';
 import {deflateSync,crc32} from 'node:zlib';
-import {readdir,readFile,rm} from 'node:fs/promises';
+import {readdir,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 const {parseDoc}=require('../../core/v2/document.cjs');
 
@@ -20,7 +20,7 @@ const portrait={name:'Captain.png',mimeType:'image/png',buffer:png(48,[230,90,70
 const docker={name:'Docker.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#2496ed" d="M2 8h20v10H2z"/></svg>')};
 async function collections(root:string){
   const files=(await readdir(join(root,'assets'),{recursive:true}).catch(()=>[])) as string[];
-  const docs=await Promise.all(files.filter(file=>file.endsWith('collection.md')).map(async file=>parseDoc('assets/'+file,await readFile(join(root,'assets',file)))));
+  const docs=await Promise.all(files.filter(file=>file.endsWith('collection.md')).map(async file=>parseDoc('assets/'+file,await readSaved(join(root,'assets',file)))));
   return {images:files.filter(file=>/\.(png|svg|jpg|webp)$/.test(file)),items:docs.flatMap(doc=>doc.items??[])};
 }
 const inspector=(page:Page)=>page.locator('.li-inspector');
@@ -62,6 +62,27 @@ test('one picker for a service and a character',async({example})=>{
   await expect(inspector(page).getByRole('alert')).toContainText('too large');
   expect((await collections(root)).images).toHaveLength(2);
   expect(outside).toEqual([]);
+});
+
+test('a picture that comes before the list of images joins the set that is there',async({example},info)=>{
+  test.skip(info.project.name!=='browser','Only the browser lets the test hold an answer back.');
+  const {page,root}=await example('ferry');
+  await visit(page,'Booking API');
+  await pictures(page);
+  await upload(page,portrait);
+  await expect(images(page).getByRole('option',{name:'Captain',selected:true})).toBeVisible();
+  await page.route('**/api/v2/query',async route=>{
+    const query=route.request().postDataJSON();
+    if(JSON.stringify(query).includes('"assets"')&&JSON.stringify(query).includes('"limit":60'))await new Promise(done=>setTimeout(done,2500));
+    await route.continue();
+  });
+  await visit(page,'Capacity');
+  await pictures(page);
+  await upload(page,{...portrait,name:'Another name.png'});
+  await expect(images(page).getByRole('option',{name:'Captain',selected:true})).toBeVisible();
+  const {images:files,items}=await collections(root);
+  expect(files).toHaveLength(1);expect(items).toHaveLength(1);
+  await page.unrouteAll({behavior:'ignoreErrors'});
 });
 
 test('a record without its own picture shows the one of its category',async({example})=>{

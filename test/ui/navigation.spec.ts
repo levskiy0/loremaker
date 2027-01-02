@@ -1,13 +1,13 @@
-import {test,expect,find,openRecords,rename,visit} from './session';
+import {test,expect,find,openRecords,rename,visit,readSaved} from './session';
 import type {Locator,Page} from 'playwright/test';
-import {readdir,readFile} from 'node:fs/promises';
+import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 const {parseDoc}=require('../../core/v2/document.cjs');
 
 type Doc=Record<string,any>;
 async function records(root:string):Promise<Doc[]>{
   const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md')&&!/(^|\/)\./.test(file));
-  return Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))));
+  return Promise.all(files.map(async file=>parseDoc(file,await readSaved(join(root,file)))));
 }
 
 const side=(page:Page)=>page.getByRole('navigation',{name:'Project structure'});
@@ -391,6 +391,35 @@ test('the views stay in the header beside an open inspector',async({example})=>{
   }
 });
 
+test('a panel that opens beside the table moves no row',async({example},info)=>{
+  const {page}=await example('ferry');
+  for(const width of info.project.name==='browser'?[1680,1440,1280]:[0]){
+    if(width)await page.setViewportSize({width,height:900});
+    await openRecords(page);
+    const host=page.getByRole('gridcell',{name:'Bookings DB · Host'}),panel=page.locator('.li-inspector');
+    await expect(host).toBeVisible();
+    await expect(panel).toHaveCount(0);
+    const before=(await host.boundingBox())!.y;
+    await host.click();
+    await expect(panel).toBeVisible();
+    await page.waitForTimeout(400);
+    expect((await host.boundingBox())!.y).toBe(before);
+    const top=(await page.locator('.lr-top').boundingBox())!;
+    // The search gives way first, so the title stays whole.
+    expect(await page.locator('.lr-top h1').evaluate(node=>node.scrollWidth-node.clientWidth)).toBe(0);
+    for(const item of await page.locator('.lr-top button,.lr-top h1').all()){
+      const box=(await item.boundingBox())!;
+      expect(box.x+box.width).toBeLessThanOrEqual(top.x+top.width);
+    }
+    const search=page.getByRole('searchbox',{name:'Find row by name'});
+    await page.locator('.lr-search').click();
+    await expect(search).toBeFocused();
+    expect((await search.boundingBox())!.width).toBeGreaterThan(100);
+    expect((await host.boundingBox())!.y).toBe(before);
+    await page.getByRole('button',{name:'Close inspector'}).click();
+  }
+});
+
 test('a cell being edited keeps its exact size, text position and neighbours',async({example})=>{
   const {page}=await example('ferry');
   const steady=async(cell:Locator,start:()=>Promise<void>)=>{
@@ -398,7 +427,7 @@ test('a cell being edited keeps its exact size, text position and neighbours',as
     await cell.click();
     await page.waitForTimeout(150);
     const read=()=>cell.evaluate(node=>{
-      const {x,y,width,height}=node.getBoundingClientRect(),input=node.querySelector('input'),table=node.closest('table')!.getBoundingClientRect();
+      const {x,y,width,height}=node.getBoundingClientRect(),input=node.querySelector('input,.tiptap'),table=node.closest('table')!.getBoundingClientRect();
       const text=(input??node).getBoundingClientRect(),style=getComputedStyle(input??node);
       return {cell:[x,y,width,height],table:[table.width,table.height],text:input?text.x+parseFloat(style.paddingLeft):undefined,
         outline:input?[style.outlineStyle,style.borderTopWidth,style.boxShadow]:undefined};

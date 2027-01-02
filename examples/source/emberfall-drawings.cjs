@@ -72,4 +72,38 @@ module.exports = p => {
     ['side', 'area', 'grip-side', { look: 'leather', points: [[-1.2, 74], [1.2, 74, -0.08], [1.1, 87.5], [-1.1, 87.5, -0.08]] }], ['side', 'area', 'pommel-side', { look: 'gold', points: [[0, 87.2, 0.414], [1.8, 89.6, 0.414], [0, 92, 0.414], [-1.8, 89.6, 0.414]] }],
     ['side', 'dimension', 'thick', { from: [-1.4, 71], to: [1.4, 71], offset: 5 }], ['side', 'dimension', 'whole-side', { from: [0, 0], to: [0, 92], offset: -8 }]
   ]);
+
+  // A round tower with a hut. The section cuts the stairs, the rooms and the lamp.
+  const ring = (x, y, r) => [[x - r, y, 0.414], [x, y - r, 0.414], [x + r, y, 0.414], [x, y + r, 0.414]];
+  const tower = (sheet, r, name, look) => [room(sheet, sheet + '-room', ring(5, 5, r), name, look), [sheet, 'wall', sheet + '-wall', { width: 0.6, points: [...ring(5, 5, r), [5 - r, 5]] }]];
+  p.drawing('draw-lighthouse', 'Old lighthouse', 6, { of: 'loc-lighthouse', unit: 'm', grid: { step: 0.5 }, sheets: [
+    { id: 'base', name: 'Entrance', kind: 'plan', level: 0, height: 4 }, { id: 'watch', name: 'Watch room', kind: 'plan', level: 4, height: 3.5 }, { id: 'lamp', name: 'Lamp room', kind: 'plan', level: 7.5, height: 3 },
+    { id: 'section-a', name: 'Section A', kind: 'section', line: [[-1, 5], [16, 5]] }] }, [
+    ...tower('base', 4.5, 'Oil store', 'service'), room('base', 'hut', box(9.5, 2.5, 5, 5), 'Keeper’s hut', 'hall'), ['base', 'wall', 'hut-wall', { width: 0.3, points: [[9.5, 2.5], [14.5, 2.5], [14.5, 7.5], [9.5, 7.5]] }],
+    ['base', 'door', 'hut-door', { at: [12, 7.5], width: 1.2 }], ['base', 'door', 'tower-door', { at: [9.5, 5], turn: 90, width: 1 }], ['base', 'door', 'hut-window', { at: [14.5, 5], turn: 90, width: 1.2, look: 'window' }],
+    ['base', 'item', 'barrels', { look: 'round', size: [0.8, 0.8], at: [3.1, 7.3], count: 3, step: 1, high: 1.1, name: 'Oil barrels' }], ['base', 'item', 'hut-bed', { size: [1, 2], at: [13.8, 3.8], high: 0.5, name: 'Bed' }], ['base', 'item', 'hut-table', { look: 'table', size: [1.2, 0.8], at: [11.2, 3.3], high: 0.75, name: 'Table' }],
+    ['base', 'lift', 'up-1', { at: [4, 3], width: 1.4, to: { sheet: 'watch' } }], ['base', 'dimension', 'tower-width', { from: [0.5, 5], to: [9.5, 5], offset: -6 }],
+    ...tower('watch', 4, 'Watch room', 'hall'), ['watch', 'lift', 'down-1', { at: [4, 3], width: 1.4, to: { sheet: 'base' } }], ['watch', 'lift', 'up-2', { at: [6.5, 3.2], width: 1.2, to: { sheet: 'lamp' } }],
+    ['watch', 'item', 'log-desk', { look: 'table', size: [2, 0.8], at: [5, 7.4], high: 0.8, name: 'Log desk' }], ['watch', 'door', 'sea-window', { at: [1, 5], turn: 90, width: 1.4, look: 'window' }], ['watch', 'place', 'warden', { at: [3, 5.6], ref: 'npc-warden' }],
+    ...tower('lamp', 3.2, 'Lamp room', 'open'), ['lamp', 'item', 'lamp-glass', { look: 'round', size: [2, 2], at: [5, 5], high: 2, name: 'The dead lamp', color: '#f5c65d' }], ['lamp', 'lift', 'down-2', { at: [6.5, 3.2], width: 1.2, to: { sheet: 'watch' } }],
+    ['section-a', 'area', 'cap', { look: 'steel', points: [[2.4, -10.5], [6, -13], [9.6, -10.5]], name: 'Cap' }], ['section-a', 'dimension', 'tower-height', { from: [1, -13], to: [1, 0], offset: -1.8 }]
+  ]);
+
+  // Two decks seen from above and the whole ship from the side.
+  const hull = [[0, 2.5, 0.16], [5, 0.2], [16, 0.4, 0.15], [18, 1.5], [18, 3.5, 0.15], [16, 4.6], [5, 4.8, 0.16]];
+  p.drawing('draw-kestrel', 'Kestrel', 7, { of: 'ship-kestrel', unit: 'm', grid: { step: 0.5 }, sheets: [
+    { id: 'deck', name: 'Deck', kind: 'plan', level: 2.2, height: 2.2 }, { id: 'hold', name: 'Hold', kind: 'plan', level: 0, height: 2.2 }, { id: 'side', name: 'Side', kind: 'view' }] }, [
+    ['deck', 'area', 'deck-planks', { look: 'wood', points: hull }], room('deck', 'cabin', box(12.5, 1.1, 4, 2.8), 'Cabin', 'hall'), ['deck', 'wall', 'cabin-wall', { width: 0.15, points: [...box(12.5, 1.1, 4, 2.8), [12.5, 1.1]] }], ['deck', 'door', 'cabin-door', { at: [12.5, 2.5], turn: 90, width: 0.8 }],
+    ['deck', 'item', 'cabin-bunk', { size: [1.9, 0.8], at: [15.4, 1.7], high: 0.5, name: 'Bunk' }], ['deck', 'item', 'fore-mast', { look: 'column', size: [0.4, 0.4], at: [5.5, 2.5], name: 'Fore mast' }], ['deck', 'item', 'main-mast', { look: 'column', size: [0.45, 0.45], at: [10.2, 2.5], name: 'Main mast' }],
+    ['deck', 'item', 'wheel', { look: 'round', size: [0.8, 0.8], at: [17.2, 2.5], high: 1.2, name: 'Wheel' }], ['deck', 'lift', 'hatch', { at: [7.8, 2.5], width: 1.2, to: { sheet: 'hold' } }],
+    ['deck', 'dimension', 'ship-length', { from: [0, 2.5], to: [18, 2.5], offset: -4 }], ['deck', 'dimension', 'ship-width', { from: [18, 0.2], to: [18, 4.8], offset: 1.5 }],
+    ['hold', 'area', 'hold-planks', { look: 'wood', points: hull }], room('hold', 'cargo', box(4.5, 0.9, 7, 3.2), 'Cargo', 'service'), room('hold', 'galley', box(11.5, 0.9, 4, 3.2), 'Galley', 'hall'), ['hold', 'wall', 'bulkhead', { width: 0.15, points: [[11.5, 0.9], [11.5, 4.1]] }], ['hold', 'door', 'galley-door', { at: [11.5, 2.5], turn: 90, width: 0.8 }],
+    ['hold', 'item', 'crates', { size: [0.7, 0.7], at: [5.2, 1.4], count: 4, step: 1.1, high: 1, name: 'Crates' }], ['hold', 'item', 'galley-stove', { size: [0.8, 0.8], at: [14.9, 1.5], high: 0.9, name: 'Stove' }], ['hold', 'lift', 'ladder', { at: [7.8, 2.5], width: 1.2, to: { sheet: 'deck' } }],
+    ['side', 'area', 'side-sea', { look: 'water', points: box(-4, 0, 27, 3) }],
+    ['side', 'area', 'side-hull', { look: 'wood', points: [[-0.6, -2.6], [5, -2], [13, -2], [18.2, -2.8], [17.4, 0.9, 0.06], [3, 1.1, 0.1]], name: 'Hull' }],
+    ['side', 'area', 'side-cabin', { look: 'building', points: [[12.5, -2], [12.5, -3.9], [16.6, -4.1], [16.6, -2.55]] }],
+    ['side', 'line', 'side-fore', { look: 'edge', points: [[5.5, -2], [5.5, -12.5]] }], ['side', 'line', 'side-main', { look: 'edge', points: [[10.2, -2], [10.2, -14.5]] }], ['side', 'line', 'bowsprit', { look: 'edge', points: [[0, -2.6], [-3, -4]] }],
+    ['side', 'area', 'jib', { look: 'zone', color: '#e8dcc0', points: [[-2.8, -4.2], [5.2, -12], [4.8, -3.6]], name: 'Jib' }], ['side', 'area', 'fore-sail', { look: 'zone', color: '#e8dcc0', points: [[5.8, -11.8], [9.7, -9.4], [9.7, -3.4], [5.8, -3.4]] }], ['side', 'area', 'main-sail', { look: 'zone', color: '#e8dcc0', points: [[10.5, -13.8], [17.5, -10.5], [17.8, -4.8], [10.5, -4.6]], name: 'Main sail' }],
+    ['side', 'dimension', 'mast-height', { from: [18.2, -14.5], to: [18.2, 0], offset: 2 }]
+  ]);
 };

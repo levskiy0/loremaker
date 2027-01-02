@@ -10,6 +10,7 @@ import type {Entity} from './Drafts';
 import {Editor,Reference} from './Fields';
 import {ordered,replaced,useAhead,useStaged,type Save} from './inline';
 import {useWorkspace} from './data';
+import {PlainText} from './PlainText';
 
 // Kept by hand: a lazy component shows its fallback once more after it has
 // arrived, and the first letters would be typed into that.
@@ -25,9 +26,14 @@ export function NameEdit({save,id,...props}:{id?:string,value:string,save:Save,o
 // Its words can be bold, slanted or a link, like those of the article.
 // The editor takes the place of the plain words once they are not being typed in.
 export function DescriptionEdit({id,value,editable=true,save}:{id?:string,value:string,editable?:boolean,save:Save}){
+  return <LineEdit of={useShared('description',id)} label="Description" placeholder="Add a description…" {...{value,editable}}
+    save={(before,next)=>save(doc=>replaced(doc,'description',before||undefined,next||undefined))}/>;
+}
+// A sentence or two with words that can be bold, slanted or a link.
+export function LineEdit({of,value,label,placeholder,editable=true,save}:{of?:string,value:string,label:string,placeholder:string,editable?:boolean,save:(before:string,next:string)=>Promise<unknown>}){
   const box=useRef<HTMLDivElement>(null),[ready,set]=useState(!!RichText);
   // Words that are still on their way to the file are already the text.
-  const [shown]=useAhead(value,useShared('description',id));
+  const [shown]=useAhead(value,of);
   useEffect(()=>{
     if(ready)return;
     let gone=false;
@@ -36,24 +42,19 @@ export function DescriptionEdit({id,value,editable=true,save}:{id?:string,value:
     void loadText().then(swap,()=>{ /* The plain field works on. */ });
     return ()=>{gone=true;node?.removeEventListener('focusout',later)};
   },[ready]);
-  const plain=editable?<PlainDescription id={id} value={value} save={save}/>:<p className="ld-lead">{value}</p>;
-  return <div ref={box} className="ld-description">{!ready||!RichText?plain:<RichText line text={shown} label="Description" placeholder="Add a description…" editable={editable} fallback={plain} openSource={()=>{}}
-    save={(before,next)=>save(doc=>replaced(doc,'description',before.trim()||undefined,next.replace(/\s+/g,' ').trim()||undefined))}/>}</div>;
-}
-function PlainDescription({id,value,save}:{id?:string,value:string,save:Save}){
-  return <Heading optional of={useShared('description',id)} label="Description" placeholder="Add a description…" value={value}
-    commit={(before,next)=>save(doc=>replaced(doc,'description',before||undefined,next||undefined))}/>;
+  const plain=editable?<Heading optional {...{of,label,placeholder,value}} commit={save}/>:<p className="ld-lead">{value}</p>;
+  return <div ref={box} className="ld-description">{!ready||!RichText?plain:<RichText line text={shown} {...{label,placeholder,editable}} fallback={plain} openSource={()=>{}}
+    save={(before,next)=>save(before.trim(),next.replace(/\s+/g,' ').trim())}/>}</div>;
 }
 export function Heading({value,of,label,commit:write,open,buttonRef,optional,placeholder}:{optional?:boolean,of?:string,placeholder?:string,value:string,label:string,commit:(before:string,next:string)=>Promise<unknown>,open?:number,buttonRef?:ReactRef<HTMLElement>}){
   const [shown,run]=useAhead(value,of);
   const [dirty,mark]=useState(false);
   const [error,warn]=useState('');
-  const started=useRef(value),field=useRef<HTMLDivElement>(null);
+  const started=useRef(value),field=useRef<HTMLElement>(null);
   const {hold,notice}=useWorkspace();
   const token=useRef({});
   // While it is being typed the text belongs to the person, not to the project.
-  const put=(text:string)=>{if(field.current&&field.current.textContent!==text)field.current.textContent=text};
-  useLayoutEffect(()=>{if(!dirty)put(shown)},[shown,dirty]);
+  const [text,put]=useState<string>();
   useEffect(()=>{if(open&&field.current){field.current.focus({preventScroll:true});getSelection()?.selectAllChildren(field.current)}},[open]);
   const typed=useRef<string>(undefined);
   function commit(quiet=false){
@@ -61,7 +62,7 @@ export function Heading({value,of,label,commit:write,open,buttonRef,optional,pla
     if(next===undefined)return;
     hold(token.current,false);
     typed.current=undefined;
-    if(!quiet){warn('');mark(false);if(!next&&!optional)put(shown)}
+    if(!quiet){warn('');mark(false)}
     if(!next&&!optional||next===started.current)return;
     run(next,()=>write(started.current,next)).catch((e:Error)=>{
       if(quiet)notice('Not saved. '+e.message);else{typed.current=next;hold(token.current,true);mark(true);put(next);warn(e.message)}
@@ -71,20 +72,19 @@ export function Heading({value,of,label,commit:write,open,buttonRef,optional,pla
   latest.current=commit;
   // Selecting another record can remove the heading before it loses focus.
   useEffect(()=>()=>latest.current(true),[]);
-  const text=<div className="ld-text" data-placeholder={placeholder} contentEditable="plaintext-only" suppressContentEditableWarning role="textbox" aria-label={label} aria-invalid={!!error||undefined} spellCheck={false}
-    ref={node=>{field.current=node;if(typeof buttonRef==='function')buttonRef(node);else if(buttonRef)buttonRef.current=node}}
-    onInput={e=>{if(!e.currentTarget.textContent)e.currentTarget.replaceChildren();if(typed.current===undefined)started.current=shown;typed.current=e.currentTarget.textContent??'';hold(token.current,true);mark(true)}}
-    onPaste={e=>{e.preventDefault();document.execCommand('insertText',false,e.clipboardData.getData('text/plain').replace(/\s+/g,' '))}}
+  const words=<PlainText still textClass="ld-text" {...{label,placeholder}} value={dirty?text??shown:shown} invalid={!!error}
+    node={node=>{field.current=node;if(typeof buttonRef==='function')buttonRef(node);else if(buttonRef)buttonRef.current=node}}
+    onChange={next=>{if(typed.current===undefined)started.current=shown;typed.current=next;hold(token.current,true);put(next);mark(true)}}
     onBlur={()=>commit()} onKeyDown={e=>{
       if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();commit()}
       if(e.key==='Escape'){
         e.preventDefault();e.stopPropagation();
         // The first press takes the typing back, the next one leaves the heading.
-        if(typed.current===undefined)e.currentTarget.blur();
-        else{typed.current=undefined;hold(token.current,false);warn('');mark(false);put(shown)}
+        if(typed.current===undefined)(e.target as HTMLElement).blur();
+        else{typed.current=undefined;hold(token.current,false);warn('');mark(false)}
       }
     }}/>;
-  return <div className={optional?'ld-lead':'ld-name'}>{optional?text:<h2 aria-label={shown}>{text}</h2>}{error&&<p role="alert" className="lk-error">{error}</p>}</div>;
+  return <div className={optional?'ld-lead':'ld-name'}>{optional?words:<h2 aria-label={shown}>{words}</h2>}{error&&<p role="alert" className="lk-error">{error}</p>}</div>;
 }
 
 // The Markdown itself, for those who want it and for text the editor cannot keep.

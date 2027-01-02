@@ -8,6 +8,7 @@ import {parseCell,pasteCells,RecordGrid,type RecordColumn} from '../../studio/pr
 import {highlight} from '../../studio/presentations/Parts';
 import {recordColumns} from '../../studio/presentations/lists';
 
+vi.mock('../../studio/entities/PlainText',async original=>({...await original<object>(),...await import('./plain')}));
 Object.assign(Element.prototype,{scrollIntoView(){}});
 afterEach(cleanup);
 const columns:RecordColumn[]=[{key:'name',label:'Name',required:true},{key:'type',label:'Type'},{key:'required',label:'Required',type:'boolean'},{key:'size',label:'Size',type:'integer'}];

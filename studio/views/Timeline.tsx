@@ -1,3 +1,4 @@
+import {useHand} from '../kit/useHand';
 import {useLayoutEffect,useMemo,useRef,useState,type PointerEvent,type ReactNode} from 'react';
 import {CalendarPlus} from 'lucide-react';
 import {Button} from '../kit/Controls';
@@ -13,7 +14,7 @@ type Props={items:Span[],scale:Scale,editable:boolean,ends:boolean,selected?:str
 export function Timeline({items,scale,editable,ends,selected,onOpen,onChange}:Props){
   const area=useRef<HTMLDivElement>(null),dropped=useRef(false);
   useSheetDrag(area);
-  const [drag,setDrag]=useState<{id:string,part:'whole'|'start'|'end',by:number}>();
+  const [drag,setDrag,held]=useHand<{id:string,part:'whole'|'start'|'end',by:number}|undefined>(undefined);
   const origin=useRef<{pointer:number,x:number}>(undefined);
   const now=today(),width=scales[scale].width;
   const dated=items.filter(item=>item.start||item.end),undated=items.filter(item=>!item.start&&!item.end);
@@ -50,11 +51,13 @@ export function Timeline({items,scale,editable,ends,selected,onOpen,onChange}:Pr
     setDrag({id,part,by:0});
   }
   function move(event:PointerEvent<HTMLElement>){
+    const drag=held.current;
     if(!drag||origin.current?.pointer!==event.pointerId)return;
     const by=Math.round((event.clientX-origin.current.x)/width);
     if(by!==drag.by)setDrag({...drag,by});
   }
   function up(event:PointerEvent<HTMLElement>){
+    const drag=held.current;
     if(!drag||origin.current?.pointer!==event.pointerId)return;
     const item=items.find(item=>item.id===drag.id);
     dropped.current=Math.abs(event.clientX-origin.current.x)>4;

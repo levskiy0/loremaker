@@ -1,12 +1,12 @@
-import {test,expect,stored} from './session';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {test,expect,stored,readSaved} from './session';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
 type Doc=Record<string,any>;
 const make=(kind:string,id:string,rest:Doc={}):Doc=>({lore:2,kind,id,name:id,body:'',...rest});
 test('a link is a chip: chosen in its cell, opened by the arrow, removed by the cross',async({fixture:{page,root}})=>{
-  const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id,ref=(id:string)=>({project,id});
+  const project=parseDoc('project.md',await readSaved(join(root,'project.md'))).id,ref=(id:string)=>({project,id});
   const field=(key:string,name:string,rest:Doc)=>({key,name,...rest});
   const docs=[make('category','people',{name:'People'}),...['Mara','Ivar','Nera'].map(name=>make('entity',name.toLowerCase(),{name,category:'people'})),
     make('category','guilds',{name:'Guilds',attributes:[field('head','Head',{type:'reference',target:'people'}),field('crew','Crew',{type:'list',items:{type:'reference',target:'people'}}),field('motto','Motto',{type:'text'})]}),

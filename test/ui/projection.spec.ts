@@ -1,4 +1,4 @@
-import {test,expect,openSchema} from './session';
+import {test,expect,openSchema,readSaved} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
@@ -29,7 +29,7 @@ test('node symbols stay centered inside the mask at both widths',async({fixture:
 
 test('a view rule and placement override survive reopen without changing the source',async({fixture:{page,root}})=>{
   const project=join(root,'project.md');
-  const initial={...parseDoc('project.md',await readFile(project)),body:'Keep this article. 你好',annotation:'Keep me'};
+  const initial={...parseDoc('project.md',await readSaved(project)),body:'Keep this article. 你好',annotation:'Keep me'};
   await writeFile(project,formatDoc(initial));
   await seed(root,[{kind:'category',id:'tools',name:'Tools',renderer:'frame'},
       {kind:'entity',id:'api',category:'tools',name:'Booking API'},
@@ -49,7 +49,7 @@ test('a view rule and placement override survive reopen without changing the sou
   await choose('Renderer','Table');
   await expect(page.getByRole('group',{name:'Preview'})).toContainText('Table');
   await expect(node).toHaveAttribute('data-renderer','frame');
-  expect(parseDoc('project.md',await readFile(project))).toEqual(initial);
+  expect(parseDoc('project.md',await readSaved(project))).toEqual(initial);
   await button('Save').click();
   await expect(node).toHaveAttribute('data-renderer','table');
   await expect(button('Second tool')).toHaveAttribute('data-renderer','table');
@@ -72,7 +72,7 @@ test('a view rule and placement override survive reopen without changing the sou
   await expect(node).toHaveAttribute('data-renderer','card');
   await button('Save').click();
   await expect(node).toHaveAttribute('data-renderer','table');
-  const updated=parseDoc('project.md',await readFile(project));
+  const updated=parseDoc('project.md',await readSaved(project));
   expect(updated).toMatchObject({...initial,graph:{view:{rules:[{category:'tools',renderer:'table'}]},placements:[]}});
   expect(await readFile(entity)).toEqual(before);
   await button('Graph appearance').click();
@@ -161,7 +161,7 @@ test('an external revision pauses the staged appearance and preserves coordinate
   }
   await expect(button('Save')).toBeEnabled();
   const project=join(root,'project.md');
-  const next=formatDoc({...parseDoc('project.md',await readFile(project)),name:'Renamed externally'});
+  const next=formatDoc({...parseDoc('project.md',await readSaved(project)),name:'Renamed externally'});
   await writeFile(project,next);
   await expect(button('Rename project')).toContainText('Renamed externally');
   await expect(x).toHaveValue('-17.25');
@@ -175,7 +175,7 @@ test('an external revision pauses the staged appearance and preserves coordinate
 
 test('deletion removes only matching defaults, atomically, after confirmation',async({fixture:{page,root}})=>{
   const project=join(root,'project.md');
-  const initial=parseDoc('project.md',await readFile(project));
+  const initial=parseDoc('project.md',await readSaved(project));
   const kept={id:'keep',ref:{project:initial.id,id:'parent'},renderer:'table'};
   const removed={id:'discard',ref:{project:initial.id,id:'leaf'},renderer:'card'};
   const view={mode:'graph',layout:'force',rules:[{category:'tools',children:'rows'}]};
@@ -211,7 +211,7 @@ test('deletion removes only matching defaults, atomically, after confirmation',a
   await expect(page.getByText('Entity deleted')).toBeVisible();
   await expect(button('Saw')).toHaveCount(0);
   await expect(button('Toolbox')).toHaveAttribute('data-renderer','table');
-  expect(parseDoc('project.md',await readFile(project))).toEqual({...doc,graph:{view,placements:[kept]}});
+  expect(parseDoc('project.md',await readSaved(project))).toEqual({...doc,graph:{view,placements:[kept]}});
   expect(await readFile(parent)).toEqual(beforeParent);
   await expect(readFile(child)).rejects.toMatchObject({code:'ENOENT'});
   expect(staleReads).toEqual([]);
@@ -223,7 +223,7 @@ test('duplicate placements have individual geometry, selection and reset while s
   const source=join(root,'categories/tools/objects/lamp.md');
   const bytes=await readFile(source);
   const project=join(root,'project.md');
-  const doc=parseDoc('project.md',await readFile(project));
+  const doc=parseDoc('project.md',await readSaved(project));
   const ref={project:doc.id,id:'lamp'};
   const first={id:'left',ref,renderer:'icon',x:-250,y:-90};
   const second={id:'right',ref,renderer:'table',x:230,y:50};
@@ -246,13 +246,13 @@ test('duplicate placements have individual geometry, selection and reset while s
   await button('Save').click();
   await expect(right).toHaveAttribute('data-renderer','frame');
   await expect(left).toHaveAttribute('data-renderer','icon');
-  expect(parseDoc('project.md',await readFile(project)).graph.placements).toEqual([first,{...second,renderer:'frame'}]);
+  expect(parseDoc('project.md',await readSaved(project)).graph.placements).toEqual([first,{...second,renderer:'frame'}]);
   await button('Graph appearance').click();
   await button('Reset placement').click();
   await button('Save').click();
   await expect(right).toHaveAttribute('data-renderer','circle');
   await expect(nodes).toHaveCount(2);
-  expect(parseDoc('project.md',await readFile(project)).graph.placements).toEqual([first,{id:'right',ref}]);
+  expect(parseDoc('project.md',await readSaved(project)).graph.placements).toEqual([first,{id:'right',ref}]);
   await button('Close inspector').click();
   await expect(right).toBeFocused();
   const box=(await right.boundingBox())!;
@@ -289,7 +289,7 @@ test('a compact round preview omits the resting caption',async({fixture:{page,ro
 
 test('deleting a derived node releases its own dragged point and preserves a colliding explicit placement',async({fixture:{page,root}})=>{
   const path=join(root,'project.md');
-  const project=parseDoc('project.md',await readFile(path));
+  const project=parseDoc('project.md',await readSaved(path));
   const explicit={id:'d-'+project.id.length+'-'+project.id+'-lamp',ref:{project:project.id,id:'second'}};
   const lamp={kind:'entity',id:'lamp',category:'tools',name:'Lamp',order:0};
   await seed(root,[{kind:'category',id:'tools',name:'Tools'},lamp,

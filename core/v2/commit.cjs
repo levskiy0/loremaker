@@ -3,7 +3,7 @@ const { AsyncLocalStorage } = require('node:async_hooks');
 const { parseDoc } = require('./document.cjs');
 const { changesFor, verifyReview } = require('./patch.cjs');
 const {
-  withWriter, target, names, read, check, writeNew, syncDirectory, evacuate, discard,
+  withWriter, target, names, read, check, writeAll, syncDirectories, evacuate, discard,
   conflict, sha, fingerprint, verifyOwner
 } = require('./recovery.cjs');
 
@@ -110,25 +110,53 @@ function prepare(ctx, diff, projectId, changes, head) {
   return { journal, receipt };
 }
 
-function install(ctx, entry) {
+// Gives the staged bytes their name. The caller confirms the folder before
+// the staged name goes away, so one of the two always survives a power cut.
+function link(ctx, entry) {
   verifyOwner(ctx);
-  const { file, dir, before, after } = names(ctx, entry);
-  check(file, entry.expectedHash);
-  if (entry.expectedHash) {
+  const { file, dir, after } = names(ctx, entry);
+  check(file, null);
+  target(ctx.root, entry.path);
+  check(after, entry.hash);
+  if (fingerprint(after).id !== entry.staged.id) conflict(after);
+  target(ctx.root, entry.path);
+  // Exclusive link publishes complete staged bytes without replacing a
+  // manual file created after we checked the destination.
+  fs.linkSync(after, file);
+  return { file, dir, after, hash: entry.hash };
+}
+
+function unstage(linked) {
+  syncDirectories(linked.map(({ dir }) => dir));
+  for (const { file, after, hash } of linked) discard(after, hash, file, false);
+  syncDirectories(linked.map(({ dir }) => dir));
+}
+
+function install(ctx, entries) {
+  // A document that is replaced has no name for a moment. Keep that short: the
+  // folder is confirmed when the new text is there, and only then the copy goes.
+  for (const entry of entries) {
+    if (!entry.expectedHash || !entry.hash) continue;
+    verifyOwner(ctx);
+    const { file, before } = names(ctx, entry);
+    check(file, entry.expectedHash);
     target(ctx.root, entry.path);
-    evacuate(file, before, entry.expectedHash);
+    evacuate(file, before, entry.expectedHash, false);
+    unstage([link(ctx, entry)]);
   }
-  if (entry.hash) {
+  // Each removed document only changes its name until the save is recorded, so
+  // recovery finds either name, and a folder is confirmed once for all of them.
+  const emptied = entries.filter(entry => !entry.hash).map(entry => {
+    verifyOwner(ctx);
+    const { file, dir, before } = names(ctx, entry);
+    check(file, entry.expectedHash);
     target(ctx.root, entry.path);
-    check(after, entry.hash);
-    if (fingerprint(after).id !== entry.staged.id) conflict(after);
-    target(ctx.root, entry.path);
-    // Exclusive link publishes complete staged bytes without replacing a
-    // manual file created after we checked the destination.
-    fs.linkSync(after, file);
-    syncDirectory(dir);
-    discard(after, entry.hash, file);
-  }
+    evacuate(file, before, entry.expectedHash, false);
+    return dir;
+  });
+  syncDirectories(emptied);
+  // New documents replace nothing, so they share each step.
+  unstage(entries.filter(entry => !entry.expectedHash).map(entry => link(ctx, entry)));
 }
 
 async function commitPatch(input, diff, { verifyInitial } = {}) {
@@ -156,16 +184,14 @@ async function commitPatch(input, diff, { verifyInitial } = {}) {
       if (creating && head) ctx.set('head', null);
       ctx.set('journal', journal);
     });
-    for (const entry of entries) {
-      if (entry.hash) {
-        const { after } = names(ctx, entry, { create: true });
-        writeNew(after, changes[entry.index].bytes, entry.mode);
-        entry.staged = fingerprint(after);
-      }
-    }
+    const staged = entries.filter(entry => entry.hash).map(entry => ({
+      entry, file: names(ctx, entry, { create: true }).after, bytes: changes[entry.index].bytes, mode: entry.mode
+    }));
+    await writeAll(staged);
+    for (const { entry, file } of staged) entry.staged = fingerprint(file);
     ctx.stage(journal, changes);
     checkBase();
-    for (const entry of entries) install(ctx, entry);
+    install(ctx, entries);
     const directories = new Map();
     for (const entry of entries) {
       const { file, before } = names(ctx, entry, { cache: directories });

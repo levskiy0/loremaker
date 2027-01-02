@@ -36,7 +36,10 @@ export function useDrawing(id:string){
     }
     records.forEach(also);
     latest.current=apply(latest.current,patch);
-    wait(old=>[...old,entry]);
+    // Edits of whole records are laid over the answer by the workspace, and a step back with them.
+    // What is written with new records is shown here until the file is read again.
+    const own=!!create.length||!client.coming;
+    if(own)wait(old=>[...old,entry]);
     try{
       const redraw=(doc:Doc)=>({...doc,drawing:apply(doc.drawing as Drawing,patch)});
       if(!create.length)await update('page/'+id,[{id,change:redraw as never},...[...edits].map(([id,change])=>({id,change:change as never}))]);

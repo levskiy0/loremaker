@@ -4,6 +4,7 @@ import {Button} from '../kit/Controls';
 import {Menu} from '../kit/Patterns';
 import type {Lane} from './scheduleModel';
 import {useSheetDrag} from './TableTools';
+import {PlainText,usePlainText} from '../entities/PlainText';
 import './schedule.css';
 
 export type Card={id:string,lane:string,name:string,icon?:ReactNode,facts?:string[],note?:ReactNode,tone?:string};
@@ -14,7 +15,8 @@ export function Lanes({lanes,cards,editable,selected,noun='record',onOpen,onMove
   const board=useRef<HTMLDivElement>(null),ghost=useRef<HTMLDivElement>(null);
   const drag=useRef<{id:string,pointer:number,x:number,y:number,dx:number,dy:number,moved:boolean,frame?:number,at:{x:number,y:number}}>(undefined);
   const [held,hold]=useState<{id:string,over?:string,width:number}>();
-  const [adding,setAdding]=useState<string>();
+  const [adding,setAdding]=useState<string>(),[fresh,write]=useState('');
+  usePlainText(editable&&!!onAdd);
   useSheetDrag(board);
   const refocus=useRef<string>(undefined),dropped=useRef(false);
   // A card that changed its column is a new element. The focus goes with it.
@@ -86,13 +88,13 @@ export function Lanes({lanes,cards,editable,selected,noun='record',onOpen,onMove
               if(next){refocus.current=card.id;onMove(card.id,next)}
             }}>{face(card)}</button><span id={'ly-'+card.id} hidden>{[...card.facts??[],lane.name].join(', ')}</span>
           {editable&&<span className="ly-more"><Menu label={'Move '+card.name} icon={<ArrowRightLeft size={14}/>} commands={lanes.filter(other=>other.id!==lane.id).map(other=>({name:other.name,run:()=>onMove(card.id,other)}))}/></span>}</li>)}
-          {editable&&onAdd&&<li className="ly-new">{adding===lane.id?<input autoFocus aria-label={'New '+noun+' in '+lane.name} placeholder="Name" onBlur={()=>setAdding(undefined)}
+          {editable&&onAdd&&<li className="ly-new">{adding===lane.id?<PlainText label={'New '+noun+' in '+lane.name} placeholder="Name" value={fresh} onChange={write} onBlur={()=>setAdding(undefined)}
             onKeyDown={event=>{
               if(event.nativeEvent.isComposing)return;
-              const text=event.currentTarget.value.trim();
+              const text=fresh.trim();
               if(event.key==='Escape'){event.stopPropagation();setAdding(undefined)}
-              if(event.key==='Enter'&&text){event.preventDefault();event.currentTarget.value='';onAdd(lane,text)}
-            }}/>:<Button onClick={()=>{refocus.current=undefined;setAdding(lane.id)}}><Plus size={14}/>Add</Button>}</li>}
+              if(event.key==='Enter'&&text){event.preventDefault();write('');onAdd(lane,text)}
+            }}/>:<Button onClick={()=>{refocus.current=undefined;write('');setAdding(lane.id)}}><Plus size={14}/>Add</Button>}</li>}
         </ul></section>;
     })}
     {held&&lifted&&<div ref={ghost} className="ly-ghost ly-card" style={{width:held.width}} aria-hidden="true">{face(lifted)}</div>}

@@ -41,6 +41,8 @@ test('Table stays reachable beside Drafts, including after a cancelled reload',a
       async function inspect(state:string) {
         await page.mouse.move(1,1);
         for(const width of widths){
+          // On a phone an open record is a sheet over the page, and the views are out of the way until it closes.
+          if(width<=770&&await page.locator('.la-inspector').count())continue;
           await page.setViewportSize({width,height:900});
           await focusMode();
           await page.evaluate(async()=>{

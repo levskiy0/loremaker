@@ -54,7 +54,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   const [tableViews,setViews]=useState(new Map<string,string>());
   function chooseView(owner:string,id:string){setViews(old=>new Map(old).set(owner,id))}
   const [rowDrafts,setRowDrafts]=useState(new Map<string,RowDraft>());
-  const changes=useRef<{key:string,base:string,undo:Operation[]}[]>([]);
+  const changes=useRef<{key:string,base:string,undo:Operation[],of?:object}[]>([]);
   function stageRows(key:string,patch:Partial<RowDraft>,expected?:Cell|Paste){
     setRowDrafts(old=>{
       // A late receipt or validation failure belongs only to the submitted draft.
@@ -229,6 +229,14 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     const last=changes.current.at(-1);
     return last?.key===key&&last.base===base;
   }
+  // Right after a save the project is read again, and is not answered for a moment.
+  // Nothing has been sent by then, so the same question is simply asked once more.
+  async function steady<T>(ask:()=>Promise<T>){
+    for(let tries=0;;tries++){
+      try{return await ask()}
+      catch(e){if(tries>=20||!/INDEX_PENDING/.test(String(e)))throw e;await new Promise(done=>setTimeout(done,Math.min(300,50*(tries+1))))}
+    }
+  }
   async function writeRows(key:string,revision:string,build?:()=>Promise<Change>,quiet=false){
     if(!writable.current||revision!==base||!build&&!canUndoRows(key))throw Error('STALE_BASE');
     if(running.current)throw Error('Wait for the current save to finish.');
@@ -239,8 +247,23 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     let removing=false,laid:((revision?:string)=>void)|undefined;
     try{
       const last=changes.current.at(-1);
-      const {ops,undo,steps}:Change=build?await build():{ops:last!.undo,undo:[]};
-      if(!ops.length)return revision;
+      const {ops,undo,steps}:Change=build?await steady(build):{ops:last!.undo,undo:[]};
+      const keep=(at:string)=>{
+        changes.current.push(...(steps??[{key,undo}]).map(step=>({...step,base:at})));
+        let bytes=0;
+        for(let i=changes.current.length-1;i>=0;i--){
+          bytes+=JSON.stringify(changes.current[i].undo).length;
+          if(i<changes.current.length-1&&(bytes>4*1024*1024||changes.current.length-i>50)){
+            changes.current.splice(0,i+1);break;
+          }
+        }
+      };
+      if(!ops.length){
+        // Nothing to write, yet each of these steps can be taken back: a copy that
+        // was deleted again before its save.
+        if(build&&steps?.length){if(last&&last.base!==revision)changes.current=[];keep(revision)}
+        return revision;
+      }
       // One changed record cannot invalidate a new entity that is still being
       // filled in. Anything larger waits until that form is saved or closed.
       const single=ops.length===1&&ops[0].op==='put';
@@ -250,7 +273,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       if(build)for(const op of [...ops])if(op.op==='remove')await detach(op.id,revision,ops,removedKeys,undo);
       // Its result is known here. It is shown now, and the files follow.
       laid=client.coming?.write(JSON.parse(JSON.stringify(ops)),!!steps);
-      const review=await client.preview(JSON.parse(JSON.stringify(ops)),revision);
+      const review=await steady(()=>client.preview(JSON.parse(JSON.stringify(ops)),revision));
       if(review.counts.blocking)throw Error(review.blocking.map(issue=>
         explainIssue(issue)).filter((text,i,all)=>all.indexOf(text)===i).join(' '));
       if(!writable.current||!single&&drafts.all.some(modified))throw Error('STALE_BASE');
@@ -265,16 +288,8 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
         return next;
       });
       if(last&&last.base!==revision)changes.current=[];
-      if(build){
-        changes.current.push(...(steps??[{key,undo}]).map(step=>({...step,base:receipt.revision})));
-        let bytes=0;
-        for(let i=changes.current.length-1;i>=0;i--){
-          bytes+=JSON.stringify(changes.current[i].undo).length;
-          if(i<changes.current.length-1&&(bytes>4*1024*1024||changes.current.length-i>50)){
-            changes.current.splice(0,i+1);break;
-          }
-        }
-      }else{
+      if(build)keep(receipt.revision);
+      else{
         changes.current.pop();
         const previous=changes.current.at(-1);
         if(previous)previous.base=receipt.revision;
@@ -322,11 +337,11 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
   // The project may start to read something else while an edit is prepared. It is
   // prepared again from the latest text. What was sent is never sent twice.
   async function attempt(save:(now:{base:string,writeRows:typeof writeRows})=>Promise<string>){
-    for(let tries=0;;tries++){
+    for(let tries=0,began=Date.now();;tries++){
       const now=await turn();
       sent.current=false;
       try{return {base:now.base,revision:await save(now)}}
-      catch(e){if(sent.current||!passing(e)||tries>=40)throw e;await new Promise(done=>setTimeout(done,Math.min(500,100*(tries+1))))}
+      catch(e){if(sent.current||!passing(e)||tries>=40||tries>=4&&Date.now()-began>20000)throw e;await new Promise(done=>setTimeout(done,Math.min(500,100*(tries+1))))}
     }
   }
   // Several records change together only when one edit needs both of them.
@@ -366,7 +381,7 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
           }
           const undo=[...before].filter(([id,doc])=>JSON.stringify(doc)!==JSON.stringify(docs.get(id))).map(([,doc])=>({op:'put' as const,doc}));
           item.undo=undo;
-          if(undo.length)steps.push({key:item.key,undo});
+          if(undo.length)steps.push({key:item.key,undo,of:item});
           if(item.undone)unlay(item);
         }
         const changed=ids.filter(id=>JSON.stringify(first.get(id))!==JSON.stringify(docs.get(id)));
@@ -458,10 +473,12 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
     const doc=await readDocument(client,ref(id),base);
     return {ops:[{op:'remove',id}],undo:[{op:'put',doc}]};
   },true))).revision).then(()=>notice('Entity deleted'),(e:Error)=>notice('Not deleted. '+e.message));
-  const [undone,count]=useState(0),undoing=useRef(0);
+  const [undone,count]=useState(0),undoing=useRef(0),aimed=useRef(new WeakSet<object>());
+  // The last saved step that no step back is on its way to yet.
+  const standing=()=>[...changes.current].reverse().find(item=>!aimed.current.has(item)&&!(item.of as Gathered|undefined)?.undone);
   // An edit is on screen before it is in the files, and can be taken back as soon.
   const canUndo=!!base&&(underway.current.size>0||undoing.current>0||changes.current.at(-1)?.base===base&&!busy)&&
-    changes.current.length+[...underway.current].filter(item=>!item.undone).length>undoing.current;
+    (!!standing()||[...underway.current].some(item=>!item.undone));
   const undo=()=>{
     const waited=[...underway.current].reverse().find(item=>!item.undone);
     if(waited){
@@ -469,17 +486,22 @@ export function useEditing(client:SessionClient,manifest:Manifest|undefined,edit
       // What is changed from here on must not slip into a save before this step back.
       gathering.current=undefined;
     }
+    // What is saved already is put back on screen at once too. Its files follow.
+    const step=waited?undefined:standing();
+    if(step)aimed.current.add(step);
+    const shown=step&&client.coming?.write(JSON.parse(JSON.stringify(step.undo)),false,true),end=(revision?:string)=>{waited?.laid?.(revision);shown?.(revision)};
     undoing.current++;draw();
-    return enqueue(()=>stepBack(waited)).then(revision=>waited?.laid?.(revision||undefined),(e:Error)=>{waited?.laid?.();notice(e.message)}).finally(()=>{undoing.current--;draw()});
+    return enqueue(()=>stepBack(waited)).then(revision=>end(revision||undefined),(e:Error)=>{if(step)aimed.current.delete(step);end();notice(e.message)}).finally(()=>{undoing.current--;draw()});
   };
   // It leaves the screen at once, and stays off it while its save ends and is taken back.
   function unlay(item:Gathered){
     item.laid?.();
-    item.laid=item.undo?.length?client.coming?.write(item.undo):undefined;
+    item.laid=item.undo?.length?client.coming?.write(item.undo,false,true):undefined;
   }
   async function stepBack(waited?:Gathered){
-    // An edit that was refused, or changed nothing, left no step. The one before it stays.
-    if(waited&&(waited.failed||!waited.undo?.length))return '';
+    // An edit that was refused left no step, and the one before it stays. One that
+    // changed nothing was never seen, so the step before it is the one meant.
+    if(waited?.failed)return '';
     const {base,revision}=await attempt(async({base,writeRows})=>{
       const last=changes.current.at(-1);
       if(!last||last.base!==base)throw Error('There is nothing to undo.');

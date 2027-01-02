@@ -22,6 +22,7 @@ export class Coming{
   private listeners=new Set<()=>void>();
   private laid=new WeakMap<object,{turn:number,key:string,answer:object}>();
   private names=new WeakMap<Item,number>();
+  private asked=new WeakMap<object,{query:Query,answer:object}>();
   private count=0;
   constructor(private known:Known=()=>undefined){}
   subscribe=(listener:()=>void)=>{this.listeners.add(listener);return ()=>{this.listeners.delete(listener)}};
@@ -32,16 +33,17 @@ export class Coming{
   add(edits:Edit[]){return this.put({edits,base:this.line.length-1})}
   // The texts a save writes. Edits that gathered into it are laid already, so
   // `known` ones only say which lists the records belong to.
-  write(ops:Operation[],known=false){
+  // A step back is `last`: it goes over everything that is on screen when it is taken.
+  write(ops:Operation[],known=false,last=false){
     const whole=new Map<string,Whole|undefined>();
     for(const op of ops)if(op.op==='put')whole.set(op.doc.id,op.doc as Whole);else if(op.op==='remove')whole.set(op.id,undefined);
     const edits=known?[]:[...whole].flatMap(([id,doc])=>doc?[{id,change:()=>doc as unknown as Entity}]:[]);
-    return this.put({edits,whole,base:this.line.length-1});
+    return this.put({edits,whole,base:this.line.length-1},last);
   }
-  private put(item:Item){
+  private put(item:Item,last=false){
     this.names.set(item,this.count++);
     // An edit still waiting for its turn is newer than the save that runs.
-    const at=item.whole?this.items.findIndex(other=>other.from===undefined):-1;
+    const at=item.whole&&!last?this.items.findIndex(other=>other.from===undefined):-1;
     if(at<0)this.items.push(item);else this.items.splice(at,0,item);
     this.tell();
     const drop=()=>{this.items=this.items.filter(other=>other!==item);this.tell()};
@@ -56,6 +58,7 @@ export class Coming{
   }
   // The same answer, or a copy of it with the edits it does not hold yet.
   lay<T extends object>(query:Query,answer:T):T{
+    this.asked.set(answer,{query,answer});
     if(!this.items.length)return answer;
     const before=this.laid.get(answer);
     if(before?.turn===this.turn)return before.answer as T;
@@ -64,7 +67,13 @@ export class Coming{
     const key=items.map(item=>this.names.get(item)).join();
     const next=before?.key===key?before.answer:items.length?over(query,answer,changesOf(items),new Map(items.flatMap(item=>[...item.whole??[]])),this.known):answer;
     this.laid.set(answer,{turn:this.turn,key,answer:next});
+    this.asked.set(next,{query,answer});
     return next as T;
+  }
+  // An answer that stays on screen while it is read again still takes newer edits.
+  again<T>(shown:T):T{
+    const source=shown&&typeof shown==='object'?this.asked.get(shown):undefined;
+    return source?this.lay(source.query,source.answer) as T:shown;
   }
 }
 type Change=(doc:Entity)=>Entity;
@@ -113,6 +122,14 @@ function over(query:Query,answer:object,changes:Map<string,Change[]>,whole:Map<s
     if(!header)return {...answer,item:summary(item)};
     const {body:_,...next}=apply(header,edits) as Entity&{body?:string};
     return same(next,header)?answer:{...answer,header:next,item:{...item,name:next.name,tags:next.tags}};
+  }
+  if(query.type==='sheet'){
+    const edits=mine(query.ref.id),{sheet}=answer as {sheet?:Record<string,unknown>};
+    if(!edits||!sheet)return answer;
+    const doc=apply({id:query.ref.id,...sheet},edits) as unknown as Record<string,unknown>,next:Record<string,unknown>={ref:sheet.ref};
+    for(const key of ['name','order','view','cohort','drawing'])if(doc[key]!==undefined)next[key]=doc[key];
+    for(const key of ['placements','links'])next[key]=doc[key]??[];
+    return same(next,sheet)?answer:{...answer,sheet:next};
   }
   if(query.type==='faces'){
     const items=each((answer as {items:Face[]}).items,face=>{

@@ -1,7 +1,7 @@
 import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Locator,Page} from '@playwright/test';
-import {test,expect,find,onGraph,shown,unfold} from './session';
+import {test,expect,find,onGraph,openRecords,shown,unfold} from './session';
 const {formatDoc,pathFor}=require('../../core/v2/document.cjs');
 
 // Text is edited where it is read. Starting to type changes no size, no font
@@ -30,7 +30,7 @@ async function still(box:Locator,start:()=>Promise<unknown>,name:string){
   // What appears under a pointer is there before and after.
   await box.hover();
   await page.waitForTimeout(250);
-  const before=await box.evaluate(look);
+  const before=await box.evaluate(look),said=await box.evaluate(node=>node.textContent);
   await start();
   await expect.poll(()=>page.evaluate(()=>document.activeElement?.matches('input,textarea,[contenteditable]')),name+' is being typed').toBe(true);
   const now=await box.evaluate(look);
@@ -44,6 +44,7 @@ async function still(box:Locator,start:()=>Promise<unknown>,name:string){
   await page.keyboard.press('End');await page.keyboard.type(' and more');
   expect(Math.abs((await box.boundingBox())!.height-height),name+' keeps its height').toBeLessThanOrEqual(1);
   await page.keyboard.press('Escape');
+  await expect.poll(()=>box.evaluate(node=>node.textContent),name+' takes the typing back').toBe(said);
   const back=(await box.evaluate(look)).box;
   expect(back.slice(2).map(Math.round),name+' after Escape').toEqual(before.box.slice(2).map(Math.round));
 }
@@ -97,6 +98,45 @@ test('the facts of a record and of an endpoint are typed in place',async({exampl
     await facts.nth(at).evaluate(node=>node.setAttribute('data-words',''));
     await still(page.locator(`[data-probe="${at}"]`),()=>facts.nth(at).click(),label!);
   }
+});
+
+// The editor looks like the text it replaces everywhere, so it cannot be told
+// from a field that was forgotten. Its own mark says which is which.
+const edited=(page:Page)=>page.evaluate(()=>!!document.activeElement?.closest('.tiptap'));
+test('the words of a step are typed in the text editor, and Escape takes them back',async({example})=>{
+  const {page}=await example('emberfall');
+  await find(page,'The dark lighthouse');
+  await page.getByRole('region',{name:/^Process /}).getByRole('button',{name:/^How do you go up\?, /}).click();
+  const panel=page.locator('.la-side'),field=(name:string)=>panel.getByRole('textbox',{name,exact:true});
+  for(const name of ['Name','Answer 1 text','Answer 2 text']){
+    const box=field(name).locator('xpath=ancestor::*[contains(@class,"lk-plain")][1]');
+    await still(box,()=>field(name).click(),name);
+  }
+  // What is said has bold words and links, like any description.
+  const line=field('Line'),size=await line.boundingBox();
+  await line.click();
+  expect(await edited(page)).toBe(true);
+  expect(await line.boundingBox()).toEqual(size);
+  await page.keyboard.press('ControlOrMeta+b');await page.keyboard.type('Hold on');
+  await expect(line.locator('strong')).toHaveText('Hold on');
+  expect((await line.boundingBox())!.height).toBe(size!.height);
+});
+
+test('a text cell is typed in the text editor, and Escape takes it back',async({example})=>{
+  const {page}=await example('emberfall');
+  await openRecords(page);
+  const cell=page.getByRole('gridcell',{name:'Ash · Name',exact:true}),words=await cell.locator('.lr-value').textContent();
+  const size=await cell.boundingBox();
+  await cell.dblclick();
+  await expect.poll(()=>edited(page)).toBe(true);
+  expect(await cell.boundingBox()).toEqual(size);
+  await page.keyboard.type(' the Unfinished');
+  // A double click inside chooses a word and starts nothing over.
+  await cell.locator('.tiptap').dblclick({position:{x:5,y:5}});
+  await expect(cell.locator('.tiptap')).toContainText('the Unfinished');
+  await page.keyboard.press('Escape');
+  await expect(cell.locator('.tiptap')).toHaveCount(0);
+  await expect(cell.locator('.lr-value')).toHaveText(words!);
 });
 
 test('a click in the structure never leaves the graph or the table',async({fixture:{page,root}})=>{

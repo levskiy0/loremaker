@@ -25,7 +25,8 @@ import {definitionFor} from './roles';
 import {Runner} from './Runner';
 import {useSpeakers} from './Feed';
 import {Glyph} from '../entities/Picture';
-import {Heading} from '../entities/Direct';
+import {LineEdit} from '../entities/Direct';
+import {PlainText,Words} from '../entities/PlainText';
 import {useComing} from '../entities/inline';
 import './flow.css';
 
@@ -179,11 +180,11 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
     {step.kind!=='start'&&<Field label="Kind"><Combobox label="Kind" value={step.kind} options={addable.map(kind=>({id:kind,name:kindNames[kind]}))} onChange={type=>set({type})}/></Field>}
     <Field label="Who speaks"><div className="lw-speaker"><Button onClick={()=>cast(true)}>{speaker?<Glyph face={speaker.face}/>:<UserRound size={15}/>}{speaker?.name??'Nobody, it is told'}</Button>
       {step.speaker&&<Button variant="icon" aria-label="Nobody speaks" title="Nobody speaks" onClick={()=>set({speaker:undefined})}><X size={14}/></Button>}</div></Field>
-    <div className="lw-said"><Heading optional label="Line" placeholder={speaker?'What '+speaker.name+' says…':'What is said or happens here…'} value={step.description??''}
-      commit={async(_,next)=>change(doc=>{const {description:__,...rest}=doc;return (next?{...rest,description:next}:rest) as StepDoc})}/></div>
+    <div className="lw-said"><LineEdit key={step.id} label="Line" editable={editable} placeholder={speaker?'What '+speaker.name+' says…':'What is said or happens here…'} value={step.description??''}
+      save={async(_,next)=>change(doc=>{const {description:__,...rest}=doc;return (next?{...rest,description:next}:rest) as StepDoc})}/></div>
     <div className="lw-text">{body!==undefined&&<Article key={step.id} refId={step.id} text={body} label="Notes" placeholder="Add notes, a longer text or a table…" editable={editable} save={async next=>{change(doc=>next(doc) as StepDoc)}}/>}</div>
     {step.kind==='input'&&<Group id="step/ask for" title="Ask for" label="Ask for"><MultiSelect label="Values to ask for" placeholder="Choose values" value={(step.inputs as string[]|undefined)??[]} options={variables.map(item=>({id:item.key,name:item.name??words(item.key)}))} onChange={inputs=>set({inputs})}/>
-      {fresh===undefined?<Button onClick={()=>setFresh('')}><Plus size={14}/>New value</Button>:<input autoFocus className="lk-input" aria-label="Name of the new value" placeholder="For example, Order number" value={fresh} onChange={event=>setFresh(event.target.value)} onBlur={addValue} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur();if(event.key==='Escape'){event.stopPropagation();setFresh(undefined)}}}/>}</Group>}
+      {fresh===undefined?<Button onClick={()=>setFresh('')}><Plus size={14}/>New value</Button>:<PlainText className="lk-input" label="Name of the new value" placeholder="For example, Order number" value={fresh} onChange={setFresh} onBlur={addValue} onKeyDown={event=>{if(event.key==='Enter')(event.target as HTMLElement).blur();if(event.key==='Escape'){event.stopPropagation();setFresh(undefined)}}}/>}</Group>}
     {step.kind==='condition'&&<Group id="step/decides" title="Is it true that…" label="Decides"><ConditionEditor label="Decision" value={step.when} onChange={when=>set({when})} {...{variables,names,subject}}/></Group>}
     {step.kind==='action'&&<Group id="step/does" title="What it does" label="Does"><ActionName key={step.id} value={step.action?.name??''} save={next=>set({action:{...step.action,name:next||undefined}})}/>
       {!!variables.length&&<><h3>While trying it out, assume</h3>{Object.entries(record(step.action?.simulate)).map(([key,value])=>{const known=variables.find(item=>item.key===key);return <div className="lw-assume" key={key}><span>{known?.name??words(key)}</span>
@@ -218,12 +219,10 @@ function Step({step,flow,flows,issues,names,subject,editable,variables,change,li
   </fieldset>;
 }
 function ActionName({value,save}:{value:string,save:(text:string)=>void}){
-  const [text,setText]=useState(value);
-  return <input className="lk-input" aria-label="What it does" placeholder="For example, Send the refund" value={text} onChange={event=>setText(event.target.value)} onBlur={()=>{if(text.trim()!==value)save(text.trim())}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>;
+  return <Words optional label="What it does" placeholder="For example, Send the refund" {...{value,save}}/>;
 }
 function Answer({label,way,options,rename,to,remove,condition,changes}:{label:string,way:FlowStep['transitions'][number],options:{id:string,name:string}[],rename:(text:string)=>void,to:(id:string)=>void,remove:()=>void,condition:ReactNode,changes:ReactNode}){
-  const [text,setText]=useState(way.label??'');
-  return <div className="lw-answer" role="group" aria-label={label}><div><input className="lk-input" aria-label={label+' text'} value={text} onChange={event=>setText(event.target.value)} onBlur={()=>{const next=text.trim();if(next&&next!==way.label)rename(next)}} onKeyDown={event=>{if(event.key==='Enter')event.currentTarget.blur()}}/>
+  return <div className="lw-answer" role="group" aria-label={label}><div><Words label={label+' text'} value={way.label??''} save={rename}/>
     <Button variant="icon" aria-label={'Remove '+label.toLowerCase()} title="Remove" onClick={remove}><X size={14}/></Button></div>
     <div className="lw-way"><span><CornerDownRight size={15}/></span><Combobox label={label+' leads to'} value={way.to} options={options} onChange={to}/><i/></div>{!!way.when&&<p className="lw-hint">Offered only when</p>}{condition}{!!way.changes?.length&&<p className="lw-hint">What it changes</p>}{changes}</div>;
 }
@@ -243,18 +242,16 @@ function Settings({flow,names,subject,editable,configure,variables}:{flow:Defini
 }
 // Every edit changes only its own part of the newest value, so quick edits in a row all stay.
 function ValueRow({item,required,begins,save,remove}:{item:Variable,required?:boolean,begins?:boolean,save:(next:(item:Variable)=>Variable)=>void,remove:()=>void}){
-  const [name,setName]=useState(item.name??words(item.key)),[unit,setUnit]=useState(item.unit??'');
-  const enter=(event:React.KeyboardEvent<HTMLInputElement>)=>{if(event.key==='Enter')event.currentTarget.blur()};
   const label=item.name??words(item.key),number=isNumber(item.type),mode=item.type==='integer'?'integer':'decimal';
   const limit=(text:string)=>text===''?undefined:item.type==='integer'?Number(text):text;
   const put=(patch:Partial<Variable>)=>save(old=>Object.fromEntries(Object.entries({...old,...patch}).filter(([,value])=>value!==undefined)) as Variable);
-  const unitField=number&&<input className="lk-input" aria-label={'Unit of '+label} placeholder={begins?'None':'Unit'} value={unit} onChange={event=>setUnit(event.target.value)} onKeyDown={enter} onBlur={()=>{if(unit.trim()!==(item.unit??''))put({unit:unit.trim()||undefined})}}/>;
-  return <div className="lw-value" role="group" aria-label={label}><input className="lk-input" aria-label="Name" value={name} onChange={event=>setName(event.target.value)} onKeyDown={enter} onBlur={()=>{const next=name.trim();if(next&&next!==item.name)put({name:next});else setName(label)}}/>
+  const unitField=number&&<Words optional label={'Unit of '+label} placeholder={begins?'None':'Unit'} value={item.unit??''} save={unit=>put({unit:unit||undefined})}/>;
+  return <div className="lw-value" role="group" aria-label={label}><Words label="Name" value={label} save={name=>put({name})}/>
     <Combobox label={'Type of '+label} value={item.type} options={types} onChange={type=>put({type,unit:undefined,min:undefined,max:undefined,options:type==='enum'?['Yes','No']:undefined,value:begins&&isNumber(type)?type==='decimal'?'0':0:undefined})}/>
     <Button variant="icon" aria-label={'Remove '+label} title="Remove" onClick={remove}><X size={14}/></Button>
     {!begins&&unitField}
-    {item.type==='enum'&&<input className="lk-input lw-options" aria-label={'Options of '+label} defaultValue={item.options?.map(option=>typeof option==='string'?option:option.name??option.key).join(', ')} onKeyDown={enter}
-      onBlur={event=>{const next=event.target.value.split(',').map(text=>text.trim()).filter(Boolean);const known=item.options??[];if(next.length)put({options:next.map(text=>known.find(option=>typeof option!=='string'&&(option.name??option.key)===text)??text)})}}/>}
+    {item.type==='enum'&&<Words className="lk-input lw-options" label={'Options of '+label} value={item.options?.map(option=>typeof option==='string'?option:option.name??option.key).join(', ')??''}
+      save={text=>{const next=text.split(',').map(text=>text.trim()).filter(Boolean);const known=item.options??[];if(next.length)put({options:next.map(text=>known.find(option=>typeof option!=='string'&&(option.name??option.key)===text)??text)})}}/>}
     {begins&&<div className="lw-begins"><label><span>Starts at</span><ValueInput label={label+' starts at'} shape={{type:item.type,options:item.options?.map(option=>typeof option==='string'?{id:option,name:option}:{id:option.key,name:option.name??option.key})}} value={item.value} onChange={value=>put({value})}/></label>
       {number&&<><label><span>Unit</span>{unitField}</label>
         <label><span>At least</span><NumberInput label={label+' at least'} mode={mode} step="1" placeholder="Any" value={String(item.min??'')} onChange={min=>put({min:limit(min)})}/></label>

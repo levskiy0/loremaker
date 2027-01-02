@@ -88,13 +88,15 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 .lr-page{flex-direction:column;width:100%}
 .lk-grid.la-table{margin:0;border:0;border-radius:0;background:none}
 .lk-kit .la-table small{color:var(--lk-muted)}
-.lr-top{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;padding:16px 20px 12px}
-.lr-top h1{margin:0 6px 0 0;font-size:22px;letter-spacing:-.5px;font-weight:620;white-space:nowrap}
+/* One line for as long as it fits: a panel that opens beside the table narrows the
+   search and the title, and the rows below stay where the hand is. */
+.lr-top{display:flex;align-items:center;gap:8px 12px;padding:16px 20px 12px}
+.lr-top h1{margin:0 6px 0 0;font-size:22px;letter-spacing:-.5px;font-weight:620;white-space:nowrap;min-width:48px;overflow:hidden;text-overflow:ellipsis}
 .lr-top>small{color:var(--lk-muted)}
-.lr-search{display:flex;align-items:center;gap:8px;flex:0 1 250px;min-width:130px;height:34px;padding:0 11px;border-radius:var(--lk-radius);background:#ffffff08;color:var(--lk-muted)}
+.lr-search{display:flex;align-items:center;gap:8px;flex:0 100 250px;min-width:96px;height:34px;padding:0 11px;border-radius:var(--lk-radius);background:#ffffff08;color:var(--lk-muted)}
 .lr-search:focus-within{box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
 .lk-kit .lr-search input{flex:1;min-width:0;outline:none;background:none;color:var(--lk-text);font-size:13px}
-.lr-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-left:auto}
+.lr-tools{display:flex;align-items:center;flex:none;gap:4px;margin-left:auto}
 .lr-tools .lk-button{min-height:34px;font-size:13px;gap:7px;padding-inline:10px}
 .lr-tools .lk-icon{padding:0;width:34px}
 .lr-tools .lk-secondary{border:0;background:none;box-shadow:none}
@@ -144,11 +146,19 @@ tr:is(:hover,:focus-within)>td .lr-hint{opacity:1}
 .lr-rule header{display:flex;align-items:center;gap:4px}
 .lr-rule header .lk-combo{flex:1;min-width:0}
 .lr-range{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+/* Beside an open panel the search is its icon, and opens when it is used. */
+@container main (min-width:556px) and (max-width:640px){
+  .lr-top{padding-inline:14px}
+  .lr-top h1{font-size:19px}
+  .lr-search{flex-basis:36px;min-width:36px;padding-inline:10px}
+  .lr-search:is(:focus-within,:has(input:not(:placeholder-shown))){flex-basis:170px;min-width:170px}
+}
 @container main (max-width:900px){.lr-tools :is(.lk-ghost,.lk-button)>span{display:none}}
-@container main (max-width:640px){
+@container main (max-width:555px){
   .lr-top{padding:12px 14px 8px}
   .lr-top h1{font-size:19px}
   .lr-search{flex:1 1 130px}
+  .lr-top,.lr-tools{flex-wrap:wrap}
   .lr-tools{width:100%;margin:0}
   .lr-tabs{padding-inline:8px}
 }

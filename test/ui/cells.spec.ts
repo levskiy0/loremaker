@@ -1,5 +1,5 @@
-import {test,expect,stored,openRecords} from './session';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {test,expect,stored,openRecords,readSaved} from './session';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import type {Page} from 'playwright/test';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
@@ -136,7 +136,7 @@ test('keys typed into a name are letters, never commands',async({fixture:{page,r
 
 test('the table names the unit next to the number and drops it while the cell is typed',async({fixture:{page,root}})=>{
   await put(root,[make('category','people',{name:'People',attributes:[{key:'height',name:'Height',type:'integer',unit:'cm'},{key:'friend',name:'Friend',type:'reference'}]}),
-    make('entity','mara',{name:'Mara',category:'people',attributes:{height:180,friend:{project:parseDoc('project.md',await readFile(join(root,'project.md'))).id,id:'ivar'}}}),make('entity','ivar',{name:'Ivar',category:'people'})]);
+    make('entity','mara',{name:'Mara',category:'people',attributes:{height:180,friend:{project:parseDoc('project.md',await readSaved(join(root,'project.md'))).id,id:'ivar'}}}),make('entity','ivar',{name:'Ivar',category:'people'})]);
   await openRecords(page);
   await page.getByRole('navigation',{name:'Categories'}).getByRole('button',{name:/^People/}).click();
   const cell=page.getByRole('gridcell',{name:'Mara · Height'}),before=await cell.boundingBox();
@@ -198,4 +198,31 @@ test('typing in a cell moves nothing: the same letters stand in the same place',
       await still(value,()=>row.getByRole('button',{name:'Edit '+name}).click(),empty);
     }
   }
+});
+test('while a save settles the table keeps its columns and tools, and the panel keeps the field just opened',async({fixture:{page,root}})=>{
+  const fields=[{key:'height',name:'Height',type:'integer',unit:'cm'},{key:'motto',name:'Motto',type:'text'}];
+  await put(root,[make('category','people',{name:'People',attributes:fields}),make('entity','mara',{name:'Mara',category:'people',attributes:{height:181,motto:'Never late'}})]);
+  await openRecords(page);
+  await page.getByRole('navigation',{name:'Categories'}).getByRole('button',{name:/^People/}).click();
+  const cell=page.getByRole('gridcell',{name:'Mara · Motto'}),panel=page.locator('.li-inspector');
+  await cell.click();
+  const height=panel.getByRole('row').filter({has:page.getByRole('rowheader',{name:'Height'})});
+  await expect(height.getByRole('button',{name:'Edit Height'})).toBeVisible();
+  await page.evaluate(()=>{
+    const seen=new Set<string>(),names=['.lr-grid th','.lr-tools button','.lr-actions button','.ls-tools button','.ls-dock button','.lb-add','.ls-name svg'];
+    (window as any).sizes=()=>[...seen];
+    const look=()=>{seen.add(names.map(name=>document.querySelectorAll(name).length).join());requestAnimationFrame(look)};look();
+  });
+  for(const words of ['One','Two','Three']){
+    await cell.dblclick();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.type(words);await page.keyboard.press('Enter');
+    await height.getByRole('button',{name:'Edit Height'}).click();
+    const field=height.getByRole('textbox');
+    await expect(field).toBeFocused();
+    await expect.poll(async()=>(await stored(root,{kind:'entity',id:'mara',category:'people'} as {id:string}) as Record<string,any>).attributes.motto).toBe(words);
+    // The table reads its rows again about now. The field stays under the hands.
+    await page.waitForTimeout(1200);
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Escape');
+  }
+  expect(await page.evaluate(()=>(window as any).sizes())).toHaveLength(1);
 });

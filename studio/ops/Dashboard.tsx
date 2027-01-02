@@ -24,7 +24,7 @@ type Side={type:'settings',id:string}|{type:'records',id:string,slice?:Slice}|{t
 export function Dashboard({id}:{id:string}){
   const {project,client,...schema}=useSchema(),editable=useSteady(schema.editable);
   const {openPage,selection,update,notice}=useWorkspace();
-  const query=useRequest({type:'sheet',ref:{project,id}}),sheet=useKept(query?.data?.sheet,project+'/'+id,query?.error);
+  const query=useRequest({type:'sheet',ref:{project,id}}),sheet=useKept(query?.data,project+'/'+id,query?.error)?.sheet;
   const edit=usePageEdit(id),pages=usePages();
   const [draft,setDraft]=useState<Widget[]>(),[side,setSide]=useState<Side>(),[deciding,setDeciding]=useState<string>(),[held,hold]=useState<string>();
   const outside=useOutside(),connectors=useKept(outside.read?.data,project,outside.read?.error)?.items??[];

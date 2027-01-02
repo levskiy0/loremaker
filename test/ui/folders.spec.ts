@@ -1,6 +1,6 @@
 import {expect,readSaved,stored,test,unfold} from './session';
 import type {Page} from '@playwright/test';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
@@ -98,7 +98,7 @@ test('a folder at the top collects categories, survives a reload and a found rec
 });
 
 test('the graph shows one folder of a category with what is linked to it',async({fixture:{page,root}})=>{
-  const manifest=parseDoc('project.md',await readFile(join(root,'project.md'))),project=manifest.id;
+  const manifest=parseDoc('project.md',await readSaved(join(root,'project.md'))),project=manifest.id;
   await writeFile(join(root,'project.md'),formatDoc({...manifest,folders:[{id:'port',name:'Port',kind:'records',of:'places'},
     {id:'docks',name:'Docks',kind:'records',of:'places',parent:'port'},{id:'hills',name:'Hills',kind:'records',of:'places'}]}));
   await world(root);
@@ -234,7 +234,7 @@ test('drawings are sorted into categories inside categories, and it lasts',async
   await expect(node(page,'New drawing')).toHaveAttribute('aria-selected','true');
   await page.reload();
   await expect(drawing('The Last Lamp')).toHaveAttribute('aria-level','4');
-  const folders=parseDoc('project.md',await readFile(join(root,'project.md'))).folders;
+  const folders=parseDoc('project.md',await readSaved(join(root,'project.md'))).folders;
   expect(folders.find((item:{name:string})=>item.name==='Inns')).toMatchObject({kind:'drawings',parent:folders.find((item:{name:string})=>item.name==='Halls').id});
   // Without both folders the drawing is back at the top of its section.
   for(const name of ['Inns','Halls']){
@@ -250,13 +250,13 @@ test('a drawing dropped on another one takes its place, also in another folder',
   const drawn=()=>side(page).locator('[data-key^="page/draw-"]').evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label')+' '+row.getAttribute('aria-level')));
   const drawing=(id:string)=>side(page).locator(`[data-key="page/${id}"]`);
   await unfold(page,'Drawings');
-  await expect.poll(drawn).toEqual(['Keeper’s blade 3','Port Ember 4','The Last Lamp 4','The world 3']);
+  await expect.poll(drawn).toEqual(['Keeper’s blade 3','Kestrel 3','Port Ember 4','The Last Lamp 4','Old lighthouse 4','The world 3']);
   await drawing('draw-tavern').dragTo(drawing('draw-port'));
-  await expect.poll(drawn).toEqual(['Keeper’s blade 3','The Last Lamp 4','Port Ember 4','The world 3']);
+  await expect.poll(drawn).toEqual(['Keeper’s blade 3','Kestrel 3','The Last Lamp 4','Port Ember 4','Old lighthouse 4','The world 3']);
   await drawing('draw-port').dragTo(drawing('draw-blade'));
-  await expect.poll(drawn).toEqual(['Port Ember 3','Keeper’s blade 3','The Last Lamp 4','The world 3']);
+  await expect.poll(drawn).toEqual(['Port Ember 3','Keeper’s blade 3','Kestrel 3','The Last Lamp 4','Old lighthouse 4','The world 3']);
   await page.getByRole('button',{name:'Undo last change'}).click();
-  await expect.poll(drawn).toEqual(['Keeper’s blade 3','The Last Lamp 4','Port Ember 4','The world 3']);
+  await expect.poll(drawn).toEqual(['Keeper’s blade 3','Kestrel 3','The Last Lamp 4','Port Ember 4','Old lighthouse 4','The world 3']);
 });
 
 test('the data model is a tree of definitions that open on the diagram',async({example})=>{
@@ -301,7 +301,7 @@ test('a click opens what a row stands for, and only the arrow unfolds it',async(
   await opens('section/drawings',async()=>{
     await title('Drawings')();
     // All of them are in sight, each under the folder it stands in.
-    await expect(main.getByRole('button',{name:/^Open the drawing /})).toHaveCount(4);
+    await expect(main.getByRole('button',{name:/^Open the drawing /})).toHaveCount(6);
     await expect(main.getByRole('heading',{level:2})).toHaveText(['Gear','World','World / Towns and houses']);
   });
   await opens('section/pages',title('Boards and plans'));
@@ -353,7 +353,7 @@ test('the page of a folder leads further, makes things in it and has a way back 
   await node(page,'World').locator('.lb-name').click();
   await main.getByRole('button',{name:'Towns and houses'}).click();
   await expect(main.getByRole('heading',{name:'Towns and houses',level:1})).toBeVisible();
-  await expect(main.getByRole('button',{name:/^Open the drawing /})).toHaveCount(2);
+  await expect(main.getByRole('button',{name:/^Open the drawing /})).toHaveCount(3);
   await main.getByRole('navigation',{name:'Where it lies'}).getByRole('button',{name:'World'}).click();
   await expect(main.getByRole('heading',{name:'World',level:1})).toBeVisible();
   await main.getByRole('button',{name:'New drawing'}).click();
@@ -440,7 +440,7 @@ test('the arrow of a row is easy to hit on a desk and on a phone',async({example
 });
 
 test('folders of records stand as tabs beside their category, and search stays inside',async({fixture:{page,root}})=>{
-  const manifest=parseDoc('project.md',await readFile(join(root,'project.md')));
+  const manifest=parseDoc('project.md',await readSaved(join(root,'project.md')));
   await writeFile(join(root,'project.md'),formatDoc({...manifest,folders:[{id:'port',name:'Port',kind:'records',of:'places'},{id:'docks',name:'Docks',kind:'records',of:'places',parent:'port'}]}));
   await world(root);
   await seed(root,[{kind:'entity',id:'gate',name:'Gate',category:'places',folder:'port'},{kind:'entity',id:'yard',name:'Yard',category:'places',folder:'docks'}]);

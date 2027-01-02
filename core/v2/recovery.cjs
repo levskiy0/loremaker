@@ -1,9 +1,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { promisify } = require('node:util');
 const { createHash, randomUUID } = require('node:crypto');
 const { projectRoot } = require('../project.cjs');
 
+const confirm = promisify(fs.fsync);
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const stat = file => fs.lstatSync(file, { throwIfNoEntry: false });
 const conflict = detail => { throw Object.assign(new Error('CONFLICT: ' + detail), { code: 'CONFLICT' }); };
@@ -71,6 +73,30 @@ function writeNew(file, bytes, mode = 0o600, settled = true) {
   if (settled) syncDirectory(path.dirname(file));
 }
 
+// Write several new files, then confirm their bytes together and each folder
+// once. Nothing may rely on any of them before this returns.
+async function writeAll(files) {
+  for (let from = 0; from < files.length; from += 64) {
+    const open = [];
+    try {
+      for (const { file, bytes, mode } of files.slice(from, from + 64)) {
+        const fd = fs.openSync(file, 'wx', mode);
+        open.push(fd);
+        fs.writeFileSync(fd, bytes);
+      }
+      // Wait for every one, also after a failure: a descriptor in use must not be closed.
+      const done = await Promise.allSettled(open.map(fd => confirm(fd)));
+      const failed = done.find(result => result.status === 'rejected');
+      if (failed) throw failed.reason;
+    } finally { for (const fd of open) fs.closeSync(fd); }
+  }
+  syncDirectories(files.map(({ file }) => path.dirname(file)));
+}
+
+function syncDirectories(dirs) {
+  for (const dir of new Set(dirs)) syncDirectory(dir);
+}
+
 function sameFile(a, b) {
   return a && b && a.ino === b.ino && a.dev === b.dev;
 }
@@ -114,10 +140,10 @@ function names(ctx, entry, { create = false, cache } = {}) {
 
 // A rename can race a manual replacement. Capture the original name first,
 // then verify the captured bytes. Link back exclusively if they are unfamiliar.
-function evacuate(file, backup, expectedHash) {
+function evacuate(file, backup, expectedHash, settled = true) {
   if (stat(backup)) conflict(backup);
   fs.renameSync(file, backup);
-  syncDirectory(path.dirname(file));
+  if (settled) syncDirectory(path.dirname(file));
   try {
     check(backup, expectedHash);
   } catch (error) {
@@ -130,16 +156,30 @@ function evacuate(file, backup, expectedHash) {
   }
 }
 
-function discard(file, hash, sibling) {
+function discard(file, hash, sibling, settled = true) {
   if (!stat(file)) return;
   check(file, hash, sibling);
   fs.unlinkSync(file);
-  syncDirectory(path.dirname(file));
+  if (settled) syncDirectory(path.dirname(file));
 }
 
 function fingerprint(file) {
   const { dev, ino, ctimeNs } = fs.lstatSync(file, { bigint: true });
   return { id: dev + '/' + ino, changed: String(ctimeNs) };
+}
+
+// While the writer is alive, a document that differs from both versions of the
+// save was written by another program a moment ago. Those words are the latest.
+// After a crash nobody knows when they came, and a person has to decide.
+function written(ctx, file) {
+  const info = ctx.live && stat(file);
+  return !!info && info.isFile() && info.nlink === 1;
+}
+
+function ours(file, { expectedHash, hash, staged }) {
+  let current;
+  try { current = read(file).hash; } catch { return false; }
+  return current === expectedHash || current === hash && staged?.id === fingerprint(file).id;
 }
 
 function inspect(ctx, entry, committed) {
@@ -157,9 +197,10 @@ function inspect(ctx, entry, committed) {
   }
   if (saved) check(undo, hash);
   if (committed) {
-    check(file, hash, after);
+    if (!written(ctx, file)) check(file, hash, after);
     return;
   }
+  if (written(ctx, file) && !ours(file, entry)) return { kept: true };
   const current = read(file, sameFile(stat(file), staged) ? after : before)?.hash ?? null;
   if (current === expectedHash) return;
   if (expectedHash !== null && !original) conflict(file);
@@ -170,6 +211,15 @@ function inspect(ctx, entry, committed) {
     conflict(file);
   }
   return { remove: current !== null, restore: !!original };
+}
+
+// For a moment the document and its staged copy are one file with two names. What
+// another program writes then belongs to the document, so the other name goes.
+function separate(ctx, entry) {
+  const { file, dir, after } = names(ctx, entry);
+  if (!entry.hash || !stat(after) || !sameFile(stat(file), stat(after)) || read(file, after).hash === entry.hash) return;
+  fs.unlinkSync(after);
+  syncDirectory(dir);
 }
 
 function settleEntry(ctx, entry, committed) {
@@ -186,10 +236,16 @@ function settleEntry(ctx, entry, committed) {
     fs.linkSync(before, file);
     syncDirectory(dir);
   }
-  check(file, committed ? hash : expectedHash, committed ? after : before);
-  discard(after, hash, file);
-  discard(before, expectedHash, file);
-  discard(undo, hash);
+  if (!action?.kept && !(committed && written(ctx, file))) {
+    check(file, committed ? hash : expectedHash, committed ? after : before);
+  }
+  // A finished save only sheds leftovers here, and any of them may outlive a
+  // power cut. The caller confirms each folder once before the journal goes.
+  const left = [after, before, undo].some(stat);
+  discard(after, hash, file, !committed);
+  discard(before, expectedHash, file, !committed);
+  discard(undo, hash, undefined, !committed);
+  if (committed && left) return dir;
 }
 
 function stateDir(root) {
@@ -402,17 +458,19 @@ function settle(ctx) {
     if ((head?.revision ?? null) !== expected || (head?.projectId && head.projectId !== journal.projectId) ||
         (receipt && receipt.revision !== expected)) conflict('Generation changed');
     verified = true;
+    if (ctx.live) for (const entry of journal.entries) separate(ctx, entry);
     const manifest = journal.entries.find(e => e.path === 'project.md');
     if (manifest) inspect(ctx, manifest, !!receipt);
-    else check(target(ctx.root, 'project.md'), journal.manifestHash);
+    else if (!written(ctx, target(ctx.root, 'project.md'))) check(target(ctx.root, 'project.md'), journal.manifestHash);
     bound = true;
     // Before rolling any file back, reject unrecognized versions anywhere in
     // the interrupted generation. Recheck each path again at mutation time.
     if (!receipt) for (const entry of journal.entries) inspect(ctx, entry, false);
-    for (const entry of journal.entries.toReversed()) {
+    const dirs = journal.entries.toReversed().map(entry => {
       verifyOwner(ctx);
-      settleEntry(ctx, entry, !!receipt);
-    }
+      return settleEntry(ctx, entry, !!receipt);
+    });
+    syncDirectories(dirs.filter(Boolean));
     ctx.clearJournal();
   } catch (e) {
     quarantine(ctx, journal, e, verified, bound);
@@ -444,6 +502,7 @@ async function withWriter(input, fn) {
     try {
       return await fn(ctx);
     } finally {
+      ctx.live = true;
       const error = finish(ctx);
       if (error) throw error;
     }
@@ -508,6 +567,6 @@ async function recoveryPath(input) {
 }
 
 module.exports = {
-  recover, writerHead, receiptFor, recoveryPath, withWriter, target, names, read, check, writeNew, syncDirectory,
+  recover, writerHead, receiptFor, recoveryPath, withWriter, target, names, read, check, writeNew, writeAll, syncDirectory, syncDirectories,
   evacuate, discard, conflict, sha, fingerprint, verifyOwner
 };

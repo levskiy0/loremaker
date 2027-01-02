@@ -1,4 +1,4 @@
-import {test,expect} from './session';
+import {test,expect,readSaved} from './session';
 import type {Page} from 'playwright/test';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
@@ -12,7 +12,7 @@ async function seed(root:string,docs:Doc[]){
     await writeFile(path,formatDoc({lore:2,body:'Article',...doc}));
   }));
 }
-const manifest=async(root:string)=>parseDoc('project.md',await readFile(join(root,'project.md')));
+const manifest=async(root:string)=>parseDoc('project.md',await readSaved(join(root,'project.md')));
 const button=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
 const board=(page:Page)=>page.getByRole('region',{name:'Neighborhood'});
 async function settled(page:Page){await expect(board(page)).toHaveAttribute('data-layout','settled',{timeout:15000})}

@@ -11,6 +11,7 @@ import {SchemaContext} from './schema/controls';
 import {Inspector} from './entities/Inspector';
 import {settled,WorkspaceContext} from './entities/data';
 import {useEditing} from './entities/useEditing';
+import {usePlainText} from './entities/PlainText';
 import {entity} from './entities/Drafts';
 import {CohortEditor} from './views/CohortEditor';
 import {GraphProvider} from './views/ViewEditor';
@@ -105,6 +106,7 @@ const bones=(view:string,kind?:string):Bones=>view==='Graph'||canvases.has(kind 
   kind==='dashboard'||kind==='home'||kind==='flows'||kind==='trees'?'cards':'page';
 
 export function ProjectShell({client:host}:{client:SessionClient}){
+  usePlainText(true);
   const client=useMemo(()=>remembering(host),[host]);
   const [manifest,setManifest]=useState<Manifest>();
   const [disconnected,setDisconnected]=useState(false);
@@ -139,7 +141,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   const turnReading=()=>{const next=!reading;read(next);try{localStorage.setItem('lore.reading',next?'on':'off')}catch{/* Storage can be refused. */}};
   const readable=!!manifest?.complete && !manifest.stale && manifest.editable===true && !error;
   const editable=readable && !reading;
-  // Every save is checked for a blink. Only a check that drags on is worth a line that moves the page.
+  // Every save is checked for a blink. Only a check that drags on is worth a line. It floats, so the page never moves.
   const checking=!!manifest?.stale,[waiting,wait]=useState(false);
   useEffect(()=>{
     if(!checking)return wait(false);
@@ -150,7 +152,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   const passing=checking||!!manifest&&!manifest.complete;
   if(!passing)allowed.current=readable;
   // What the header offers stays in place while a save settles.
-  const steady=readable||passing&&!waiting&&!error&&allowed.current,creates=steady&&!reading;
+  const steady=readable||passing&&!error&&allowed.current,creates=steady&&!reading;
   const trigger=useRef<HTMLButtonElement>(null);
   const [readerVersion,invalidateReader]=useState(0);
   const board=useEditing(client,manifest,editable,setNotice,records?.revision);
@@ -376,11 +378,11 @@ export function ProjectShell({client:host}:{client:SessionClient}){
   });
   const create=editable&&<Button variant="primary" onClick={()=>edit('category')}><FolderPlus size={17}/>Create category</Button>;
   const open=desktop&&<Button variant="secondary" onClick={()=>launch(desktop.open)}><FolderOpen size={17}/>Open project</Button>;
-  const rename=<Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!editable} data-told={reading||undefined}>
-    <span>{name}</span>{editable&&<Pencil size={13}/>}</Button>;
+  const rename=<Button className="ls-name" aria-label="Rename project" title={name} onClick={()=>edit('project')} disabled={!creates} data-told={reading||undefined}>
+    <span>{name}</span>{creates&&<Pencil size={13}/>}</Button>;
   const home=desktop&&<Button variant="icon" aria-label="Home" title="Home" onClick={()=>launch(desktop.home)}><House size={17}/></Button>;
   const tools=<>
-    {editable&&<Button aria-label="Cohorts" title="Cohorts" onClick={()=>edit('cohort')}><Layers size={16}/><span>Cohorts</span></Button>}
+    {creates&&<Button aria-label="Cohorts" title="Cohorts" onClick={()=>edit('cohort')}><Layers size={16}/><span>Cohorts</span></Button>}
     <Button aria-label="Workspace" title="Workspace" disabled={!manifest?.complete||!!error}
       onClick={()=>showWorkspace({})}><FolderSymlink size={16}/><span>Workspace</span></Button></>;
   const common=()=>[...editable?[{label:'Create entity',run:createEntity},{label:'Create category',run:()=>edit('category')}]:[],
@@ -406,7 +408,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
         checking={!!manifest&&(manifest.stale||!manifest.complete)}>
       {!catalog&&<main className="lk-kit ls-shell" data-view={view==='Page'&&canvases.has(board.page!.kind)?'Graph':view}>
         {panel&&<><Sidebar title={<>{home}{rename}</>} tools={tools} hide={()=>showSide(false)}
-          onVisit={()=>{if(narrow())setSide(false)}} createIn={editable?(category,parent,folder)=>board.create(parent,undefined,category,folder):undefined}/>
+          onVisit={()=>{if(narrow())setSide(false)}} createIn={creates?(category,parent,folder)=>board.create(parent,undefined,category,folder):undefined}/>
           <div className="lb-shade" onClick={()=>setSide(false)}/></>}
         <div className="la-main">
           <header className="ls-toolbar">
@@ -414,7 +416,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
               {!panel&&<Button variant="icon" aria-label="Show structure" title="Show structure (⌘ \\ / Ctrl \\)" onClick={()=>showSide(true)}><PanelLeft size={17}/></Button>}
               {!panel&&home}
               <Button variant="icon" title="Back (Alt + Left)" aria-label="Back" disabled={!board.canBack} onClick={board.back}><ChevronLeft size={17}/></Button>
-              {editable&&<Button variant="icon" title="Undo last change (⌘ Z / Ctrl Z)" aria-label="Undo last change" disabled={!board.canUndo} onClick={()=>void board.undo()}><Undo2 size={16}/></Button>}
+              {creates&&<Button variant="icon" title="Undo last change (⌘ Z / Ctrl Z)" aria-label="Undo last change" disabled={!board.canUndo} onClick={()=>void board.undo()}><Undo2 size={16}/></Button>}
               {!panel&&<><img src={logo} alt="LORE"/>{rename}</>}
               <Modes subject={subject} show={(mode,what)=>void show(mode,what)} remember={(area,mode)=>{kept.current.set(area,mode)}}/>
             </div>
@@ -427,7 +429,7 @@ export function ProjectShell({client:host}:{client:SessionClient}){
               {creates&&<Button aria-label="Create" variant="primary" onClick={createEntity}><Plus size={15}/>Create</Button>}
             </div>
           </header>
-          {waiting&&<Feedback state="Stale">Checking for changes. Editing is paused.</Feedback>}
+          {waiting&&<div className="ls-checking"><Feedback state="Stale">Checking for changes. Editing is paused.</Feedback></div>}
           {failed?<div className="ls-empty">
             <Feedback state="Error">{error||'Index unavailable. Check project files and retry.'}</Feedback>
             <Button variant="secondary" onClick={()=>reload(n=>n+1)}>Retry</Button>

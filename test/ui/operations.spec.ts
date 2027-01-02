@@ -203,3 +203,27 @@ test('saving never makes the page jump',async({fixture:{page,root}})=>{
   }
   expect(await page.evaluate(()=>(window as any).tops())).toHaveLength(1);
 });
+test('a check that drags on is told without moving the page',async({fixture:{page,root}},info)=>{
+  test.skip(info.project.name!=='browser','The window talks to its host past the network.');
+  await put(root,[invoices,...bills,sheet([{id:'sum',title:'Money in',kind:'sum',binding,field:'total'}])]);
+  await openRow(page,'Money');
+  await expect(widget(page,'Money in')).toContainText('EUR');
+  const places=()=>page.evaluate(()=>['.lw-grid','.ls-tools button','.ls-modes button'].flatMap(name=>[...document.querySelectorAll(name)].map(node=>{const {x,y,width}=node.getBoundingClientRect();return [x,y,width].map(Math.round).join()})));
+  const before=await places();
+  // A large project takes its time to look through what another program wrote.
+  let checking=true;
+  await page.route(/api\/v2\/query/,async route=>{
+    if(!checking||route.request().postDataJSON().type!=='manifest')return route.continue();
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),stale:true,editable:false}});
+  });
+  await put(root,[{...bills[0],name:'Renamed outside'}]);
+  const line=page.getByText('Checking for changes');
+  await expect(line).toBeVisible();
+  await page.waitForTimeout(3000);
+  expect(await places()).toEqual(before);
+  checking=false;
+  await put(root,[{...bills[0],name:'Renamed again'}]);
+  await expect(line).toBeHidden();
+  expect(await places()).toEqual(before);
+});

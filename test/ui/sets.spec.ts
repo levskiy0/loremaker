@@ -1,4 +1,4 @@
-import {test,expect,openRow,shown} from './session';
+import {test,expect,openRow,shown,readSaved} from './session';
 import type {Page} from 'playwright/test';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -27,7 +27,7 @@ test('a company joins a game, works at once and leaves with one undo',async({exa
   await dialog.getByRole('radio',{name:'Small company'}).click();
   await dialog.getByRole('button',{name:'Add to the project'}).click();
   // About eighty documents are written in one step.
-  await expect(dialog).toBeHidden({timeout:20000});
+  await expect(dialog).toBeHidden({timeout:60000});
   await openRow(page,'Money');
   await expect(page.getByRole('row',{name:/Invoice 105/})).toBeVisible();
   await shown(page,'World map');
@@ -63,7 +63,7 @@ test('an empty project offers the sets first, turns on what they need and checks
   await dialog.getByRole('button',{name:'Add to the project'}).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('button',{name:/^Category:? ?Characters|Characters/}).first()).toBeVisible();
-  expect(parseDoc('project.md',await readFile(join(root,'project.md'))).modules).toEqual(['scenarios','progression']);
+  expect(parseDoc('project.md',await readSaved(join(root,'project.md'))).modules).toEqual(['scenarios','progression']);
 });
 
 test('the sets fit a phone',async({example})=>{

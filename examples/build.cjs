@@ -32,7 +32,8 @@ function set(id) {
   const [name, title, about] = sets[id];
   const docs = new Map(require('./source/' + name + '.cjs')().map(doc => [doc.id, doc]));
   const project = [...docs.values()].find(doc => doc.kind === 'project');
-  const ids = [...docs.values()].filter(doc => doc.kind !== 'project' && doc.kind !== 'plan').map(doc => doc.id);
+  // A set joins a project in one change of at most 99 documents. The duel stays in the demo, the shorter fight comes along.
+  const ids = [...docs.values()].filter(doc => doc.kind !== 'project' && doc.kind !== 'plan' && !doc.id.startsWith('qst-captain')).map(doc => doc.id);
   const { template } = exportTemplate({ id, name: title, ids }, { projectId: project.id, get: key => docs.get(key) });
   const page = doc => doc.kind === 'sheet' && !doc.placements?.length && !doc.drawing;
   const { documents, samples, parameters: _, ...head } = template;

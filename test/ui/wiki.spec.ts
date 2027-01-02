@@ -21,6 +21,8 @@ test('the wiki begins with the project and leads down to a record and back up',a
   // The root says what the project is and lists every section with its records.
   await expect(wiki(page).getByRole('heading',{name:'Emberfall',level:1})).toBeVisible();
   await expect(wiki(page).getByRole('region',{name:'About the project'})).not.toBeEmpty();
+  // A section below the fold is filled once it comes into view.
+  await wiki(page).getByRole('region',{name:'Places'}).scrollIntoViewIfNeeded();
   await expect(wiki(page).getByRole('region',{name:'Places'}).getByRole('button',{name:/^Port Ember/})).toBeVisible();
   await wiki(page).getByRole('heading',{name:'Places'}).getByRole('button').click();
   await expect(wiki(page).getByRole('heading',{name:'Places',level:1})).toBeVisible();

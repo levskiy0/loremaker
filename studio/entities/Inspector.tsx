@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {BookOpen,Camera,Redo2,Shapes,Undo2,X} from 'lucide-react';
 import {Button,Field,TagInput} from '../kit/Controls';
+import {PlainText} from './PlainText';
 import {Resizer,useWidth} from '../kit/Resizer';
 import {Group} from '../kit/Group';
 import {Arrival} from '../kit/Arrival';
@@ -14,7 +15,7 @@ import {Glyph,PicturePicker} from './Picture';
 import {usePanel} from './panels';
 import {PanelBack} from './SidePanel';
 import {entity,modified,hasPendingNumber,type Draft,type Entity} from './Drafts';
-import {More,useFaces,useFields,useWorkspace} from './data';
+import {lasting,More,useFaces,useFields,useWorkspace} from './data';
 
 export function DraftWarning({reload}:{reload:()=>void}){
   return <div className="lk-warning" role="alert"><strong>External changes</strong>
@@ -61,8 +62,8 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
           <Button variant="icon" aria-label="Appearance" title="Appearance" aria-expanded={appearance} onClick={()=>toggle(!appearance)}><Shapes size={17}/></Button>
         </div>
         {appearance&&<PicturePicker doc={doc} change={change}/>}
-        <textarea className="lk-input la-lead" aria-label="Description" placeholder="Add a description…" rows={1} value={doc.description??''}
-          onChange={event=>change({description:event.target.value.replace(/\s*\n\s*/g,' ')||undefined})}/>
+        <PlainText still className="lk-input la-lead" label="Description" placeholder="Add a description…" value={doc.description??''}
+          onChange={text=>change({description:text||undefined})}/>
       </div>
       <div className="le-properties">
         <DefinitionPicker label="Category" kind="category" value={doc.category}
@@ -78,7 +79,7 @@ function Editor({draft,full}:{draft:Draft,full:boolean}){
           onChange={attributes=>change({attributes})}/>
         <More {...schema} label="properties"/>
       </Group>}
-      {schema.error&&<p role="alert">Properties unavailable. Check your project revision.</p>}
+      {lasting(schema.error)&&<p role="alert">Properties unavailable. Check your project revision.</p>}
       <Relations key={focus?.startsWith('relation:')?focus:undefined} source={original?.id}
         original={original?.relations} focus={focus} edges={doc.relations??[]} onChange={relations=>change({relations})}/>
       <Group id="edit/article" title="Article" closed={!original?.body} className="la-source" icon={<BookOpen size={15}/>}

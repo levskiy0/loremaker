@@ -1,4 +1,4 @@
-import {test,expect,onGraph,studio} from './session';
+import {test,expect,onGraph,studio,readSaved} from './session';
 import {join} from 'node:path';
 import {cp,mkdir,readFile,readdir,unlink,writeFile} from 'node:fs/promises';
 const {formatDoc,parseDoc}=require('../../core/v2/document.cjs');
@@ -7,7 +7,7 @@ test('manifest only',async({fixture})=>{
   const {page,root,host}=fixture;
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
   const manifest=join(root,'project.md');
-  const original=parseDoc('project.md',await readFile(manifest));
+  const original=parseDoc('project.md',await readSaved(manifest));
   await expect(page.getByRole('button',{name:'Create category'})).toBeVisible();
   await expect(page.getByText('Sea of Glass')).toHaveCount(0);
   await expect(page.getByRole('tab',{name:'Quests'})).toHaveCount(0);
@@ -18,7 +18,7 @@ test('manifest only',async({fixture})=>{
   await page.getByLabel('Project name').fill('Река 青');
   await button('Save').click();
   await expect(button('Rename project')).toHaveText('Река 青');
-  expect(parseDoc('project.md',await readFile(manifest))).toEqual({...original,name:'Река 青'});
+  expect(parseDoc('project.md',await readSaved(manifest))).toEqual({...original,name:'Река 青'});
   if (host==='electron') {
     await button('Home').click();
     await page.getByRole('listitem').getByRole('button',{name:'Река 青',exact:true}).click();
@@ -85,14 +85,14 @@ test('Home creates a private manifest or uses a chosen empty folder',async({fixt
   await button('Create project').click();
   await expect(button('Rename project')).toHaveText('Explicit');
   expect(await readdir(destination)).toEqual(['project.md']);
-  expect(parseDoc('project.md',await readFile(join(destination,'project.md'))).name).toEqual('Explicit');
+  expect(parseDoc('project.md',await readSaved(join(destination,'project.md'))).name).toEqual('Explicit');
   await button('Home').click();
   await expect(button('Star Private')).toBeVisible();
 });
 
 test('a stale rename preserves both the draft and the external project',async({fixture:{page,root}})=>{
   const file=join(root,'project.md');
-  const manifest=parseDoc('project.md',await readFile(file));
+  const manifest=parseDoc('project.md',await readSaved(file));
   const changed={...manifest,name:'Another editor',body:'文'.repeat(23000)+'\nKept.'};
   const title=page.getByRole('button',{name:'Rename project'});
   await expect(title).toBeEnabled();
@@ -104,14 +104,14 @@ test('a stale rename preserves both the draft and the external project',async({f
   await page.getByRole('button',{name:'Save',exact:true}).click();
   await expect(page.getByRole('alert')).toContainText('changed');
   await expect(input).toHaveValue('My unsaved title');
-  expect(parseDoc('project.md',await readFile(file))).toEqual(changed);
+  expect(parseDoc('project.md',await readSaved(file))).toEqual(changed);
   await page.keyboard.press('Escape');
   await expect(title).toBeFocused();
   await title.click();
   await input.fill('Final title');
   await page.getByRole('button',{name:'Save',exact:true}).click();
   await expect(title).toHaveText('Final title');
-  expect(parseDoc('project.md',await readFile(file))).toEqual({...changed,name:'Final title'});
+  expect(parseDoc('project.md',await readSaved(file))).toEqual({...changed,name:'Final title'});
 });
 
 test('category creation survives repeat submit and keeps a stable ID for Unicode',async({fixture})=>{
@@ -131,7 +131,7 @@ test('category creation survives repeat submit and keeps a stable ID for Unicode
   const files=await fixture.markdownFiles();
   expect(files).toHaveLength(2);
   const path=files.find(file=>file.endsWith('/category.md'))!;
-  const doc=parseDoc(path,await readFile(join(root,path)));
+  const doc=parseDoc(path,await readSaved(join(root,path)));
   expect(doc.name).toBe('Щука и 青');
   expect(path).toBe('categories/'+doc.id+'/category.md');
   await expect(page.getByRole('heading',{name:'No entities yet'})).toBeVisible();

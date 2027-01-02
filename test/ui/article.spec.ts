@@ -148,7 +148,8 @@ test('a record opens with a short description, and longer texts are there only w
   await page.keyboard.press('Enter');
   await expect.poll(async()=>(await read()).description).toBe('A quiet harbour');
   expect(await saved()).toBe('');
-  await description(page).fill('');await page.keyboard.press('Enter');
+  // As a person does it: a selection made by a script in the same moment is lost to the editor.
+  await description(page).click();await page.keyboard.press('ControlOrMeta+a');await page.keyboard.press('Backspace');await page.keyboard.press('Enter');
   await expect.poll(async()=>'description' in await read()).toBe(false);
   await page.getByRole('button',{name:'Undo last change'}).click();
   await expect(description(page)).toHaveText('A quiet harbour');

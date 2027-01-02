@@ -33,7 +33,7 @@ li[data-tone=done] .ly-title strong{color:var(--lk-muted)}
 .lk-kit .ly-more .lk-button{width:26px;min-height:26px;padding:0;color:var(--lk-muted)}
 @media (hover:none){.ly-more{opacity:1}}
 .lk-kit .ly-new .lk-button{min-height:32px;color:var(--lk-muted);font-size:13px}
-.lk-kit .ly-new input{width:100%;height:40px;padding:0 12px;border-radius:9px;background:var(--lk-cell);outline:none;font-size:13.5px}
+.lk-kit .ly-new .lk-plain{width:100%;min-height:40px;padding:10px 12px;border-radius:9px;background:var(--lk-cell);font-size:13.5px;line-height:20px}
 .ly-ghost{position:fixed;z-index:60;left:0;top:0;pointer-events:none;background:#2f3444!important;box-shadow:0 12px 30px #0007!important}
 /* What the page shows, asked once and changed from its head. */
 .ly-setup{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));align-items:end;gap:12px;max-width:760px;margin-bottom:18px}

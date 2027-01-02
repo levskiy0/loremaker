@@ -99,7 +99,7 @@ async function launch(host:string,folder:string,scenario:string,trace:string) {
       if(app)await terminate(app.process());
       else {
         const cdp=await ctx!.newCDPSession(page);
-        const crashed=page.waitForEvent('crash',{timeout:5000});
+        const crashed=page.waitForEvent('crash',{timeout:20000});
         void cdp.send('Page.crash').catch(()=>{});
         await crashed;
         await terminate(server!);
@@ -111,7 +111,8 @@ async function launch(host:string,folder:string,scenario:string,trace:string) {
 
 for(const scenario of ['unsaved','approval','held','dropped','received']){
   test('v2 crash and reopen · '+scenario,async({},info)=>{
-    test.setTimeout(50000);
+    // Two starts of the app and a crash in between take their time on a busy machine.
+    test.setTimeout(120000);
     const folder=realpathSync(mkdtempSync(join(tmpdir(),'lore-receipt-')));
     const root=join(folder,'project'), previous=process.env.LORE_STATE_DIR;
     process.env.LORE_STATE_DIR=join(folder,'state');

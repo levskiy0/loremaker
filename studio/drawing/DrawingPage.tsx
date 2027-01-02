@@ -3,6 +3,7 @@ import {flushSync} from 'react-dom';
 import {BookOpen,Building2,ChevronLeft,Copy,CornerDownRight,DraftingCompass,Ellipsis,FlipHorizontal2,Layers,Link2,ListTree,Map as MapIcon,Plus,Ruler,Settings2,ShieldCheck,SlidersHorizontal,Spline,Swords,Trash2} from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import {Button,Combobox} from '../kit/Controls';
+import {PlainText} from '../entities/PlainText';
 import {Switch} from '../kit/Inputs';
 import {Menu,type Command} from '../kit/Patterns';
 import {TabLine} from '../kit/TabLine';
@@ -356,7 +357,7 @@ function Naming({shape,value,category,rename,link,create,close}:{shape:Shape,val
   const same=wanted?items.find(item=>item.name?.toLowerCase()===wanted.toLowerCase()):undefined,box=useRef<HTMLDivElement>(null);
   const finish=()=>{if(!wanted)close();else if(words)rename(wanted);else if(same)link(same.ref.id);else if(target)create(wanted,target);else rename(wanted)};
   return <div className="dw-naming" ref={box} onPointerDown={event=>event.stopPropagation()}>
-    <input autoFocus aria-label={words?'Text':'Name of the shape'} placeholder={words?'Text':'Name it'} value={text} onFocus={event=>event.target.select()} onChange={event=>setText(event.target.value)} onKeyDown={event=>{
+    <PlainText select label={words?'Text':'Name of the shape'} placeholder={words?'Text':'Name it'} value={text} onChange={setText} onKeyDown={event=>{
       if(event.nativeEvent.isComposing)return;
       if(event.key==='Enter'){event.preventDefault();finish()}
       if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close()}

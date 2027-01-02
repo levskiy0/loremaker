@@ -76,7 +76,7 @@ export function Runner({within,id,flows,names,ready,auto,onRun,onStep}:{within?:
       <Button onClick={()=>choose(true)}>{subject?'Change':'Choose'}</Button>{subject&&<Button variant="icon" aria-label="Run for nobody" title="Clear" onClick={()=>{setSubject(undefined);reset()}}><X size={14}/></Button>}</div>
     {!run&&<><p>Walk through the process with made-up values. Nothing is saved or sent.</p>
       <Button variant="primary" disabled={!ready||busy} onClick={()=>void start()}><Play size={15}/>Start</Button>{!ready&&<p className="lw-hint">Fix the marked steps first.</p>}</>}
-    {run&&<Meters variables={variables} values={run.variables}/>}
+    {run&&<Meters variables={variables} values={run.variables} inputs={new Set(flow?.inputs.map(item=>item.key))}/>}
     {!!run?.trace.length&&<Feed run={run} flows={flows} id={id} said={said} onStep={onStep}/>}
     {run&&<div className="lw-now" aria-live="polite" data-status={run.status} data-result={run.status==='completed'?step?.result:undefined}>
       {run.status==='waiting_input'&&<form onSubmit={event=>{event.preventDefault();reply({type:'input',payload:values,text:inputs.map(input=>(input.name??words(input.key))+': '+shown(values[input.key],input.unit)).join(', ')||'Continue'})}}>

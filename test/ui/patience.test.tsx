@@ -6,6 +6,8 @@ import {settled,useRequest,useSteady,WorkspaceContext} from '../../studio/entiti
 import type {SessionClient} from '../../studio/host';
 import {SchemaContext,Typed} from '../../studio/schema/controls';
 
+vi.mock('../../studio/entities/PlainText',async original=>({...await original<object>(),...await import('./plain')}));
+
 // A large project or a slow computer needs far longer than a blink to take in
 // a save. Nothing a person typed or asked for may be lost meanwhile.
 beforeEach(()=>{vi.useFakeTimers()});

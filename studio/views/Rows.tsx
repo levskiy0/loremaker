@@ -5,7 +5,7 @@ import {builtin,isColumns} from './rowModel';
 import * as Popover from '@radix-ui/react-popover';
 import type {Ref,SessionClient,Summary} from '../host';
 import {useSchema} from '../schema/controls';
-import {More,useLabels,useRequest} from '../entities/data';
+import {lasting,More,useKept,useLabels,useRequest,useWorkspace} from '../entities/data';
 import {formatValue} from '../entities/Presentation';
 import type {RowWindow} from './anchors';
 import type {Column} from './registry';
@@ -30,6 +30,9 @@ export function useRowPage({off,...source}:Source & {off?:boolean},client:Sessio
   const cursor=trail.at(-1)??lookup?.data?.cursor;
   const page=useRequest(!off&&(!source.parent||!seek||lookup?.data&&!wrong)?
     {type:'page',...source,...options,seek:source.parent?undefined:seek,cursor}:undefined,0,client);
+  // A save is read again for a moment. The rows stay, and with them the cell under the hands.
+  const {readerVersion}=useWorkspace();
+  const laid=useKept(page?.data,JSON.stringify([project,source,seek,descending,trail.length,readerVersion]),page?.error??lookup?.error);
   const mismatch=!!seek&&!trail.length&&!!page?.data&&page.data.items[0]?.ref.id!==seek;
   const next=mismatch?undefined:page?.data?.next;
   const jump=(value?:string)=>{setHistory(undefined);move({seek:value?.trim()||undefined,descending})};
@@ -42,9 +45,9 @@ export function useRowPage({off,...source}:Source & {off?:boolean},client:Sessio
       (!source.parent||parent===source.parent)&&(!source.category||category===source.category));
     jump(item?.ref.id??wanted);
   }
-  return {find,rows:mismatch?[]:page?.data?.items??[],key:key+':'+trail.length,total:page?.data?.total,seek,descending,jump,
-    loading:!off&&!page&&!wrong&&!lookup?.error,
-    error:wrong||mismatch||lookup?.error?'Row unavailable in this container.':page?.error?'Rows unavailable. Return to the first page.':undefined,
+  return {find,rows:off||wrong||mismatch?[]:laid?.items??[],key:key+':'+trail.length,total:page?.data?.total,seek,descending,jump,
+    loading:!off&&(!page||!laid&&!!page.error&&!lasting(page.error))&&!wrong&&!lasting(lookup?.error),
+    error:wrong||mismatch||lasting(lookup?.error)?'Row unavailable in this container.':lasting(page?.error)?'Rows unavailable. Return to the first page.':undefined,
     reverse:()=>move({descending:!descending}),reset:()=>move({}),
     previous:trail.length?()=>setHistory({key,trail:trail.slice(0,-1)}):undefined,
     next:next?()=>setHistory({key,trail:[...trail,next]}):undefined};

@@ -92,10 +92,10 @@ export function usePageActions(){
   }).catch(fail('Not renamed.'));
   async function duplicate(entry:Entry){
     try{
-      const copy=entry.mode==='plan'?undefined:(await client.query({type:'sheetDuplicate',ref:entry.ref,name:entry.name+' copy'})).doc;
-      let id=copy?.id;
+      let id:string|undefined;
       await write('page/copy',async base=>{
-        const doc=copy??{...await readDocument(client,entry.ref,base),id:newId('plan'),name:entry.name+' copy'};
+        // Asked for in its turn, so the copy holds the last edits of the page too.
+        const doc=entry.mode!=='plan'?(await client.query({type:'sheetDuplicate',ref:entry.ref,name:entry.name+' copy'})).doc:{...await readDocument(client,entry.ref,base),id:newId('plan'),name:entry.name+' copy'};
         id=doc.id;
         return {ops:[{op:'put',doc}],undo:[{op:'remove',id:doc.id}]};
       });

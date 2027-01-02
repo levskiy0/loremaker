@@ -69,10 +69,15 @@ export async function studio({host,root,home,profile,cacheDir,grant,workspace}:O
   } catch(error) {await close();throw error;}
 }
 
+// A limit meant for a free machine, longer where the run says it is a busy one.
+export const patient=(time:number)=>Math.max(time,Number(process.env.LORE_EXPECT)||(process.env.CI?20000:0));
+
 // A project opens on its overview. Most tests are about records and begin on
 // the graph, also after a reload. `overview.spec` looks at the first page itself.
 export async function onGraph(page:Page){
-  const open=()=>page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Graph',exact:true}).click({timeout:15000});
+  // The desktop starts on a page of the first format with a button of the same
+  // name. Only the studio keeps its views in this strip.
+  const open=()=>page.locator('.ls-modes').getByRole('button',{name:'Graph',exact:true}).click({timeout:patient(15000)});
   const reload=page.reload.bind(page);
   page.reload=async options=>{const response=await reload(options);await open();return response};
   await open();
@@ -95,7 +100,7 @@ export const test=base.extend<{fixture:Studio,example:(name:string)=>Promise<Stu
         }
         const instance=await studio({host:info.project.name as Options['host'],root});
         open.push(instance);
-        instance.page.setDefaultTimeout(Math.max(6000,Number(process.env.LORE_EXPECT)||0));
+        instance.page.setDefaultTimeout(patient(6000));
         await instance.page.locator('.ls-modes').waitFor();
         return instance;
       });
@@ -139,6 +144,9 @@ export async function shown(page:Page,name:string){
     for(const section of await closed.evaluateAll(rows=>rows.map(row=>row.getAttribute('aria-label')!))){
       await unfold(page,section);
       if(await row.waitFor({timeout:700}).then(()=>true,()=>false))return;
+      // A category made while the tree was already in use starts folded.
+      const folded=tree.locator('[role=treeitem][aria-level="2"][aria-expanded=false]').first();
+      if(await folded.isVisible()){await folded.locator('[data-flip]').click();if(await row.waitFor({timeout:700}).then(()=>true,()=>false))return}
     }
     throw Error('No section shows “'+name+'”.');
   }).toPass({timeout:20000});
@@ -175,11 +183,11 @@ export {expect};
 // A commit swaps files, so for a moment one can be missing.
 // A save swaps files, so for a blink there may be none at the path.
 export async function readSaved(path:string){
-  for(let left=20;;left--)try{return await readFile(path)}catch(error){if(!left||(error as {code?:string}).code!=='ENOENT')throw error;await new Promise(done=>setTimeout(done,25))}
+  for(let left=200;;left--)try{return await readFile(path)}catch(error){if(!left||(error as {code?:string}).code!=='ENOENT')throw error;await new Promise(done=>setTimeout(done,25))}
 }
 export async function stored(root:string,doc:{id:string}):Promise<Record<string,any>>{
   const {parseDoc,pathFor}=require('../../core/v2/document.cjs'),file=pathFor(doc);
-  for(let left=20;;left--)try{return parseDoc(file,await readFile(join(root,file)))}catch(error){if(!left)throw error;await new Promise(done=>setTimeout(done,25))}
+  for(let left=200;;left--)try{return parseDoc(file,await readFile(join(root,file)))}catch(error){if(!left)throw error;await new Promise(done=>setTimeout(done,25))}
 }
 // The list of every definition, opened from search.
 export async function openSchema(page:Page){
@@ -218,3 +226,13 @@ export async function savedFile({page,app}:Studio,click:()=>Promise<unknown>,tar
   await file.saveAs(target);
   return file.suggestedFilename();
 }
+
+// A whole drag between two frames, as a busy machine hands it over. Nothing is drawn in between.
+export const fling=(page:Page,from:{x:number,y:number},by:{x:number,y:number})=>page.evaluate(({from,by})=>{
+  const target=document.elementFromPoint(from.x,from.y)!;
+  const send=(type:string,part:number,buttons:number)=>target.dispatchEvent(new PointerEvent(type,{bubbles:true,cancelable:true,composed:true,pointerId:1,pointerType:'mouse',isPrimary:true,
+    button:type==='pointermove'?-1:0,buttons,clientX:from.x+by.x*part,clientY:from.y+by.y*part}));
+  send('pointerdown',0,1);
+  for(const part of [.3,.6,1])send('pointermove',part,1);
+  send('pointerup',1,0);
+},{from,by});

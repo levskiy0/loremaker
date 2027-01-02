@@ -1,5 +1,6 @@
-import {test,expect,stored,openRow} from './session';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {test,expect,fling,stored,openRow,readSaved} from './session';
+import type {ElectronApplication,Page} from 'playwright/test';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
@@ -7,7 +8,7 @@ type Doc=Record<string,any>;
 const make=(kind:string,id:string,rest:Doc={}):Doc=>({lore:2,kind,id,name:id,body:'',...rest});
 
 test('a skill tree is rehearsed without a trace, then learned for real and taken back',async({fixture:{page,root}})=>{
-  const file='project.md',manifest=parseDoc(file,await readFile(join(root,file))),project=manifest.id;
+  const file='project.md',manifest=parseDoc(file,await readSaved(join(root,file))),project=manifest.id;
   const needs=(target:string,rank=1)=>({id:'needs-'+target,type:'needs',weight:1,target:{project,id:target},attributes:{rank}});
   const skill=(id:string,name:string,order:number,progression:Doc,relations:Doc[]=[])=>make('entity',id,{name,order,category:'skills',parent:'sea',progression,relations});
   const mara=make('entity','mara',{name:'Mara',category:'people'});
@@ -48,7 +49,7 @@ test('a skill tree is rehearsed without a trace, then learned for real and taken
 
 // start - near - far - crown, and a dear short cut start - dear - crown
 async function constellation(root:string,places=true){
-  const file='project.md',manifest=parseDoc(file,await readFile(join(root,file))),project=manifest.id;
+  const file='project.md',manifest=parseDoc(file,await readSaved(join(root,file))),project=manifest.id;
   const skill=(id:string,name:string,at:number[],cost:number,needs:string[]=[],more:Doc={})=>({doc:make('entity',id,{name,category:'skills',parent:'sky',...more,progression:{cost,maxRank:1,...more.progression},
     relations:needs.map(need=>({id:need+'-'+id,type:'needs',weight:1,target:{project,id:need},attributes:{rank:1}}))}),at});
   const stars=[skill('start','First light',[0,0],0),skill('near','Near star',[160,-90],1,['start'],{attributes:{speed:2},progression:{maxRank:2}}),skill('far','Far star',[320,-90],1,['near'],{attributes:{speed:3}}),
@@ -152,15 +153,41 @@ test('on a phone the builder works by touch and stays inside the screen',async({
 });
 
 // What a person sees of an edit comes before the project has written it.
-test('a choice in the panel is on the control and on the tree at once, and goes back when it is refused',async({fixture:{page,root}})=>{
+// Holds or refuses the saves where the page hands them over. In the browser that
+// is a request, in the desktop app a call to the host.
+async function saving(page:Page,app?:ElectronApplication){
+  if(app){
+    await app.evaluate(({app})=>{
+      const load=process.getBuiltinModule('node:module').createRequire(app.getAppPath()+'/package.json');
+      const session=load('./core/session.cjs'),dispatch=session.dispatch,state=globalThis as any;
+      session.dispatch=async(binding:unknown,op:string,...args:unknown[])=>{
+        if(op==='commit'){await state.saveGate;if(state.saveRefused)throw Object.assign(Error('FORBIDDEN'),{code:'FORBIDDEN'})}
+        return dispatch(binding,op,...args);
+      };
+    });
+    return {
+      hold:()=>app.evaluate(()=>{const state=globalThis as any;state.saveGate=new Promise<void>(done=>{state.openGate=done})}),
+      release:()=>app.evaluate(()=>{(globalThis as any).openGate()}),
+      refuse:()=>app.evaluate(()=>{(globalThis as any).saveRefused=true})
+    };
+  }
+  let open!:()=>void,refused=false,gate=Promise.resolve();
+  await page.route('**/api/v2/commit',async route=>{
+    await gate;
+    if(refused)await route.fulfill({status:403,contentType:'application/json',body:'{"error":"FORBIDDEN"}'});
+    else await route.fallback();
+  });
+  return {hold:async()=>{gate=new Promise<void>(done=>{open=done})},release:async()=>open(),refuse:async()=>{refused=true}};
+}
+
+test('a choice in the panel is on the control and on the tree at once, and goes back when it is refused',async({fixture:{page,root,app}})=>{
   const {crown}=await constellation(root);
   await openRow(page,'Night sky');
   await page.getByRole('button',{name:/^Crown,/}).click();
   const panel=page.getByRole('complementary',{name:'Skill Crown'}),size=panel.getByRole('radiogroup',{name:'Size'});
   await size.getByText('Notable',{exact:true}).waitFor();
   // The save does not get through until the test lets it.
-  let open!:()=>void;const gate=new Promise<void>(done=>{open=done});
-  await page.route('**/api/v2/commit',async route=>{await gate;await route.fallback()});
+  const saves=await saving(page,app);await saves.hold();
   const seen=()=>page.evaluate(()=>({size:[...document.querySelectorAll('[role=radiogroup][aria-label=Size] label')].find(item=>item.querySelector('input')!.checked)?.textContent,star:[...document.querySelectorAll<HTMLElement>('.lx-star')].map(star=>star.dataset.size).join()}));
   const before=await seen();
   const spent=await size.getByText('Notable',{exact:true}).evaluate(async label=>{
@@ -171,11 +198,23 @@ test('a choice in the panel is on the control and on the tree at once, and goes 
   expect(await seen()).toMatchObject({size:'Notable'});
   expect((await seen()).star).not.toBe(before.star);
   expect((await stored(root,crown)).progression.size).toBe('keystone');
-  open();
+  await saves.release();
   await expect.poll(async()=>(await stored(root,crown)).progression.size).toBe('notable');
-  await page.unroute('**/api/v2/commit');
-  await page.route('**/api/v2/commit',route=>route.fulfill({status:403,contentType:'application/json',body:'{"error":"FORBIDDEN"}'}));
+  await saves.refuse();
   await size.getByText('Small',{exact:true}).click();
   await expect(page.getByText(/Not saved/)).toBeVisible();
   await expect(size.getByRole('radio',{name:'Notable'})).toBeChecked();
+});
+
+test('a star thrown faster than the screen draws stays where it was let go',async({fixture:{page,root}})=>{
+  const {tree}=await constellation(root);
+  await openRow(page,'Night sky');
+  const near=page.getByRole('button',{name:/^Near star,/});
+  await expect(near).toBeVisible();
+  await page.waitForTimeout(500);
+  const before=(await near.boundingBox())!;
+  await fling(page,{x:before.x+20,y:before.y+20},{x:40,y:-60});
+  await expect.poll(async()=>(await stored(root,tree)).progression.places.near).not.toEqual([160,-90]);
+  const after=(await near.boundingBox())!;
+  expect(Math.abs(after.x-before.x-40)).toBeLessThan(2);expect(Math.abs(after.y-before.y+60)).toBeLessThan(2);
 });

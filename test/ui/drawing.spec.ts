@@ -1,4 +1,4 @@
-import {expect,savedFile,stored,test,openRow,shown,unfold} from './session';
+import {expect,fling,savedFile,stored,test,openRow,shown,unfold} from './session';
 import type {Page} from '@playwright/test';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -176,6 +176,34 @@ test('shapes are drawn by hand, by number and in steps, and every step comes bac
   // Back through delete, copy, arrow and move.
   for(const count of [6,5,5,5]){await undo(page);await expect(shapes(page)).toHaveCount(count)}
   await expect.poll(async()=>(await kept(root,'plan')).shapes.some(item=>item.type==='item'&&item.at[0]===13)).toBe(true);
+});
+
+// Steps made while a save is under way leave together in the next one.
+test('a copy that is deleted before it was saved still comes back step by step',async({fixture:{page,root}},info)=>{
+  // The desktop app saves without the network, so nothing can be held back there.
+  test.skip(info.project.name==='electron');
+  await seed(root,[...categories,sheet('plan','Plan',{unit:'m',grid:{step:1},sheets:[{id:'one',name:'One',kind:'plan'}],shapes:[{id:'box',type:'item',sheet:'one',at:[5,5],size:[3,2]}]})]);
+  await mode(page);
+  await tap(page,[5,5]);
+  await expect(chosen(page)).toHaveCount(1);
+  let release=()=>{},held=0;
+  const gate=new Promise<void>(done=>{release=done});
+  await page.route(/api\/v2\/commit/,async route=>{held++;await gate;await route.continue()});
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(()=>held).toBe(1);
+  await page.keyboard.press('ControlOrMeta+d');
+  await expect(shapes(page)).toHaveCount(2);
+  await page.keyboard.press('Backspace');
+  await expect(shapes(page)).toHaveCount(1);
+  release();
+  await expect.poll(async()=>(await kept(root,'plan')).shapes[0].at).toEqual([6,5]);
+  await undo(page);
+  await expect(shapes(page)).toHaveCount(2);
+  await undo(page);
+  await expect(shapes(page)).toHaveCount(1);
+  await expect.poll(async()=>(await kept(root,'plan')).shapes.map(shape=>shape.at)).toEqual([[6,5]]);
+  await undo(page);
+  await expect.poll(async()=>(await kept(root,'plan')).shapes.map(shape=>shape.at)).toEqual([[5,5]]);
 });
 
 test('a corner is pulled, added and bent',async({fixture:{page,root}})=>{
@@ -419,7 +447,13 @@ test('a record shows its drawing beside its text, or the map it stands on',async
   await expect(shape(page,'hall')).toBeVisible();
   await page.getByRole('button',{name:'Graph',exact:true}).click();
   await openRow(page,'Mine');
-  await page.getByRole('button',{name:'Marked on World'}).click();
+  const marked=page.getByRole('button',{name:'Marked on World'});
+  await expect(marked).toBeVisible();
+  // The line has as much air below as above, and its pin keeps the vertical of the text around it.
+  const air=await marked.evaluate(node=>{const at=node.getBoundingClientRect(),next=node.nextElementSibling!,over=node.previousElementSibling!.getBoundingClientRect(),under=next.getBoundingClientRect();
+    return {above:at.top-over.bottom,below:under.top-at.bottom,pin:node.querySelector('svg')!.getBoundingClientRect().left-under.left}});
+  expect(air.below).toBeCloseTo(air.above,0);expect(air.below).toBeGreaterThan(6);expect(Math.abs(air.pin)).toBeLessThan(1.5);
+  await marked.click();
   await expect(shape(page,'mine')).toHaveAttribute('data-selected');
 });
 
@@ -469,4 +503,42 @@ test('a rock stands up to the ceiling in a section, and lava lies below the floo
   await expect(depth).toHaveValue('2');
   await depth.fill('3');await depth.press('Enter');
   await expect.poll(async()=>(await kept(root,'cave')).shapes.find(item=>item.id==='pool')!.high).toBe(3);
+});
+
+test('a shape pulled or drawn faster than the screen draws is kept whole',async({fixture:{page,root}})=>{
+  await seed(root,[...categories,sheet('plan','Plan',{unit:'m',grid:{step:1},sheets:[{id:'one',name:'One',kind:'plan'}],shapes:[{id:'land',type:'area',sheet:'one',points:box(0,0,20,12)},{id:'wall',type:'wall',sheet:'one',points:[[0,-4],[20,-4]]}]})]);
+  await mode(page);
+  const all=async()=>(await kept(root,'plan')).shapes,thrown=async(from:At,to:At)=>{const [a,b]=[await spot(page,from),await spot(page,to)];await fling(page,{x:a[0],y:a[1]},{x:b[0]-a[0],y:b[1]-a[1]})};
+  await tap(page,[10,6]);
+  await expect(shape(page,'land')).toHaveAttribute('data-selected');
+  await thrown([20,12],[24,14]);
+  await expect.poll(async()=>(await all())[0].points).toEqual([[0,0],[20,0],[24,14],[0,12]]);
+  await tool(page,'Thing');
+  await thrown([4,5],[7,7]);
+  await expect.poll(async()=>(await all()).at(-1)).toMatchObject({type:'item',at:[5.5,6],size:[3,2]});
+});
+
+test('a step back is on the sheet at once, and its file follows',async({fixture:{page,root}})=>{
+  await seed(root,[...categories,sheet('plan','Plan',{unit:'m',grid:{step:1},sheets:[{id:'one',name:'One',kind:'plan'}],shapes:[
+    {id:'land',type:'area',sheet:'one',points:box(0,0,20,12)},{id:'chest',type:'item',sheet:'one',at:[4,4],size:[2,2]},{id:'bench',type:'item',sheet:'one',at:[12,6],size:[2,2]}]})]);
+  await mode(page);
+  const at=(id:string)=>shape(page,id).evaluate(node=>node.firstElementChild!.getAttribute('transform')),spotOf=async(id:string)=>(await kept(root,'plan')).shapes.find(item=>item.id===id)?.at;
+  const [chest,bench]=[await at('chest'),await at('bench')];
+  await drag(page,[4,4],[6,8]);await expect.poll(()=>spotOf('chest')).toEqual([6,8]);
+  await drag(page,[12,6],[15,3]);await expect.poll(()=>spotOf('bench')).toEqual([15,3]);
+  await expect(page.getByRole('button',{name:'Undo last change'})).toBeEnabled();
+  // Two steps back in one go. The time is taken in the page, from the press to the picture.
+  const took=await page.evaluate(({chest,bench})=>new Promise<number[]>(done=>{
+    const place=(id:string)=>document.querySelector('.dw-shape[data-shape="'+id+'"]')?.firstElementChild?.getAttribute('transform'),button=document.querySelector<HTMLButtonElement>('[aria-label="Undo last change"]')!,from=performance.now(),times:number[]=[];
+    button.click();
+    const look=()=>{
+      if(!times.length&&place('bench')===bench){times.push(performance.now()-from);button.click()}
+      if(times.length&&place('chest')===chest){times.push(performance.now()-from);done(times);return}
+      if(performance.now()-from>15000)done(times);else requestAnimationFrame(look);
+    };look();
+  }),{chest,bench});
+  expect(took).toHaveLength(2);
+  expect(took[1]).toBeLessThan(400);
+  await expect.poll(async()=>[await spotOf('chest'),await spotOf('bench')]).toEqual([[4,4],[12,6]]);
+  expect([await at('chest'),await at('bench')]).toEqual([chest,bench]);
 });

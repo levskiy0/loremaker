@@ -1,6 +1,7 @@
 import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {Check,Circle,CircleAlert,CircleCheck,CircleDashed,CircleDot,CalendarRange,Eye,Link2,List,Lock,Network,Plus,SquareKanban,Trash2,X} from 'lucide-react';
 import {Button,Combobox,DateInput,Field,MultiSelect} from '../kit/Controls';
+import {PlainText} from '../entities/PlainText';
 import {RadioGroup} from '../kit/Inputs';
 import {Diagram,type DiagramEdge,type DiagramNode} from '../kit/Diagram';
 import {Glyph} from '../entities/Picture';
@@ -144,7 +145,7 @@ export function Plan({id}:{id:string}){
   const tasks=all.items.map(now),tone=(task:Task)=>state(task)==='done'?'done':overdue(task)?'late':state(task)==='blocked'?'blocked':undefined;
   const facts=(task:Task)=>[task.due&&day(task.due.slice(0,10)),task.owner].filter((text):text is string=>!!text);
   if(mode==='board'||mode==='timeline')return page(mode==='board'?<Lanes noun="task" editable={editable} selected={picked} lanes={(Object.keys(statuses) as TaskStatus[]).map(id=>({id,name:statuses[id].name,value:id}))} onOpen={pick}
-      onAdd={(lane,text)=>void edit(doc=>({...doc,tasks:[...(doc as Stored).tasks??[],{id:newId('task'),title:text,status:lane.id as TaskStatus}]}))}
+      onAdd={(lane,text)=>{const id=newId('task');void edit(doc=>({...doc,tasks:[...(doc as Stored).tasks??[],{id,title:text,status:lane.id as TaskStatus}]}))}}
       onMove={(id,lane)=>{
         const task=now(known.get(id)!),status=lane.id as TaskStatus;
         // Work that waits for something can still be moved, but not by accident.
@@ -170,7 +171,7 @@ export function Plan({id}:{id:string}){
         <span className="lt-due" data-late={overdue(task)||undefined}>{task.due?day(task.due.slice(0,10)):''}</span></li>;
     })}
       {editable&&filter==='all'&&<li className="lt-new">{title===undefined?<Button onClick={()=>setTitle('')}><Plus size={15}/>Add task</Button>:
-        <><CircleDashed size={16}/><input autoFocus aria-label="New task" placeholder="What has to be done?" value={title} onChange={event=>setTitle(event.target.value)} onBlur={add}
+        <><CircleDashed size={16}/><PlainText label="New task" placeholder="What has to be done?" value={title} onChange={setTitle} onBlur={add}
           onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Enter')add();if(event.key==='Escape'){event.stopPropagation();setTitle(undefined)}}}/></>}</li>}
     </ul>
     {data&&!items.length&&filter!=='all'&&<p className="lt-empty">{filter==='ready'?'Nothing is ready. Finish what blocks the next tasks, or give them an owner.':'No tasks here.'}</p>}

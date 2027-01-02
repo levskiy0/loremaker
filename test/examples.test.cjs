@@ -65,7 +65,7 @@ test('every process of the demos can be stepped through', async t => {
       seen++;
     }
   }
-  assert.equal(seen, 4);
+  assert.equal(seen, 5);
 });
 
 // Every answer of every process, down to each of its ends.
@@ -81,7 +81,9 @@ test('no answer in the demos leads into a dead end', async t => {
       const inputs = Object.fromEntries((flow.inputs ?? []).filter(i => i.type === 'boolean').map(i => [i.key, true]));
       const walk = run => {
         // A fight comes back to the same question. The same question with the same values is settled.
-        const state = JSON.stringify([run.step, run.variables]);
+        // What is counted anew in every round does not tell two of them apart.
+        const kept = (flow.variables ?? []).filter(item => item.value !== undefined || item.key === 'move').map(item => run.variables[item.key]);
+        const state = JSON.stringify([run.step, kept, flow.variables?.every(item => item.type !== 'integer') && run.variables]);
         if (been.has(state)) return;
         been.add(state);
         if (run.status !== 'waiting_choice') {
@@ -102,6 +104,25 @@ test('no answer in the demos leads into a dead end', async t => {
   assert.equal(ends['qst-deep'], 2);
   // Won or lost, and nothing in between.
   assert.equal(ends['qst-hound'], 2);
+  assert.equal(ends['qst-captain'], 2);
+});
+
+test('the duel is lost by blind blows and won by reading the captain', async t => {
+  const demo = await open(t, 'emberfall'), context = { catalog: catalogOf('emberfall') };
+  const definition = compileFlow(demo.ref('qst-captain'), context.catalog), full = { ...context, definition };
+  const duel = answer => {
+    let run = startRun(definition, undefined, {}, 'simulation', context), rounds = 0;
+    while (run.status === 'waiting_choice') {
+      rounds++;
+      run = advance(run, { id: 'e' + run.trace.length, type: 'choice', step: run.step, payload: answer(run.variables) }, full).run;
+    }
+    return [run.outcome, rounds, run.variables.health, run.variables.captain];
+  };
+  assert.deepEqual(duel(() => 'strike'), ['failed', 4, 0, 12]);
+  assert.deepEqual(duel(() => 'hard'), ['failed', 3, 0, 6]);
+  assert.equal(duel(() => 'block')[0], 'failed');
+  const read = ({ blow, guard, health, flasks }) => blow === 8 ? 'block' : guard === 5 && health <= 12 && flasks ? 'drink' : 'hard';
+  assert.deepEqual(duel(read), ['won', 8, 12, 0]);
 });
 
 test('the second quest opens only after the first one and at level 3', async t => {

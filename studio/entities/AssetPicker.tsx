@@ -65,6 +65,8 @@ export function AssetPicker({value,onChange}:{value?:Asset,onChange:(asset?:Asse
     // One bad file never stops the others.
     let place=target?.asset.collection??(collection||data?.collections[0]?.id),name:string|undefined;
     if(naming?.trim()){place=newId('images');name=naming.trim()}
+    // A picture can come before the list does. A second set of the same name would keep the same bytes twice.
+    if(!place&&!data)place=(await settled(()=>client!.query({type:'assets',limit:1}))).collections[0]?.id;
     if(!place){place=newId('images');name='Images'}
     for(const file of added.slice(0,target?1:20)){
       try{

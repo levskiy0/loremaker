@@ -1,6 +1,7 @@
 import {createContext,useContext,useEffect,useId,useRef,useState,type ReactNode,type ComponentProps} from 'react';
 import {createPortal} from 'react-dom';
 import {Button,Combobox,Field,MultiSelect,type Option} from '../kit/Controls';
+import {PlainText} from '../entities/PlainText';
 import {Confirmation,Drawer,type DrawerProps} from '../kit/Overlays';
 import type {DefinitionKind,Page,SessionClient} from '../host';
 import {asList,compactId,type Definition} from './model';
@@ -153,10 +154,10 @@ export function Typed({label,value,placeholder,save,again}:{label:string,value:s
     // A name that was refused comes back into its empty field.
     void save(next).then(saved=>saved!==false,()=>false).then(saved=>setText(now=>again?(saved?now:now??next):now===text?undefined:now));
   }
-  return <input className="la-typed" aria-label={label} placeholder={placeholder} value={text??value} onChange={event=>setText(event.target.value)} onBlur={commit} onKeyDown={event=>{
+  return <PlainText still className="la-typed" {...{label,placeholder}} value={text??value} onChange={setText} onBlur={commit} onKeyDown={event=>{
     if(event.nativeEvent.isComposing)return;
-    if(event.key==='Enter'){event.preventDefault();if(again)commit();else event.currentTarget.blur()}
-    if(event.key==='Escape'&&text!==undefined){event.preventDefault();event.stopPropagation();cancel.current=true;event.currentTarget.blur()}
+    if(event.key==='Enter'){event.preventDefault();if(again)commit();else (event.target as HTMLElement).blur()}
+    if(event.key==='Escape'&&text!==undefined){event.preventDefault();event.stopPropagation();cancel.current=true;(event.target as HTMLElement).blur()}
   }}/>;
 }
 export function Navigation({previous,next}:{previous?:()=>void,next?:()=>void}){

@@ -69,3 +69,33 @@ it('forgets an edit some time after the project holds it',()=>{
   vi.advanceTimersByTime(31_000);
   expect(coming.lay(asked,old)).toBe(old);
 });
+
+it('shows an edit of a page at once, and a step back over everything before it',()=>{
+  const coming=new Coming(),asked:Query={type:'sheet',ref:ref('a')},sheet=(name:string,shapes:string[])=>({id:'a',kind:'sheet',name,drawing:{unit:'m',shapes:shapes.map(id=>({id}))}});
+  const answer={revision:'r1',state:'ready',sheet:{ref:ref('a'),name:'Plan',drawing:{unit:'m',shapes:[{id:'wall'}]},placements:[],links:[]}};
+  const shown=()=>(coming.lay(asked,answer) as typeof answer).sheet.drawing.shapes.map(({id})=>id);
+  coming.move('r1');
+  coming.add([{id:'a',change:doc=>({...doc,drawing:{unit:'m',shapes:[{id:'wall'},{id:'door'}]}}) as never}]);
+  expect(shown()).toEqual(['wall','door']);
+  const other={...answer};
+  expect(coming.lay({type:'sheet',ref:ref('b')},other)).toBe(other);
+  // Two quick steps back: the second goes further than the first, in the order they were taken.
+  coming.write([{op:'put',doc:sheet('Plan',['wall']) as never}],false,true);
+  expect(coming.lay(asked,answer)).toBe(answer);
+  coming.write([{op:'put',doc:sheet('Old plan',[]) as never}],false,true);
+  expect(shown()).toEqual([]);
+  expect((coming.lay(asked,answer) as typeof answer).sheet).toEqual({ref:ref('a'),name:'Old plan',drawing:{unit:'m',shapes:[]},placements:[],links:[]});
+});
+
+it('keeps laying edits over an answer that stays on screen while it is read again',()=>{
+  const coming=new Coming(),asked:Query={type:'page',ids:['a']},answer={revision:'r1',items:[{ref:ref('a'),name:'Old',tags:[]}]};
+  coming.move('r1');
+  const shown=coming.lay(asked,answer);
+  const drop=coming.add([{id:'a',change:doc=>({...doc,name:'New'})}]),next=coming.again(shown) as typeof answer;
+  expect(next.items[0].name).toBe('New');
+  expect(coming.again(next)).toBe(next);
+  drop();
+  expect(coming.again(next)).toBe(answer);
+  const other={name:'Not an answer'};
+  expect([coming.again(other),coming.again(undefined),coming.again('text')]).toEqual([other,undefined,'text']);
+});

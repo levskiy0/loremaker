@@ -1,7 +1,7 @@
-import {test,expect,studio} from './session';
+import {test,expect,studio,readSaved,patient} from './session';
 import {join,dirname} from 'node:path';
 import {tmpdir} from 'node:os';
-import {mkdtemp,realpath,mkdir,writeFile,readFile,rm} from 'node:fs/promises';
+import {mkdtemp,realpath,mkdir,writeFile,rm} from 'node:fs/promises';
 const {parseDoc,pathFor,formatDoc}=require('../../core/v2/document.cjs');
 const {initProject}=require('../../core/v2/import.cjs');
 const {writeCorpus}=require('../../bench/corpus.cjs');
@@ -13,7 +13,7 @@ async function write(root:string,value:Record<string,unknown>){
   await mkdir(dirname(file),{recursive:true});
   await writeFile(file,formatDoc(doc));
 }
-async function read(root:string,path:string){return parseDoc(path,await readFile(join(root,path)))}
+async function read(root:string,path:string){return parseDoc(path,await readSaved(join(root,path)))}
 
 test('a scoped cursor opens the exact child and rejects a different parent or revoked scope',async({},info)=>{
   const root=info.outputPath('scope'),cacheDir=info.outputPath('index');
@@ -42,7 +42,8 @@ test('a scoped cursor opens the exact child and rejects a different parent or re
 });
 
 test('row 4999 in a 5000-child container',async({},info)=>{
-  test.setTimeout(180000);
+  // Most of it is writing and reading five thousand files.
+  test.setTimeout(360000);
   const dir=await realpath(await mkdtemp(join(tmpdir(),'lore-rows-')));
   const root=join(dir,'project');
   try{
@@ -67,7 +68,7 @@ test('row 4999 in a 5000-child container',async({},info)=>{
     const ui=await studio({host:info.project.name as 'browser'|'electron',root});
     try{
       const {page}=ui;
-      page.setDefaultTimeout(7500);
+      page.setDefaultTimeout(patient(7500));
       const panel=page.locator('[data-row-parent="'+parent+'"]');
       const rows=panel.locator('[data-row-id]');
       const button=(name:string)=>page.getByRole('button',{name,exact:true});
@@ -141,13 +142,13 @@ test('row 4999 in a 5000-child container',async({},info)=>{
   }finally{await rm(dir,{recursive:true,force:true})}
 });
 
-test('a named typed view preserves bindings, disambiguates pasted references and rolls back the full batch',async({fixture:{page,root,markdownFiles}})=>{
+test('a named typed view preserves bindings, disambiguates pasted references and rolls back the full batch',async({fixture:{page,root,markdownFiles}},info)=>{
   const attributes=[{key:'role',type:'text',name:'Role'},{key:'born',type:'text',name:'Birth'},
     {key:'skill',type:'integer',name:'Skill'},{key:'friend',type:'reference',name:'Friend',target:'cast'}];
   await write(root,{kind:'category',id:'cast',name:'Cast',attributes});
   await write(root,{kind:'entity',category:'cast',id:'crew',name:'Crew'});
   const button=(name:string)=>page.getByRole('button',{name,exact:true});
-  const click=async(name:string)=>button(name).click({timeout:4500});
+  const click=async(name:string)=>button(name).click({timeout:patient(4500)});
   await click('Crew');
   await click('Open in Wiki');
   await click('New table view');
@@ -175,8 +176,14 @@ test('a named typed view preserves bindings, disambiguates pasted references and
   const jane=records.find(doc=>doc.name==='Jane'),john=records.find(doc=>doc.name==='John');
   expect(jane).toMatchObject({parent:'crew',attributes:{skill:8,role:'Pilot',born:'2001-01-02',friend:{id:john.id}}});
   expect(john.attributes.friend.id).toBe(jane.id);
+  // The index is read again right after a save. A step back that meets that moment waits for it.
+  let refused=0;
+  await page.route('**/api/v2/preview',route=>refused++<3?route.fulfill({status:409,json:{error:'INDEX_PENDING'}}):route.continue());
   await click('Undo row change');
   await expect.poll(async()=>(await entities()).length).toBe(1);
+  // The desktop app does not save over the network, so nothing is refused there.
+  if(info.project.name==='browser')expect(refused).toBe(4);
+  await page.unroute('**/api/v2/preview');
   await page.reload();
   await click('Crew');
   await click('Open in Wiki');
@@ -185,7 +192,7 @@ test('a named typed view preserves bindings, disambiguates pasted references and
 });
 
 test('declarative editors support searchable custom types, key badges, FK navigation and safe deletion',async({fixture:{page,root}})=>{
-  page.setDefaultTimeout(5500);
+  page.setDefaultTimeout(patient(5500));
   const doc=await read(root,'project.md');
   const attributes=[{key:'syntax',name:'Format',type:'text'},{key:'unique',name:'Key',type:'boolean'},
     {key:'points',name:'Target',type:'reference',target:'parts'}];
@@ -242,7 +249,7 @@ test('declarative editors support searchable custom types, key badges, FK naviga
 });
 
 test('mixed inherited fields stay bound by row ID through Tab, insertion, stale drafts and a view change',async({fixture:{page,root}})=>{
-  page.setDefaultTimeout(5500);
+  page.setDefaultTimeout(patient(5500));
   const format={key:'syntax',name:'Format',type:'text'};
   await write(root,{kind:'category',id:'fields',name:'Fields',attributes:[format]});
   await write(root,{kind:'category',id:'extras',parent:'fields',name:'Extra fields'});
@@ -274,20 +281,26 @@ test('mixed inherited fields stay bound by row ID through Tab, insertion, stale 
   await page.keyboard.type('Pending');
   const grid=page.getByRole('region',{name:'Children'});
   const input=grid.getByRole('textbox',{name:'Format'});
-  await expect(input).toHaveValue('Pending');
+  await expect(input).toHaveText('Pending');
+  // Reading the project again is no reason to call anything unavailable, not even for a moment.
+  await page.evaluate(()=>{
+    const told=new Set<string>();Object.assign(window,{told});
+    new MutationObserver(()=>document.querySelectorAll('[role=alert]').forEach(node=>told.add(node.textContent??''))).observe(document.body,{subtree:true,childList:true,characterData:true});
+  });
   await write(root,{...child,name:'Externally edited'});
   await expect(grid.getByRole('alert')).toContainText('project changed');
-  await expect(input).toHaveValue('Pending');
+  expect(await page.evaluate(()=>[...(window as unknown as {told:Set<string>}).told].filter(text=>text.includes('unavailable')))).toEqual([]);
+  await expect(input).toHaveText('Pending');
   await expect(button('Save')).toBeDisabled();
   await button('Open in Wiki').click();
-  await expect(input).toHaveValue('Pending');
+  await expect(input).toHaveText('Pending');
   await button('Cancel edit').click();
   await expect(cell('Externally edited · Format')).toHaveText('Child text');
   await expect(cell('Other · Format')).toHaveText('Other text');
 });
 
 test('a related view inserts a real outgoing link, lists direct links once and excludes containment',async({fixture:{page,root}})=>{
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(patient(6000));
   const project=(await read(root,'project.md')).id;
   await write(root,{kind:'category',id:'records',name:'Records'});
   await write(root,{kind:'relation',id:'knows',name:'Knows'});
@@ -321,7 +334,7 @@ test('a related view inserts a real outgoing link, lists direct links once and e
 });
 
 test('a relation column retargets exactly one edge, keeps metadata, and links to the original wiki after undo',async({fixture:{page,root}})=>{
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(patient(6000));
   const project=(await read(root,'project.md')).id;
   await write(root,{kind:'category',id:'records',name:'Records'});
   await write(root,{kind:'relation',id:'links',name:'Linked to',attributes:[{key:'memo',name:'Memo',type:'text'}]});
@@ -351,7 +364,7 @@ test('a relation column retargets exactly one edge, keeps metadata, and links to
 });
 
 test('a pending paste can be recovered from Drafts after navigating away',async({fixture:{page,root}})=>{
-  page.setDefaultTimeout(5000);
+  page.setDefaultTimeout(patient(5000));
   await write(root,{kind:'category',id:'parts',name:'Parts'});
   await write(root,{kind:'entity',id:'owner',name:'Owner',category:'parts'});
   await write(root,{kind:'entity',id:'part',name:'Part',category:'parts',parent:'owner'});

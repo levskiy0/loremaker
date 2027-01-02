@@ -94,6 +94,8 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
   const active=kind&&present.includes(kind)?kind:undefined;
   const visible=rows.filter(row=>(!active||row.kind===active)&&(!changed||!own||row.value?.explicit));
   const cellOf=(key?:string)=>Array.from(table.current?.querySelectorAll<HTMLElement>('[data-prop]')??[]).find(node=>node.dataset.prop===key);
+  // A frame later the person may be typing in another field already. That one keeps the focus.
+  const returnTo=(key:string)=>requestAnimationFrame(()=>{if(!document.activeElement?.closest('input,textarea,.tiptap'))cellOf(key)?.focus()});
   type Row=typeof rows[number];
   const plain=({item,field,value}:Row)=>{
     const raw=value?.shared?item.resolvedDefault??field.default:value?.value;
@@ -141,7 +143,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
       edit(undefined);
       void save(field.key,result.value,true);
     }else edit(undefined);
-    if(next)requestAnimationFrame(()=>cellOf(next)?.focus());
+    if(next)returnTo(next);
   }
   // The same frame holds a number while it is read and while it is typed.
   function control(row:Row,index:number){
@@ -160,7 +162,7 @@ export function PropertyTable({items,refId,types,attributes,wide,show,focus,ask,
       const move=(e:KeyboardEvent)=>{
         if(e.nativeEvent.isComposing)return;
         if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();finish(field,text,visible[index+1]?.field.key??key)}
-        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();edit(undefined);requestAnimationFrame(()=>cellOf(key)?.focus())}
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();edit(undefined);returnTo(key)}
       };
       if(kindOf(field.type)==='text')return <><PlainText label={name} value={cell.raw} lines={field.type==='text'} invalid={!!cell.error} caret={cell.raw===text?caret.current:undefined}
           onChange={raw=>edit(now=>now?.key===key?{key,raw}:now)} onBlur={()=>finish(field,text)} onKeyDown={move}/>

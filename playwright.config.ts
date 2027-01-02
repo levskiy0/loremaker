@@ -7,7 +7,7 @@ export default defineConfig({
   workers:1,
   timeout:30000,
   // A busy machine answers later, not differently.
-  expect:{timeout:Number(process.env.LORE_EXPECT)||5000},
+  expect:{timeout:Number(process.env.LORE_EXPECT)||(process.env.CI?20000:5000)},
   use:{trace:'off',video:'off'},
   projects:[{name:'browser'}, {name:'electron'}]
 });

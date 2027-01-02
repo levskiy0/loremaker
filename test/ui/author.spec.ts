@@ -1,6 +1,7 @@
 import {test,expect,find,openRecords,rename,studio,stored,openSchema,readSaved} from './session';
+import {existsSync} from 'node:fs';
 import {join} from 'node:path';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
@@ -23,7 +24,7 @@ test('one key across three views',async({fixture:studio})=>{
   test.setTimeout(150000);
   const {page,root}=studio;
   const {button,click,input,choose}=controls(page);
-  const docs=async()=>Promise.all((await studio.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
+  const docs=async()=>Promise.all((await studio.markdownFiles()).map(async path=>parseDoc(path,await readSaved(join(root,path)))));
   const entities=async()=>(await docs()).filter(doc=>doc.kind==='entity');
   const fixture={
     entityCount:async()=>(await entities()).length,
@@ -114,6 +115,8 @@ test('one key across three views',async({fixture:studio})=>{
   const updated=(await entities()).find(doc=>doc.id===original.id);
   expect(updated).toEqual({...original,attributes:{damage:125},body:source});
   // Someone else changes the same name while it is being typed.
+  // The save before it is over: one that is overtaken halfway is refused and keeps its cell open.
+  await expect.poll(()=>existsSync(join(root,'.lore-write.lock'))).toBe(false);
   await click('Graph');
   await find(page,'Needle');
   await page.locator('.li-inspector h2 .ld-text').click();
@@ -280,8 +283,8 @@ test('nested money, list, map, reference and CodeMirror JSON preserve precise va
   // The pasted text may be saved on its own before the formatted one.
   await expect.poll(async()=>(await attributes()).blob).toBe('{\n  "a": 12345678901234567890123\n}');
   const file=pathFor(original);
-  const doc=parseDoc(file,await readFile(join(root,file)));
-  const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
+  const doc=parseDoc(file,await readSaved(join(root,file)));
+  const project=parseDoc('project.md',await readSaved(join(root,'project.md'))).id;
   expect(doc.body).toEqual(original.body);
   expect(doc.attributes).toEqual({price:{amount:'1000000000000000000000.30',currency:'GBP'},
     related:{project,id:'b'},sizes:[0],labels:{de:'Äpfel'},visible:false,blob:'{\n  "a": 12345678901234567890123\n}'});
@@ -304,7 +307,7 @@ test('renaming again right after a save works on narrow and wide screens',async(
 test('small graph fits a narrow canvas and weak links appear on focus',async({fixture:{root,page}})=>{
   const {button}=controls(page);
   await page.setViewportSize({width:390,height:800});
-  const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
+  const project=parseDoc('project.md',await readSaved(join(root,'project.md'))).id;
   await write(root,{kind:'category',id:'items',name:'Items',lore:2,body:''});
   await write(root,{kind:'relation',id:'meets',name:'Meets',lore:2,body:''});
   for(const name of ['Alex','Morgan','Quinn'])await write(root,{kind:'entity',id:name.toLowerCase(),name,category:'items',lore:2,body:'',
@@ -345,7 +348,7 @@ test('a read-only profile never exposes private attributes, captions or article 
     attributes:[{key:'name',name:'Secret attribute',type:'text',default:'Hidden field'}]});
   await write(root,{kind:'entity',id:'one',name:'Public name',category:'cast',lore:2,body:'Hidden article',tags:['hidden']});
   await expect(page.getByRole('button',{name:'Public name'})).toBeVisible();
-  const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
+  const project=parseDoc('project.md',await readSaved(join(root,'project.md'))).id;
   const restricted=await studio({host:'browser',root,cacheDir:session.cacheDir,grant:{principal:'reader',
     roots:{[project]:root},operations:['read'],allowedCategories:'*',allowedFields:['name'],audiences:'*',epoch:2}});
   try{
@@ -397,7 +400,7 @@ test('a collapsed composite does not mount every nested member, paging preserves
   await click('Done');
   await expect(input('Size 51')).toHaveCount(0);
   const file=pathFor(original);
-  expect(parseDoc(file,await readFile(join(root,file))).attributes).toEqual({nested:{d0:0,d51:17}});
+  expect(parseDoc(file,await readSaved(join(root,file))).attributes).toEqual({nested:{d0:0,d51:17}});
 });
 
 test('imported metadata survives unrelated edits, leaving a record saves its text and tags merge',async({fixture:{root,page}})=>{
@@ -451,7 +454,7 @@ test('repairing zero and resetting overrides shows in the table and undoes step 
 
 test('a full edge page batches lookups and repairs a stable edge without changing sibling overrides',async({fixture:{root,page,host}})=>{
   const {click,input}=controls(page);
-  const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
+  const project=parseDoc('project.md',await readSaved(join(root,'project.md'))).id;
   await write(root,{kind:'category',lore:2,id:'items',name:'Items',body:''});
   const note='x'.repeat(24*1024);
   await write(root,{kind:'relation',id:'owns',lore:2,name:'Owns',body:'',
@@ -491,7 +494,7 @@ test('a full edge page batches lookups and repairs a stable edge without changin
   await editor.getByRole('button',{name:'Reset Size'}).click();
   const file=pathFor(source);
   await expect.poll(async()=>'size' in ((await stored(root,source)).relations[1].attributes??{})).toBe(false);
-  const saved=parseDoc(file,await readFile(join(root,file))).relations;
+  const saved=parseDoc(file,await readSaved(join(root,file))).relations;
   expect(saved[0]).toEqual({...relations[0],attributes:{size:4}});
   expect(saved[1].attributes?.size).toBeUndefined();
   expect(saved.slice(2)).toEqual(relations.slice(2));

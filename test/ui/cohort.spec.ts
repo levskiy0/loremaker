@@ -1,6 +1,6 @@
-import {test,expect} from './session';
+import {test,expect,readSaved} from './session';
 import {dirname,join} from 'node:path';
-import {mkdir,readFile,writeFile} from 'node:fs/promises';
+import {mkdir,writeFile} from 'node:fs/promises';
 
 const {formatDoc,parseDoc,pathFor}=require('../../core/v2/document.cjs');
 
@@ -39,7 +39,7 @@ test('create live and fixed cohorts from the project and inspect a saved member'
   await button('Save cohort').click();
   await expect(button('Europe')).toBeVisible();
   const path=(await fixture.markdownFiles()).find(key=>key.startsWith('cohorts/'))!;
-  const saved=parseDoc(path,await readFile(join(root,path)));
+  const saved=parseDoc(path,await readSaved(join(root,path)));
   expect(saved.filter).toEqual({op:'all',clauses:[{op:'eq',field:'region',value:'EU'}]});
   expect(saved.members).toBeUndefined();
   await button('New cohort').click();

@@ -1,6 +1,7 @@
 import {FileValue,isFile} from '../entities/FileValue';
 import type {Asset} from '../pages/types';
 import {caretAt} from '../entities/inline';
+import {PlainText,usePlainText} from '../entities/PlainText';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent,type ReactNode} from 'react';
 import {ArrowUpRight,ChevronDown,ChevronRight,ClipboardPaste,Folder,FolderOpen,Ellipsis,Search,KeyRound,Link2,Plus,Trash2,Undo2} from 'lucide-react';
 import {Button,Combobox} from '../kit/Controls';
@@ -12,7 +13,7 @@ import '../kit/grid.css';
 import {DefinitionPicker,useNames,useReadable,useSchema} from '../schema/controls';
 import {optionKey,optionName} from '../schema/model';
 import {readDocument,type Predicate,type Ref,type Summary,type ResponseFor} from '../host';
-import {More,useKept,useRequest,useFaces,useWindow,useWorkspace,useLabels} from '../entities/data';
+import {lasting,More,useKept,useRequest,useFaces,useSteady,useWindow,useWorkspace,useLabels} from '../entities/data';
 import {entity,type Entity} from '../entities/Drafts';
 import {formatValue} from '../entities/Presentation';
 import {Reference,resolveType} from '../entities/Fields';
@@ -34,18 +35,22 @@ const errorMessage=(error:unknown)=>/STALE_BASE|CONFLICT|INDEX_PENDING|UNREVIEWE
 const idOf=(item:Summary)=>item.ref.id;
 const text=(value:unknown)=>value===undefined?'':String(value);
 
+// A save is read again for a moment. What the table shows stays for as long as that takes.
+function useReadableRows(){const {refreshing}=useSchema();return useReadable()||!!refreshing}
+// `late` says that the values shown are of the revision before, so nothing is edited over them.
 function Values({item,rows,columns,fields,render}:{
-  item:Summary,rows:Summary[],columns:Binding[],fields?:FieldPage,render:(data:FieldPage|undefined,labelOf:LabelOf)=>ReactNode
+  item:Summary,rows:Summary[],columns:Binding[],fields?:{data?:FieldPage,error?:string},render:(data:FieldPage|undefined,labelOf:LabelOf,late:boolean)=>ReactNode
 }){
   const owner=item.category;
-  const readable=useReadable();
+  const readable=useReadableRows(),{project}=useSchema();
   const link=columns.find(c=>c.type==='relation')?.key;
   const keys=columns.filter(c=>!builtin(c)&&c.type!=='relation').map(c=>c.key);
-  const alternate=useRequest(owner&&readable&&!fields&&(keys.length||link)?
+  const asks=!!owner&&(!!keys.length||!!link);
+  const alternate=useRequest(asks&&readable&&!fields?
     {type:'editFields',owner,keys,link,ids:rows.filter(r=>r.category===owner).map(idOf),compact:true}:undefined);
-  const data=fields??alternate?.data;
+  const answer=fields??alternate,kept=useKept(answer?.data,project+'/'+owner,answer?.error),data=readable?kept:undefined;
   return render(data,useLabels([...data?.items.flatMap(({values})=>Object.values(values).map(value=>value.value))??[],
-    ...Object.values(data?.links?.rows??{}).map(row=>row.target)]));
+    ...Object.values(data?.links?.rows??{}).map(row=>row.target)]),(asks||!!fields)&&!answer?.data);
 }
 type LabelOf=ReturnType<typeof useLabels>;
 // Reports which properties a category has, before any of its rows is read.
@@ -66,9 +71,11 @@ type Movement={id:string,key:string};
 
 // The input lies exactly over the text it replaces, so no cell, row or column
 // changes its size when editing starts.
-const over=(input:HTMLInputElement|null)=>{
+const over=(input?:HTMLElement|null)=>{
   const text=input?.previousElementSibling as HTMLElement|null|undefined;
-  if(input&&text)input.style.left=text.offsetLeft+'px';
+  if(!input||!text)return;
+  input.style.left=text.offsetLeft+'px';
+  if(input.tagName!=='INPUT')input.style.top=text.offsetTop+'px';
 };
 const isLink=(value:unknown):value is Ref=>!!value&&typeof value==='object'&&'id' in value&&'project' in value;
 // The field gives way to its text while saving. The keyboard stays in the cell.
@@ -78,7 +85,8 @@ function Arrived({run}:{run:()=>void}){
   return null;
 }
 export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,view,columns:configured,compact=false,noun='row'}:Props){
-  const {base,project,editable}=useSchema(),readable=useReadable();
+  const {base,project,editable,refreshing}=useSchema(),readable=useReadableRows(),tools=useSteady(editable);
+  usePlainText(editable);
   const opening=useRef<number>(undefined);
   useEffect(()=>()=>clearTimeout(opening.current),[]);
   const {selection,records,drafts,onSelect,edit,focus,busy,rowDrafts,stageRows,writeRows,canUndoRows,client,openWorkspace,update,notice}=useWorkspace();
@@ -152,7 +160,8 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
   const keys=bindings?.filter(c=>!builtin(c)&&c.type!=='relation').map(c=>c.key);
   const fields=useWindow(readable&&owner&&(!standalone||filter||paste)?{type:'editFields',owner,ids:sample.map(idOf),
     keys,link,compact:true,seek:fieldKey??(standalone?focus:undefined)} as const:undefined);
-  const options=fields.data?.items.map(binding)??[];
+  const laid=useKept(fields.data,project+'/'+owner,fields.error);
+  const options=(readable?laid:undefined)?.items.map(binding)??[];
   // One category shows its own properties. A mixed list starts with those that
   // several of its categories share. The person can add or hide any of them.
   const scope=filter??'*';
@@ -187,13 +196,17 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
   const later=useRef<{at:string,press:string,text?:string,done?:boolean}>(undefined),ahead=useRef<{text:string,done?:boolean}>(undefined);
   // Every row reads its own values, so each one answers for its own cells.
   function replay(id:string){
-    const cell=document.activeElement as HTMLElement|null;
-    if(!later.current||locked||!editable||!later.current.at.startsWith(id+'/'))return;
-    // While the rows are read again the cell is gone for a moment.
-    if(!cell||cell===document.body)return;
-    const {at,press,text,done}=later.current,same=at===cell.dataset.id+'/'+cell.dataset.col;
+    const waiting=later.current,at=document.activeElement;
+    if(!waiting||locked||!editable||!waiting.at.startsWith(id+'/'))return;
+    const cell=Array.from(ref.current?.querySelectorAll<HTMLElement>('[data-col]')??[]).find(node=>waiting.at===node.dataset.id+'/'+node.dataset.col);
+    if(!cell)return;
     later.current=undefined;
-    if(!same)return;
+    const {press,text}=waiting,away=!!at&&at!==document.body&&at!==cell;
+    // Words typed before the person went elsewhere are saved, as leaving a cell does.
+    if(away&&!text)return;
+    const done=waiting.done||away;
+    // Rows that were read again are new ones, and the focus went with the old cell.
+    if(!away)cell.focus();
     ahead.current=text?{text,done}:undefined;
     cell.dispatchEvent(new KeyboardEvent('keydown',{key:press,bubbles:true,cancelable:true}));
     ahead.current=undefined;
@@ -224,6 +237,8 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
     if(!element)return;
     // A person who has already gone on to a menu or a folder keeps their place.
     const at=document.activeElement;
+    // Nor is a field of the panel taken from under the hands that opened it.
+    if(at&&!ref.current.contains(at)&&at.closest('input,textarea,[contenteditable=true],.li-inspector')){stage({focus:undefined});return}
     if(!at||at===document.body||at.closest('[role=gridcell],.lr-verbs,.lr-actions,.lk-menu [cmdk-root]')||!ref.current.contains(at)&&!at.closest('[role=menu],.lk-menu'))element.focus();
     stage({focus:undefined});
   });
@@ -257,7 +272,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
       });
       if(!builtin(next.column)&&fields.data?.start)keep(next.column.key);
       stage({cell:undefined,focus:folds.current===place?{...after??{id:next.id,key:keyOf(next.column)},revision}:undefined},next);
-    }catch(e){stage({cell:{...next,error:errorMessage(e)}},next)}
+    }catch(e){later.current=undefined;stage({cell:{...next,error:errorMessage(e)}},next)}
   }
   // The upload has changed the project by now, so the value goes in as a new edit.
   const putFile=(id:string,column:Column,value?:unknown)=>update('attributes/'+id,[{id,change:doc=>withValue(doc,column,value)}]).catch((e:Error)=>notice(e.message));
@@ -305,8 +320,8 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
     const label=item.name??'Untitled';
     setMenu({at,label:'Actions for '+label,items:rowMenu(id!,label,target.closest<HTMLElement>('[data-col]')??undefined)});
   });
-  function showRow(item:Summary,data:FieldPage|undefined,labelOf:LabelOf,entry?:Entry&{kind:'row'}){
-    const {id}=item.ref;
+  function showRow(item:Summary,data:FieldPage|undefined,labelOf:LabelOf,late:boolean,entry?:Entry&{kind:'row'}){
+    const {id}=item.ref,locked=busy||dirty||late;
     const columns=columnsOf(item.category),line=grouped?columns:main;
     const branch=!!entry&&!!item.children;
     const draft=editable?drafts.read(item.ref):undefined;
@@ -360,11 +375,14 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
       const sql=!standalone&&c.type==='sql';
       // Lists open on a double click. Until then the cell is text.
       const choosing=picking?.id===id&&picking.key===key;
+      // While its value is being written the cell is plain text again. What is
+      // typed into it then is a new edit and waits for its turn.
+      const open=current&&(!busy||current.error)?current:undefined;
       function begin(){
         // A click elsewhere in the table finishes the edit, as in a spreadsheet.
-        if(cell&&!busy&&!paste&&!current){void commit(cell,{id,key});return}
+        if(cell&&!busy&&!paste&&!open){void commit(cell,{id,key});return}
         // The first click may still be saving the cell that was left.
-        if(busy&&!current){later.current={at:id+'/'+key,press:'Enter'};return}
+        if((busy||(editable?late:refreshing))&&!open){later.current={at:id+'/'+key,press:'Enter'};return}
         if(locked)return;
         if(!editable||c.type==='category'){onSelect(id);return}
         if(!resolved)return;
@@ -376,25 +394,26 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
       }
       // A number is stepped where it is typed.
       const limit=(value?:string|number)=>value===undefined?undefined:Number(value);
-      const framed=(input:ReactNode)=>current&&(key==='order'||['integer','number','decimal'].includes(field?.type??''))?
+      const counted=key==='order'||['integer','number','decimal'].includes(field?.type??''),words=!counted&&column.type!=='date';
+      const framed=(input:ReactNode)=>current&&counted?
         <Stepper label={column.label} min={limit(field?.min)} max={limit(field?.max)} value={current.raw} onStep={raw=>{if(!busy)stage({cell:{...current,raw,error:undefined}})}}>{input}</Stepper>:input;
       function keyDown(e:KeyboardEvent){
         if(e.defaultPrevented||e.nativeEvent.isComposing)return;
-        if(current&&e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!busy)cancel();return}
+        if(open&&e.key==='Escape'){e.preventDefault();e.stopPropagation();if(!busy)cancel();return}
         if(e.key==='Tab'){
-          if(locked&&!current&&c.type==='sql')return;
+          if(locked&&!open&&c.type==='sql')return;
           const next=movement(id,key,e.shiftKey?-1:1);
           if(choosing&&next)pick(undefined);
           if(next){
             e.preventDefault();
-            if(current)void commit(current,next);
+            if(open)void commit(open,next);
             else if(c.type==='sql'&&e.target instanceof HTMLInputElement&&e.target.value!==text(value))
               void commit(start(e.target.value),next);
             else stage({focus:next});
           }
           return;
         }
-        if(current&&e.key==='Enter'){e.preventDefault();void commit(current);return}
+        if(open&&e.key==='Enter'){e.preventDefault();void commit(open);return}
         if(e.target!==e.currentTarget)return;
         if(branch&&key==='name'&&(e.key==='ArrowRight'&&!entry.open||e.key==='ArrowLeft'&&entry.open)){
           e.preventDefault();fold(entry.key);return;
@@ -404,7 +423,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         const letter=e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey,at=id+'/'+key,queued=later.current?.at===at?later.current.text:undefined;
         // The value is still being read, or another one saved. What is typed waits
         // for the cell instead of getting lost.
-        if(typed&&!current&&(busy||!editable||!data)){
+        if(typed&&!open&&(busy||!editable||late)){
           if(letter&&(queued||e.key!==' ')){e.preventDefault();const text=(queued??'')+e.key;later.current={at,press:text[0],text};return}
           if(queued){
             if(e.key==='Backspace'){e.preventDefault();const text=queued.slice(0,-1);later.current=text?{at,press:text[0],text}:undefined;return}
@@ -421,7 +440,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         if((e.key==='Delete'||e.key==='Backspace')&&key!=='name'&&key!=='order'){
           // Pressed while the last value is still being saved: it takes its turn.
           if(plain&&!locked){e.preventDefault();void commit(start(''));return}
-          if(typed&&(busy||!dirty&&!draft)){e.preventDefault();later.current={at:id+'/'+key,press:'Delete'};return}
+          if(typed&&(busy||late||!dirty&&!draft)){e.preventDefault();later.current={at:id+'/'+key,press:'Delete'};return}
         }
         if(e.key==='Enter'||e.key==='F2'||e.key===' '){
           e.preventDefault();
@@ -444,7 +463,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         onKeyDown={keyDown} onFocus={()=>activate({id,key})}
         onClick={e=>{
           // A portalled option already submitted its own edit.
-          if(!e.currentTarget.contains(e.target as Node)||(e.target as Element).closest('input,button,select,label'))return;
+          if(!e.currentTarget.contains(e.target as Node)||(e.target as Element).closest('input,button,select,label,.lk-plain'))return;
           // A cell that is being written is already plain text, so it is clicked like any other.
           if(current&&(!busy||current.error))return;
           if(cell&&!busy&&!paste)void commit(cell,{id,key});
@@ -456,7 +475,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         }} onDoubleClick={e=>{
           clearTimeout(opening.current);
           caret.current=caretAt(e.currentTarget,e.clientX,e.clientY);
-          if(e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('input,button,select,label'))begin();
+          if(e.currentTarget.contains(e.target as Node)&&!(e.target as Element).closest('input,button,select,label,.lk-plain'))begin();
         }}>
         {detail&&<small>{column.label}</small>}
         {key==='name'&&entry&&<span className="lr-lead" style={{paddingLeft:(tight?12:20)*entry.depth}}>
@@ -466,7 +485,9 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         {key==='name'&&!!badges.length&&<span className="lr-badges">{badges}</span>}
         {current&&busy&&!isReference(column)&&!current.error?<span className="lr-value" ref={hold}>{current.raw?options?.find(option=>option.id===current.raw)?.name??current.raw:'—'}</span>:
         current&&!isReference(column)?
-          <><span className="lr-value lr-under" aria-hidden="true">{display||'\u00a0'}</span>{framed(<input type={column.type==='date'?'date':'text'} className="lr-type" ref={over} aria-label={column.label}
+          <><span className="lr-value lr-under" aria-hidden="true">{display||'\u00a0'}</span>{words?<PlainText className="lr-type" node={node=>over(node?.closest<HTMLElement>('.lr-type'))} label={column.label} value={current.raw} readOnly={busy} invalid={!!current.error} caret={current.raw===display?caret.current:undefined}
+            onChange={raw=>{caret.current=undefined;if(!busy)stage({cell:{...current,raw,error:undefined}})}}
+            onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();e.stopPropagation();void commit(current)}}}/>:framed(<input type={column.type==='date'?'date':'text'} className="lr-type" ref={over} aria-label={column.label}
             value={current.raw} readOnly={busy} autoFocus placeholder="—" onFocus={e=>{
               // The caret lands where the pointer was, so the text does not flash.
               if(e.target.type!=='text'||e.target.value!==text(value))return;
@@ -495,9 +516,9 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
     }
     return <>
       <tr data-row-id={id} style={entry&&{'--lead':(tight?12:20)*entry.depth+60+'px'} as React.CSSProperties} aria-selected={selection===id} aria-level={entry&&entry.depth+1} aria-expanded={branch?entry.open:undefined}>
-        {!!data&&<Arrived run={()=>replay(id)}/>}{line.map(c=>render(c))}{slots>line.length&&!narrow&&<td role="presentation" colSpan={slots-line.length}/>}
+        {!late&&<Arrived run={()=>replay(id)}/>}{line.map(c=>render(c))}{slots>line.length&&!narrow&&<td role="presentation" colSpan={slots-line.length}/>}
         <td className="lr-actions">
-          {entry&&editable&&<Button variant="icon" className="lr-hint" aria-label={'Add inside '+name} title={'Add inside '+name} disabled={locked}
+          {entry&&tools&&<Button variant="icon" className="lr-hint" aria-label={'Add inside '+name} title={'Add inside '+name} disabled={locked||!editable}
             onClick={()=>{if(!entry.open)outline.toggle(entry.key,true);add(item.category,id)}}><Plus size={14}/></Button>}
           {standalone?<Button variant="icon" aria-label={'Actions for '+name} title="Actions" aria-haspopup="menu" onClick={event=>{
             const box=event.currentTarget.getBoundingClientRect();
@@ -510,14 +531,14 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
       </tr>
       {open&&<tr><td role="presentation" colSpan={main.length+1}><div className="lr-detail">
         {details.map(c=>render(c,true))}
-        {editable&&<Button disabled={locked} aria-label={'Delete row '+name} onClick={()=>remove(item)}><Trash2 size={14}/>Delete row</Button>}
+        {tools&&<Button disabled={locked||!editable} aria-label={'Delete row '+name} onClick={()=>remove(item)}><Trash2 size={14}/>Delete row</Button>}
       </div></td></tr>}
     </>;
   }
   function showEntry(entry:Entry){
     if(entry.kind==='row'){
       const {item,peers}=entry;
-      return <Values key={entry.key} item={item} columns={columnsOf(item.category)} rows={peers} render={(data,labels)=>showRow(item,data,labels,entry)}/>;
+      return <Values key={entry.key} item={item} columns={columnsOf(item.category)} rows={peers} render={(data,labels,late)=>showRow(item,data,labels,late,entry)}/>;
     }
     const wide=slots+1,style={paddingLeft:20*entry.depth};
     if(entry.kind==='place'||entry.kind==='section')return null;
@@ -530,7 +551,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         <Button aria-expanded={open} aria-label={folder.name+', '+total+(total===1?' row':' rows')} onClick={()=>fold(entry.key)}>
           {open?<ChevronDown size={14}/>:<ChevronRight size={14}/>}
           {open?<FolderOpen size={16}/>:<Folder size={16}/>}<span>{folder.name}</span><small>{total}</small></Button>
-        {editable&&<Button variant="icon" className="lr-hint" aria-label={'Add row to '+folder.name} title={'Add row to '+folder.name} disabled={locked}
+        {tools&&<Button variant="icon" className="lr-hint" aria-label={'Add row to '+folder.name} title={'Add row to '+folder.name} disabled={locked||!editable}
           onClick={()=>{outline.toggle(entry.key,true);add(folder.id)}}><Plus size={14}/></Button>}
       </div><Grip table={table} index={0} label={'Name in '+folder.name} width={widthAt(0)} focusable={false} keep={value=>resize('name',value)}/></td>
       {open?columnsOf(folder.id).slice(1).map((c,i)=><td role="columnheader" key={keyOf(c)}><span className="lr-label" title={c.label}>{c.label}</span>
@@ -539,7 +560,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
   }
   const verbs=!paste&&<div className="lr-verbs" data-editing={!!cell||undefined}>
     <div inert={!!cell}>
-      <Button disabled={!owner||busy} onClick={()=>add()}><Plus size={15}/>Add {noun||'row'}</Button>
+      <Button aria-label={'Add '+(noun||'row')} title={standalone?'Add '+(noun||'row'):undefined} disabled={!owner||busy} onClick={()=>add()}><Plus size={15}/><span>Add {noun||'row'}</span></Button>
       {!standalone&&<><Button disabled={!owner||busy} onClick={()=>owner&&stage({paste:{base,text:'',category:owner}})}><ClipboardPaste size={15}/>Paste rows</Button>
       <Button aria-label="Undo row change" title="Undo row change" disabled={busy||!canUndoRows(identity)}
         onClick={()=>writeRows(identity,base).catch(e=>warn(errorMessage(e)))}><Undo2 size={15}/>Undo</Button></>}
@@ -550,7 +571,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
       <Button disabled={busy||!!conflict} onClick={()=>commit(cell)} variant="primary">Save</Button></div>}
   </div>;
   const more=[...outline.enabled&&outline.anyOpen?[{name:'Collapse all',run:outline.collapse}]:[],
-    ...editable&&owner&&!locked?[{name:'Paste rows',run:()=>stage({paste:{base,text:'',category:owner}})}]:[]];
+    ...tools&&owner?[{name:'Paste rows',run:()=>stage({paste:{base,text:'',category:owner}})}]:[]];
   return <div className={'lk-grid lr-grid'+(standalone?' la-table':'')} ref={ref} data-narrow={narrow} onPaste={event=>{
     const text=event.clipboardData.getData('text/plain');
     if(editable&&!locked&&owner&&/[\n\t]/.test(text)){event.preventDefault();stage({paste:{text,base,category:owner}})}
@@ -565,11 +586,11 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         {!filter&&!flat&&<Menu label={'Group: '+groupings[arrange]} disabled={dirty} commands={(Object.keys(groupings) as Arrange[]).map(id=>({name:groupings[id],
           run:()=>{setArrange(id);keepArrange(id);keep(undefined)}}))}/>}
         {readable&&<Filters fields={filter?options:shared.map(item=>item.column)} rules={rules} change={setRules}/>}
-        {editable&&<ColumnPicker groups={groups} show={showColumn}/>}
-        {editable&&verbs}
-        {!!more.length&&<Menu label="More table actions" icon={<Ellipsis size={16}/>} commands={more}/>}
+        {tools&&<ColumnPicker groups={groups} show={showColumn}/>}
+        {tools&&verbs}
+        {!!more.length&&<Menu label="More table actions" disabled={locked} icon={<Ellipsis size={16}/>} commands={more}/>}
       </div>
-    </header>{tabs}</>:editable&&<div className="lr-actions-bar">
+    </header>{tabs}</>:tools&&<div className="lr-actions-bar">
       {!owner&&parent&&<DefinitionPicker kind="category" label="Row category" value="" onChange={choose}/>}
       {verbs}
     </div>}
@@ -586,7 +607,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
       <code>{cell.raw}</code>
       {absent&&<Button onClick={()=>page.jump(cell.id)}>Show row</Button>}
     </div>}
-    {(error||fields.error)&&<div role="alert">{error||'Properties unavailable.'}</div>}
+    {(error||lasting(fields.error))&&<div role="alert">{error||'Properties unavailable.'}</div>}
     {!outline.enabled&&!standalone&&(rows.length>12||list.seek||list.next||list.previous||list.error)&&<RowNavigation page={page}/>}
     <div className="lk-grid-scroll" ref={sheet}>
       <table ref={table} style={standalone?{minWidth:Array.from({length:slots},(_,i)=>widthAt(i)).reduce((a,b)=>a+b,actionsWidth)}:undefined}
@@ -595,7 +616,7 @@ export function EditableRows({folder,within,shelf,title,tabs,kinds=none,parent,v
         {!grouped&&<thead><tr>{main.map((c,i)=><th key={keyOf(c)} data-type={c.type}><span className="lr-label" title={c.label}>{c.label}</span>
           {standalone&&<Grip table={table} index={i} label={c.label} width={widthAt(i)} keep={value=>resize(widthKey(i),value)}/>}</th>)}<th className="lr-actions"/></tr></thead>}
         <tbody>{outline.enabled?entries.map(showEntry):visible.map(item=><Values key={item.ref.id} item={item} columns={columns} rows={rows}
-          fields={!mixed&&item.category===owner?fields.data:undefined} render={(data,labels)=>showRow(item,data,labels)}/>)}</tbody>
+          fields={!mixed&&item.category===owner?fields:undefined} render={(data,labels,late)=>showRow(item,data,labels,late)}/>)}</tbody>
       </table>
       {flat&&matches&&!matches.items.length&&<p className="lr-none">{wanted||rules.length?'Nothing matches. Change the search or the filters.':'Nothing here yet.'}</p>}
     </div>

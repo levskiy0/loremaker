@@ -326,6 +326,8 @@ relations:
   is chosen. Changes go in order, each on top of the one before.
 - Numbers are exact: `0.1` and `0.2` make `0.3`. A result past `min` or `max`
   stays at the limit, and a whole number is rounded.
+- A number without a `value` of its own is a step in the counting: the story can
+  tell it, and it does not stand among the values of a run.
 - `{Your life}` or `{life}` in a `description` or the body shows the value of that moment.
 
 ## Drawings

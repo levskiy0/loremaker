@@ -14,7 +14,7 @@ progression:
   cost: 3
   size: keystone
 relations:
-  - id: edge-36
+  - id: edge-37
     type: rel-needs
     target:
       project: project-emberfall
@@ -22,7 +22,7 @@ relations:
     weight: 2
     attributes:
       rank: 1
-  - id: edge-37
+  - id: edge-38
     type: rel-needs
     target:
       project: project-emberfall

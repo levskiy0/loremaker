@@ -17,7 +17,7 @@ test('the overview tells what the project is about and leads to everything in it
   await expect(page.getByRole('button',{name:'Try it'})).toBeVisible();
   await page.getByRole('button',{name:'Back',exact:true}).click();
   await expect(about).toBeVisible();
-  await expect(page.getByRole('region',{name:'Drawings'}).getByRole('listitem')).toHaveCount(4);
+  await expect(page.getByRole('region',{name:'Drawings'}).getByRole('listitem')).toHaveCount(6);
   await expect(page.getByRole('region',{name:'Boards and plans'}).getByRole('listitem')).toHaveCount(2);
   await page.getByRole('region',{name:'Boards and plans'}).getByRole('button',{name:/World map/}).click();
   await expect(page.locator('.la-board')).toBeVisible();
@@ -36,7 +36,7 @@ test('processes and skill trees have one shared page each, single ones stand und
   const {page}=await example('emberfall');
   // From the overview a section opens as its cards.
   await pages(page).getByRole('treeitem',{name:'Overview',exact:true}).click();
-  for(const [name,items,create] of [['Quests',['The dark lighthouse','Into the Quiet Deep','The hound under the pier'],'New process'],['Upgrade trees',['Ash’s skills','Kestrel upgrades','Lantern constellation'],'New skill tree']] as const){
+  for(const [name,items,create] of [['Quests',['The dark lighthouse','Into the Quiet Deep','The hound under the pier','The drowned captain'],'New process'],['Upgrade trees',['Ash’s skills','Kestrel upgrades','Lantern constellation'],'New skill tree']] as const){
     await pages(page).getByRole('treeitem',{name,exact:true}).click();
     await expect(pages(page).getByRole('treeitem',{name:name,exact:true})).toHaveAttribute('aria-selected','true');
     await expect(page.getByRole('heading',{name,level:1})).toBeVisible();

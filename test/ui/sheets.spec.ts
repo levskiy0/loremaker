@@ -1,13 +1,13 @@
-import {test,expect,find,openRow,shown} from './session';
+import {test,expect,find,openRow,shown,readSaved} from './session';
 import type {Page} from 'playwright/test';
-import {readFile,readdir} from 'node:fs/promises';
+import {readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 const {parseDoc}=require('../../core/v2/document.cjs');
 
 async function documents(root:string,kind:string){
   const read=async()=>{
     const files=(await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md'));
-    return (await Promise.all(files.map(async file=>parseDoc(file,await readFile(join(root,file)))))).filter(doc=>doc.kind===kind);
+    return (await Promise.all(files.map(async file=>parseDoc(file,await readSaved(join(root,file)))))).filter(doc=>doc.kind===kind);
   };
   // A save swaps files. Two equal answers in a row are the saved state.
   for(let last=await read().catch(()=>undefined),left=40;;left--){

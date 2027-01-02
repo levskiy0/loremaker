@@ -1,4 +1,4 @@
-import {test,expect,studio,openRow,shown} from './session';
+import {test,expect,studio,openRow,shown,patient} from './session';
 import {mkdtemp,rm,readdir} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
@@ -11,7 +11,7 @@ test('a ready start opens as a private project, with samples or only its structu
   const home=await studio({host:'electron',root:base,home:true,profile});
   try{
     const {page}=home;
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(patient(8000));
     const button=(name:string)=>page.getByRole('button',{name,exact:true});
     for(const name of ['Blank project','Game world','Database','Small company','Software project'])await expect(button(name)).toBeVisible();
     await page.screenshot({path:'dist/starts-home.png'});

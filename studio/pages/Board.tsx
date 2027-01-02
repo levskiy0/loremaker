@@ -46,10 +46,10 @@ export function Missing({kind='page'}:{kind?:string}){
 }
 
 export function Board({id}:{id:string}){
-  const {client,openPage,notice}=useWorkspace();
+  const {client,openPage,notice,written}=useWorkspace();
   const {project,editable:now}=useSchema(),editable=useSteady(now);
   const query=useRequest({type:'sheet',ref:{project,id}});
-  const sheet=useKept(query?.data?.sheet,project+'/'+id,query?.error);
+  const sheet=useKept(query?.data,project+'/'+id,query?.error)?.sheet;
   const edit=usePageEdit(id);
   const {items:pages}=usePages();
   const [early,setEarly]=useState(new Map<string,Point>());
@@ -67,12 +67,15 @@ export function Board({id}:{id:string}){
   const center=():Point=>{const {x,y,scale}=camera.view;return {x:-x/scale,y:-y/scale}};
   const local=placements.filter(item=>item.ref.project===project).map(item=>item.ref.id);
   function add(wanted:string[],at=center()){
+    // A change is made again on every newer text, so what it adds is named once.
+    const names=new Map(wanted.map(id=>[id,newId('at')]));
+    if(wanted.every(id=>placements.some(item=>item.ref.project===project&&item.ref.id===id))){notice('It is on this board already.');return}
     void edit(doc=>{
       // A record stands on a board once. The saved board decides, the one on screen may be older.
       const old=doc.placements as Placement[]??[],ids=wanted.filter(id=>!old.some(item=>item.ref.project===project&&item.ref.id===id));
-      if(!ids.length){notice('It is on this board already.');return doc}
+      if(!ids.length)return doc;
       const spots=freeSpots(old.map((item,i)=>({x:item.x??i*190,y:item.y??0})),ids.length,at);
-      return {...doc,placements:[...old,...ids.map((entity,i)=>({id:newId('at'),ref:{project,id:entity},...spots[i]}))]};
+      return {...doc,placements:[...old,...ids.map((entity,i)=>({id:names.get(entity)!,ref:{project,id:entity},...spots[i]}))]};
     });
   }
   function move(placement:string,point:Point){
@@ -88,11 +91,13 @@ export function Board({id}:{id:string}){
     const {asset:_,...rest}=item;
     return asset?{...rest,asset}:rest;
   })}));
-  const link=(to:Ref,label:string,from?:string)=>edit(doc=>({...doc,links:[...doc.links as SheetLink[]??[],
-    {id:newId('link'),label,to,...from&&{fromPlacement:from}}]}));
+  const link=(to:Ref,label:string,from?:string,id=newId('link'))=>edit(doc=>({...doc,links:[...doc.links as SheetLink[]??[],
+    {id,label,to,...from&&{fromPlacement:from}}]}));
   const unlink=(target:string)=>edit(doc=>({...doc,links:(doc.links as SheetLink[]).filter(item=>item.id!==target)}));
   async function follow(item:SheetLink){
     try{
+      // A link is on screen before it is in the file that is asked about it.
+      await written();
       const result=await client.query({type:'sheetFollow',sheet:{project,id},link:item.id});
       if(result.state!=='ready'||!result.sheetRef){notice(result.state==='denied'?'You have no access to that page.':'That page is not available.');return}
       if(result.sheetRef.project!==project){notice('That page belongs to another project.');return}

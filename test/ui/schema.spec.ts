@@ -1,4 +1,4 @@
-import {test,expect,openSchema,stored} from './session';
+import {test,expect,openSchema,stored,readSaved} from './session';
 import {join} from 'node:path';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import type {Page} from 'playwright/test';
@@ -11,7 +11,7 @@ function controls(page:Page) {
     await page.getByRole('combobox',{name:label,exact:true}).click();
     await page.getByRole('option',{name,exact:true}).click();
   };
-  const click=async(name:string)=>button(name).click({timeout:5000});
+  const click=async(name:string)=>button(name).click();
   return {button,click,choose,input};
 }
 
@@ -20,7 +20,7 @@ test('Money from within a new product',async({fixture:studio})=>{
   const {revisionFor}=require('../../core/v2/commit.cjs');
   const {sha}=require('../../core/v2/recovery.cjs');
   const {button,click,input,choose}=controls(page);
-  const docs=async()=>Promise.all((await studio.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
+  const docs=async()=>Promise.all((await studio.markdownFiles()).map(async path=>parseDoc(path,await readSaved(join(root,path)))));
   const fixture={
     revisionAfterCancel:async()=>revisionFor(await Promise.all((await studio.markdownFiles()).map(async path=>
       [path,sha(await readFile(join(root,path)))]))),
@@ -202,7 +202,7 @@ test('relation endpoints, inverse, weight and typed edge fields persist through 
   await click('Review changes');
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const docs=await Promise.all((await fixture.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
+  const docs=await Promise.all((await fixture.markdownFiles()).map(async path=>parseDoc(path,await readSaved(join(root,path)))));
   const teams=docs.find(d=>d.kind==='category').id;
   expect(docs.find(d=>d.kind==='relation')).toMatchObject({inverse:'Supported by',source:[teams],target:[teams],weight:4,
     attributes:[{name:'Reviewers',type:'list',items:{type:'map',values:{type:'reference',target:[teams]}}}]});
@@ -242,7 +242,7 @@ test('bundles, child rules and renderer persist, collisions block confirmation',
   await click('Review changes');
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const docs=await Promise.all((await fixture.markdownFiles()).map(async path=>parseDoc(path,await readFile(join(root,path)))));
+  const docs=await Promise.all((await fixture.markdownFiles()).map(async path=>parseDoc(path,await readSaved(join(root,path)))));
   const stats=docs.find(d=>d.kind==='field');
   expect(stats.attributes[0]).toMatchObject({name:'Speed',type:'integer',default:10});
   expect(docs.find(d=>d.kind==='category')).toMatchObject({bundles:[stats.id],allowedChildren:[],renderer:'card'});
@@ -431,5 +431,5 @@ test('a dropped stream preserves the rename and inline type through authenticate
   await click('Review changes');
   await click('Confirm changes');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(parseDoc('project.md',await readFile(join(root,'project.md'))).name).toBe('My draft title');
+  expect(parseDoc('project.md',await readSaved(join(root,'project.md'))).name).toBe('My draft title');
 });

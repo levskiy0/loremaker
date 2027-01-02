@@ -1,9 +1,23 @@
 .lk-plain{min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text}
 .lk-plain .tiptap{outline:none;white-space:pre-wrap;word-break:normal;font-variant-ligatures:none;caret-color:var(--lk-accent)}
-.lk-kit .lk-plain .tiptap p{margin:0;color:inherit;min-height:1lh}
+.lk-kit .lk-plain .tiptap p{margin:0;font:inherit;letter-spacing:inherit;color:inherit;min-height:1lh}
 .lk-plain .tiptap p.is-editor-empty:only-child::before{content:attr(data-placeholder);float:left;height:0;color:var(--lk-muted);pointer-events:none}
 .lk-plain[data-mono]{color:var(--lk-text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 /* The same box as the value it replaces. */
 .lp-inline-edit>.lk-plain{display:block;padding:3px 6px;margin:-3px -6px;border-radius:6px;background:var(--lk-hover)}
 .lk-kit .lp-props .lk-plain{width:100%;color:var(--lk-text);font-variant-numeric:tabular-nums;min-height:30px;margin:0;padding:4px 8px;font-size:13px;line-height:1.5;display:grid;align-content:center}
 .lp-props td:has(>.lk-plain:focus-within){background:var(--lk-cell)}
+.lk-plain .tiptap{user-select:text;-webkit-user-select:text}
+.lk-plain-hint{color:var(--lk-muted)}
+/* The same box as any other field of a form, as high as its words. */
+.lk-kit .lk-plain.lk-input{display:grid;align-content:center;min-width:0;line-height:1.5;border-radius:var(--lk-radius)}
+.lk-kit .lk-plain.lk-input:focus-within{box-shadow:inset 0 0 0 1.5px var(--lk-focus)}
+.lk-kit .lk-plain.la-typed{display:inline-block;height:auto;min-height:30px;padding-block:calc(15px - .5lh);vertical-align:middle;line-height:1.4}
+.lk-kit .lk-plain.la-typed:focus-within{background:var(--lk-cell);color:var(--lk-text)}
+/* In a cell the editor lies exactly over the words it replaces. A long text moves under the caret. */
+.lk-kit .lr-grid .lk-plain.lr-type{position:absolute;inset:auto 8px auto 8px;overflow:hidden;color:inherit;font:inherit;letter-spacing:inherit}
+.lk-kit .lr-grid .lk-plain.lr-type .tiptap,.lk-kit .lr-grid .lk-plain.lr-type p{white-space:pre;overflow-wrap:normal}
+.lk-kit .lr-grid .lk-plain.lr-type .tiptap p.is-editor-empty:only-child::before{color:inherit;opacity:.4}
+.lk-kit .lp-grid [data-editing]>.lk-plain{position:absolute;inset:0;padding:inherit;color:var(--lk-text);font:inherit;text-align:inherit}
+.lk-kit .dw-naming .lk-plain{min-height:36px;padding:7px 10px;background:#16181f;border-radius:8px;font-size:14px;line-height:22px}
+.lk-kit .lt-new .lk-plain{flex:1;padding:7px 0;font-size:14px;line-height:22px;color:var(--lk-text)}

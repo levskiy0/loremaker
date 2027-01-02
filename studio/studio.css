@@ -65,6 +65,8 @@ dialog::backdrop{background:#07091080}
 .ls-toolbar .ls-name{min-width:0}
 .ls-shell .lk-toast{z-index:6;bottom:82px;right:auto;left:50%;translate:-50% 0;width:max-content;max-width:min(90vw,450px);overflow-wrap:anywhere;pointer-events:none}
 .ls-shell .lk-toast .lk-button{pointer-events:auto}
+.ls-checking{position:absolute;z-index:4;top:76px;left:50%;translate:-50% 0;max-width:90%;pointer-events:none}
+.ls-checking .lk-status{margin:0;background:var(--lk-float);box-shadow:0 6px 20px #0005}
 @container main (max-width:1240px){
   .ls-tools [aria-label=Schema] span{display:none}
 }
@@ -83,7 +85,8 @@ dialog::backdrop{background:#07091080}
   .ls-dock .ls-name,.ls-reading{display:none}
   .ls-tools [aria-label=Create]{width:36px;padding:0;font-size:0;gap:0}
 }
-@container main (max-width:760px){.ls-modes svg{display:none}.ls-modes .lk-button{padding-inline:10px}}
+/* Two names fit beside an open panel with their icons. Three and more do not. */
+@container main (max-width:760px){.ls-modes:has(.lk-button:nth-of-type(3)) svg{display:none}.ls-modes:has(.lk-button:nth-of-type(3)) .lk-button{padding-inline:10px}}
 /* A phone keeps the project at the top and the views under the thumb. */
 @container main (max-width:460px){
   .ls-tools:has(>[aria-label=Create]:only-child){min-height:0;padding:0;border:0;background:none;box-shadow:none}

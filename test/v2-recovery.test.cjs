@@ -427,6 +427,88 @@ test('an empty folder supports manifest creation, interrupted install, and deter
   assert.equal(revisionFor([['proposals/draft.md', sha('draft')], ['sheets/missing.md', null]]), index.revision);
 });
 
+// Confirming a folder is the slowest step of a save on many disks. New files
+// in one folder share it, and a crash between them still leaves nothing behind.
+test('many new files confirm their folder once a step, not once a file', async t => {
+  const { root, index } = await fixture(t);
+  const ops = Array.from({ length: 12 }, (_, i) => put(doc('sheet', 'new-' + i)));
+  const diff = await preview(index, ops), confirmed = [];
+  const open = fs.openSync;
+  const hook = t.mock.method(fs, 'openSync', (name, flags, ...args) => {
+    if (flags & fs.constants.O_DIRECTORY) confirmed.push(path.relative(root, name));
+    return open(name, flags, ...args);
+  });
+  await commitPatch(root, diff);
+  hook.mock.restore();
+  assert.equal(confirmed.filter(name => name === 'sheets').length, 3);
+  for (const { doc: d } of ops) assert.deepEqual(read(root, d), formatDoc(d));
+  assert.equal(fs.readdirSync(path.join(root, 'sheets')).length, 14);
+});
+
+test('many removed files confirm their folder once a step, and before the journal is cleared', async t => {
+  const extra = Array.from({ length: 12 }, (_, i) => doc('sheet', 'old-' + i));
+  const { root, index } = await fixture(t, [...pair, ...extra]);
+  const diff = await preview(index, extra.map(({ id }) => ({ op: 'remove', id }))), steps = [];
+  const { StatementSync } = require('node:sqlite');
+  const open = fs.openSync, run = StatementSync.prototype.run;
+  const hook = t.mock.method(fs, 'openSync', (name, flags, ...args) => {
+    if (flags & fs.constants.O_DIRECTORY) steps.push(path.relative(root, name));
+    return open(name, flags, ...args);
+  });
+  const journal = t.mock.method(StatementSync.prototype, 'run', function (key, data) {
+    if (key === 'journal' && data === 'null') steps.push('cleared with ' + fs.readdirSync(path.join(root, 'sheets')).length);
+    return run.apply(this, arguments);
+  });
+  await commitPatch(root, diff);
+  hook.mock.restore();
+  journal.mock.restore();
+  assert.deepEqual(steps.filter(step => step === 'sheets' || step.startsWith('cleared')), ['sheets', 'sheets', 'cleared with 2']);
+  assert.deepEqual(fs.readdirSync(path.join(root, 'sheets')).sort(), ['a.md', 'b.md']);
+});
+
+test('a replaced document is never without a name while the disk confirms a folder', async t => {
+  const { root, index } = await fixture(t);
+  const diff = await preview(index), missing = [], sync = fs.fsyncSync;
+  const hook = t.mock.method(fs, 'fsyncSync', fd => {
+    for (const d of pair) if (!fs.existsSync(file(root, d))) missing.push(d.id);
+    return sync(fd);
+  });
+  await commitPatch(root, diff);
+  hook.mock.restore();
+  assert.ok(hook.mock.callCount() > 0);
+  assert.deepEqual(missing, []);
+});
+
+for (const [point, count, saved] of [['evacuated', 1], ['evacuated', 3], ['receipt pending', 1],
+  ['committed', 1, true], ['backup removed', 1, true], ['backup removed', 3, true]]) {
+  test('several removed files interrupted at ' + point + ' ' + count + ' are all there or all gone', async t => {
+    const extra = ['c', 'd', 'e'].map(id => doc('sheet', id)), docs = [...pair, ...extra];
+    const { root } = await fixture(t, docs);
+    await interrupt(root, { docs, ops: extra.map(({ id }) => ({ op: 'remove', id })), point, count });
+    assert.equal(await recover(root), 'recovered');
+    const kept = saved ? pair : docs;
+    const left = fs.readdirSync(root, { recursive: true }).filter(name => fs.statSync(path.join(root, name)).isFile()).sort();
+    assert.deepEqual(left, kept.map(pathFor).sort());
+    for (const d of kept) assert.deepEqual(read(root, d), formatDoc(d));
+  });
+}
+
+for (const [point, count] of [['staged', 2], ['installed', 1], ['installed', 3],
+  ['staging link removed', 1], ['staging link removed', 3], ['receipt pending', 1]]) {
+  test('several new files interrupted at ' + point + ' ' + count + ' leave the project as it was', async t => {
+    const { root, index } = await fixture(t);
+    const ops = [put(doc('sheet', 'c')), put(updated(a)), put(doc('category', 'd')), put(doc('sheet', 'e')), { op: 'remove', id: 'b' }];
+    await interrupt(root, { ops, point, count });
+    assert.equal(await recover(root), 'recovered');
+    for (const d of pair) assert.deepEqual(read(root, d), formatDoc(d));
+    const left = fs.readdirSync(root, { recursive: true }).filter(name => fs.statSync(path.join(root, name)).isFile()).sort();
+    assert.deepEqual(left, pair.map(pathFor).sort());
+    await commitPatch(root, await preview(index, ops));
+    assert.deepEqual(read(root, a), formatDoc(updated(a)));
+    assert.equal(fs.existsSync(file(root, b)), false);
+  });
+}
+
 test('validation preserves an acknowledged broken shortcut after committing a sheet deletion', async t => {
   const { validateProject } = require('../core/v2/import.cjs');
   const from = { ...a, links: [{ id: 'go', to: { project: 'shop', id: 'b' } }] };
@@ -492,19 +574,59 @@ test('an intervening edit between verification and installation cannot be overwr
   });
   await assert.rejects(commitPatch(root, await preview(index)), /CONFLICT/);
   assert.equal(read(root, b).toString(), 'keep me');
-  assert.deepEqual(read(root, a), formatDoc(updated(a)));
-  const lock = path.join(root, '.lore-write.lock');
-  assert.ok(fs.existsSync(lock), 'readers must not see a mixed generation');
-  await assert.rejects(reconcile(root, () => catalog(root, pair).revision), /CONFLICT/);
-  assert.equal(await recover(root), 'conflict');
-  assert.ok(fs.existsSync(lock));
-  fs.writeFileSync(file(root, b), formatDoc(b));
-  assert.equal(await recover(root), 'recovered', 'the failed writer process is still alive');
+  // Nobody reads half of the save: the other document is as it was, and the folder is free.
   assert.deepEqual(read(root, a), formatDoc(a));
-  assert.deepEqual(read(root, b), formatDoc(b));
-  assert.equal(fs.existsSync(lock), false);
+  assert.equal(fs.existsSync(path.join(root, '.lore-write.lock')), false);
   assert.equal(await recover(root), 'clean');
 });
+
+// Someone else, an agent or an editor, can write the same file while a save is
+// under way. The save may be refused, but their words stay and the folder is free.
+for (const [point, saved] of [['staging recorded'], ['installed'], ['staging link removed'], ['committed', true], ['backup removed', true]]) {
+  for (const [who, target] of [['record', a], ['manifest', project]]) for (const swap of [false, true]) {
+    test('another program ' + (swap ? 'replacing' : 'editing') + ' a ' + who + ' at ' + point + ' never leaves the project locked', async t => {
+      const { StatementSync, DatabaseSync } = require('node:sqlite');
+      const { root, index } = await fixture(t);
+      const dest = file(root, target), manual = formatDoc({ ...target, name: 'Theirs' });
+      let ready = false, done = false;
+      const write = name => {
+        if (name !== point || done) return;
+        done = true;
+        if (!swap) return fs.writeFileSync(dest, manual);
+        fs.writeFileSync(dest + '.tmp', manual);
+        fs.renameSync(dest + '.tmp', dest);
+      };
+      const wrap = (object, method, observe) => {
+        const original = object[method];
+        t.mock.method(object, method, function (...args) {
+          const result = original.apply(this, args);
+          observe(...args);
+          return result;
+        });
+      };
+      const diff = await preview(index);
+      wrap(StatementSync.prototype, 'run', (key, data) => {
+        if (key === 'journal' && JSON.parse(data)?.entries.every(e => e.staged)) write('staging recorded');
+        if (String(key).startsWith('receipt/')) ready = true;
+      });
+      wrap(DatabaseSync.prototype, 'exec', sql => { if (sql === 'COMMIT' && ready) write('committed'); });
+      wrap(fs, 'linkSync', (_, to) => { if (to.endsWith('.md')) write('installed'); });
+      wrap(fs, 'unlinkSync', name => {
+        if (name.endsWith('.after')) write('staging link removed');
+        if (name.endsWith('.before')) write('backup removed');
+      });
+      if (saved) await commitPatch(root, diff);
+      else await assert.rejects(commitPatch(root, diff), { code: 'CONFLICT' });
+      t.mock.restoreAll();
+      assert.ok(done);
+      assert.ok(!fs.existsSync(path.join(root, '.lore-write.lock')));
+      assert.equal(await recover(root), 'clean');
+      assert.equal(fs.readFileSync(dest, 'utf8'), manual.toString());
+      for (const d of pair) if (d !== target) assert.deepEqual(read(root, d), formatDoc(saved && d !== project ? updated(d) : d));
+      assert.deepEqual(fs.readdirSync(root, { recursive: true }).filter(name => path.basename(name).startsWith('.lore-')), []);
+    });
+  }
+}
 
 test('case aliases, hard links, symlink ancestors and an unknown lock are never followed', async t => {
   const { root, dir, index } = await fixture(t);
@@ -568,7 +690,8 @@ test('an independently created file with the proposed bytes is not rolled back a
   });
   await assert.rejects(commitPatch(root, diff));
   assert.deepEqual(read(root, b), formatDoc(b));
-  assert.equal(await recover(root), 'conflict');
+  assert.equal(await recover(root), 'clean');
+  assert.deepEqual(read(root, b), formatDoc(b));
 });
 
 test('a different project or redirected ancestor blocks restart recovery', async t => {

@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState,type ClipboardEvent,type KeyboardEvent,type ReactNode} from 'react';
 import {Check,Ellipsis,Minus,Plus} from 'lucide-react';
 import {Button,Combobox,Pager,pageSize,type Option} from '../kit/Controls';
+import {PlainText,usePlainText} from '../entities/PlainText';
 import {Menu} from '../kit/Overlays';
 import type {Row} from './model';
 import './records.css';
@@ -83,6 +84,7 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
   // still carries the previous cell must not take it there.
   const refocus=useRef<Position>(undefined);
   const frame=useRef<HTMLDivElement>(null);
+  usePlainText(editable);
   const [narrow,fit]=useState(false);
   useEffect(()=>{
     if(typeof ResizeObserver==='undefined')return;
@@ -207,6 +209,14 @@ export function RecordGrid({label,noun,columns,rows:source,onChange,editable=fal
     const at={row:current.row,column:current.column};
     if(column.type==='enum')return <Combobox label={column.label} open options={column.options??[]} value={current.raw}
       onOpenChange={open=>{if(!open)cancel()}} onChange={value=>void commit(current,at,value)}/>;
+    if(!['integer','decimal','date'].includes(column.type??'text'))return <PlainText label={column.label} invalid={!!current.error} value={current.raw} placeholder=""
+      onChange={raw=>edit({...current,raw,error:undefined})} onBlur={e=>{if(!frame.current?.contains(e?.relatedTarget as Node))void commit(current)}}
+      onKeyDown={e=>{
+        if(e.nativeEvent.isComposing)return;
+        if(e.key==='Escape'){e.preventDefault();e.stopPropagation();cancel()}
+        if(e.key==='Enter'){e.preventDefault();e.stopPropagation();void commit(current,at)}
+        if(e.key==='Tab'){e.preventDefault();e.stopPropagation();void commit(current,next(at,e.shiftKey?-1:1))}
+      }}/>;
     return <input autoFocus aria-label={column.label} aria-invalid={!!current.error} value={current.raw}
       inputMode={column.type==='integer'||column.type==='decimal'?'decimal':undefined} placeholder={column.type==='date'?'YYYY-MM-DD':undefined}
       onChange={e=>edit({...current,raw:e.target.value,error:undefined})}

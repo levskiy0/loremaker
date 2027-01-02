@@ -39,7 +39,7 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   let last = empty(revision);
   let pending = queue();
   let undelivered;
-  let timer, deadline, running, controller, events, surveying, surveyor, thorough = false;
+  let timer, deadline, waiting, patience = 0, running, controller, events, surveying, surveyor, thorough = false;
   let closed = false, observation = 0, saving;
   // The worker drops its lock before the host can process the save result.
   const dirty = () => pending.bytes || pending.metadata || pending.paths.size > 0 || !!saving?.rootGeneration;
@@ -56,7 +56,22 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
   function cancelTimers() {
     clock.clearTimeout(timer);
     clock.clearTimeout(deadline);
-    deadline = timer = undefined;
+    clock.clearTimeout(waiting);
+    deadline = timer = waiting = undefined;
+  }
+  // Another program was writing. The end of that is a hidden file going away,
+  // which no notification tells, and with a shared index nothing looks changed
+  // afterwards. Come back once the folder is free, less often the longer it takes.
+  function comeBack() {
+    clock.clearTimeout(waiting);
+    patience = Math.min(patience ? patience * 2 : 150, 5000);
+    waiting = clock.setTimeout(() => {
+      waiting = undefined;
+      if (closed || running || saving) return;
+      if (locked()) comeBack();
+      else flush();
+    }, patience);
+    waiting?.unref?.();
   }
   function schedule() {
     if (saving) return;
@@ -317,6 +332,8 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
     }
     running = drain().catch(error => last = degraded(error)).then(delta => {
       running = undefined;
+      if (delta.complete) patience = 0;
+      else if (!closed && delta.state === 'pending') comeBack();
       return publish(delta);
     });
     return running;
@@ -349,7 +366,13 @@ function track(input, index, onDelta = () => {}, { watch = true, clock = globalT
         // Only an unchanged file is unambiguous. A child edit can leave
         // its directory's identity and timestamp untouched.
         try {
-          if (relative && index.observed(relative)) return;
+          if (relative && index.observed(relative)) {
+            // Another program can share this index and have read the file into
+            // it already. Then it is the people here who have not seen it. A
+            // suggestion does not even change the revision.
+            if (running || saving || dirty()) return;
+            if (!relative.startsWith('proposals/') && index.generation.revision === last.revision) return;
+          }
           if (relative && (settled(relative) || late(relative))) return;
         } catch (error) {
           if (isCorrupt(error)) return publish(last = degraded(error));

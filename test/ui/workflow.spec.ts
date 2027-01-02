@@ -287,6 +287,34 @@ test('a fight counts life, charge and score, and every value stays in sight',asy
   expect(await bytes(root)).toBe(before);
 });
 
+test('a duel in a ring shows both blows as they are counted and comes back to the next move',async({example})=>{
+  const {page,root}=await example('emberfall');
+  await openRow(page,'Quests');
+  await page.getByRole('group',{name:'Project view'}).getByRole('button',{name:'Cards'}).click();
+  const before=await bytes(root);
+  await page.getByRole('button',{name:'Play The drowned captain'}).click();
+  const now=trial(page).getByLabel('Values now'),feed=trial(page).getByRole('list',{name:'Steps so far'}),line=trial(page).locator('.lw-now');
+  // Only what lasts stands among the values. The numbers of a round are in its story.
+  await expect(now.locator('dt')).toHaveText(['Your health','Captain’s health','Flasks']);
+  await expect(line).toContainText('Your health: 20. The captain: 30. His blow is 8, his guard is 0.');
+  const answer=(name:RegExp)=>line.getByRole('button',{name}).click();
+  await answer(/^Block/);
+  await expect(feed).toContainText('Attack 2 − guard 0 = 2 damage. The captain has 28 left.');
+  await expect(feed).toContainText('Blow 8 − block 6 = 2 damage. You have 18 left.');
+  await expect(line).toContainText('Your health: 18. The captain: 28. His blow is 5, his guard is 1.');
+  await answer(/^Strike hard/);
+  await expect(feed).toContainText('Blow 7 − block 0 = 7 damage. You have 11 left.');
+  await answer(/^Drink/);
+  // A blow that ends in the guard does not heal him.
+  await expect(feed).toContainText('Attack 0 − guard 5 = 0 damage. The captain has 19 left.');
+  await expect(line).toContainText('Your health: 17. The captain: 19. His blow is 8, his guard is 0.');
+  for(const name of [/^Block/,/^Strike hard/,/^Drink/,/^Block/])await answer(name);
+  await expect(line).toContainText('Only when Flasks > 0');
+  await answer(/^Strike hard/);
+  await expect(trial(page).getByRole('heading',{name:/^Finished: The ship is yours/})).toHaveCount(0);
+  expect(await bytes(root)).toBe(before);
+});
+
 test('a number is named, changed by an answer and limited without leaving the process',async({example})=>{
   const {page,root}=await example('emberfall');
   await openRow(page,'The dark lighthouse');

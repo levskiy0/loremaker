@@ -41,7 +41,7 @@ test('Money reaches two attributes',async({fixture})=>{
   await expect(book.getByRole('region',{name:'Fields'}).locator('tr[data-field]')).toHaveCount(3);
   // The name, its icon and the type share the first line, even above a second line.
   for(const row of await book.locator('tr[data-field]').all()){
-    const [name,icon,type]=await row.evaluate(row=>[row.querySelector('th :is(span,input)')!,row.querySelector('th svg')!,row.querySelector('td :is(.lk-current,span)')!].map(node=>{const box=node.getBoundingClientRect();return box.y+box.height/2}));
+    const [name,icon,type]=await row.evaluate(row=>[row.querySelector('th :is(span,.lk-plain,input)')!,row.querySelector('th svg')!,row.querySelector('td :is(.lk-current,span)')!].map(node=>{const box=node.getBoundingClientRect();return box.y+box.height/2}));
     expect(Math.abs(name-type)).toBeLessThan(1.5);
     expect(Math.abs(icon-type)).toBeLessThan(2);
   }
@@ -241,8 +241,8 @@ test('the data model is handled like the graph',async({fixture})=>{
   expect(await lines()).not.toEqual(drawn);
   await expect(page.locator('.la-side')).toHaveCount(0);
   // It stands there after a look at another page, until the sheet is arranged.
-  const view=page.getByRole('group',{name:'Project view'});
-  await view.getByRole('button',{name:'Wiki'}).click();
+  await openRow(page,'Overview');
+  await expect(book).toHaveCount(0);
   await openRow(page,'Data model');
   const gap=async()=>{const a=await at(),b=await at(product);return Math.round((a.y-b.y)/a.width*100)};
   await expect.poll(gap).toBe(Math.round((before.y+80-other.y)/before.width*100));
@@ -293,8 +293,6 @@ test('a panel that opens on the right leaves the rest of the screen where it was
     await expect(page.locator('.la-side')).toBeVisible();
     await page.waitForTimeout(100);
     const after=await places();
-    // Between two panels of a small window the names of the views lose their icons.
-    if(width===1200)for(const name of ['.ls-dock','.ls-modes button:last-child']){before[name].length=after[name].length=2;before[name][0]=after[name][0]=0}
     // A chosen box may come out from under the panel, but never otherwise.
     const right=await page.locator('.la-side').evaluate(node=>node.getBoundingClientRect().left);
     if(before['.lg-node'][0]+before['.lg-node'][2]>right-24)delete (before as any)['.lg-node'],delete (after as any)['.lg-node'];

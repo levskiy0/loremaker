@@ -1281,7 +1281,7 @@ samples:
       maxRank: 1
       cost: 2
     relations:
-      - id: edge-18
+      - id: edge-19
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1300,7 +1300,7 @@ samples:
       maxRank: 1
       cost: 2
     relations:
-      - id: edge-19
+      - id: edge-20
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1319,7 +1319,7 @@ samples:
       maxRank: 1
       cost: 3
     relations:
-      - id: edge-20
+      - id: edge-21
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1327,7 +1327,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-21
+      - id: edge-22
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1365,7 +1365,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-22
+      - id: edge-23
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1394,7 +1394,7 @@ samples:
       maxRank: 1
       cost: 2
     relations:
-      - id: edge-23
+      - id: edge-24
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1449,7 +1449,7 @@ samples:
       maxRank: 1
       cost: 1
     relations:
-      - id: edge-24
+      - id: edge-25
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1471,7 +1471,7 @@ samples:
       maxRank: 1
       cost: 1
     relations:
-      - id: edge-25
+      - id: edge-26
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1493,7 +1493,7 @@ samples:
       maxRank: 1
       cost: 1
     relations:
-      - id: edge-26
+      - id: edge-27
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1515,7 +1515,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-27
+      - id: edge-28
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1537,7 +1537,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-28
+      - id: edge-29
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1559,7 +1559,7 @@ samples:
       maxRank: 2
       cost: 1
     relations:
-      - id: edge-29
+      - id: edge-30
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1583,7 +1583,7 @@ samples:
       cost: 2
       size: notable
     relations:
-      - id: edge-30
+      - id: edge-31
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1591,7 +1591,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-31
+      - id: edge-32
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1614,7 +1614,7 @@ samples:
       cost: 2
       size: notable
     relations:
-      - id: edge-32
+      - id: edge-33
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1622,7 +1622,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-33
+      - id: edge-34
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1645,7 +1645,7 @@ samples:
       cost: 2
       size: notable
     relations:
-      - id: edge-34
+      - id: edge-35
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1653,7 +1653,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-35
+      - id: edge-36
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1676,7 +1676,7 @@ samples:
       cost: 3
       size: keystone
     relations:
-      - id: edge-36
+      - id: edge-37
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1684,7 +1684,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-37
+      - id: edge-38
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1708,7 +1708,7 @@ samples:
       cost: 3
       size: keystone
     relations:
-      - id: edge-38
+      - id: edge-39
         type: "@rel-needs"
         target:
           project: "@project"
@@ -1716,7 +1716,7 @@ samples:
         weight: 2
         attributes:
           rank: 1
-      - id: edge-39
+      - id: edge-40
         type: "@rel-needs"
         target:
           project: "@project"
@@ -3005,5 +3005,743 @@ samples:
             - 0
             - 92
           offset: -8
+  - kind: sheet
+    id: draw-lighthouse
+    name: Old lighthouse
+    order: 6
+    view:
+      mode: drawing
+      layout: manual
+    drawing:
+      of:
+        project: "@project"
+        id: "@loc-lighthouse"
+      unit: m
+      grid:
+        step: 0.5
+      sheets:
+        - id: base
+          name: Entrance
+          kind: plan
+          level: 0
+          height: 4
+        - id: watch
+          name: Watch room
+          kind: plan
+          level: 4
+          height: 3.5
+        - id: lamp
+          name: Lamp room
+          kind: plan
+          level: 7.5
+          height: 3
+        - id: section-a
+          name: Section A
+          kind: section
+          line:
+            - - -1
+              - 5
+            - - 16
+              - 5
+      shapes:
+        - id: base-room
+          type: room
+          sheet: base
+          points:
+            - - 0.5
+              - 5
+              - 0.414
+            - - 5
+              - 0.5
+              - 0.414
+            - - 9.5
+              - 5
+              - 0.414
+            - - 5
+              - 9.5
+              - 0.414
+          name: Oil store
+          look: service
+        - id: base-wall
+          type: wall
+          sheet: base
+          width: 0.6
+          points:
+            - - 0.5
+              - 5
+              - 0.414
+            - - 5
+              - 0.5
+              - 0.414
+            - - 9.5
+              - 5
+              - 0.414
+            - - 5
+              - 9.5
+              - 0.414
+            - - 0.5
+              - 5
+        - id: hut
+          type: room
+          sheet: base
+          points:
+            - - 9.5
+              - 2.5
+            - - 14.5
+              - 2.5
+            - - 14.5
+              - 7.5
+            - - 9.5
+              - 7.5
+          name: Keeper’s hut
+          look: hall
+        - id: hut-wall
+          type: wall
+          sheet: base
+          width: 0.3
+          points:
+            - - 9.5
+              - 2.5
+            - - 14.5
+              - 2.5
+            - - 14.5
+              - 7.5
+            - - 9.5
+              - 7.5
+        - id: hut-door
+          type: door
+          sheet: base
+          at:
+            - 12
+            - 7.5
+          width: 1.2
+        - id: tower-door
+          type: door
+          sheet: base
+          at:
+            - 9.5
+            - 5
+          turn: 90
+          width: 1
+        - id: hut-window
+          type: door
+          sheet: base
+          at:
+            - 14.5
+            - 5
+          turn: 90
+          width: 1.2
+          look: window
+        - id: barrels
+          type: item
+          sheet: base
+          look: round
+          size:
+            - 0.8
+            - 0.8
+          at:
+            - 3.1
+            - 7.3
+          count: 3
+          step: 1
+          high: 1.1
+          name: Oil barrels
+        - id: hut-bed
+          type: item
+          sheet: base
+          size:
+            - 1
+            - 2
+          at:
+            - 13.8
+            - 3.8
+          high: 0.5
+          name: Bed
+        - id: hut-table
+          type: item
+          sheet: base
+          look: table
+          size:
+            - 1.2
+            - 0.8
+          at:
+            - 11.2
+            - 3.3
+          high: 0.75
+          name: Table
+        - id: up-1
+          type: lift
+          sheet: base
+          at:
+            - 4
+            - 3
+          width: 1.4
+          to:
+            sheet: watch
+        - id: tower-width
+          type: dimension
+          sheet: base
+          from:
+            - 0.5
+            - 5
+          to:
+            - 9.5
+            - 5
+          offset: -6
+        - id: watch-room
+          type: room
+          sheet: watch
+          points:
+            - - 1
+              - 5
+              - 0.414
+            - - 5
+              - 1
+              - 0.414
+            - - 9
+              - 5
+              - 0.414
+            - - 5
+              - 9
+              - 0.414
+          name: Watch room
+          look: hall
+        - id: watch-wall
+          type: wall
+          sheet: watch
+          width: 0.6
+          points:
+            - - 1
+              - 5
+              - 0.414
+            - - 5
+              - 1
+              - 0.414
+            - - 9
+              - 5
+              - 0.414
+            - - 5
+              - 9
+              - 0.414
+            - - 1
+              - 5
+        - id: down-1
+          type: lift
+          sheet: watch
+          at:
+            - 4
+            - 3
+          width: 1.4
+          to:
+            sheet: base
+        - id: up-2
+          type: lift
+          sheet: watch
+          at:
+            - 6.5
+            - 3.2
+          width: 1.2
+          to:
+            sheet: lamp
+        - id: log-desk
+          type: item
+          sheet: watch
+          look: table
+          size:
+            - 2
+            - 0.8
+          at:
+            - 5
+            - 7.4
+          high: 0.8
+          name: Log desk
+        - id: sea-window
+          type: door
+          sheet: watch
+          at:
+            - 1
+            - 5
+          turn: 90
+          width: 1.4
+          look: window
+        - id: warden
+          type: place
+          sheet: watch
+          at:
+            - 3
+            - 5.6
+          ref:
+            project: "@project"
+            id: "@npc-warden"
+        - id: lamp-room
+          type: room
+          sheet: lamp
+          points:
+            - - 1.7999999999999998
+              - 5
+              - 0.414
+            - - 5
+              - 1.7999999999999998
+              - 0.414
+            - - 8.2
+              - 5
+              - 0.414
+            - - 5
+              - 8.2
+              - 0.414
+          name: Lamp room
+          look: open
+        - id: lamp-wall
+          type: wall
+          sheet: lamp
+          width: 0.6
+          points:
+            - - 1.7999999999999998
+              - 5
+              - 0.414
+            - - 5
+              - 1.7999999999999998
+              - 0.414
+            - - 8.2
+              - 5
+              - 0.414
+            - - 5
+              - 8.2
+              - 0.414
+            - - 1.7999999999999998
+              - 5
+        - id: lamp-glass
+          type: item
+          sheet: lamp
+          look: round
+          size:
+            - 2
+            - 2
+          at:
+            - 5
+            - 5
+          high: 2
+          name: The dead lamp
+          color: "#f5c65d"
+        - id: down-2
+          type: lift
+          sheet: lamp
+          at:
+            - 6.5
+            - 3.2
+          width: 1.2
+          to:
+            sheet: watch
+        - id: cap
+          type: area
+          sheet: section-a
+          look: steel
+          points:
+            - - 2.4
+              - -10.5
+            - - 6
+              - -13
+            - - 9.6
+              - -10.5
+          name: Cap
+        - id: tower-height
+          type: dimension
+          sheet: section-a
+          from:
+            - 1
+            - -13
+          to:
+            - 1
+            - 0
+          offset: -1.8
+  - kind: sheet
+    id: draw-kestrel
+    name: Kestrel
+    order: 7
+    view:
+      mode: drawing
+      layout: manual
+    drawing:
+      of:
+        project: "@project"
+        id: "@ship-kestrel"
+      unit: m
+      grid:
+        step: 0.5
+      sheets:
+        - id: deck
+          name: Deck
+          kind: plan
+          level: 2.2
+          height: 2.2
+        - id: hold
+          name: Hold
+          kind: plan
+          level: 0
+          height: 2.2
+        - id: side
+          name: Side
+          kind: view
+      shapes:
+        - id: deck-planks
+          type: area
+          sheet: deck
+          look: wood
+          points:
+            - - 0
+              - 2.5
+              - 0.16
+            - - 5
+              - 0.2
+            - - 16
+              - 0.4
+              - 0.15
+            - - 18
+              - 1.5
+            - - 18
+              - 3.5
+              - 0.15
+            - - 16
+              - 4.6
+            - - 5
+              - 4.8
+              - 0.16
+        - id: cabin
+          type: room
+          sheet: deck
+          points:
+            - - 12.5
+              - 1.1
+            - - 16.5
+              - 1.1
+            - - 16.5
+              - 3.9
+            - - 12.5
+              - 3.9
+          name: Cabin
+          look: hall
+        - id: cabin-wall
+          type: wall
+          sheet: deck
+          width: 0.15
+          points:
+            - - 12.5
+              - 1.1
+            - - 16.5
+              - 1.1
+            - - 16.5
+              - 3.9
+            - - 12.5
+              - 3.9
+            - - 12.5
+              - 1.1
+        - id: cabin-door
+          type: door
+          sheet: deck
+          at:
+            - 12.5
+            - 2.5
+          turn: 90
+          width: 0.8
+        - id: cabin-bunk
+          type: item
+          sheet: deck
+          size:
+            - 1.9
+            - 0.8
+          at:
+            - 15.4
+            - 1.7
+          high: 0.5
+          name: Bunk
+        - id: fore-mast
+          type: item
+          sheet: deck
+          look: column
+          size:
+            - 0.4
+            - 0.4
+          at:
+            - 5.5
+            - 2.5
+          name: Fore mast
+        - id: main-mast
+          type: item
+          sheet: deck
+          look: column
+          size:
+            - 0.45
+            - 0.45
+          at:
+            - 10.2
+            - 2.5
+          name: Main mast
+        - id: wheel
+          type: item
+          sheet: deck
+          look: round
+          size:
+            - 0.8
+            - 0.8
+          at:
+            - 17.2
+            - 2.5
+          high: 1.2
+          name: Wheel
+        - id: hatch
+          type: lift
+          sheet: deck
+          at:
+            - 7.8
+            - 2.5
+          width: 1.2
+          to:
+            sheet: hold
+        - id: ship-length
+          type: dimension
+          sheet: deck
+          from:
+            - 0
+            - 2.5
+          to:
+            - 18
+            - 2.5
+          offset: -4
+        - id: ship-width
+          type: dimension
+          sheet: deck
+          from:
+            - 18
+            - 0.2
+          to:
+            - 18
+            - 4.8
+          offset: 1.5
+        - id: hold-planks
+          type: area
+          sheet: hold
+          look: wood
+          points:
+            - - 0
+              - 2.5
+              - 0.16
+            - - 5
+              - 0.2
+            - - 16
+              - 0.4
+              - 0.15
+            - - 18
+              - 1.5
+            - - 18
+              - 3.5
+              - 0.15
+            - - 16
+              - 4.6
+            - - 5
+              - 4.8
+              - 0.16
+        - id: cargo
+          type: room
+          sheet: hold
+          points:
+            - - 4.5
+              - 0.9
+            - - 11.5
+              - 0.9
+            - - 11.5
+              - 4.1000000000000005
+            - - 4.5
+              - 4.1000000000000005
+          name: Cargo
+          look: service
+        - id: galley
+          type: room
+          sheet: hold
+          points:
+            - - 11.5
+              - 0.9
+            - - 15.5
+              - 0.9
+            - - 15.5
+              - 4.1000000000000005
+            - - 11.5
+              - 4.1000000000000005
+          name: Galley
+          look: hall
+        - id: bulkhead
+          type: wall
+          sheet: hold
+          width: 0.15
+          points:
+            - - 11.5
+              - 0.9
+            - - 11.5
+              - 4.1
+        - id: galley-door
+          type: door
+          sheet: hold
+          at:
+            - 11.5
+            - 2.5
+          turn: 90
+          width: 0.8
+        - id: crates
+          type: item
+          sheet: hold
+          size:
+            - 0.7
+            - 0.7
+          at:
+            - 5.2
+            - 1.4
+          count: 4
+          step: 1.1
+          high: 1
+          name: Crates
+        - id: galley-stove
+          type: item
+          sheet: hold
+          size:
+            - 0.8
+            - 0.8
+          at:
+            - 14.9
+            - 1.5
+          high: 0.9
+          name: Stove
+        - id: ladder
+          type: lift
+          sheet: hold
+          at:
+            - 7.8
+            - 2.5
+          width: 1.2
+          to:
+            sheet: deck
+        - id: side-sea
+          type: area
+          sheet: side
+          look: water
+          points:
+            - - -4
+              - 0
+            - - 23
+              - 0
+            - - 23
+              - 3
+            - - -4
+              - 3
+        - id: side-hull
+          type: area
+          sheet: side
+          look: wood
+          points:
+            - - -0.6
+              - -2.6
+            - - 5
+              - -2
+            - - 13
+              - -2
+            - - 18.2
+              - -2.8
+            - - 17.4
+              - 0.9
+              - 0.06
+            - - 3
+              - 1.1
+              - 0.1
+          name: Hull
+        - id: side-cabin
+          type: area
+          sheet: side
+          look: building
+          points:
+            - - 12.5
+              - -2
+            - - 12.5
+              - -3.9
+            - - 16.6
+              - -4.1
+            - - 16.6
+              - -2.55
+        - id: side-fore
+          type: line
+          sheet: side
+          look: edge
+          points:
+            - - 5.5
+              - -2
+            - - 5.5
+              - -12.5
+        - id: side-main
+          type: line
+          sheet: side
+          look: edge
+          points:
+            - - 10.2
+              - -2
+            - - 10.2
+              - -14.5
+        - id: bowsprit
+          type: line
+          sheet: side
+          look: edge
+          points:
+            - - 0
+              - -2.6
+            - - -3
+              - -4
+        - id: jib
+          type: area
+          sheet: side
+          look: zone
+          color: "#e8dcc0"
+          points:
+            - - -2.8
+              - -4.2
+            - - 5.2
+              - -12
+            - - 4.8
+              - -3.6
+          name: Jib
+        - id: fore-sail
+          type: area
+          sheet: side
+          look: zone
+          color: "#e8dcc0"
+          points:
+            - - 5.8
+              - -11.8
+            - - 9.7
+              - -9.4
+            - - 9.7
+              - -3.4
+            - - 5.8
+              - -3.4
+        - id: main-sail
+          type: area
+          sheet: side
+          look: zone
+          color: "#e8dcc0"
+          points:
+            - - 10.5
+              - -13.8
+            - - 17.5
+              - -10.5
+            - - 17.8
+              - -4.8
+            - - 10.5
+              - -4.6
+          name: Main sail
+        - id: mast-height
+          type: dimension
+          sheet: side
+          from:
+            - 18.2
+            - -14.5
+          to:
+            - 18.2
+            - 0
+          offset: 2
 ---
 Characters, places, items, quests with choices and upgrade trees.

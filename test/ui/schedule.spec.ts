@@ -1,4 +1,4 @@
-import {test,expect,stored,openRow} from './session';
+import {test,expect,fling,stored,openRow,readSaved} from './session';
 import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import type {Page} from 'playwright/test';
@@ -8,7 +8,7 @@ type Doc=Record<string,any>;
 const make=(kind:string,id:string,rest:Doc={}):Doc=>({lore:2,kind,id,name:id,body:'',...rest});
 async function put(root:string,docs:Doc[]){for(const doc of docs){const file=join(root,pathFor(doc));await mkdir(dirname(file),{recursive:true});await writeFile(file,formatDoc(doc))}}
 const files=async(root:string)=>Object.fromEntries(await Promise.all((await readdir(root,{recursive:true})).filter(file=>file.endsWith('.md')).sort()
-  .map(async file=>[file,await readFile(join(root,file),'utf8')])));
+  .map(async file=>[file,String(await readSaved(join(root,file)))])));
 const lane=(page:Page,name:string)=>page.getByRole('region',{name:'Column '+name});
 const card=(page:Page,name:string)=>page.getByRole('button',{name,exact:true});
 async function drag(page:Page,name:string,to:string,drop=true){
@@ -46,7 +46,7 @@ test('a blocked task says what it waits for, and a cancelled move writes nothing
 test('a board and a timeline are two views of the same records',async({fixture:{page,root}})=>{
   await put(root,[chapters,storm,home,view('stages','Stages',{mode:'board',category:'chapters',lanes:'stage'}),
     view('calendar','Calendar',{mode:'timeline',category:'chapters',start:'from',end:'to'})]);
-  const project=parseDoc('project.md',await readFile(join(root,'project.md'))).id;
+  const project=parseDoc('project.md',await readSaved(join(root,'project.md'))).id;
   await put(root,[{...view('map','Map',{mode:'graph'}),placements:[{id:'p1',ref:{project,id:'storm'},x:0,y:0}]}]);
   await openRow(page,'Stages');
   // Escape puts the card back while it is still in the hand.
@@ -83,6 +83,10 @@ test('a board and a timeline are two views of the same records',async({fixture:{
   const {from,to}=(await stored(root,storm)).attributes;
   expect((Date.parse(to)-Date.parse(from))/864e5).toBe(5);
   // A record without dates waits below and is put on the line from there.
+  // A bar thrown faster than the screen draws lands where it was let go.
+  const held=(await stored(root,storm)).attributes.from,now=(await bar.boundingBox())!;
+  await fling(page,{x:now.x+now.width/2,y:now.y+now.height/2},{x:120,y:0});
+  await expect.poll(async()=>(await stored(root,storm)).attributes.from>held).toBe(true);
   await page.getByRole('region',{name:'Without dates'}).getByRole('button',{name:'Set dates for Home'}).click();
   await expect(page.getByRole('button',{name:/^Home, /})).toBeVisible();
   await expect.poll(async()=>(await stored(root,home)).attributes?.from).toBeTruthy();
@@ -92,7 +96,9 @@ test('a board and a timeline are two views of the same records',async({fixture:{
   // Moving the same chapter on a map changes the map and nothing else.
   await openRow(page,'Map');
   const node=page.locator('.la-node[data-entity="storm"]');
-  const at=(await node.boundingBox())!;
+  // The map fits itself once its boxes are there. A hand waits for that too.
+  let at=(await node.boundingBox())!;
+  await expect.poll(async()=>{const last=at;await page.waitForTimeout(150);at=(await node.boundingBox())!;return at.x===last.x&&at.y===last.y}).toBe(true);
   await page.mouse.move(at.x+at.width/2,at.y+Math.min(24,at.height/2));await page.mouse.down();await page.mouse.move(at.x+at.width/2+90,at.y+80,{steps:6});await page.mouse.up();
   await expect.poll(async()=>{const now=await files(root);return Object.keys(now).filter(file=>now[file]!==after[file])}).toEqual(['sheets/map.md']);
   const spot=(await stored(root,{kind:'sheet',id:'map'} as Doc & {id:string})).placements[0];

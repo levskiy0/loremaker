@@ -1,3 +1,4 @@
+import {useHand} from '../kit/useHand';
 import {useEffect,useImperativeHandle,useLayoutEffect,useMemo,useRef,useState,type PointerEvent,type ReactNode,type Ref as ReactRef} from 'react';
 import {Maximize,Minus,Plus} from 'lucide-react';
 import {TooltipButton} from '../kit/Overlays';
@@ -33,8 +34,8 @@ export function Canvas(props:Props){
   const {name,scene,sheet,shapes,parts,levels,views,unit,grid,hidden,picture,tool,bending,editable,all,selected,trouble,nameOf,colorOf,opens,numbers,bar,barAt}=props;
   const surface=useRef<HTMLDivElement>(null),world=useRef<SVGGElement>(null),svg=useRef<SVGSVGElement>(null),float=useRef<HTMLDivElement>(null),ruler=useRef<HTMLSpanElement>(null),where=useRef<HTMLSpanElement>(null);
   const [camera]=useState(()=>new Camera());
-  const [live,setLive]=useState<Map<string,Shape>>(),[draft,setDraft]=useState<Unfinished>(()=>props.begun??{points:[],held:[],on:[]});
-  const [cursor,setCursor]=useState<{at:At,on?:string}>(),[typed,setTyped]=useState(''),[box,setBox]=useState<{from:At,to:At}>(),[hand,setHand]=useState(false);
+  const [live,setLive,lifted]=useHand<Map<string,Shape>|undefined>(undefined),[draft,setDraft]=useState<Unfinished>(()=>props.begun??{points:[],held:[],on:[]});
+  const [cursor,setCursor]=useState<{at:At,on?:string}>(),[typed,setTyped]=useState(''),[box,setBox,framed]=useHand<{from:At,to:At}|undefined>(undefined),[hand,setHand]=useState(false);
   // Only what is near the window is drawn. The rest follows as the sheet moves.
   const [seen,look]=useState<{box:Box,scale:number}>({box:{x:-1e9,y:-1e9,width:2e9,height:2e9},scale:1});
   const shown=useMemo(()=>live?shapes.map(shape=>live.get(shape.id)??shape):shapes,[shapes,live]);
@@ -241,7 +242,8 @@ export function Canvas(props:Props){
     const start=grab.current,raw=toWorld(middle(event));
     grab.current=undefined;
     if(!start||start.pointer!==event.pointerId)return;
-    const area=box&&{x:Math.min(box.from[0],box.to[0]),y:Math.min(box.from[1],box.to[1]),width:Math.abs(box.to[0]-box.from[0]),height:Math.abs(box.to[1]-box.from[1])};
+    // The last frame may not be drawn yet, so both are asked of the hand itself.
+    const live=lifted.current,box=framed.current,area=box&&{x:Math.min(box.from[0],box.to[0]),y:Math.min(box.from[1],box.to[1]),width:Math.abs(box.to[0]-box.from[0]),height:Math.abs(box.to[1]-box.from[1])};
     setBox(undefined);
     if(event.type==='pointercancel'){setLive(undefined);return}
     if(dragged.current){
